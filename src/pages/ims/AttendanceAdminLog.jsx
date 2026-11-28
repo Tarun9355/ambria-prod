@@ -187,8 +187,13 @@ export function SelectPopover({ value, options, onChange, align = "right", size 
 export default function AttendanceAdminLog({ users, authUser }) {
   // Non-Admin manager (dept head / supervisor) is scoped to their own departments: only those
   // users' rows, only those depts in the filter. Admin keeps the full "all departments" view.
+  // Fail CLOSED on a non-admin with no department: a Site Supervisor whose user row has no
+  // `departments` array used to resolve to `null` here, and `null` was then read everywhere as
+  // "unrestricted = show everyone" — the whole company's log leaked to a supervisor with no
+  // scope. Now an empty scope resolves to `[]` so filters narrow to nothing and the dropdown
+  // shows the empty-scope state honestly instead of silently granting Admin reach.
   const isAdminUser = authUser?.role === "Admin" || authUser?.id === "u_admin";
-  const myDepts = isAdminUser ? null : userDepartments(authUser);
+  const myDepts = isAdminUser ? null : (userDepartments(authUser) || []);
   const today = todayStr();
   const [date, setDate] = useState(today);
   const [rows, setRows] = useState([]);
@@ -323,7 +328,11 @@ export default function AttendanceAdminLog({ users, authUser }) {
     filtered.forEach((r) => {
       if (isAdminByUserId[r.user_id]) { byDept.Admin.push(r); return; }
       const ds = deptByUserId[r.user_id];
-      if (Array.isArray(ds) && ds.length) ds.forEach((d) => byDept[d]?.push(r));
+      // A user with two departments used to push the SAME punch row into both buckets, so one
+       // punch read as two separate lines under different headers. File each row under the user's
+       // primary (first) department only; the status and the hours still read right, the dept
+       // chip in the row metadata still shows the full list.
+       if (Array.isArray(ds) && ds.length) { const primary = ds.find((d) => byDept[d]) || ds[0]; byDept[primary]?.push(r); }
       else byDept.Unassigned.push(r);
     });
     return Object.entries(byDept).filter(([, list]) => list.length);
@@ -396,7 +405,7 @@ export default function AttendanceAdminLog({ users, authUser }) {
         </div>
         <time dateTime={p.at} className="shrink-0 text-sm font-semibold text-gray-800 tabular-nums tracking-tight">{fmtTime(p.at)}</time>
         {isAdminUser && (
-          <div className="shrink-0 flex items-center gap-1 ml-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          <div className="shrink-0 flex items-center gap-1 ml-1 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
             <button type="button" onClick={() => openEdit(p)} aria-label="Edit this punch" title="Edit punch"
               className="w-8 h-8 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>

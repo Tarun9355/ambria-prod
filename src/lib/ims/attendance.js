@@ -14,10 +14,11 @@ export const ATTENDANCE_QUIZ_DEPTS = ["Furniture", "Floral", "Structure", "Tenti
 export const ATTENDANCE_QUIZ_DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
 
 /**
- * Which of the 6 quiz departments this punch belongs to — the one department a user has, when
- * they have exactly one AND it's one of the 6. Anyone with no department, more than one, or a
- * department outside the 6 (e.g. Transport) has no per-department briefing to run: same as no
- * video being configured at all, so the flow just skips it rather than guessing which one applies.
+ * Which of the 7 quiz departments this punch belongs to — the one department a user has, when
+ * they have exactly one AND it's one of the 7 (ADD was dropped 2026-11-28; Transport is in).
+ * Anyone with no department, more than one, or a department outside the 7 has no per-department
+ * briefing to run: same as no video being configured at all, so the flow just skips it rather
+ * than guessing which one applies.
  */
 // How close a punch has to be to a named location to count as "there" — a fixed radius (not
 // per-location) because that's exactly what was asked for; revisit only if a location genuinely
@@ -327,7 +328,7 @@ export function dayHours(dayPunches) {
 
 /** One day at a glance from its oldest-first punches (staff or labour rows — same shape): first
  * punch-in, final punch-out (null while still in / never punched out), whether that out was the
- * 18h auto-close, whether the day is still open, and hours worked (dayHours). */
+ * 23h auto-close (migration 072), whether the day is still open, and hours worked (dayHours). */
 export function daySummary(dayPunches) {
   const ps = dayPunches || [];
   const firstIn = ps.find((p) => p.type === "in");

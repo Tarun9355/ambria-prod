@@ -41,8 +41,11 @@ export default function LabourAdminLog({ authUser }) {
   // Dept-manager scope: non-Admin heads/supervisors see only their own dept labours. Admin passes
   // null and sees every labour and every punch. Used both in the `keep` filter below and to narrow
   // the dept dropdown on screen so "All departments" means "all of mine".
+  // See AttendanceAdminLog's own comment: an empty-scope non-admin manager used to get the whole
+  // company's log because null read as unrestricted. Resolve to [] instead so filters narrow to
+  // nothing — a Site Supervisor with no department assigned sees nothing here, as intended.
   const isAdminUser = authUser?.role === "Admin" || authUser?.id === "u_admin";
-  const myDepts = isAdminUser ? null : userDepartments(authUser);
+  const myDepts = isAdminUser ? null : (userDepartments(authUser) || []);
   const today = todayStr();
   const [view, setView] = useState("day");   // "day" | "month"
   const [date, setDate] = useState(today);

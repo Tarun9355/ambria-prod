@@ -48,17 +48,18 @@ const selectCls = "h-10 rounded-xl border border-gray-200 bg-white pl-3 pr-8 tex
 const inputCls = "w-full h-10 rounded-xl border border-gray-200 pl-11 pr-3 text-base sm:text-sm text-gray-900 placeholder:text-gray-400 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500";
 
 export default function QuizSetupPanel({ settings, authUser }) {
-  // Dept Heads / Site Supervisors see only their own department tab(s); Admin keeps all.
-  // userDepartments returns null for unrestricted (Admin) — hand the full catalogue back then.
+  // Only Admin is unrestricted here. A non-Admin manager (Head / Supervisor) sees only their own
+  // dept tab(s); empty scope → empty panel, not a free pass to every dept's briefing.
+  const isAdminUser = authUser?.role === "Admin" || authUser?.id === "u_admin";
   const visibleDepts = useMemo(() => {
-    const mine = userDepartments(authUser);
-    if (!mine) return ATTENDANCE_QUIZ_DEPTS;
+    if (isAdminUser) return ATTENDANCE_QUIZ_DEPTS;
+    const mine = userDepartments(authUser) || [];
     const allowed = ATTENDANCE_QUIZ_DEPTS.filter((d) => mine.includes(d));
-    // A dept head whose role names a dept outside the 8 quiz depts (e.g. "Dept Head - Painter")
+    // A dept head whose role names a dept outside the quiz depts (e.g. "Dept Head - Painter")
     // falls through to zero — they'd see an empty panel, which is honest about them having no
     // briefing to edit; the panel below renders a soft empty state instead of a broken tab strip.
     return allowed;
-  }, [authUser]);
+  }, [authUser, isAdminUser]);
 
   const [dept, setDept] = useState(visibleDepts[0] || ATTENDANCE_QUIZ_DEPTS[0]);
   useEffect(() => { if (visibleDepts.length && !visibleDepts.includes(dept)) setDept(visibleDepts[0]); }, [visibleDepts, dept]);
@@ -97,12 +98,20 @@ function DeptQuizEditor({ dept, settings }) {
   // is what actually confirms which video got added (title, thumbnail), not the raw URL string.
   const videoId = extractYouTubeId(draft.videoUrl);
 
-  // Another admin (or another tab) can change this while the panel is open — settings arrives
-  // live via realtime, so pick up their edit rather than silently overwriting it on next Save.
+  // Another admin (or another tab) can change this while the panel is open — pick up their edit
+  // on realtime instead of silently overwriting it on next Save. The dep had to be a VALUE compare
+  // (not the object reference, which re-emerges on every settings realtime — even one triggered
+  // by adding a punch location from another tab), otherwise a Hindi question mid-typing would get
+  // wiped back to the last saved copy. Compare the JSON of this dept's own slice, keep a ref of
+  // what's already applied, and only reset when it actually changed.
+  const lastAppliedRef = useRef(null);
   useEffect(() => {
-    setDraft(settings?.attendanceTrainingByDept?.[dept] || { videoUrl: "", questions: [] });
-    // eslint-disable-next-line -- react-hooks/exhaustive-deps is stubbed repo-wide (see CLAUDE.md); dept is a prop, not state, so it can't itself go stale here
-  }, [settings?.attendanceTrainingByDept?.[dept]]);
+    const saved = settings?.attendanceTrainingByDept?.[dept] || { videoUrl: "", questions: [] };
+    const sig = JSON.stringify(saved);
+    if (lastAppliedRef.current === sig) return;
+    lastAppliedRef.current = sig;
+    setDraft(saved);
+  }, [settings?.attendanceTrainingByDept, dept]);
 
   // One shared debounce map for every bilingual field on the page (question text, each option,
   // each accepted answer) keyed by a field id, rather than a separate timer/effect per field —
