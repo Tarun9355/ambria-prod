@@ -134,6 +134,25 @@ export default function LabourAdminLog({ authUser }) {
       setRows((prev) => prev.filter((r) => r.id !== p.id));
     } catch (e) { setError(e?.message || "Couldn't delete that punch."); }
   };
+  // One-click clear for a labour's whole day — owner ask 2026-11-28: "mujhe ek baar mai pura
+  // delete krne wala chaiye". Confirms with a count so it never reads as a destructive surprise;
+  // all deletes fire in parallel, then the labour drops out of the list.
+  const deleteAllForLabour = async (l) => {
+    if (!l?.punches?.length) return;
+    const ok = await confirmPunch({
+      title: `Delete all ${l.punches.length} punch${l.punches.length === 1 ? "" : "es"}?`,
+      body: `Every punch for ${displayName(l.name)} on this day goes. This can't be undone.`,
+      confirmLabel: "Delete all",
+      danger: true,
+    });
+    if (!ok) return;
+    const ids = l.punches.map((p) => p.id);
+    try {
+      await Promise.all(ids.map((id) => deleteLabourPunchRow(id)));
+      const idSet = new Set(ids);
+      setRows((prev) => prev.filter((r) => !idSet.has(r.id)));
+    } catch (e) { setError(e?.message || "Couldn't delete all the punches — some may have been removed."); }
+  };
 
   function shiftDay(delta) {
     const d = new Date(date + "T00:00:00");
@@ -286,20 +305,14 @@ export default function LabourAdminLog({ authUser }) {
             {p.type === "in" ? "IN" : "OUT"} <time dateTime={p.at}>{fmtTime(p.at)}</time>
           </span>
         </button>
-        {/* Admin-only edit + delete per punch entry — always visible (owner ask 2026-11-28:
-            "delete har ek entry ke aage hoga"), stacked on top-right of the thumb. The red trash
-            is the primary affordance; the pencil sits above it for a quick time/type correction. */}
+        {/* Admin-only subtle edit affordance on each thumb — pencil only, no per-thumb trash
+            (owner backtracked 2026-11-28: a single row-level "Delete all" is the destructive
+            action; the thumb icons were becoming visual noise against the photos). */}
         {isAdminUser && (
-          <div className="absolute -top-2 -right-2 flex flex-col gap-1">
-            <button type="button" onClick={() => openEdit(p)} aria-label="Edit this punch" title="Edit punch"
-              className="w-6 h-6 rounded-full bg-white text-gray-700 ring-1 ring-gray-200 shadow-sm hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-            </button>
-            <button type="button" onClick={() => deletePunch(p)} aria-label="Delete this punch" title="Delete punch"
-              className="w-6 h-6 rounded-full bg-white text-red-600 ring-1 ring-red-200 shadow-sm hover:text-red-700 hover:bg-red-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" /></svg>
-            </button>
-          </div>
+          <button type="button" onClick={() => openEdit(p)} aria-label="Edit this punch" title="Edit punch time"
+            className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white text-gray-700 ring-1 ring-gray-200 shadow-sm hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+          </button>
         )}
       </div>
     );
@@ -447,21 +460,34 @@ export default function LabourAdminLog({ authUser }) {
                           <div className="text-sm font-semibold text-gray-900 truncate">{displayName(l.name)}</div>
                           <div className="mt-0.5 text-xs text-gray-500 truncate">{DEPT_ICON[l.department] || ""} {l.department}{by.length ? ` · punched by ${by.join(", ")}` : ""}</div>
                         </div>
-                        <div className="shrink-0 flex flex-col items-end gap-1">
-                          {last?.type === "in" ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-green-50 ring-green-200 text-green-800">
-                              <span className="w-1.5 h-1.5 rounded-full bg-green-600" aria-hidden="true" />Still in
-                            </span>
-                          ) : last?.auto_closed ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-amber-50 ring-amber-200 text-amber-800">
-                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />Auto out
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-gray-100 ring-gray-200 text-gray-700">
-                              <span className="w-1.5 h-1.5 rounded-full bg-gray-400" aria-hidden="true" />Out
-                            </span>
+                        <div className="shrink-0 flex items-start gap-3">
+                          <div className="flex flex-col items-end gap-1">
+                            {last?.type === "in" ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-green-50 ring-green-200 text-green-800">
+                                <span className="w-1.5 h-1.5 rounded-full bg-green-600" aria-hidden="true" />Still in
+                              </span>
+                            ) : last?.auto_closed ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-amber-50 ring-amber-200 text-amber-800">
+                                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />Auto out
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 rounded-full ring-1 px-2.5 py-0.5 text-xs font-medium bg-gray-100 ring-gray-200 text-gray-700">
+                                <span className="w-1.5 h-1.5 rounded-full bg-gray-400" aria-hidden="true" />Out
+                              </span>
+                            )}
+                            <span className="text-sm font-semibold text-gray-900 tabular-nums">{fmtHours(dayHours(l.punches))}</span>
+                          </div>
+                          {/* Row-level bulk delete — admin-only, one tap clears every punch for
+                              this labour on this day (owner ask 2026-11-28: "ek baar mai pura
+                              delete krne wala chaiye"). The small per-thumb pencil still handles
+                              a single time/type edit; this button is the destructive escape hatch. */}
+                          {isAdminUser && (
+                            <button type="button" onClick={() => deleteAllForLabour(l)} aria-label={`Delete all punches for ${displayName(l.name)}`} title="Delete all punches"
+                              className="shrink-0 inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl text-xs font-semibold text-red-700 bg-red-50 ring-1 ring-red-200 hover:bg-red-100 hover:text-red-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" /></svg>
+                              Delete all
+                            </button>
                           )}
-                          <span className="text-sm font-semibold text-gray-900 tabular-nums">{fmtHours(dayHours(l.punches))}</span>
                         </div>
                       </div>
                       {/* p-1 keeps the tiles' rings from being clipped by the scroller */}
