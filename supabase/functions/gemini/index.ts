@@ -17,6 +17,10 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Successful model persists across warm invocations of the same edge-function instance so we
+// don't pay the fallback / discovery cost every request.
+let cachedModel: string | null = null;
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -31,52 +35,101 @@ Deno.serve(async (req) => {
     return json({ error: "Invalid JSON body" }, 400);
   }
 
-  // The previous default "gemini-3.8-flash" was a typo — no such Google model exists, so every call
-  // was returning 404 from the Gemini API and the client fell silently through to Claude (owner
-  // report 2026-11-29: "nahi hora translate"). Use gemini-2.0-flash as the first attempt and fall
-  // back to gemini-1.5-flash on an unknown-model error, so a model deprecation or a new API key
-  // without 2.0 access still keeps translations working.
+  // Hardcoding a model name was fragile — Google's catalogue drifts, and the same API key can see
+  // different models depending on when it was issued (owner report 2026-11-29: both
+  // gemini-2.0-flash and gemini-1.5-flash came back 404 for a fresh key). Instead, start with a
+  // wide list of commonly-supported names, then — if those all 404 — ask ModelService.ListModels
+  // for what this key actually sees and pick the first flash variant that supports generateContent.
+  // Result is cached in module scope so a successful model lookup carries across requests.
   const { text, system, maxTokens = 300 } = body || {};
   const requestedModel: string | undefined = body?.model;
   if (typeof text !== "string" || !text.trim()) return json({ error: "text required" }, 400);
 
-  const tryModels: string[] = requestedModel ? [requestedModel] : ["gemini-2.0-flash", "gemini-1.5-flash"];
-
-  const payload = (model: string): Record<string, unknown> => {
+  const payload = (): Record<string, unknown> => {
     const p: Record<string, unknown> = {
       contents: [{ role: "user", parts: [{ text }] }],
       generationConfig: { maxOutputTokens: Math.max(Number(maxTokens) || 300, 1024), temperature: 0.2 },
     };
     if (system) p.systemInstruction = { parts: [{ text: system }] };
-    // 2.x+ Gemini models spend tokens thinking; keep that low so a translation line doesn't get
-    // cut off at the token cap. 1.5 ignores the field so it is safe to always send.
-    (p.generationConfig as Record<string, unknown>).thinkingConfig = { thinkingLevel: "low" };
     return p;
   };
+
+  const callGenerate = async (model: string) => {
+    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify(payload()),
+    });
+    const data = await resp.json();
+    return { resp, data };
+  };
+
+  const tryModels: string[] = requestedModel
+    ? [requestedModel]
+    : (cachedModel ? [cachedModel] : []).concat([
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-001",
+        "gemini-2.0-flash-exp",
+        "gemini-1.5-flash-latest",
+        "gemini-1.5-flash-002",
+        "gemini-1.5-flash-001",
+        "gemini-1.5-flash",
+      ]);
 
   let lastErr: { status: number; message: string } | null = null;
   for (const model of tryModels) {
     try {
-      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST",
-        headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
-        body: JSON.stringify(payload(model)),
-      });
-      const data = await resp.json();
+      const { resp, data } = await callGenerate(model);
       if (!resp.ok) {
         const msg = data?.error?.message || `HTTP ${resp.status}`;
         lastErr = { status: resp.status, message: `${model}: ${msg}` };
-        // 404 / 400 "model not found / not supported" → try the next fallback model. Any other
-        // status (401 auth, 429 rate, 500 server) is terminal — don't burn through fallbacks.
-        if (resp.status === 404 || /model/i.test(String(msg))) continue;
+        if (resp.status === 404 || /not found|not supported|model/i.test(String(msg))) continue;
         return json({ error: msg }, resp.status);
       }
       const out = (data?.candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("").trim();
+      cachedModel = model;
       return json({ text: out, model });
     } catch (e) {
       lastErr = { status: 502, message: `${model}: ${(e as Error)?.message || String(e)}` };
     }
   }
+
+  // Everything on the hardcoded list is unknown for this key — ask the API what IT thinks is
+  // available and try the first flash-family model that supports generateContent.
+  try {
+    const listResp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=100`, {
+      method: "GET",
+      headers: { "x-goog-api-key": apiKey },
+    });
+    const listData = await listResp.json();
+    if (listResp.ok && Array.isArray(listData?.models)) {
+      type GModel = { name?: string; supportedGenerationMethods?: string[] };
+      const discovered: string[] = (listData.models as GModel[])
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods!.includes("generateContent"))
+        .map((m) => (m.name || "").replace(/^models\//, ""))
+        .filter((n) => /flash/i.test(n))
+        .sort((a, b) => {
+          const score = (s: string) => (/2\.5/.test(s) ? 5 : /2\.0/.test(s) ? 4 : /1\.5/.test(s) ? 3 : /flash-latest/.test(s) ? 2 : 1);
+          return score(b) - score(a);
+        });
+      for (const model of discovered) {
+        try {
+          const { resp, data } = await callGenerate(model);
+          if (!resp.ok) { lastErr = { status: resp.status, message: `${model}: ${data?.error?.message || `HTTP ${resp.status}`}` }; continue; }
+          const out = (data?.candidates?.[0]?.content?.parts || []).filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text || "").join("").trim();
+          cachedModel = model;
+          return json({ text: out, model, via: "discovery" });
+        } catch (e) { lastErr = { status: 502, message: `${model}: ${(e as Error)?.message || String(e)}` }; }
+      }
+      // Discovery ran but nothing usable — return the model list so the admin can see what the
+      // API actually offers this key.
+      if (!discovered.length) return json({ error: "No flash model available for this key. Available: " + (listData.models as GModel[]).map((m) => m.name).join(", ") }, 500);
+    }
+  } catch (e) {
+    lastErr = lastErr || { status: 502, message: "Discovery failed: " + ((e as Error)?.message || String(e)) };
+  }
+
   return json({ error: lastErr?.message || "All Gemini models failed" }, lastErr?.status || 502);
 });
 
