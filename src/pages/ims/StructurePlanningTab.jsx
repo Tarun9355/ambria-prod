@@ -7,6 +7,8 @@ import { allocateBattaForDate, applyBattaOverridesToEvents, battaStockRft, BATTA
 import { fetchAll, supabase } from "../../lib/supabase";
 import { Modal } from "../../components/ui";
 import { ZONE_LABELS } from "../../lib/studio/taxonomy";
+import { cancelledEventIds } from "../../lib/ims/liveBlocks";
+import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 
 const MAT_LABEL = { wood: "🪵 Wood", iron: "⛓️ Iron", pole: "🪵 Pole", aluminium: "⚙️ Aluminium" };
 
@@ -58,7 +60,30 @@ export default function StructurePlanningTab({ trussAlloc, setTrussAlloc, platfo
   const allocateFnByDomain = { truss: allocateForDate, platform: allocatePlatformForDate, batta: allocateBattaForDate };
   const applyOverridesFnByDomain = { truss: applyOverridesToEvents, platform: applyPlatformOverridesToEvents, batta: applyBattaOverridesToEvents };
 
-  const dateEntryByDomain = { truss: trussAlloc?.[selectedDate] || null, platform: platformAlloc?.[selectedDate] || null, batta: battaAlloc?.[selectedDate] || null };
+  // A cancelled event_order's hard hold must never read as real demand here (same reason as
+  // liveBlocks.js/liveStructAlloc.js) — IMS's promote effects stop writing/rewriting these, but an
+  // existing stale hold needs a reader-side fix too (until migration 073's backfill runs, and even
+  // after: 072 strips the entry but leaves the old stored stockSummary in place on a mixed date,
+  // flagging it pool.stockSummaryStale — so that flag must force a recompute here too, not just an
+  // events-level change, or the stock bars silently over-count forever). Recomputes stockSummary
+  // (stock bars, demand-by-material) from the live events via each domain's own allocate*ForDate —
+  // NEVER writes this back to IMS state (setTrussAlloc/etc.), display only. Events are shallow-copied
+  // before recompute since computePoolFeasibility mutates shortageBorne in place.
+  const cancelledIds = useMemo(() => cancelledEventIds(eventOrders), [eventOrders]);
+  const dateEntryByDomain = useMemo(() => {
+    const raw = { truss: trussAlloc?.[selectedDate] || null, platform: platformAlloc?.[selectedDate] || null, batta: battaAlloc?.[selectedDate] || null };
+    const allocFn = { truss: allocateForDate, platform: allocatePlatformForDate, batta: allocateBattaForDate };
+    const out = {};
+    for (const dom of ["truss", "platform", "batta"]) {
+      const r = raw[dom];
+      if (!r || !Array.isArray(r.events)) { out[dom] = r; continue; }
+      const live = liveAllocEvents(r.events, cancelledIds);
+      if (live === r.events && !r.stockSummaryStale) { out[dom] = r; continue; }
+      if (!live.length) { out[dom] = null; continue; }
+      out[dom] = trussInv ? (allocFn[dom]({}, selectedDate, live.map((e) => ({ ...e })), trussInv, "planning-view")[selectedDate] || null) : { ...r, events: live };
+    }
+    return out;
+  }, [trussAlloc, platformAlloc, battaAlloc, selectedDate, cancelledIds, trussInv]);
   const dateEventsByDomain = useMemo(() => ({
     truss: applyOverridesToEvents(Array.isArray(dateEntryByDomain.truss?.events) ? dateEntryByDomain.truss.events : [], overrides.truss),
     platform: applyPlatformOverridesToEvents(Array.isArray(dateEntryByDomain.platform?.events) ? dateEntryByDomain.platform.events : [], overrides.platform),

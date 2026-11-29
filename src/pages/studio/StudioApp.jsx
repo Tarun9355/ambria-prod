@@ -124,6 +124,7 @@ import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "..
 import { rowToRcItem, rcItemToRow, rcIsSMB, getFloralMode, oosCostPctFor, canFulfillShortfall } from "../../lib/rateCard";
 import { todayStr } from "../../lib/ims/attendance";
 import { cancelledEventIds, liveDateBlocks, isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
+import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 import { supabase, fetchAll, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
 import { writeWithRetry } from "../../lib/writeRetry";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
@@ -1823,6 +1824,16 @@ export default function StudioApp() {
   // specific fetch (one of several in the same mount Promise.all) on a perfectly healthy
   // connection; that window needs "try again in a few seconds", not "reload the page".
   const eoLoadStateRef = useRef("loading");
+  // A cancelled event_order's own `blocks` entries must never count as real competing demand for
+  // ANY reader of this availability — see lib/ims/liveBlocks.js's own header for why (the "Test 2"
+  // incident: an orphaned, never-released hold from a cancelled deal was read as real stock by every
+  // consumer of loadAvailability/activeBlocksForDate/blocksByDate below). Keyed on the sorted id list
+  // (not the eventOrders array identity) so this Set — and loadAvailability's own identity — only
+  // change when which orders are cancelled actually changes, not on every unrelated eventOrders refetch.
+  // Also reused below (scanTrussStockShortage, trussShortAlternatives, StudioBuild's reservedTrussStockOnDate,
+  // DCTrussTab) to strip the same cancelled orders' hard truss/platform/batta holds — see liveStructAlloc.js.
+  const cancelledEoKey = useMemo(() => [...cancelledEventIds(eventOrders)].sort().join("|"), [eventOrders]);
+  const cancelledEoIds = useMemo(() => new Set(cancelledEoKey ? cancelledEoKey.split("|") : []), [cancelledEoKey]);
   const [photoImsMap, setPhotoImsMap] = useState({});
   // ── Deal Check knowledge set (learned photo→IMS visual identity) ──────────────
   // Row-per-entry table `dc_photo_knowledge`, id = `${photoUrl}::${rcNameLower}`, data =
@@ -6983,7 +6994,7 @@ export default function StudioApp() {
 
       const trussEntry = buildEventAllocation(meta, fnsForDate, trussInv);
       if (trussEntry.trusses?.length) {
-        const list = [...(studioFloralData.trussAlloc?.[date]?.events || []).filter(excludeMine), trussEntry];
+        const list = [...liveAllocEvents(studioFloralData.trussAlloc?.[date]?.events, cancelledEoIds).filter(excludeMine), trussEntry];
         const result = allocateForDate({}, date, list, trussInv, "studio-presale-check");
         if (list.find((ev) => ev.eoId === SELF_CHECK_EOID)?.shortageBorne) {
           const sm = result[date]?.stockSummary;
@@ -7014,7 +7025,7 @@ export default function StudioApp() {
 
       const platEntry = buildEventPlatformAllocation(meta, fnsForDate);
       if (Object.keys(platEntry.totalPlatformSqftByMaterial).length) {
-        const list = [...(studioFloralData.platformAlloc?.[date]?.events || []).filter(excludeMine), platEntry];
+        const list = [...liveAllocEvents(studioFloralData.platformAlloc?.[date]?.events, cancelledEoIds).filter(excludeMine), platEntry];
         const result = allocatePlatformForDate({}, date, list, trussInv, "studio-presale-check");
         if (list.find((ev) => ev.eoId === SELF_CHECK_EOID)?.shortageBorne) {
           const over = result[date]?.stockSummary?.overflow || {};
@@ -7025,7 +7036,7 @@ export default function StudioApp() {
 
       const battaEntry = buildEventBattaAllocation(meta, fnsForDate, trussInv);
       if (Object.keys(battaEntry.totalBattaRftByMaterial).length) {
-        const list = [...(studioFloralData.battaAlloc?.[date]?.events || []).filter(excludeMine), battaEntry];
+        const list = [...liveAllocEvents(studioFloralData.battaAlloc?.[date]?.events, cancelledEoIds).filter(excludeMine), battaEntry];
         const result = allocateBattaForDate({}, date, list, trussInv, "studio-presale-check");
         if (list.find((ev) => ev.eoId === SELF_CHECK_EOID)?.shortageBorne) {
           const over = result[date]?.stockSummary?.overflow || {};
@@ -7036,7 +7047,7 @@ export default function StudioApp() {
       }
     });
     return flagged;
-  }, [studioFloralData, collectAllFunctionData, activeClientId, clientName, zoneLabelsD]);
+  }, [studioFloralData, collectAllFunctionData, activeClientId, clientName, zoneLabelsD, cancelledEoIds]);
   // The Sold gate's truss shortage, live, per truss row ("fnIdx|zoneKey|rowIdx" -> [{ date, kind, text }]): Build marks
   // that truss's card red with what is short, so the salesperson finds the truss to change before Sold refuses (owner
   // ask 2026-11-17). Same scan, so the card and the gate never disagree.
@@ -7066,7 +7077,7 @@ export default function StudioApp() {
         const zc = fn?.zoneConfig?.[zk];
         const row = zc ? (ri === 0 ? zc : (zc.extraTrussRows || [])[ri - 1]) : null;
         if (!date || !row || !shortKeys.size) return;
-        const others = (studioFloralData.trussAlloc?.[date]?.events || []).filter((ev) => ev.eoId !== SELF_CHECK_EOID && ev.clientId !== activeClientId);
+        const others = liveAllocEvents(studioFloralData.trussAlloc?.[date]?.events, cancelledEoIds).filter((ev) => ev.eoId !== SELF_CHECK_EOID && ev.clientId !== activeClientId);
         // the date with this truss changed by `patch`: does it stay off every short size, and add no new shortage?
         const works = (patch) => {
           const fnsForDate = allFns.filter((f) => f.fnDate === date).map((f) => {
@@ -7111,7 +7122,7 @@ export default function StudioApp() {
       });
     } catch { /* suggestions only - never break Build */ }
     return out;
-  }, [trussStockShort, studioFloralData, collectAllFunctionData, activeClientId]);
+  }, [trussStockShort, studioFloralData, collectAllFunctionData, activeClientId, cancelledEoIds]);
 
   // Pre-Sold gate #3 — see ledgerPreflightShortfalls' own comment (lib/studio/ledgerPreflight.js):
   // Build's own per-row availability check credits cross-function reuse for PRICING, but the real
@@ -13905,14 +13916,6 @@ export default function StudioApp() {
     availInflightRef.current[date] = { gen, promise };
     return promise;
   }, []);
-  // A cancelled event_order's own `blocks` entries must never count as real competing demand for
-  // ANY reader of this availability — see lib/ims/liveBlocks.js's own header for why (the "Test 2"
-  // incident: an orphaned, never-released hold from a cancelled deal was read as real stock by every
-  // consumer of loadAvailability/activeBlocksForDate/blocksByDate below). Keyed on the sorted id list
-  // (not the eventOrders array identity) so this Set — and loadAvailability's own identity — only
-  // change when which orders are cancelled actually changes, not on every unrelated eventOrders refetch.
-  const cancelledEoKey = useMemo(() => [...cancelledEventIds(eventOrders)].sort().join("|"), [eventOrders]);
-  const cancelledEoIds = useMemo(() => new Set(cancelledEoKey ? cancelledEoKey.split("|") : []), [cancelledEoKey]);
   const loadAvailability = useCallback(async (date) => liveDateBlocks(await loadAvailabilityRaw(date), cancelledEoIds), [loadAvailabilityRaw, cancelledEoIds]);
 
   // Cache was never invalidated once a date's blocksForDate had been fetched — so once an item's
@@ -16366,7 +16369,7 @@ export default function StudioApp() {
     lmsLeads, setLmsLeads, lmsLoading, setLmsLoading, lmsError, setLmsError, lmsFilling, setLmsFilling, lmsRefreshCounter, setLmsRefreshCounter,
     refreshLmsSync, lmsSyncing,
     // dates / orders / preflight
-    dateTypes, setDateTypes, saveDateTypes, eventOrders, setEventOrders, saveEventOrders,
+    dateTypes, setDateTypes, saveDateTypes, eventOrders, setEventOrders, saveEventOrders, cancelledEoIds,
     photoImsMap, setPhotoImsMap, savePhotoImsMap, scanHistory, setScanHistory, saveScanHistory,
     showSoldConfetti, setShowSoldConfetti, csData, setCsData, expandedSummaryFnIdx, setExpandedSummaryFnIdx,
     // build canvas

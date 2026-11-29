@@ -19,7 +19,7 @@ import { SETTINGS_DEFAULTS, INIT_TRUSS_INV, DEFAULT_ROLE_TABS, CALENDAR_TAB_USER
 import SiteSupervisorTab from "./SiteSupervisorTab.jsx";
 import { assembleAttendanceLocationsFromRows, assembleAttendanceTrainingByDeptFromRows } from "../../lib/ims/attendance";
 import { isAttendanceManager } from "../../lib/ims/deptClassify";
-import { filterLiveBlocks } from "../../lib/ims/liveBlocks";
+import { filterLiveBlocks, cancelledEventIds, isCancelledEO } from "../../lib/ims/liveBlocks";
 import { applyBlockOps, mergeBlockRows } from "../../lib/ims/blocksRpc";
 import { assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher";
 import { assembleMarkedDatesFromRows } from "../../lib/inventory/helpers";
@@ -1962,10 +1962,12 @@ export default function IMS() {
     if (!user) return;
     if (!Array.isArray(eventOrders) || eventOrders.length === 0) return;
     if (!trussInv || !trussInv.pillars) return;
+    const cancelledIds = cancelledEventIds(eventOrders);
     const toPromote = eventOrders.filter((eo) => {
       if (!eo || !eo.id) return false;
       if (trussPromotedRef.current.has(eo.id)) return false;
       if (eo.status === "pending" || !eo.status) return false;
+      if (isCancelledEO(eo)) return false;
       return true;
     });
     if (toPromote.length === 0) return;
@@ -1986,6 +1988,7 @@ export default function IMS() {
         const filteredEvents = existingEvents.filter((ev) => {
           if (ev.state === "soft" && ev.clientId === eventEntry.clientId) return false;
           if (ev.state === "hard" && ev.eoId === eventEntry.eoId) return false;
+          if (ev.state !== "soft" && cancelledIds.has(ev.eoId)) return false;
           return true;
         });
         filteredEvents.push(eventEntry);
@@ -2017,7 +2020,7 @@ export default function IMS() {
         const flag = await kvGet(TRUSS_P3_BACKFILLED_SK); // DB flag only — no localStorage
         const alreadyDone = flag === "1" || flag === '"1"';
         if (alreadyDone) { trussBackfilledRef.current = true; return; }
-        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending");
+        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending" && !isCancelledEO(eo));
         const eosToBackfill = soldEos.filter((eo) => {
           const d = eo.date || eo.functionsDetail?.[0]?.date || "";
           if (!d) return false;
@@ -2069,10 +2072,12 @@ export default function IMS() {
     if (!user) return;
     if (!Array.isArray(eventOrders) || eventOrders.length === 0) return;
     if (!trussInv || !trussInv.platforms) return;
+    const cancelledIds = cancelledEventIds(eventOrders);
     const toPromote = eventOrders.filter((eo) => {
       if (!eo || !eo.id) return false;
       if (platformPromotedRef.current.has(eo.id)) return false;
       if (eo.status === "pending" || !eo.status) return false;
+      if (isCancelledEO(eo)) return false;
       return true;
     });
     if (toPromote.length === 0) return;
@@ -2093,6 +2098,7 @@ export default function IMS() {
         const filteredEvents = existingEvents.filter((ev) => {
           if (ev.state === "soft" && ev.clientId === eventEntry.clientId) return false;
           if (ev.state === "hard" && ev.eoId === eventEntry.eoId) return false;
+          if (ev.state !== "soft" && cancelledIds.has(ev.eoId)) return false;
           return true;
         });
         filteredEvents.push(eventEntry);
@@ -2123,7 +2129,7 @@ export default function IMS() {
         const flag = await kvGet(PLATFORM_BACKFILLED_SK);
         const alreadyDone = flag === "1" || flag === '"1"';
         if (alreadyDone) { platformBackfilledRef.current = true; return; }
-        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending");
+        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending" && !isCancelledEO(eo));
         const eosToBackfill = soldEos.filter((eo) => {
           const d = eo.date || eo.functionsDetail?.[0]?.date || "";
           if (!d) return false;
@@ -2174,10 +2180,12 @@ export default function IMS() {
     if (!user) return;
     if (!Array.isArray(eventOrders) || eventOrders.length === 0) return;
     if (!trussInv || !trussInv.batta) return;
+    const cancelledIds = cancelledEventIds(eventOrders);
     const toPromote = eventOrders.filter((eo) => {
       if (!eo || !eo.id) return false;
       if (battaPromotedRef.current.has(eo.id)) return false;
       if (eo.status === "pending" || !eo.status) return false;
+      if (isCancelledEO(eo)) return false;
       return true;
     });
     if (toPromote.length === 0) return;
@@ -2198,6 +2206,7 @@ export default function IMS() {
         const filteredEvents = existingEvents.filter((ev) => {
           if (ev.state === "soft" && ev.clientId === eventEntry.clientId) return false;
           if (ev.state === "hard" && ev.eoId === eventEntry.eoId) return false;
+          if (ev.state !== "soft" && cancelledIds.has(ev.eoId)) return false;
           return true;
         });
         filteredEvents.push(eventEntry);
@@ -2228,7 +2237,7 @@ export default function IMS() {
         const flag = await kvGet(BATTA_BACKFILLED_SK);
         const alreadyDone = flag === "1" || flag === '"1"';
         if (alreadyDone) { battaBackfilledRef.current = true; return; }
-        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending");
+        const soldEos = eventOrders.filter((eo) => eo && eo.id && eo.status && eo.status !== "pending" && !isCancelledEO(eo));
         const eosToBackfill = soldEos.filter((eo) => {
           const d = eo.date || eo.functionsDetail?.[0]?.date || "";
           if (!d) return false;

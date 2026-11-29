@@ -28,6 +28,7 @@ import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
+import { liveAllocDateEntry } from "../../../lib/ims/liveStructAlloc";
 import { fabricColourOptions, dropRemovedFabricColours } from "../../../lib/studio/fabricColourOptions";
 import { qtyUsedElsewhereInBuild } from "../../../lib/studio/dealAvailability";
 import { crossedMiddle } from "../../../lib/studio/zoneDrop";
@@ -1353,7 +1354,7 @@ export default function StudioBuild({ ctx }) {
     // zone photo groups (hand-picked leading photos, keyed by zone + function)
     zoneGroups = {}, writeZoneGroup,
     // date demand
-    dateTypes, clientLedger, activeClientId, saveClientLedger, hideDiscountFromClient, guestPriceMultiplier, activeCrossFnReuseQty, activeRepeatBacked = true, activeSiblingFnInvUse = {}, activeSiblingFnSubcatOpportunity = {},
+    dateTypes, clientLedger, activeClientId, saveClientLedger, hideDiscountFromClient, guestPriceMultiplier, activeCrossFnReuseQty, activeRepeatBacked = true, activeSiblingFnInvUse = {}, activeSiblingFnSubcatOpportunity = {}, cancelledEoIds,
     // build canvas
     setShowCosts, grandTotal, agencyFeeAmt, totalCost, transportCalc, pricingReady,
     savedInsps, setStep, setPreviewImg,
@@ -1591,8 +1592,8 @@ export default function StudioBuild({ ctx }) {
   // studioFloralData.trussAlloc is the SAME per-date pool IMS's own Planning dashboards and
   // StudioApp's markSold pre-sale check (scanTrussStockShortage) already read — nothing new fetched.
   const trussReserved = useMemo(
-    () => reservedTrussStockOnDate(studioFloralData?.trussAlloc?.[fnDate], { excludeClientId: activeClientId, trussInv: structRates?.trussInv }),
-    [studioFloralData?.trussAlloc, fnDate, activeClientId, structRates?.trussInv]
+    () => reservedTrussStockOnDate(liveAllocDateEntry(studioFloralData?.trussAlloc?.[fnDate], cancelledEoIds), { excludeClientId: activeClientId, trussInv: structRates?.trussInv }),
+    [studioFloralData?.trussAlloc, fnDate, activeClientId, structRates?.trussInv, cancelledEoIds]
   );
   const stockDateLabel = fnDate ? new Date(fnDate + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "";
   // The ACTIVE function's venue for every price on this page. `venue` is function 1's: passing it

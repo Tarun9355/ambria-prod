@@ -5,13 +5,14 @@ import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/tru
 import { findCrossFnReuseSource } from "../../../../lib/studio/crossFnReuse";
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
 import { supabase } from "../../../../lib/supabase";
+import { liveAllocEvents } from "../../../../lib/ims/liveStructAlloc";
 
 export default function DCTrussTab({ ctx }) {
   const {
     // client + auth
     clientLedger, activeClientId, clientDate, authUser,
     // deal check state
-    activeFnIdx, trussAlloc, setTrussAlloc, dcAmendDiff, setDcAmendDiff,
+    activeFnIdx, trussAlloc, setTrussAlloc, dcAmendDiff, setDcAmendDiff, cancelledEoIds,
     dealCheckData, imsPaletteCatalogue, imsColourCatalogue,
     // build state writers
     setZoneConfig, setFnBuilds, setFabricPickerTarget,
@@ -69,7 +70,7 @@ export default function DCTrussTab({ ctx }) {
                   const activeResDate = activeFnForRes?.fnDate || clientDate || "";
                   if (activeResDate) {
                     const d = activeResDate;
-                    const events = trussAlloc?.[d]?.events || [];
+                    const events = liveAllocEvents(trussAlloc?.[d]?.events, cancelledEoIds);
                     const ownEntry = events.find(ev => ev.clientId === currentClientId && ev.state === "hard");
                     if (ownEntry) {
                       reservationByDate[d] = { state: "hard", entry: ownEntry };
