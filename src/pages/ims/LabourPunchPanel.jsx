@@ -426,6 +426,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
   const [q, setQ] = useState("");
   const [qFocus, setQFocus] = useState(false);   // suggestions show only while the search box is in use
   const [page, setPage] = useState(0);
+  const [confirm, confirmDialog] = useConfirm();
   // "All departments" by default: a guard at the gate usually punches every department's labours,
   // whatever department they themselves belong to — one grant covers all of them.
   const [pickDept, setPickDept] = useState(manageDepts.length > 1 ? ALL : manageDepts[0]);
@@ -470,7 +471,19 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
       onChanged?.();
     } catch (e) { setError(e.message || "Couldn't give access"); }
   }
+  // asks first (owner ask 2026-11-29) - removing access stops that person punching the department's labours
   async function revoke(list) {
+    const who = nameOf(list[0]?.user_id);
+    const depts = list.map((r) => r.department);
+    const ok = await confirm({
+      title: `Remove ${who}'s access?`,
+      body: list.length >= manageDepts.length || list.length > 1
+        ? `${who} will no longer be able to punch labours in or out for ${list.length >= manageDepts.length ? "any department" : depts.join(", ")}.`
+        : `${who} will no longer be able to punch ${depts[0]} labours in or out.`,
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       for (const r of list) await revokeLabourAccess(r.id);
       const ids = new Set(list.map((r) => r.id));
@@ -608,6 +621,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
           </nav>
         )}
       </div>
+      {confirmDialog}
     </section>
   );
 }
