@@ -216,7 +216,7 @@ export default function LabourPunchPanel({ authUser, users, settings, myAccess, 
     // (long rows with avatar + name + dept + a wide Punch In button) gets the room it needs
     // instead of being squeezed into half the width by an access card that only ever lists a
     // handful of users. One column (stacked) on phones and for a guard, who only sees the list.
-    <div className={manageDepts.length > 0 ? "grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-10 items-start" : "space-y-5"}>
+    <div className={manageDepts.length > 0 ? "grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-10 items-start lg:items-stretch" : "space-y-5"}>
       <section aria-label="Labour punch" className={CARD + " lg:col-span-3 flex flex-col max-h-[calc(100vh-7rem)]"}>
         <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -399,7 +399,8 @@ export default function LabourPunchPanel({ authUser, users, settings, myAccess, 
       </section>
 
       {manageDepts.length > 0 && (
-        <div className="lg:col-span-2">
+        // same height as the Labour Punch card beside it (owner ask 2026-11-29) - the grid row stretches both
+        <div className="lg:col-span-2 flex flex-col">
           <LabourAccessCard authUser={authUser} users={users} manageDepts={manageDepts} onChanged={onAccessChanged} />
         </div>
       )}
@@ -508,7 +509,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
   const removeBtn = "shrink-0 -mr-2 inline-flex items-center justify-center h-10 sm:h-8 px-3 rounded-lg text-xs font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 transition-colors";
 
   return (
-    <section aria-label="Who can punch labours" className={CARD}>
+    <section aria-label="Who can punch labours" className={CARD + " flex-1 flex flex-col"}>
       <div className="px-5 py-4">
         <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
           <IconLock size={15} /> Who can punch labours
@@ -558,7 +559,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
         )}
       </div>
 
-      <div className="border-t border-gray-100">
+      <div className="border-t border-gray-100 flex-1 flex flex-col">
         {loading ? (
           <div className="flex items-center gap-2 px-5 py-6 text-sm text-gray-500">
             <span className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin" aria-hidden="true" />
@@ -609,7 +610,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
           </ul>
         )}
         {!loading && !loadError && pages > 1 && (
-          <nav aria-label="Pages" className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3">
+          <nav aria-label="Pages" className="mt-auto flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3">
             <span className="text-xs text-gray-500 tabular-nums">{curPage * PAGE + 1}–{Math.min(listCount, curPage * PAGE + PAGE)} of {listCount}</span>
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={() => setPage(curPage - 1)} disabled={curPage === 0}
