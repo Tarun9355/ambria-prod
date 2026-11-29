@@ -425,6 +425,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
   const [reload, setReload] = useState(0);
   const [q, setQ] = useState("");
   const [qFocus, setQFocus] = useState(false);   // suggestions show only while the search box is in use
+  const [page, setPage] = useState(0);
   // "All departments" by default: a guard at the gate usually punches every department's labours,
   // whatever department they themselves belong to — one grant covers all of them.
   const [pickDept, setPickDept] = useState(manageDepts.length > 1 ? ALL : manageDepts[0]);
@@ -481,6 +482,11 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
   const deptRows = rows.filter((r) => r.department === pickDept);
   const userGroups = [...deptsByUser.entries()].map(([uid, list]) => ({ uid, list })).sort((a, b) => nameOf(a.uid).localeCompare(nameOf(b.uid)));
   const listCount = isAll ? userGroups.length : deptRows.length;
+  // 8 people a page (owner ask 2026-11-29: 23 rows ran down the whole screen); a removal that empties the last page steps back one
+  const PAGE = 8;
+  const pages = Math.max(1, Math.ceil(listCount / PAGE));
+  const curPage = Math.min(page, pages - 1);
+  const pageSlice = (list) => list.slice(curPage * PAGE, curPage * PAGE + PAGE);
   const avatar = (uid) => (
     <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full bg-gray-100 text-gray-600 flex items-center justify-center text-xs font-semibold">
       {String(nameOf(uid)).slice(0, 1).toUpperCase()}
@@ -502,7 +508,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
         {manageDepts.length > 1 && (
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-gray-500">Department</span>
-            <SelectPopover align="left" size="sm" value={pickDept} onChange={setPickDept}
+            <SelectPopover align="left" size="sm" value={pickDept} onChange={(v) => { setPickDept(v); setPage(0); }}
               options={[{ value: ALL, label: "All departments" }, ...deptOptions(manageDepts)]} />
           </div>
         )}
@@ -559,7 +565,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
           </div>
         ) : isAll ? (
           <ul className="divide-y divide-gray-100">
-            {userGroups.map(({ uid, list }) => (
+            {pageSlice(userGroups).map(({ uid, list }) => (
               <li key={uid} className="flex items-start gap-3 px-5 py-3">
                 {avatar(uid)}
                 <div className="min-w-0 flex-1">
@@ -577,7 +583,7 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
           </ul>
         ) : (
           <ul className="divide-y divide-gray-100">
-            {deptRows.map((r) => (
+            {pageSlice(deptRows).map((r) => (
               <li key={r.id} className="flex items-center gap-3 px-5 py-3">
                 {avatar(r.user_id)}
                 <div className="min-w-0 flex-1">
@@ -588,6 +594,18 @@ function LabourAccessCard({ authUser, users, manageDepts, onChanged }) {
               </li>
             ))}
           </ul>
+        )}
+        {!loading && !loadError && pages > 1 && (
+          <nav aria-label="Pages" className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3">
+            <span className="text-xs text-gray-500 tabular-nums">{curPage * PAGE + 1}–{Math.min(listCount, curPage * PAGE + PAGE)} of {listCount}</span>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={() => setPage(curPage - 1)} disabled={curPage === 0}
+                className="h-9 sm:h-8 px-3 rounded-lg text-xs font-semibold ring-1 ring-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors">Previous</button>
+              <span className="px-1 text-xs text-gray-500 tabular-nums">{curPage + 1} / {pages}</span>
+              <button type="button" onClick={() => setPage(curPage + 1)} disabled={curPage >= pages - 1}
+                className="h-9 sm:h-8 px-3 rounded-lg text-xs font-semibold ring-1 ring-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors">Next</button>
+            </div>
+          </nav>
         )}
       </div>
     </section>
