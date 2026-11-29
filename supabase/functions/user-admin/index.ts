@@ -17,7 +17,8 @@ const CORS = {
 };
 
 // MUST match usernameToEmail() in src/lib/auth.js and scripts/create-auth-users.mjs.
-const usernameToEmail = (u: string) => `${String(u || "").trim().toLowerCase()}@staff.ambria.app`;
+// spaces become the underscore, same as src/lib/auth.js (an email address can't hold a space)
+const usernameToEmail = (u: string) => `${String(u || "").trim().toLowerCase().replace(/\s+/g, "_")}@staff.ambria.app`;
 const json = (obj: unknown, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { ...CORS, "content-type": "application/json" } });
 

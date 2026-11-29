@@ -30,7 +30,7 @@ if (!SERVICE_KEY) {
 const admin = createClient(env.VITE_SUPABASE_URL, SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 
 // MUST match usernameToEmail() in src/lib/auth.js.
-const usernameToEmail = (u) => `${String(u || "").trim().toLowerCase()}@staff.ambria.app`;
+const usernameToEmail = (u) => `${String(u || "").trim().toLowerCase().replace(/\s+/g, "_")}@staff.ambria.app`;
 
 const { data: users, error } = await admin.from("users").select("id, username, password, active, auth_id");
 if (error) { console.error("Could not read users:", error.message); process.exit(1); }

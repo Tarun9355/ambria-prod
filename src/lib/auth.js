@@ -5,7 +5,9 @@ const STORAGE_KEY = "ambria-auth";
 // Staff log in with a username; Supabase Auth needs an email, so we map each username to a stable
 // synthetic address. The account-creation script (scripts/create-auth-users.mjs) uses the SAME rule,
 // so the two always agree. Not a real mailbox — no mail is ever sent (accounts are pre-confirmed).
-export const usernameToEmail = (u) => `${String(u || "").trim().toLowerCase()}@staff.ambria.app`;
+// Spaces typed in a username ("nem singh") are the underscore the account was made with ("nem_singh", deriveUsername) - owner ask
+// 2026-11-29: the underscore must not be mandatory at login. An email address can't hold a space, so no account can be using one.
+export const usernameToEmail = (u) => `${String(u || "").trim().toLowerCase().replace(/\s+/g, "_")}@staff.ambria.app`;
 
 // A user row with no explicit `username` column set (legacy/never-edited accounts) logs in with
 // this derived-from-name value instead — UsersTab.jsx's add/reset flows and this module's own
