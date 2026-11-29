@@ -225,17 +225,21 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
   function startPunch(type) {
     const gated = type === "in"; // the briefing runs on every punch-in, not just the day's first
     const questions = gated ? (myTraining.questions || []) : [];
+    // no briefing video set for the department: no Briefing step at all - straight to the quiz if one is set, else the camera
+    // (owner ask 2026-11-29: "video nahi hai toh user ko direct camera open kro")
+    const withVideo = gated && !!extractYouTubeId(myTraining.videoUrl);
     setFlow({
       type,
       // Punch-in watches the briefing FIRST, then takes the photo — the photo is what actually
       // punches you in, and it only appears once the video (and quiz, if any) are done. Punch-out
       // never has a briefing, so it goes straight to the photo, same as before.
-      step: gated ? "video" : "photo",
+      step: withVideo ? "video" : gated && questions.length ? "quiz" : "photo",
       photoFile: null,
       photoDataUrl: null,
       checking: false,
       failMsg: "",
-      needsTraining: gated,
+      needsTraining: gated && (withVideo || questions.length > 0),
+      withVideo,
       videoDone: false,
       videoBroken: false,
       videoRetryNote: false,
@@ -288,7 +292,7 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
       const attempts = (f.quizAttempts || 0) + 1;
       // Two wrong tries and it's back to the video, not a third shot at the same questions —
       // a wrong answer twice in a row means the briefing didn't land, not a typo.
-      if (attempts >= 2) {
+      if (attempts >= 2 && f.withVideo) {
         return { ...f, step: "video", videoDone: false, videoRetryNote: true, answers: {}, quizWrong: null, quizAttempts: 0 };
       }
       return { ...f, quizWrong: wrongIds, quizAttempts: attempts };
@@ -687,8 +691,9 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
 
             {/* Where you are in a punch-in: briefing, quiz (when one is set), selfie. Punch-out is one step. */}
             {flow.needsTraining && (() => {
-              const steps = [["video", "Briefing"], ...(flow.questions.length ? [["quiz", "Quiz"]] : []), ["photo", "Selfie"]];
-              const at = flow.step === "video" ? 0 : flow.step === "quiz" ? 1 : steps.length - 1;
+              const steps = [...(flow.withVideo ? [["video", "Briefing"]] : []), ...(flow.questions.length ? [["quiz", "Quiz"]] : []), ["photo", "Selfie"]];
+              const idx = steps.findIndex(([k]) => k === flow.step);
+              const at = idx >= 0 ? idx : steps.length - 1;
               const done = (i) => i < at || flow.step === "saving";
               return (
                 <ol className="mt-5 flex items-center gap-2" aria-label="Punch-in steps">
