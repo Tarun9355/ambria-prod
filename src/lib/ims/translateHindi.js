@@ -40,11 +40,18 @@ export async function translateToHindi(text, mode = "hinglish") {
   try {
     const out = await viaGemini(trimmed, system);
     if (out) return out;
-  } catch { /* fall through to Claude */ }
+    console.warn("[translateToHindi] Gemini returned empty, falling back to Claude");
+  } catch (e) {
+    // Visible in DevTools: the real reason the Gemini path failed so the admin (or anyone
+    // debugging over their shoulder) can see a model / secret / rate issue at the source instead
+    // of discovering it only via the UI's red "Retry" pill.
+    console.warn("[translateToHindi] Gemini failed, falling back to Claude:", e?.message || e);
+  }
   try {
     const out = await callClaudeStreaming({ contentBlocks: [{ type: "text", text: trimmed }], system, maxTokens: 300 });
     return (out || "").trim() || null;
-  } catch {
+  } catch (e) {
+    console.warn("[translateToHindi] Claude fallback also failed:", e?.message || e);
     return null;
   }
 }

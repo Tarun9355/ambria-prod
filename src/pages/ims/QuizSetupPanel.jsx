@@ -113,32 +113,54 @@ function DeptQuizEditor({ dept, settings }) {
     setDraft(saved);
   }, [settings?.attendanceTrainingByDept, dept]);
 
-  // One shared debounce map for every bilingual field on the page (question text, each option,
-  // each accepted answer) keyed by a field id, rather than a separate timer/effect per field —
-  // there can be a dozen+ of these on one department's page. Per-field status (loading / error)
-  // surfaces to the Hindi input so a failed call doesn't silently disappear — owner report
-  // 2026-11-29: "automatically hindi mai translate kyu ni kar ra". A retry button next to a
-  // failed field asks for one more attempt without having to retype anything.
+  // Live Hindi translation (owner ask 2026-11-29 "live hona chaiye"). Debounce shrunk to 250ms so
+  // the Hindi tracks the typing closely; a small "live" spinner lights up the instant the admin
+  // starts typing, not after the debounce fires, so the field never looks dead between keystrokes
+  // and the first response. A failed call auto-retries once after 1.5s (Gemini / Claude edge-
+  // function warm-ups commonly recover on the next try); a second failure sets the red Retry
+  // state the admin can click, which also force-fires a fresh attempt. Rapid typing cancels the
+  // in-flight request's result via a per-key sequence number — only the LATEST source's result
+  // ever lands in the Hindi field, so a slow earlier response can't overwrite the current one.
   const timersRef = useRef({});
   const lastTextRef = useRef({});
+  const seqRef = useRef({});     // per-key monotonically increasing request id — latest wins
+  const retryCountRef = useRef({});
   const [txStatus, setTxStatus] = useState({}); // { [key]: "loading" | "error" }
   useEffect(() => () => Object.values(timersRef.current).forEach(clearTimeout), []);
-  function runTranslate(key, text, apply) {
+  function runTranslate(key, text, apply, { isRetry = false } = {}) {
     const source = String(text || "").trim();
     if (!source) { setTxStatus((m) => { const { [key]: _removed, ...rest } = m; return rest; }); return; }
     lastTextRef.current[key] = source;
+    if (!isRetry) retryCountRef.current[key] = 0;
+    const mySeq = (seqRef.current[key] = (seqRef.current[key] || 0) + 1);
     setTxStatus((m) => ({ ...m, [key]: "loading" }));
     translateToHindi(source, "hinglish").then((hi) => {
+      if (seqRef.current[key] !== mySeq) return; // a newer keystroke superseded this result
       if (hi != null && hi !== "") { apply(hi); setTxStatus((m) => { const { [key]: _removed, ...rest } = m; return rest; }); }
-      else { console.warn("[quiz-translate] empty/null result for", key, source); setTxStatus((m) => ({ ...m, [key]: "error" })); }
+      else if ((retryCountRef.current[key] || 0) < 1) {
+        retryCountRef.current[key] = (retryCountRef.current[key] || 0) + 1;
+        setTimeout(() => runTranslate(key, source, apply, { isRetry: true }), 1500);
+      } else {
+        console.warn("[quiz-translate] empty/null result for", key, source);
+        setTxStatus((m) => ({ ...m, [key]: "error" }));
+      }
     }).catch((e) => {
-      console.warn("[quiz-translate] failed for", key, source, e);
-      setTxStatus((m) => ({ ...m, [key]: "error" }));
+      if (seqRef.current[key] !== mySeq) return;
+      if ((retryCountRef.current[key] || 0) < 1) {
+        retryCountRef.current[key] = (retryCountRef.current[key] || 0) + 1;
+        setTimeout(() => runTranslate(key, source, apply, { isRetry: true }), 1500);
+      } else {
+        console.warn("[quiz-translate] failed for", key, source, e);
+        setTxStatus((m) => ({ ...m, [key]: "error" }));
+      }
     });
   }
   function scheduleTranslate(key, text, apply) {
     clearTimeout(timersRef.current[key]);
-    timersRef.current[key] = setTimeout(() => runTranslate(key, text, apply), 600);
+    // Spinner lights up IMMEDIATELY on any keystroke of a non-empty field, so the Hindi side of
+    // the pair never looks stuck between keypresses waiting on the debounce.
+    if (String(text || "").trim()) setTxStatus((m) => (m[key] === "loading" ? m : ({ ...m, [key]: "loading" })));
+    timersRef.current[key] = setTimeout(() => runTranslate(key, text, apply), 250);
   }
   function retryTranslate(key, apply) {
     const text = lastTextRef.current[key];
