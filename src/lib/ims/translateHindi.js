@@ -37,21 +37,25 @@ export async function translateToHindi(text, mode = "hinglish") {
   const system = mode === "hinglish"
     ? "You translate Hinglish (Hindi words spelled out in Roman/English letters, sometimes mixed with English words) into natural, simple spoken Hindi written in Devanagari script. Reply with ONLY the Hindi translation — no quotes, no romanization, no explanation."
     : "You translate English into natural, simple spoken Hindi written in Devanagari script, suitable for instructions read aloud to event-crew staff. Reply with ONLY the Hindi translation — no quotes, no explanation.";
+  // Claude is now the PRIMARY path — the Inventory photo-tagging already proves this proxy works
+  // against the current ANTHROPIC_API_KEY secret, whereas the Gemini function's bad default model
+  // was failing silently until its redeploy (owner report 2026-11-29 "nhi hua abhi bhi"). Gemini
+  // stays as a fallback so a Claude outage (rate limit, bad token) still lets translations through.
+  try {
+    const out = await callClaudeStreaming({ contentBlocks: [{ type: "text", text: trimmed }], system, maxTokens: 300 });
+    const trimmedOut = (out || "").trim();
+    if (trimmedOut) return trimmedOut;
+    console.warn("[translateToHindi] Claude returned empty, falling back to Gemini");
+  } catch (e) {
+    console.warn("[translateToHindi] Claude failed, falling back to Gemini:", e?.message || e);
+  }
   try {
     const out = await viaGemini(trimmed, system);
     if (out) return out;
-    console.warn("[translateToHindi] Gemini returned empty, falling back to Claude");
+    console.warn("[translateToHindi] Gemini also returned empty");
+    return null;
   } catch (e) {
-    // Visible in DevTools: the real reason the Gemini path failed so the admin (or anyone
-    // debugging over their shoulder) can see a model / secret / rate issue at the source instead
-    // of discovering it only via the UI's red "Retry" pill.
-    console.warn("[translateToHindi] Gemini failed, falling back to Claude:", e?.message || e);
-  }
-  try {
-    const out = await callClaudeStreaming({ contentBlocks: [{ type: "text", text: trimmed }], system, maxTokens: 300 });
-    return (out || "").trim() || null;
-  } catch (e) {
-    console.warn("[translateToHindi] Claude fallback also failed:", e?.message || e);
+    console.warn("[translateToHindi] Gemini fallback also failed:", e?.message || e);
     return null;
   }
 }
