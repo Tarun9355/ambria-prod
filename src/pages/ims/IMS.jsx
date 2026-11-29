@@ -7,6 +7,7 @@ import { changeOwnPassword } from "../../lib/auth";
 import { Modal } from "../../components/ui";
 import { supabase, fetchAll, updateRow, deleteRow } from "../../lib/supabase";
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
+import { createLatestWriter, createEchoGuard } from "../../lib/eoWriteSync";
 import { rowToItem, itemToRow, diffInventory } from "../../lib/inventory/adapter";
 import { notePlanningInputChange } from "../../lib/planningInputBus";
 import AutoPlanningSync from "./AutoPlanningSync.jsx";
@@ -227,6 +228,9 @@ const prodToRow = (p) => ({ id: p.id, item_id: p.inventoryId ?? null, fn_id: p.f
 // event_orders — read-mostly here (Truss uses it as a legacy fallback; Events tab is a
 // later phase). Full object carried so the eventual Events build is forward-compatible.
 // data passes through expandEoData (each crew trace stored once - lib/eoCompact.js, tablet memory 2026-11-28); every write compacts it.
+// one write per event order at a time (newest wins) and this tab's own echoes kept from putting an older copy back (lib/eoWriteSync)
+const eoWriteLatest = createLatestWriter();
+const eoEchoGuard = createEchoGuard();
 const rowToEO = (row) => ({ ...(expandEoData(row.data) || {}), id: row.id, status: row.status ?? row.data?.status });
 // An event order held with no deal in it - no client, no functions: what a dataless realtime change used to leave behind.
 // Never written whole over a real row (setEventOrders).
@@ -1729,6 +1733,8 @@ export default function IMS() {
           // Keep what is held and take just the new status; an order not held yet is fetched whole. Studio's own listener
           // already did this (StudioApp.jsx, "dataless").
           const dataless = payload.new?.data == null;
+          // an echo of this tab's own earlier write while a newer one is still coming back: older than the screen, skipped
+          if (!dataless && eoEchoGuard.shouldSkip(eo.id)) return;
           const held = prev.find((r) => r.id === eo.id);
           if (dataless && held) {
             next = prev.map((r) => (r.id === eo.id ? { ...r, status: eo.status ?? r.status } : r));
@@ -2534,19 +2540,24 @@ export default function IMS() {
       for (const eo of next) {
         const before = prevMap.get(eo.id);
         if (!before || JSON.stringify(before) !== JSON.stringify(eo)) {
-          // An order held without its deal (no client, no functions) is a stub - see the realtime handler. Written whole it
-          // would wipe the row; instead its few fields (status, blockedAt, ...) are laid over the row as it stands.
-          if (isStubEO(eo)) {
-            const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-            if (row && row.data && !isStubEO(row.data)) {
-              const { error: e } = await writeWithRetry(() => supabase.from("event_orders").update({ status: eo.status ?? row.data.status ?? "pending", data: compactEoData({ ...row.data, ...eo }) }).eq("id", eo.id),
-                { target: `event_orders:${eo.id}`, label: "event_orders row", retryable: false });
-              if (e) setError(`Save failed: ${e.message}`);
-              continue;
+          // one write per order at a time, newest wins (lib/eoWriteSync) - three quick chip clicks used to send three heavy writes
+          // whose echoes came back one by one and put the older picks back on screen (owner video 2026-11-29)
+          await eoWriteLatest(eo.id, eo, async (eo) => {
+            eoEchoGuard.wrote(eo.id);
+            // An order held without its deal (no client, no functions) is a stub - see the realtime handler. Written whole it
+            // would wipe the row; instead its few fields (status, blockedAt, ...) are laid over the row as it stands.
+            if (isStubEO(eo)) {
+              const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
+              if (row && row.data && !isStubEO(row.data)) {
+                const { error: e } = await writeWithRetry(() => supabase.from("event_orders").update({ status: eo.status ?? row.data.status ?? "pending", data: compactEoData({ ...row.data, ...eo }) }).eq("id", eo.id),
+                  { target: `event_orders:${eo.id}`, label: "event_orders row", retryable: false });
+                if (e) { eoEchoGuard.failed(eo.id); setError(`Save failed: ${e.message}`); }
+                return;
+              }
             }
-          }
-          const { error: e } = await retryingUpsert("event_orders", { id: eo.id, client_name: eo.clientName ?? null, event_id: eo.eventId ?? null, fn_id: eo.fnId ?? null, status: eo.status ?? "pending", items: eo.items || [], manual_items: eo.manualItems || [], decisions: eo.decisions || {}, data: compactEoData(eo) });
-          if (e) setError(`Save failed: ${e.message}`);
+            const { error: e } = await retryingUpsert("event_orders", { id: eo.id, client_name: eo.clientName ?? null, event_id: eo.eventId ?? null, fn_id: eo.fnId ?? null, status: eo.status ?? "pending", items: eo.items || [], manual_items: eo.manualItems || [], decisions: eo.decisions || {}, data: compactEoData(eo) });
+            if (e) { eoEchoGuard.failed(eo.id); setError(`Save failed: ${e.message}`); }
+          });
         }
       }
       for (const id of [...deletedIds, ...[...prevMap.keys()].filter((id) => !nextIds.has(id))]) {
