@@ -42,7 +42,13 @@ export async function translateToHindi(text, mode = "hinglish") {
   // was failing silently until its redeploy (owner report 2026-11-29 "nhi hua abhi bhi"). Gemini
   // stays as a fallback so a Claude outage (rate limit, bad token) still lets translations through.
   try {
-    const out = await callClaudeStreaming({ contentBlocks: [{ type: "text", text: trimmed }], system, maxTokens: 300 });
+    // Pin to claude-sonnet-4-6 — the exact model the Inventory photo-tagger has been running in
+    // production for months, so we KNOW it is provisioned on this account's ANTHROPIC_API_KEY.
+    // The library default (claude-haiku-5-5) is current per Anthropic's catalog but we have not
+    // verified Claude 5 is enabled on this account, and the owner still saw "nhi hora" after the
+    // default was updated (2026-11-29). A proven model is worth the handful of extra tokens for
+    // a 10-word translation.
+    const out = await callClaudeStreaming({ contentBlocks: [{ type: "text", text: trimmed }], system, maxTokens: 300, model: "claude-sonnet-4-6" });
     const trimmedOut = (out || "").trim();
     if (trimmedOut) return trimmedOut;
     console.warn("[translateToHindi] Claude returned empty, falling back to Gemini");

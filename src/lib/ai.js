@@ -10,7 +10,14 @@ const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const FN_URL = `${SUPABASE_URL}/functions/v1/anthropic`;
 
-export async function callClaudeStreaming({ contentBlocks, model = "claude-haiku-4-5-20251001", maxTokens = 2000, system, outputConfig, thinking, returnThinking }) {
+// Default model: Claude Haiku 5.5 — the current fast/cheap tier (2026-11-29). The previous
+// default `claude-haiku-4-5-20251001` had been retired on Anthropic's side, so every caller
+// that did NOT pass model explicitly (e.g. quiz Hindi translation, IMS hindiNames helper, the
+// StudioSummary callout generator) was 404-ing silently; the live Hindi field just flashed a
+// red Retry pill because its Gemini fallback edge function isn't redeployed either. Known
+// heavier callers (Inventory photo-tagger, StudioApp AI tagging) override this with their own
+// `model: "claude-sonnet-4-6"` / `claude-opus-4-8` so they were unaffected.
+export async function callClaudeStreaming({ contentBlocks, model = "claude-haiku-5-5", maxTokens = 2000, system, outputConfig, thinking, returnThinking }) {
   const userContent = contentBlocks;
   try {
     const body = { model, max_tokens: maxTokens, messages: [{ role: "user", content: userContent }] };
