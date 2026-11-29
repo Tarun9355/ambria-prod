@@ -76,6 +76,11 @@ export function generatePassword(nameSeed, rand = Math.random) {
   return `${prefix.charAt(0).toUpperCase() + prefix.slice(1).toLowerCase()}-${suffix}`;
 }
 
+// "rahman mansuri" -> "rahman": the first name, for the simple login style (owner ask 2026-11-29: drivers log in with their first
+// name, password first name + 123, e.g. ram / ram123).
+export const firstName = (name) => deriveUsername(latinName(name).split(" ")[0] || "");
+export const simplePassword = (name) => (firstName(name) || "staff") + "123";
+
 /**
  * What importing these sheet rows would do, row by row, without doing it.
  * Each result: { line, name, username, phone, email, departments, category, status: "new" | "skip", reason, warning }.
@@ -85,7 +90,9 @@ export function generatePassword(nameSeed, rand = Math.random) {
  *     with another row (two people giving one number).
  *   - username: from the Latin part of the name, made unique against existing users and this import (santosh, santosh2, ...).
  */
-export function planStaffImport(rows, existingUsers = []) {
+// `first`: sheet lines that get their username first - the people actually picked (the "Only: Transport" driver Santosh gets
+// "santosh", not "santosh2" because a florist Santosh sits above him in the sheet).
+export function planStaffImport(rows, existingUsers = [], { usernameFrom = "full", first = null } = {}) {
   const takenNames = new Set((existingUsers || []).map((u) => String(u?.username || "").toLowerCase()).filter(Boolean));
   const userByPhone = new Map();
   (existingUsers || []).forEach((u) => { const p = digits(u?.phone); if (p.length >= 10) userByPhone.set(p, u); });
@@ -102,7 +109,7 @@ export function planStaffImport(rows, existingUsers = []) {
   const phoneCount = new Map();
   base.forEach((b) => { if (b.phone) phoneCount.set(b.phone, (phoneCount.get(b.phone) || 0) + 1); });
   const seenNoPhone = new Set();
-  return base.map((b) => {
+  const planned = base.map((b) => {
     const out = { line: b.line, name: b.name, username: "", phone: b.phone, email: b.email, departments: b.departments, category: b.category, status: "new", reason: "", warning: "" };
     if (!b.name) return { ...out, status: "skip", reason: "No name" };
     const owner = b.phone && userByPhone.get(b.phone);
@@ -113,16 +120,24 @@ export function planStaffImport(rows, existingUsers = []) {
       if (seenNoPhone.has(k)) return { ...out, status: "skip", reason: "Listed twice" };
       seenNoPhone.add(k);
     }
-    const stem = deriveUsername(latinName(b.name)) || "staff";
-    let username = stem, n = 2;
-    while (takenNames.has(username)) username = stem + n++;
-    takenNames.add(username);
     const warnings = [];
     if (b.unknownDept) warnings.push(`Department not recognised for "${b.category || "-"}" - set it in Users & Roles`);
     if (b.phone && phoneCount.get(b.phone) > 1) warnings.push("Same phone as another row");
     if (!b.phone) warnings.push("No phone");
-    return { ...out, username, warning: warnings.join(" · ") };
+    return { ...out, warning: warnings.join(" · ") };
   });
+  // usernames: the picked lines first, then the rest, each made unique against existing users and this import
+  const give = (r) => {
+    const stem = (usernameFrom === "first" ? firstName(r.name) : deriveUsername(latinName(r.name))) || "staff";
+    let username = stem, n = 2;
+    while (takenNames.has(username)) username = stem + n++;
+    takenNames.add(username);
+    r.username = username;
+  };
+  const isFirst = (r) => first && first.has(r.line);
+  planned.filter((r) => r.status === "new" && isFirst(r)).forEach(give);
+  planned.filter((r) => r.status === "new" && !isFirst(r)).forEach(give);
+  return planned;
 }
 
 // settings changes that make sure the Labour role exists and opens only Attendance (Attendance is on for every role;

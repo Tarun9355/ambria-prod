@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { Modal } from "../../components/ui";
-import { ROLES } from "../../lib/ims/constants";
+import { ROLES, effectiveRolePerms } from "../../lib/ims/constants";
 import { callUserAdmin } from "../../lib/userAdmin";
-import { parseCsv, planStaffImport, generatePassword, staffRoleSettings, credentialsCsv, STAFF_ROLE } from "../../lib/ims/staffImport";
+import { parseCsv, planStaffImport, generatePassword, simplePassword, staffRoleSettings, credentialsCsv, STAFF_ROLE } from "../../lib/ims/staffImport";
 
 // ═══ Import staff from a contact sheet (IMS → Admin → Users & Roles) ═══
 // Owner ask 2026-11-28: the vendor / labour sheet (Category, Sub_Category, S_No, Name, Mobile, Email) into Attendance, each
@@ -17,6 +17,33 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
   const [results, setResults] = useState(null); // [{ ...row, password, result, ok }]
   const [progress, setProgress] = useState(0);
   const [downloaded, setDownloaded] = useState(false);
+  const [rows, setRows] = useState(null);       // the sheet as read, so the plan can be made again in another login style
+  // "full": username from the full name, a random password; "first": first name / first name + 123 (owner ask 2026-11-29, drivers)
+  const [style, setStyle] = useState("full");
+  // the role the logins get: Labour, or any role set to Attendance only (Manage Access → "Give Attendance only"), e.g. Transport
+  const [role, setRole] = useState(STAFF_ROLE);
+  const attendanceOnlyRoles = useMemo(() => {
+    const list = Array.isArray(settings?.rolesList) ? settings.rolesList : ROLES;
+    const only = (r) => {
+      const rc = settings?.roleTabs?.[r];
+      return !!rc && !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rc.studio?.tabs || []).length && !effectiveRolePerms(r, settings).length;
+    };
+    return [...new Set([STAFF_ROLE, ...list.filter((r) => r !== "Admin" && r !== STAFF_ROLE && only(r))])];
+  }, [settings]);
+  const makePlan = (sheet, st, onLines = null) => planStaffImport(sheet, users, { usernameFrom: st === "first" ? "first" : "full", first: onLines });
+  // the plan again with these lines picked: their usernames are given first, so a picked person never gets "santosh2"
+  const replan = (st, onLines) => {
+    if (!rows) return;
+    setPlan(makePlan(rows, st, onLines).map((r) => ({ ...r, on: r.status === "new" && onLines.has(r.line) })));
+  };
+  const onLinesOf = (p) => new Set((p || []).filter((r) => r.on).map((r) => r.line));
+  const changeStyle = (st) => {
+    setStyle(st);
+    if (st !== style && rows) replan(st, onLinesOf(plan));
+  };
+  // the departments in the sheet, for "Only: Transport" - selects just that department's people
+  const sheetDepts = useMemo(() => [...new Set((plan || []).filter((r) => r.status === "new").flatMap((r) => r.departments))].sort(), [plan]);
+  const onlyDept = (d) => replan(style, new Set((plan || []).filter((r) => r.status === "new" && r.departments.includes(d)).map((r) => r.line)));
 
   const chosen = useMemo(() => (plan || []).filter((r) => r.status === "new" && r.on), [plan]);
   const skipped = useMemo(() => (plan || []).filter((r) => r.status === "skip"), [plan]);
@@ -26,7 +53,7 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
   }, [chosen]);
 
-  const reset = () => { setFileName(""); setPlan(null); setReadError(""); setResults(null); setProgress(0); setDownloaded(false); };
+  const reset = () => { setRows(null); setFileName(""); setPlan(null); setReadError(""); setResults(null); setProgress(0); setDownloaded(false); };
   const close = () => {
     if (running) return;
     // the passwords exist only on this screen - closing before the sheet is downloaded loses them (each would need a reset)
@@ -44,30 +71,33 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
         if (!rows.length) { setReadError("The file has no rows."); setPlan(null); return; }
         if (!Object.keys(rows[0]).some((h) => h.trim().toLowerCase() === "name")) { setReadError('No "Name" column found - the first row must be the headings (Category, Sub_Category, Name, Mobile, Email).'); setPlan(null); return; }
         setFileName(file.name);
-        setPlan(planStaffImport(rows, users).map((r) => ({ ...r, on: r.status === "new" })));
+        setRows(rows);
+        setPlan(makePlan(rows, style).map((r) => ({ ...r, on: r.status === "new" })));
       } catch (e) { setReadError("Couldn't read this file: " + (e?.message || e)); }
     };
     fr.onerror = () => setReadError("Couldn't read this file.");
     fr.readAsText(file, "utf-8");
   };
 
-  const toggle = (line) => setPlan((p) => p.map((r) => (r.line === line ? { ...r, on: !r.on } : r)));
-  const setAll = (on) => setPlan((p) => p.map((r) => (r.status === "new" ? { ...r, on } : r)));
+  const toggle = (line) => { const on = onLinesOf(plan); if (on.has(line)) on.delete(line); else on.add(line); replan(style, on); };
+  const setAll = (on) => replan(style, on ? new Set((plan || []).filter((r) => r.status === "new").map((r) => r.line)) : new Set());
 
   const run = async () => {
     if (!chosen.length || running) return;
     setRunning(true); setProgress(0);
     // The Labour role first (only Attendance opens for it), so the very first account already lands on a real role.
-    const roleChange = staffRoleSettings(settings, ROLES);
-    if (roleChange) setSettings((s) => ({ ...s, ...staffRoleSettings(s, ROLES) }));
+    if (role === STAFF_ROLE) {
+      const roleChange = staffRoleSettings(settings, ROLES);
+      if (roleChange) setSettings((s) => ({ ...s, ...staffRoleSettings(s, ROLES) }));
+    }
     const taken = new Set((users || []).map((u) => String(u.id)));
     const mint = () => "U" + (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).toUpperCase();
     const out = [];
     for (const r of chosen) {
       let id = mint(); while (taken.has(id)) id = mint();
       taken.add(id);
-      const password = generatePassword(r.name);
-      const profile = { id, name: r.name, username: r.username, role: STAFF_ROLE, permissions: [], apps: ["ims"], departments: r.departments.length ? r.departments : null, phone: r.phone || "", email: r.email || "", active: true, tabOverride: null };
+      const password = style === "first" ? simplePassword(r.name) : generatePassword(r.name);
+      const profile = { id, name: r.name, username: r.username, role, permissions: [], apps: ["ims"], departments: r.departments.length ? r.departments : null, phone: r.phone || "", email: r.email || "", active: true, tabOverride: null };
       try {
         await callUserAdmin("createUser", { user: profile, password });
         out.push({ ...r, password, ok: true, result: "Created" });
@@ -100,7 +130,7 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
         <div className="space-y-4">
           <p className="text-sm text-gray-600">
             A CSV with the headings <span className="font-medium text-gray-900">Category, Sub_Category, Name, Mobile, Email</span>. Each
-            person gets their own login with the <span className="font-medium text-gray-900">{STAFF_ROLE}</span> role (they see only
+            person gets their own login with the <span className="font-medium text-gray-900">{STAFF_ROLE}</span> role, or another Attendance-only role you pick (they see only
             Attendance) and lands in the department of their sub-category.
           </p>
           <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/40 px-6 py-10 text-center cursor-pointer hover:border-indigo-400 transition-colors">
@@ -123,6 +153,34 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
               <button type="button" onClick={reset} disabled={running} className="text-xs font-medium px-2.5 py-1 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50">Another file</button>
             </div>
           </div>
+          {/* login style + pick one department's people */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-xl bg-gray-50 px-3.5 py-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-gray-500 mr-1">Login</span>
+              {[["full", "Full name · random password"], ["first", "First name · firstname123"]].map(([k, label]) => (
+                <button key={k} type="button" onClick={() => changeStyle(k)} disabled={running} aria-pressed={style === k}
+                  className={"text-xs font-semibold px-2.5 py-1 rounded-full ring-1 transition-colors " + (style === k ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-gray-600 ring-gray-200 hover:bg-gray-100")}>{label}</button>
+              ))}
+            </div>
+            {attendanceOnlyRoles.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-gray-500 mr-1">Role</span>
+                {attendanceOnlyRoles.map((r) => (
+                  <button key={r} type="button" onClick={() => setRole(r)} disabled={running} aria-pressed={role === r}
+                    className={"text-xs font-semibold px-2.5 py-1 rounded-full ring-1 transition-colors " + (role === r ? "bg-indigo-600 text-white ring-indigo-600" : "bg-white text-gray-600 ring-gray-200 hover:bg-gray-100")}>{r}</button>
+                ))}
+              </div>
+            )}
+            {sheetDepts.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-gray-500 mr-1">Only</span>
+                {sheetDepts.map((d) => (
+                  <button key={d} type="button" onClick={() => onlyDept(d)} disabled={running}
+                    className="text-xs font-medium px-2.5 py-1 rounded-full bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100">{d}</button>
+                ))}
+              </div>
+            )}
+          </div>
           {byDept.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {byDept.map(([d, n]) => <span key={d} className={"text-xs font-medium px-2.5 py-1 rounded-full " + (d === "No department" ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200" : "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200")}>{d} · {n}</span>)}
@@ -132,7 +190,7 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
             <div className="max-h-[46vh] overflow-y-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-xs text-gray-500 uppercase sticky top-0">
-                  <tr><th className="w-10 px-3 py-2" /><th className="text-left px-3 py-2">Name</th><th className="text-left px-3 py-2">Username</th><th className="text-left px-3 py-2">Department</th><th className="text-left px-3 py-2">Phone</th></tr>
+                  <tr><th className="w-10 px-3 py-2" /><th className="text-left px-3 py-2">Name</th><th className="text-left px-3 py-2">Username</th>{style === "first" && <th className="text-left px-3 py-2">Password</th>}<th className="text-left px-3 py-2">Department</th><th className="text-left px-3 py-2">Phone</th></tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {plan.map((r) => (
@@ -148,6 +206,7 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
                         {r.status === "new" && r.warning && <div className="text-xs text-amber-700">{r.warning}</div>}
                       </td>
                       <td className="px-3 py-2 align-top font-mono text-xs">{r.username || "—"}</td>
+                      {style === "first" && <td className="px-3 py-2 align-top font-mono text-xs">{r.status === "new" ? simplePassword(r.name) : "—"}</td>}
                       <td className="px-3 py-2 align-top">{r.departments.length ? r.departments.join(" + ") : <span className="text-amber-700">None</span>}</td>
                       <td className="px-3 py-2 align-top tabular-nums">{r.phone || "—"}</td>
                     </tr>

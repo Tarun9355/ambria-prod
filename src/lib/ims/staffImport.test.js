@@ -127,3 +127,32 @@ describe("planLabourImport (the labour roster - no logins)", () => {
     expect(p.map((r) => [r.department, r.status])).toEqual([["Tenting", "skip"], ["Structure", "new"]]);
   });
 });
+
+describe("first-name login style (drivers, owner ask 2026-11-29)", () => {
+  it("username is the first name, password first name + 123", async () => {
+    const { planStaffImport, simplePassword, firstName } = await import("./staffImport.js");
+    const rows = [
+      { Category: "transport", Sub_Category: "transport", Name: "rahman mansuri", Mobile: "9667654982" },
+      { Category: "transport", Sub_Category: "transport", Name: "Santosh (संतोष)", Mobile: "9389750485" },
+      { Category: "transport", Sub_Category: "transport", Name: "ram", Mobile: "9000000001" },
+    ];
+    const plan = planStaffImport(rows, [{ username: "ram", phone: "" }], { usernameFrom: "first" });
+    expect(plan.map((r) => r.username)).toEqual(["rahman", "santosh", "ram2"]);
+    expect(plan.every((r) => r.departments.includes("Transport"))).toBe(true);
+    expect(firstName("rahman mansuri")).toBe("rahman");
+    expect(simplePassword("ram")).toBe("ram123");
+    expect(simplePassword("Santosh (संतोष)")).toBe("santosh123");
+  });
+});
+
+describe("picked people get their username first", () => {
+  it("the driver Santosh is 'santosh' when he is the one picked, though a florist Santosh is above him", () => {
+    const rows = [
+      { Category: "Florist", Sub_Category: "floral", Name: "Santosh", Mobile: "9000000002" },
+      { Category: "transport", Sub_Category: "transport", Name: "Santosh (संतोष)", Mobile: "9389750485" },
+    ];
+    const plan = planStaffImport(rows, [], { usernameFrom: "first", first: new Set([3]) });
+    expect(plan.map((r) => r.username)).toEqual(["santosh2", "santosh"]);
+    expect(planStaffImport(rows, []).map((r) => r.username)).toEqual(["santosh", "santosh2"]);
+  });
+});
