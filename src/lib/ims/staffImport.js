@@ -127,8 +127,12 @@ export function planStaffImport(rows, existingUsers = [], { usernameFrom = "full
     return { ...out, warning: warnings.join(" · ") };
   });
   // usernames: the picked lines first, then the rest, each made unique against existing users and this import
+  // first-name style: a first name already taken falls back to the full name ("rahman" taken -> "rahman_mansuri", owner ask
+  // 2026-11-29; the password stays first name + 123), and only then to a number
   const give = (r) => {
-    const stem = (usernameFrom === "first" ? firstName(r.name) : deriveUsername(latinName(r.name))) || "staff";
+    const full = deriveUsername(latinName(r.name));
+    const short = firstName(r.name);
+    const stem = (usernameFrom === "first" ? (short && !takenNames.has(short) ? short : full || short) : full) || "staff";
     let username = stem, n = 2;
     while (takenNames.has(username)) username = stem + n++;
     takenNames.add(username);

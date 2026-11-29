@@ -136,8 +136,10 @@ describe("first-name login style (drivers, owner ask 2026-11-29)", () => {
       { Category: "transport", Sub_Category: "transport", Name: "Santosh (संतोष)", Mobile: "9389750485" },
       { Category: "transport", Sub_Category: "transport", Name: "ram", Mobile: "9000000001" },
     ];
-    const plan = planStaffImport(rows, [{ username: "ram", phone: "" }], { usernameFrom: "first" });
-    expect(plan.map((r) => r.username)).toEqual(["rahman", "santosh", "ram2"]);
+    const plan = planStaffImport(rows, [{ username: "ram", phone: "" }, { username: "rahman", phone: "" }], { usernameFrom: "first" });
+    // a taken first name falls back to the full name; with no more name to use, a number
+    expect(plan.map((r) => r.username)).toEqual(["rahman_mansuri", "santosh", "ram2"]);
+    expect(simplePassword("rahman mansuri")).toBe("rahman123");
     expect(plan.every((r) => r.departments.includes("Transport"))).toBe(true);
     expect(firstName("rahman mansuri")).toBe("rahman");
     expect(simplePassword("ram")).toBe("ram123");
