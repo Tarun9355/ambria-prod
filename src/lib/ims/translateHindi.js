@@ -44,9 +44,25 @@ async function viaGemini(text, system) {
  *   caller leaves the Hindi field exactly as it was rather than blocking or clearing it over a
  *   translation hiccup. Empty input translates to "" with no call.
  */
+// Translations already done this session, so retyping, backspacing to an earlier text or reopening a
+// question shows its Hindi instantly instead of another round-trip.
+const cache = new Map();
+const CACHE_MAX = 500;
+
 export async function translateToHindi(text, mode = "hinglish") {
   const trimmed = String(text || "").trim();
   if (!trimmed) return "";
+  const key = mode + "|" + trimmed;
+  if (cache.has(key)) return cache.get(key);
+  const out = await translateUncached(trimmed, mode);
+  if (out) {
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
+    cache.set(key, out);
+  }
+  return out;
+}
+
+async function translateUncached(trimmed, mode) {
   const system = mode === "hinglish"
     ? "You translate Hinglish (Hindi words spelled out in Roman/English letters, sometimes mixed with English words) into natural, simple spoken Hindi written in Devanagari script. Reply with ONLY the Hindi translation — no quotes, no romanization, no explanation."
     : "You translate English into natural, simple spoken Hindi written in Devanagari script, suitable for instructions read aloud to event-crew staff. Reply with ONLY the Hindi translation — no quotes, no explanation.";

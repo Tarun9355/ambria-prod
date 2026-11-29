@@ -45,10 +45,15 @@ Deno.serve(async (req) => {
   const requestedModel: string | undefined = body?.model;
   if (typeof text !== "string" || !text.trim()) return json({ error: "text required" }, 400);
 
-  const payload = (): Record<string, unknown> => {
+  // Gemini 2.5 Flash "thinks" before answering by default - several seconds of hidden reasoning for
+  // a one-line translation (owner report 2026-11-29: "bahut time lera hai translate krne mai").
+  // thinkingBudget 0 switches that off on the 2.5 flash family; older models don't know the field.
+  const payload = (model: string): Record<string, unknown> => {
+    const generationConfig: Record<string, unknown> = { maxOutputTokens: Math.max(Number(maxTokens) || 300, 1024), temperature: 0.2 };
+    if (/2\.5-flash/i.test(model)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
     const p: Record<string, unknown> = {
       contents: [{ role: "user", parts: [{ text }] }],
-      generationConfig: { maxOutputTokens: Math.max(Number(maxTokens) || 300, 1024), temperature: 0.2 },
+      generationConfig,
     };
     if (system) p.systemInstruction = { parts: [{ text: system }] };
     return p;
@@ -58,7 +63,7 @@ Deno.serve(async (req) => {
     const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: { "x-goog-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify(payload()),
+      body: JSON.stringify(payload(model)),
     });
     const data = await resp.json();
     return { resp, data };

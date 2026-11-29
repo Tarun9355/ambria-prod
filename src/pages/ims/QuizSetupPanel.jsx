@@ -113,7 +113,7 @@ function DeptQuizEditor({ dept, settings }) {
     setDraft(saved);
   }, [settings?.attendanceTrainingByDept, dept]);
 
-  // Live Hindi translation (owner ask 2026-11-29 "live hona chaiye"). Debounce shrunk to 250ms so
+  // Live Hindi translation (owner ask 2026-11-29 "live hona chaiye"). Debounce 400ms (was 250: nearly every keystroke fired a call) so
   // the Hindi tracks the typing closely; a small "live" spinner lights up the instant the admin
   // starts typing, not after the debounce fires, so the field never looks dead between keystrokes
   // and the first response. A failed call auto-retries once after 1.5s (Gemini / Claude edge-
@@ -160,7 +160,7 @@ function DeptQuizEditor({ dept, settings }) {
     // Spinner lights up IMMEDIATELY on any keystroke of a non-empty field, so the Hindi side of
     // the pair never looks stuck between keypresses waiting on the debounce.
     if (String(text || "").trim()) setTxStatus((m) => (m[key] === "loading" ? m : ({ ...m, [key]: "loading" })));
-    timersRef.current[key] = setTimeout(() => runTranslate(key, text, apply), 250);
+    timersRef.current[key] = setTimeout(() => runTranslate(key, text, apply), 400);
   }
   function retryTranslate(key, apply) {
     const text = lastTextRef.current[key];
