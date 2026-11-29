@@ -119,7 +119,8 @@ export function roleTabOn(role, settings, app, tabId) {
   // Attendance is forced on for every role, Dashboard is Admin-only — both hardcoded in IMS.jsx,
   // never part of any role's own Tab Access config (RoleAccessModal.jsx hides both rows for the
   // same reason: there is nothing for a role to configure here).
-  if (app === "ims" && tabId === "attendance") return true;
+  // Attendance is on for every role unless switched off for it in Manage Access (owner ask 2026-11-29) - roleTabs[role].noAttendance
+  if (app === "ims" && tabId === "attendance") return settings?.roleTabs?.[role]?.noAttendance !== true;
   if (app === "ims" && tabId === "dashboard") return false;
   return (resolvedRoleConfig(role, settings, app).tabs || []).includes(tabId);
 }

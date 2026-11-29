@@ -63,7 +63,7 @@ describe("IMS.jsx: autoPdfFor + allowedTabs", () => {
   const src = read("./IMS.jsx");
 
   it("Planning is appended after the role / user-override filter, the calendar strip and before Approvals, only while autoPdfFor is set", () => {
-    const iRole = src.indexOf('let allowedTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "dashboard" && (t.id === "attendance" || userTabOn(user, settings, "ims", t.id)));');
+    const iRole = src.indexOf('let allowedTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "dashboard" && userTabOn(user, settings, "ims", t.id));');
     const iCal = src.indexOf('allowedTabs = allowedTabs.filter((t) => t.id !== "calendar");');
     const iPdf = src.indexOf('if (autoPdfFor && !allowedTabs.some((t) => t.id === "planning")) allowedTabs = [...allowedTabs, TABS.find((t) => t.id === "planning")].filter(Boolean);');
     const iAppr = src.indexOf('if (canApprove(user) && !allowedTabs.some((t) => t.id === "approvals"))');

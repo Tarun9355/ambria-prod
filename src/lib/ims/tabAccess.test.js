@@ -173,3 +173,14 @@ describe("hasTabPerm", () => {
     expect(hasTabPerm({ role: "Admin" }, settings, "ims", "finance", "del")).toBe(true);
   });
 });
+
+describe("Attendance on / off per role (owner ask 2026-11-29)", () => {
+  it("on for every role unless the role switches it off", async () => {
+    const { roleTabOn, userTabOn } = await import("./tabAccess.js");
+    expect(roleTabOn("Transport", {}, "ims", "attendance")).toBe(true);
+    const settings = { roleTabs: { Transport: { tabs: [], noAttendance: true } } };
+    expect(roleTabOn("Transport", settings, "ims", "attendance")).toBe(false);
+    expect(userTabOn({ id: "u1", role: "Transport" }, settings, "ims", "attendance")).toBe(false);
+    expect(userTabOn({ id: "u1", role: "Admin" }, settings, "ims", "attendance")).toBe(true);
+  });
+});

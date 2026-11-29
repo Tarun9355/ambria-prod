@@ -2957,7 +2957,7 @@ export default function IMS() {
   // read Admin's override screen shows. This read the ROLE only, so a tab switched on for one person never appeared (owner report
   // 2026-11-19: Anmol, role Sales, given Planning by hand, still had only Attendance and Inventory). Dashboard stays Admin-only and
   // Attendance stays on for everyone, whatever an override says.
-  let allowedTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "dashboard" && (t.id === "attendance" || userTabOn(user, settings, "ims", t.id)));
+  let allowedTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "dashboard" && userTabOn(user, settings, "ims", t.id));
   // Calendar restricted to one specific account only (owner ask, 2026-11-16, Pratik only, nobody
   // else — confirmed to exclude Tarun too, despite Date Pricing Config/the Auto-Sync lock code
   // living only inside this tab and being separately owner-gated to HIS id, DATE_PRICING_OWNER_ID;

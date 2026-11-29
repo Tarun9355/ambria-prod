@@ -189,13 +189,15 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
   // ── Attendance only (owner ask 2026-11-29: a role like Transport that should just punch in and out) ──
   // Attendance is every role's own, unconditionally (IMS.jsx); "only" means no other IMS tab, no Studio area and no action permission.
   const [confirm, confirmDialog] = useConfirm();
-  const attendanceOnly = !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rcSt.tabs || []).length && !rolePerms.length;
+  const attendanceOn = rc.noAttendance !== true;
+  const toggleAttendance = () => { if (role === "Admin") return; patchRole((cur) => { const { noAttendance: _n, ...rest } = cur; return attendanceOn ? { ...rest, noAttendance: true } : rest; }); };
+  const attendanceOnly = attendanceOn && !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rcSt.tabs || []).length && !rolePerms.length;
   const makeAttendanceOnly = async () => {
     if (isAdminRole || attendanceOnly) return;
     if (!(await confirm({ title: `Give ${role} Attendance only?`, body: `Everyone with the ${role} role will see only Attendance: every other IMS tab, every Studio area and every action permission is switched off. You can switch things back on here any time.`, confirmLabel: "Attendance only", danger: false }))) return;
     setSettings((s) => ({
       ...s,
-      roleTabs: { ...(s.roleTabs || {}), [role]: { ...((s.roleTabs || {})[role] || {}), tabs: [], subTabs: {}, ved: {}, studio: { tabs: [], subTabs: {} } } },
+      roleTabs: { ...(s.roleTabs || {}), [role]: { ...((s.roleTabs || {})[role] || {}), tabs: [], subTabs: {}, ved: {}, studio: { tabs: [], subTabs: {} }, noAttendance: false } },
       rolePerms: { ...(s.rolePerms || {}), [role]: [] },
     }));
   };
@@ -269,7 +271,11 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
                   const on = (rc.tabs || []).includes(t.id);
                   if (t.id === "admin") return null; // rendered separately below (full-depth tree)
                   if (t.id === "dashboard") return null; // Admin-only, hardcoded in IMS.jsx — no per-role toggle to show
-                  if (t.id === "attendance") return null; // every role gets it unconditionally, hardcoded in IMS.jsx — no per-role toggle to show
+                  // Attendance: on for every role unless switched off here (roleTabs[role].noAttendance, owner ask 2026-11-29)
+                  if (t.id === "attendance") return (
+                    <SectionRow key={t.id} icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")}
+                      on={attendanceOn} onToggle={toggleAttendance} />
+                  );
                   const subs = IMS_SUBTABS[t.id];
                   return (
                     <SectionRow key={t.id} icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")}
