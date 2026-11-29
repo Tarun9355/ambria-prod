@@ -11,19 +11,21 @@ const SHIFT_RANK = { morning: 0, brunch: 1, lunch: 2, sundowner: 3, evening: 4, 
 const shiftRank = (s) => { const r = SHIFT_RANK[String(s || "").trim().toLowerCase()]; return r == null ? 9 : r; };
 const dayOf = (d) => { const t = Date.parse(String(d || "").slice(0, 10)); return Number.isFinite(t) ? Math.round(t / 86400000) : null; };
 
-export function repeatBackedFns(fns, others = []) {
+// What backs each function's Repeat: Map(index -> { fns: [indexes of this booking's earlier functions at the venue], other: bool
+// (another booking there just before), unchecked: bool (no venue / date to check) }). Functions with nothing behind them are absent.
+export function repeatBackersFns(fns, others = []) {
   const list = Array.isArray(fns) ? fns : [];
-  const out = new Set();
+  const out = new Map();
   list.forEach((f, i) => {
     const v = venueKey(f?.venue || ""), d = dayOf(f?.date);
-    if (!v || d == null) { out.add(i); return; } // no venue or date to check against: not second-guessed
-    const fromBooking = list.some((g, j) => {
-      if (j === i || venueKey(g?.venue || "") !== v) return false;
+    if (!v || d == null) { out.set(i, { fns: [], other: false, unchecked: true }); return; } // no venue or date to check against: not second-guessed
+    const fromBooking = [];
+    list.forEach((g, j) => {
+      if (j === i || venueKey(g?.venue || "") !== v) return;
       const gd = dayOf(g?.date);
-      if (gd == null) return false;
-      if (d - gd === 1) return true;
-      if (d === gd) { const a = shiftRank(g?.shift), b = shiftRank(f?.shift); return a < b || (a === b && j < i); }
-      return false;
+      if (gd == null) return;
+      if (d - gd === 1) { fromBooking.push(j); return; }
+      if (d === gd) { const a = shiftRank(g?.shift), b = shiftRank(f?.shift); if (a < b || (a === b && j < i)) fromBooking.push(j); }
     });
     const fromOther = (others || []).some((g) => {
       if (venueKey(g?.venue || "") !== v) return false;
@@ -34,9 +36,13 @@ export function repeatBackedFns(fns, others = []) {
       if (d === gd) { const a = shiftRank(g?.shift), b = shiftRank(f?.shift); return a === 9 || b === 9 || a < b; }
       return false;
     });
-    if (fromBooking || fromOther) out.add(i);
+    if (fromBooking.length || fromOther) out.set(i, { fns: fromBooking, other: fromOther, unchecked: false });
   });
   return out;
+}
+
+export function repeatBackedFns(fns, others = []) {
+  return new Set(repeatBackersFns(fns, others).keys());
 }
 
 // IMS shape: an event order's functions and the other live events' functions.
@@ -55,9 +61,12 @@ export function otherEventFns(eventOrders, { selfId = null, clientId = null } = 
   return others;
 }
 
-export function repeatBackedOfEvent(sel, eventOrders) {
+export function repeatBackersOfEvent(sel, eventOrders) {
   const fns = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => ({ venue: f?.venue || sel?.venue, date: f?.date || sel?.date, shift: f?.shift || sel?.shift }));
-  return repeatBackedFns(fns, otherEventFns(eventOrders, { selfId: sel?.id, clientId: sel?.clientId }));
+  return repeatBackersFns(fns, otherEventFns(eventOrders, { selfId: sel?.id, clientId: sel?.clientId }));
+}
+export function repeatBackedOfEvent(sel, eventOrders) {
+  return new Set(repeatBackersOfEvent(sel, eventOrders).keys());
 }
 
 // A floor / part counted as standing at the venue: marked Repeat, and its function's Repeat is backed (no backing info: trusted).

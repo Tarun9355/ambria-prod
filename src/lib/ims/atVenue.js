@@ -6,13 +6,37 @@
 // Returns (item { id, invId, qty, foc }) → { fixed, repeat, foc, load }.
 import { standingQty } from "./fixedVenues";
 import { repeatCatFor } from "../studio/pricing.js";
-import { repeatBackedOfEvent } from "../repeatGuard.js";
+import { repeatBackersOfEvent } from "../repeatGuard.js";
 
 // eventOrders (optional): the other events, so a Repeat with nothing standing at its venue is loaded, not trusted (lib/repeatGuard).
 // The returned function carries repeatWithoutSetup: [{ fi, venue, date }] - the functions whose Repeat had nothing behind it.
 export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
   const fnsV = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
-  const backed = eventOrders ? repeatBackedOfEvent(sel, eventOrders) : null;
+  const backers = eventOrders ? repeatBackersOfEvent(sel, eventOrders) : null;
+  const backed = backers ? new Set(backers.keys()) : null;
+  // The items each function puts up (with a kit's parts): a Repeat backed only by this booking's own earlier function there stays
+  // only for what that function actually had (owner report 2026-11-29, Kamal at Sunday Resort: the 1 Dec Lunch zones were set to
+  // Repeat, the 30 Nov Dinner was backing them, and 61 items that Dinner never had were listed "stay from before" and not loaded).
+  const itemsOfFn = fnsV.map((f) => {
+    const ids = new Set();
+    Object.values(f?.elements || {}).forEach((list) => (Array.isArray(list) ? list : []).forEach((el) => {
+      const id = el?.invId || el?.imsId;
+      if (!id) return;
+      ids.add(String(id));
+      const kitItem = (inventory || []).find(i => String(i.id) === String(id));
+      const parts = Array.isArray(el?.kitOverrides) ? el.kitOverrides : (Array.isArray(kitItem?.subItems) ? kitItem.subItems : []);
+      parts.forEach((p) => { if (p?.itemId) ids.add(String(p.itemId)); });
+    }));
+    return ids;
+  });
+  // another booking there, or no venue / date to check: trusted as before; only this booking's own functions: the item must be in one
+  const itemBacked = (fi, id) => {
+    if (!backers) return true;
+    const b = backers.get(fi);
+    if (!b) return false;
+    if (b.other || b.unchecked) return true;
+    return b.fns.some((j) => itemsOfFn[j]?.has(String(id)));
+  };
   const unbacked = new Map(); // fi -> { fi, venue, date }
   const venues = [...new Set([sel?.venue, ...fnsV.map(f => f?.venue)].filter(Boolean))];
   // Repeat only when EVERY use of the item is set to Repeat - one function repeating it while another needs it fresh still loads it.
@@ -37,10 +61,11 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
     const markedRepeat = typeof el?.repeatOverride === "boolean" ? el.repeatOverride : repeatCatFor(f?.zones?.[zk], "elements");
     // a Repeat with no setup standing at this venue just before (no earlier function of the booking there, no other event there the
     // same or previous day) is loaded like a fresh item - and reported (venue audit 2026-11-27)
-    const isRepeat = markedRepeat && (!backed || backed.has(fi));
-    if (markedRepeat && !isRepeat && !unbacked.has(fi)) unbacked.set(fi, { fi, venue: f?.venue || sel?.venue || "", date: String(f?.date || "").slice(0, 10) });
+    const fnBacked = markedRepeat && (!backed || backed.has(fi));
+    if (markedRepeat && !fnBacked && !unbacked.has(fi)) unbacked.set(fi, { fi, venue: f?.venue || sel?.venue || "", date: String(f?.date || "").slice(0, 10) });
     const id = el?.invId || el?.imsId;
     if (!id) return;
+    const isRepeat = fnBacked && itemBacked(fi, id);
     // A FOC'd instance of this item must not count as "fresh" here — it has its own, separate
     // blockedItems row (never merged with a non-FOC row of the same id, see the merge key fix
     // above) and is never loaded regardless. Folding it into freshIds would wrongly force a
