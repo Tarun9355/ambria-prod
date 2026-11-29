@@ -1,8 +1,14 @@
+import { useState } from "react";
 import { Badge } from "../../components/ui";
+
+const LOW_STOCK_PAGE = 6;
 
 // Faithful copy of the reference IMS DashboardTab (read-only stats + upcoming + low-stock).
 export default function DashboardTab({ projects, functions, inventory }) {
   const today = new Date().toISOString().split("T")[0];
+  // Truncated with a "Load more" (owner ask, 2026-11-29): every low-stock item at once made this
+  // card's own scroll outgrow the rest of the dashboard - a card is for a glance, not the full list.
+  const [lowStockShown, setLowStockShown] = useState(LOW_STOCK_PAGE);
   const totalStock = inventory.reduce((s, i) => s + i.qty, 0);
   const totalBlocked = inventory.reduce((s, i) => s + (i.blocked || 0), 0);
   const totalAvail = totalStock - totalBlocked;
@@ -50,15 +56,23 @@ export default function DashboardTab({ projects, functions, inventory }) {
         <div className="bg-white border rounded-2xl p-5">
           <h3 className="font-semibold text-gray-800 mb-3">⚠️ Low Stock Alerts</h3>
           {lowStock.length === 0 && <p className="text-sm text-green-600 font-medium">All items adequately stocked ✓</p>}
-          {lowStock.map((i) => (
-            <div key={i.id} className="flex items-center justify-between py-2 border-b last:border-0">
-              <div>
-                <p className="text-sm font-medium text-gray-800">{i.name}</p>
-                <p className="text-xs text-gray-500">{i.cat} · {i.loc}</p>
+          <div className="max-h-[420px] overflow-y-auto">
+            {lowStock.slice(0, lowStockShown).map((i) => (
+              <div key={i.id} className="flex items-center justify-between py-2 border-b last:border-0">
+                <div>
+                  <p className="text-sm font-medium text-gray-800">{i.name}</p>
+                  <p className="text-xs text-gray-500">{i.cat} · {i.loc}</p>
+                </div>
+                <span className="text-sm font-bold text-red-600">{i.qty - (i.blocked || 0)} left</span>
               </div>
-              <span className="text-sm font-bold text-red-600">{i.qty - (i.blocked || 0)} left</span>
-            </div>
-          ))}
+            ))}
+          </div>
+          {lowStock.length > lowStockShown && (
+            <button type="button" onClick={() => setLowStockShown((n) => n + LOW_STOCK_PAGE)}
+              className="mt-2 w-full text-center text-xs font-semibold text-indigo-600 hover:text-indigo-800 py-1.5 rounded-lg hover:bg-indigo-50">
+              Load more ({lowStock.length - lowStockShown} more)
+            </button>
+          )}
         </div>
       </div>
     </div>
