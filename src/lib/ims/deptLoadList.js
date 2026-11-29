@@ -13,6 +13,7 @@ import { reqByDateFrom } from "../studio/soldBlocksPlan";
 import { buildFabricGroups, foldFabricLines } from "./fabricGroups";
 import { atVenueByRow } from "./atVenue";
 import { isStandingPart } from "../repeatGuard.js";
+import { PLATFORM_PIECE_PREFIX, platformPieceLabel } from "./platformLoadRows.js";
 
 // One id -> item index per inventory list (the list is replaced, never mutated, when it changes), so looking items up row by row
 // is not a scan of 600+ items each time (owner's QA audit 2026-11-26: the Site page did that for every row).
@@ -26,7 +27,11 @@ const itemById = (inventory, id) => {
 
 // A load line's truck key: "inv:<id>" (a kit part "inv:<id>@<kit name>"), else "nm:<name>" (with "|<photo>" when it has one, so two
 // colours of one material never share a load).
-export const truckKeyOf = (it) => it.invId ? "inv:" + it.invId + (it.kitOf ? "@" + String(it.kitOf).toLowerCase() : "") : "nm:" + String(it.name || "").trim().toLowerCase() + (it.photo ? "|" + it.photo : "");
+// A Platform piece row (platformLoadRows.js's expandPooledPlatformRow/platformPieceCatalog) keys by
+// its own stable Platform Config row id, in a namespace of its own ("plat:") - never "nm:" (which
+// would collide across two differently-sized rows sharing a label) and never "inv:" (it has no real
+// inventory id at all). Checked first, ahead of every other branch.
+export const truckKeyOf = (it) => it.platformPieceId ? "plat:" + it.platformPieceId : it.invId ? "inv:" + it.invId + (it.kitOf ? "@" + String(it.kitOf).toLowerCase() : "") : "nm:" + String(it.name || "").trim().toLowerCase() + (it.photo ? "|" + it.photo : "");
 
 // Mapping flowers' artificial items, whole event, one row each: Floral's Inventory blocked list and truck list show them — stock to
 // pull and load, at no extra ₹ here (their cost is already inside the artificial total), so stockOnly like the artificial rows.
@@ -306,7 +311,7 @@ export function mergeLegacyTrucks(sel, flatItemsOf) {
 // What rides on ONE trip, every department together - a combined challan's rows, matched the way Planning's own challan matches them
 // (each department's flat list against that trip's loads / extra by truck key; items added on the truck by department alone).
 // Used by the Site page's per-truck challan (owner's QA audit 2026-11-26: a supervisor had no challan on the Site page).
-export function tripChallanRows(trip, flatItemsOf) {
+export function tripChallanRows(trip, flatItemsOf, opts = {}) {
   const out = [];
   if (!trip) return out;
   Object.keys(trip.loads || {}).forEach((d) => {
@@ -320,7 +325,20 @@ export function tripChallanRows(trip, flatItemsOf) {
       const q = Number(mine[k]) || 0, x = Number(mineX[k]) || 0;
       if (q <= 0 && x <= 0) return;
       seen.add(k);
-      out.push({ dept: d, key: k, name: it.name || "", sub: it.sub || "", qty: q, extra: x, added: false });
+      out.push({ dept: d, key: k, name: it.name || "", sub: it.sub || "", qty: q, extra: x, added: false, unit: it.qtyUnit === "pc" ? "pc" : "" });
+    });
+    // A Platform piece ("plat:<id>") load/extra has no row of its own in flatItemsOf(d) (that list is
+    // built from Deal Check's snapshot, which only ever knows the one POOLED "Platform" row) - printed
+    // here directly off the saved key itself, labelled from the live Platform Config catalog when
+    // opts.trussInv is given (platformLoadRows.js), else an honest "size no longer in Platform
+    // Config"/generic fallback rather than a raw "plat:plat_xxx" on a printed challan.
+    [...new Set([...Object.keys(mine), ...Object.keys(mineX)])].forEach((k) => {
+      if (seen.has(k) || !k.startsWith(PLATFORM_PIECE_PREFIX)) return;
+      const q = Number(mine[k]) || 0, x = Number(mineX[k]) || 0;
+      if (q <= 0 && x <= 0) return;
+      seen.add(k);
+      const lbl = platformPieceLabel(k, opts.trussInv) || { label: k };
+      out.push({ dept: d, key: k, name: lbl.label, sub: "Platform piece", qty: q, extra: x, added: false, unit: "pc" });
     });
   });
   Object.keys(trip.custom || {}).forEach((d) => {

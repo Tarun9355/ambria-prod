@@ -64,6 +64,7 @@ import { fabricPOStatusFor, fabricPOsOfEvent, fabricEffectiveStockIndex } from "
 import { lateChangesOf } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope"; // one function's share of a load line (a trip that goes to one function)
 import { truckKeyOf, mappedStockRowsOf, kitPartOfDeptOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks, standingPartsAtVenue } from "../../lib/ims/deptLoadList"; // what a department loads (shared with Site) // fixed / repeat / FOC: at the venue, not loaded // vehicle / driver fixed once a truck is loaded
+import { PLATFORM_PIECE_PREFIX, platformPieceCatalog, expandPlatformLoadList, platformLoadMode, platformPieceShares, platformPieceLabel, isPooledPlatformRow } from "../../lib/ims/platformLoadRows"; // Platform loaded by piece size, not pooled sqft - real load keys, never a display-only split
 import { logWrite } from "../../lib/studio/userActions";
 
 import { qtyShown, roundKg } from "../../lib/ims/qtyShown";
@@ -2661,6 +2662,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // truck load was already saved under.
   const truckKey = truckKeyOf; // lib/ims/deptLoadList
   // Per department: itemKey → { perUnit (share of one truck per piece), perTruck, basis } or null.
+  // Every Platform Config size as a real, addressable truck-loading row (qty 0 - a catalog, not a
+  // plan) - lib/ims/platformLoadRows.js, shared with the pooled-row expansion below. One per trussInv
+  // change, not per department (Platform only ever belongs to Tenting, but costs nothing to compute
+  // once and let every department's own memo below ignore it when it's not theirs).
+  const platCatalog = useMemo(() => platformPieceCatalog(trussInv), [trussInv]);
   const truckShares = useMemo(() => {
     const out = {};
     DEPTS.forEach(d => {
@@ -2676,10 +2682,25 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         const l = planLabelOf(it), pt = planByLabel.get(l) || 0, lq = labelQty.get(l) || 0;
         m.set(truckKey(it), pt > 0 && lq > 0 ? { perUnit: pt / lq, perTruck: lq / pt, basis: "deal check" } : null);
       });
+      // A Platform piece's own truck-fill share is derived from the POOLED row's own per-sqft share
+      // (never a second, independent capacity config) - Admin Settings' one sqft-per-truck number for
+      // Platform keeps meaning exactly what it always has; this only converts it, per Config size, via
+      // that size's own sqftPerPiece (lib/ims/platformLoadRows.js). Falls back to the Planning → 🚚
+      // Truck "Platform" sqft capacity row directly when this department has no pooled row of its own
+      // right now (e.g. every one of its zones is standing/Repeat this render) - same fallback the
+      // pooled row itself would use.
+      if (d === "Tenting" && platCatalog.length) {
+        const pooled = items.find(isPooledPlatformRow);
+        const pooledShare = pooled ? m.get(truckKey(pooled)) : null;
+        const capPlatform = capBySub.get("platform");
+        const perSqft = pooledShare ? pooledShare.perUnit : (capPlatform && Number(capPlatform.perTruck) > 0 ? 1 / Number(capPlatform.perTruck) : null);
+        const basis = pooledShare ? pooledShare.basis : "capacity";
+        if (perSqft != null) platformPieceShares(perSqft, basis, platCatalog).forEach((v, k) => m.set(k, v));
+      }
       out[d] = m;
     });
     return out;
-  }, [sel, blockedItems, capBySub, dept]);
+  }, [sel, blockedItems, capBySub, dept, platCatalog]);
   // Trucks saved before they were shared lived in each department's own deptOps; any such row not
   // yet folded into the event's own shared list (sel.trucks) is backfilled in here, matched by
   // vehicle number. This has to run on EVERY render, not just while sel.trucks is still completely
@@ -2697,6 +2718,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // separate truck, same as before any of this existed.
   // lib/ims/deptLoadList mergeLegacyTrucks (shared with the Site page)
   const eventTruckList = mergeLegacyTrucks(sel, flatDeptItems);
+  // Which "mode" (pooled sqft / per-piece / both at once) THIS EVENT's Platform is actually loaded
+  // in - worked out live from what's really saved on its own trucks (lib/ims/platformLoadRows.js),
+  // never stored, never migrated. Whole-event, not scoped to one function - a truck's load keys
+  // aren't split by function, so the mode has to agree across every trip regardless of which
+  // function's view is open.
+  const platMode = platformLoadMode(eventTruckList);
+  // The whole-event load-candidate list, same as loadItems, except a pooled Platform row becomes its
+  // real physical pieces whenever this event isn't (or isn't only) loading Platform pooled - see
+  // platformLoadMode above and lib/ims/platformLoadRows.js. Every other row passes through unchanged.
+  const truckLoadItems = useMemo(() => expandPlatformLoadList(loadItems, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode }), [loadItems, trussInv, atVenueOf, platMode.mode]);
   const saveEventTrucks = (fn) => {
     if (!sel || !canEditPlanning) return;
     const next = fn(eventTruckList);
@@ -2791,7 +2822,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   }, [inventory, dept, settings?.categoryDepartments, trussInv]); // eslint-disable-line react-hooks/exhaustive-deps
   // This department's view of the shared trucks, in the shape the rest of the tab already reads —
   // items keyed "inv:"+listId — so the challans, the PDF and Receiving carry on unchanged.
-  const keyByListId = new Map(blockedItems.map(it => ["inv:" + it.id, truckKey(it)]));
+  // Platform piece rows (platCatalog) ride alongside blockedItems here - they need the SAME
+  // listId-keyed re-mapping (their own stable "plat:<id>" truckKey, never a Deal Check snapshot
+  // position) so every consumer below that reads "inv:"+listId keeps working unchanged for them too.
+  const keyByListId = new Map([...blockedItems, ...platCatalog].map(it => ["inv:" + it.id, truckKey(it)]));
   // A physical truck can leave the warehouse, come back, and load again for a second run (owner ask,
   // 2026-11-23: "the same truck makes multiple trips") - each trip gets its own status, items and
   // challan; only vehicle/driver/phone stay truck-level, shared by every trip of it. `extras` is the
@@ -2802,7 +2836,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const trucks = eventTruckList.map(t => {
     const trips = tripsOf(t).map(trip => {
       const mine = trip.loads?.[dept] || {}, mineX = trip.extra?.[dept] || {}, items = {}, extras = {};
-      blockedItems.forEach(it => {
+      [...blockedItems, ...platCatalog].forEach(it => {
         const q = mine[truckKey(it)]; if (Number(q) > 0) items["inv:" + it.id] = q;
         const x = mineX[truckKey(it)]; if (Number(x) > 0) extras["inv:" + it.id] = x;
       });
@@ -3074,14 +3108,23 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const claimed = new Set();
     const lists = mpFns.map((fd, fi) => {
       const ctx = { fd, fi, inventory, blocks, eventId: sel?.id, fabricGroups: fabGroups, floralDetail: sel?.floralDetail, maps: qtyMapsOfFn(fd, inventory) };
-      return blockedItems.map((it) => scopeLineToFn(it, ctx)).filter(Boolean).map((it) => { claimed.add(it.id); return toLoad(it, fd?.venue); })
+      const raw = blockedItems.map((it) => scopeLineToFn(it, ctx)).filter(Boolean).map((it) => { claimed.add(it.id); return toLoad(it, fd?.venue); })
         .filter((it) => (Number(it.qty) || 0) > 0);
+      // The pooled Platform row scopeLineToFn just matched to THIS function already carries only that
+      // function's own parts (Deal Check pushes one pooled row per function to begin with) - expanding
+      // it here, per function, naturally keeps every resulting piece row scoped to the right trips.
+      return expandPlatformLoadList(raw, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode });
     });
     // a line no function can be tied to (nothing in any function's records or zones) is offered on every function's trips, for the
-    // whole event - never left loadable nowhere
-    const unclaimed = loadItems.filter((it) => !claimed.has(it.id)).map((it) => ({ ...it, anyFn: true }));
+    // whole event - never left loadable nowhere. `claimed` only ever holds a pooled Platform row's OWN
+    // id (collected before expansion, above) - a piece row in `truckLoadItems` carries that id as
+    // `fromPooledId`, not as its own `id` (its own id is "plat:<config id>"), so the claimed-check must
+    // fall back to it or every piece silently re-appears as unclaimed on every function (double-listed,
+    // and counted against the whole event's total on each one) even though its pooled parent was
+    // already correctly claimed above.
+    const unclaimed = truckLoadItems.filter((it) => !claimed.has(it.fromPooledId ?? it.id)).map((it) => ({ ...it, anyFn: true }));
     return lists.map((l) => [...l, ...unclaimed]);
-  }, [multiFnTrucks, mpFns, blockedItems, loadItems, inventory, blocks, sel, atVenueOf, dept, trussInv]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [multiFnTrucks, mpFns, blockedItems, loadItems, truckLoadItems, inventory, blocks, sel, atVenueOf, dept, trussInv, platMode.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const truckLoadedQtyFn = (key, fi) => trucks.reduce((s, t) => s + t.trips.reduce((s2, tr) => s2 + (tripFnOf(tr) === fi ? (Number(tr.items?.[key]) || 0) : 0), 0), 0);
   const truckExtraQty = (key) => trucks.reduce((s, t) => s + t.trips.reduce((s2, tr) => s2 + (Number(tr.extras?.[key]) || 0), 0), 0);
   const TRUCK_STATUS_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
@@ -3285,15 +3328,30 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const out = [];
     Object.keys(trip.loads || {}).forEach(d => {
       const mine = trip.loads?.[d] || {}, mineX = trip.extra?.[d] || {};
-      flatDeptItems(d).forEach(it => {
-        const q = Number(mine[truckKey(it)]) || 0, x = Number(mineX[truckKey(it)]) || 0;
+      const seenK = new Set();
+      [...flatDeptItems(d), ...platCatalog].forEach(it => {
+        const key = truckKey(it);
+        if (seenK.has(key)) return;
+        const q = Number(mine[key]) || 0, x = Number(mineX[key]) || 0;
         if (q <= 0 && x <= 0) return;
+        seenK.add(key);
         // An item with no truck-capacity rule (Planning → 🚚 Truck) already rode on the challan same
         // as any other loaded item - this just flags it there too, not only in the loading screen's
         // own "no truck capacity set" note, since that fill % silently leaving it out is exactly the
         // kind of gap a driver/loader should be told about, not have it just quietly not count (owner
         // ask, 2026-11-23: "ignoring it completely is problematic").
-        out.push({ dept: d, name: choiceViewAllFor(d)?.get(it.id)?.name || it.name || "", sub: it.sub || "", qty: q, fullQty: it.qty, extra: x, src: it, noCap: !truckShares[d]?.get(truckKey(it)) });
+        out.push({ dept: d, name: choiceViewAllFor(d)?.get(it.id)?.name || it.name || "", sub: it.sub || "", qty: q, fullQty: it.qty, extra: x, src: it, noCap: !truckShares[d]?.get(key), unit: it.qtyUnit === "pc" ? "pc" : "" });
+      });
+      // A Platform piece ("plat:<id>") saved for a size that's since been removed from Platform
+      // Config isn't in platCatalog any more - printed anyway (nothing loaded ever silently drops off
+      // a challan), labelled from whatever's still resolvable, else an honest fallback.
+      [...Object.keys(mine), ...Object.keys(mineX)].forEach(key => {
+        if (seenK.has(key) || !String(key).startsWith(PLATFORM_PIECE_PREFIX)) return;
+        const q = Number(mine[key]) || 0, x = Number(mineX[key]) || 0;
+        if (q <= 0 && x <= 0) return;
+        seenK.add(key);
+        const lbl = platformPieceLabel(key, trussInv) || { label: key };
+        out.push({ dept: d, name: lbl.label, sub: "Platform piece", qty: q, fullQty: q, extra: x, src: null, noCap: false, unit: "pc" });
       });
     });
     // Items added straight from a department's own inventory (trip.custom[dept]) - no Deal Check
@@ -3312,7 +3370,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // Combined across every department sharing this trip (owner ask, 2026-11-23) - same source as
     // the Download PDF (combinedTruckItems), so the two agree; each row keeps its own Dept column.
     const rows = combinedTruckItems(truck.id, tripId)
-      .map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`).join("");
+      .map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`).join("");
     const toolRows = tripToolsOf(truck, tripId).map(t => `<tr><td>🛠️ ${t.name}</td><td>${t.dept}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
     w.document.write(`<html><head><title>Combined Challan — Truck ${n} · Trip ${tripN}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
       <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${tripN}</h2>
@@ -3374,7 +3432,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;
       header();
       const items = combinedTruckItems(truck.id, tripId);
-      if (items.length) items.forEach(it => row([[it.name + (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
+      if (items.length) items.forEach(it => row([[it.name + (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
       else row([["No items assigned to this trip", cx.name]]);
       const tripTools = tripToolsOf(truck, tripId);
       if (tripTools.length) {
@@ -3752,8 +3810,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const sourceRows = useMemo(() => {
     if (incomingTransfers.length === 0 && trucks.length === 0) return [];
     const rows = [], used = new Set();
-    blockedItems.forEach(it => {
+    // A pooled-Platform event stays pooled here too (one "Platform" row, sqft) - only once the event
+    // is actually loading by piece (or both at once) does reconciliation need the expanded list, same
+    // mode every other Platform-aware consumer in this file already agrees on.
+    const items = platMode.mode === "pooled" ? blockedItems : expandPlatformLoadList(blockedItems, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode });
+    items.forEach(it => {
       if (it.foc) return; // left at the venue — never trucked in, so never a Receiving shortfall
+      if (it.grandfathered && !(Number(it.qty) > 0) && !(Number(it.fullQty) > 0)) return; // a retired pooled row with nothing left to reconcile either way
       const key = itemKeyFor(it.invId, it.name); used.add(key);
       const inc = incomingByItem[key]; const reused = inc?.total || 0;
       const whTrucks = trucks.map(t => ({ id: t.id, n: truckNumById.get(t.id), vehicle: t.vehicle, driver: t.driver, phone: t.phone || "", qty: t.trips.reduce((s, tr) => s + (Number(tr.items?.["inv:" + it.id]) || 0), 0) })).filter(x => x.qty > 0);
@@ -7710,8 +7773,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         // changed) - never hidden, tagged as another function's
                         const fnBase = multiFnTrucks && tripFi != null ? (fnLoadItemsByFn[tripFi] || []) : null;
                         const tripItems = fnBase
-                          ? [...fnBase, ...loadItems.filter(it => (Number(trip.items?.["inv:" + it.id]) || 0) > 0 && !fnBase.some(b => b.id === it.id)).map(it => ({ ...it, otherFn: true }))]
-                          : needsFn ? [] : loadItems;
+                          ? [...fnBase, ...truckLoadItems.filter(it => (Number(trip.items?.["inv:" + it.id]) || 0) > 0 && !fnBase.some(b => b.id === it.id)).map(it => ({ ...it, otherFn: true }))]
+                          : needsFn ? [] : truckLoadItems;
                         // a whole-event line (anyFn) or a trip with no destination: every trip counts
                         const loadedOf = (k, it) => (multiFnTrucks && tripFi != null && !it?.anyFn ? truckLoadedQtyFn(k, tripFi) : truckLoadedQty(k));
                         const visibleLoadItems = tripItems.filter(it => {
@@ -7719,6 +7782,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           const onThis = Number(trip.items?.[k]) || 0;
                           return onThis > 0 || loadedOf(k, it) < (Number(it.qty) || 0);
                         });
+                        // Platform pieces already loaded on THIS trip whose size isn't (or no longer is)
+                        // part of the current piece plan - a Config stock edit or a Deal Check re-sync
+                        // can shift which sizes the plan wants (platformPullPlansByFn's own note), and a
+                        // person swapping Wood for Iron of the same size lands here too. Never hidden -
+                        // shown qty:0 (nothing more NEEDS loading) with its own already-loaded amount
+                        // still visible via trip.items, same spirit as the otherFn/anyFn rows above.
+                        const platOrphans = platCatalog.filter((c) => {
+                          const k = "inv:" + c.id;
+                          if (visibleLoadItems.some((it) => it.id === c.id)) return false;
+                          return (Number(trip.items?.[k]) || 0) > 0 || (Number(trip.extras?.[k]) || 0) > 0;
+                        }).map((c) => ({ ...c, qty: 0, platOrphan: true }));
+                        if (platOrphans.length) visibleLoadItems.push(...platOrphans);
                         return (<>
                           {multi && (
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -7842,7 +7917,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                  lines of their own at any width under ~500px. Only what is to be loaded:
                                  fixed / repeat items are listed apart below, not filled in (atVenueOf). */
                               <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">
-                                {visibleLoadItems.map(it => { const k = "inv:" + it.id; const onThis = Number(trip.items?.[k]) || 0; const totalLoaded = loadedOf(k, it); const extraHere = Number(trip.extras?.[k]) || 0; const extraAll = truckExtraQty(k); const maxHere = Math.max(onThis, (Number(it.qty) || 0) - (totalLoaded - onThis)); const matchCls = totalLoaded === it.qty ? "text-emerald-600" : totalLoaded > it.qty ? "text-red-600" : totalLoaded > 0 ? "text-amber-600" : "text-gray-400"; return (
+                                {visibleLoadItems.map(it => { const k = "inv:" + it.id; const onThis = Number(trip.items?.[k]) || 0; const totalLoaded = loadedOf(k, it); const extraHere = Number(trip.extras?.[k]) || 0; const extraAll = truckExtraQty(k); const retired = it.grandfathered || it.platOrphan; const maxHere = Math.max(onThis, (Number(it.qty) || 0) - (totalLoaded - onThis)); const matchCls = retired ? (totalLoaded > 0 ? "text-amber-600" : "text-gray-400") : totalLoaded === it.qty ? "text-emerald-600" : totalLoaded > it.qty ? "text-red-600" : totalLoaded > 0 ? "text-amber-600" : "text-gray-400"; return (
                                   <div key={k} className="flex items-center gap-2.5 px-2.5 py-2">
                                     {(() => { const cv = choiceViewAll.get(it.id); const ph = cv?.name ? cv.photo : it.photo; return ph ? <img src={thumbUrl(ph, 32)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(ph)} className="w-8 h-8 rounded-lg object-cover cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} /> : it.hex ? <div aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-black/10 shrink-0" style={{ background: it.hex }} /> : <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-300 text-xs shrink-0">📦</div>; })()}
                                     <div className="min-w-0 flex-1">
@@ -7851,9 +7926,30 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       {(it.kitOf || it.fromKit) && <div className="text-[10px] text-blue-600 truncate">part of {it.kitOf || it.fromKit}</div>}
                                       {it.otherFn && <div className="text-[10px] font-semibold text-amber-700">{"loaded here, but not this function's item"}</div>}
                                       {it.anyFn && <div className="text-[10px] font-semibold text-gray-500">{"not tied to one function - the whole event's"}</div>}
-                                      <div className={"mt-0.5 text-[11px] font-semibold tabular-nums " + matchCls}>{/* Hindi puts the whole first: "12.59 किलो में से 6 लोड हुआ" (word by word it read "6 में से 12.59") */}{pdfLang === "hi" ? <><span>{it.qty}</span>{it.qtyUnit ? <> <span>{it.qtyUnit}</span></> : null}{" में से "}<span>{totalLoaded}</span>{" लोड हुआ"}</> : <>{totalLoaded} of {it.qty}{it.qtyUnit ? ` ${it.qtyUnit}` : ""} loaded</>}{totalLoaded > it.qty ? " · too many" : totalLoaded === it.qty ? " ✓" : ""}{extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}</div>
+                                      {/* Platform piece rows (lib/ims/platformLoadRows.js) - the sqft each size is worth, an
+                                          overstock warning, and the plan's own looseness flags, never hidden behind a generic row. */}
+                                      {it.platPending && <div className="text-[10px] text-gray-400 italic">{"Loading platform sizes…"}</div>}
+                                      {it.platformPieceId && !it.platPending && !retired && (
+                                        <div className="text-[10px] text-gray-400">
+                                          {"Platform piece · "}{it.sqftPerPiece}{" sqft each"}
+                                          {it.pieceOverStock > 0 && <span className="font-semibold text-red-600"> · {it.pieceOverStock} beyond Platform Config stock</span>}
+                                          {it.platFlags?.tilingUnresolved && <span> · size mix estimated</span>}
+                                          {!it.platFlags?.tilingUnresolved && it.platFlags?.mixedThickness && <span> · mixed thickness</span>}
+                                        </div>
+                                      )}
+                                      {retired && (
+                                        <div className="text-[10px] font-semibold text-amber-700">
+                                          {it.grandfathered ? "loaded here as sqft before piece loading started" : "loaded here — not in the platform plan any more"}
+                                        </div>
+                                      )}
+                                      {!it.platPending && (
+                                        <div className={"mt-0.5 text-[11px] font-semibold tabular-nums " + matchCls}>{/* Hindi puts the whole first: "12.59 किलो में से 6 लोड हुआ" (word by word it read "6 में से 12.59") */}{retired
+                                          ? <>{totalLoaded}{it.qtyUnit ? ` ${it.qtyUnit}` : ""} loaded here</>
+                                          : pdfLang === "hi" ? <><span>{it.qty}</span>{it.qtyUnit ? <> <span>{it.qtyUnit}</span></> : null}{" में से "}<span>{totalLoaded}</span>{" लोड हुआ"}</> : <>{totalLoaded} of {it.qty}{it.qtyUnit ? ` ${it.qtyUnit}` : ""} loaded</>}
+                                          {!retired && (totalLoaded > it.qty ? " · too many" : totalLoaded === it.qty ? " ✓" : "")}{extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}</div>
+                                      )}
                                       {/* This item's share of the trip, and how many more of it the space left takes. */}
-                                      {(() => {
+                                      {!it.platPending && (() => {
                                         const sh = truckShares[dept]?.get(truckKey(it));
                                         if (!sh) return <div className="text-[10px] text-gray-400">no truck capacity set</div>;
                                         const left = Math.max(0, 1 - (truckOccs[trip.id]?.used || 0));
@@ -7861,10 +7957,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       })()}
                                     </div>
                                     {/* Normal load, capped at what the item still needs across every trip of every
-                                        truck. Once it is fully loaded, the amber box takes any extra (overload). */}
-                                    <TruckTextBox type="number" min="0" max={maxHere} value={onThis || ""} onCommit={v => setTripItem(t.id, trip.id, k, v === "" ? "" : Math.min(maxHere, Math.max(0, Number(v) || 0)))} disabled={locked} placeholder="0" aria-label={`${it.name} on this trip`} title={`On this trip (up to ${maxHere})`}
+                                        truck. Once it is fully loaded, the amber box takes any extra (overload).
+                                        A retired row (grandfathered sqft, or a piece size dropped from the plan)
+                                        can only ever be reduced from here - maxHere already floors at onThis. */}
+                                    <TruckTextBox type="number" min="0" max={maxHere} value={onThis || ""} onCommit={v => setTripItem(t.id, trip.id, k, v === "" ? "" : Math.min(maxHere, Math.max(0, Number(v) || 0)))} disabled={locked || it.platPending} placeholder="0" aria-label={`${it.name} on this trip`} title={`On this trip (up to ${maxHere})`}
                                       className="shrink-0 w-14 h-8 rounded-lg bg-white ring-1 ring-gray-200 px-2 text-sm text-center font-semibold tabular-nums placeholder:font-normal placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60 disabled:cursor-not-allowed" />
-                                    {(totalLoaded >= (Number(it.qty) || 0) || extraHere > 0) && (
+                                    {!retired && (totalLoaded >= (Number(it.qty) || 0) || extraHere > 0) && (
                                       <label className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-700" title="Extra pieces on this trip beyond what the item needs (overload)">
                                         +
                                         <TruckTextBox type="number" min="0" value={extraHere || ""} onCommit={v => setTripExtra(t.id, trip.id, k, v === "" ? "" : Math.max(0, Number(v) || 0))} disabled={locked} placeholder="extra" aria-label={`${it.name} extra on this trip`}

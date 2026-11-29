@@ -609,6 +609,15 @@ Adding to stock… ¦ स्टॉक में जोड़ा जा रहा
 Not raised yet — the system raises it automatically while IMS is open ¦ अभी तक नहीं बनाया गया — IMS खुला रहने पर सिस्टम अपने आप बना देगा
 Purchases for this event ¦ इस इवेंट की खरीदारी
 whole event ¦ पूरा इवेंट
+Loading platform sizes… ¦ प्लेटफ़ॉर्म साइज़ लोड हो रहे हैं…
+Platform piece ¦ प्लेटफ़ॉर्म पीस
+sqft each ¦ वर्ग फुट प्रति पीस
+beyond Platform Config stock ¦ प्लेटफ़ॉर्म कॉन्फ़िग स्टॉक से ज़्यादा
+size mix estimated ¦ साइज़ मिक्स अनुमानित
+mixed thickness ¦ मिक्स मोटाई
+Loaded here as sqft before piece loading started - kept as-is, not grown further ¦ यहाँ वर्ग फुट में लदा, पीस लोडिंग शुरू होने से पहले — जैसा है वैसा रखा, आगे नहीं बढ़ाया जाएगा
+loaded here as sqft before piece loading started ¦ यहाँ पीस लोडिंग शुरू होने से पहले वर्ग फुट में लदा
+loaded here — not in the platform plan any more ¦ यहाँ लदा — अब प्लेटफ़ॉर्म प्लान में नहीं
 `;
 
 export const UI_HI_MORE = Object.fromEntries(LIST.split("\n").map(l => l.split(" ¦ ")).filter(p => p.length === 2 && p[0].trim()).map(([en, hi]) => [en.trim(), hi.trim()]));

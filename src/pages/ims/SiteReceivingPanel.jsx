@@ -9,6 +9,7 @@ import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { atVenueOfEvent } from "../../lib/ims/atVenue";
 import { buildFabricGroups, fabricStandingOf } from "../../lib/ims/fabricGroups";
 import { platformPullPlansByFn, PLATFORM_MATERIAL_LABEL } from "../../lib/ims/platformEngine";
+import { expandPlatformLoadList, platformLoadMode } from "../../lib/ims/platformLoadRows";
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope";
 import { isStandingPart } from "../../lib/repeatGuard.js";
 import { makeEventPlans } from "../../lib/ims/eventPlans";
@@ -19,8 +20,10 @@ import { carpetNotesForRows } from "../../lib/ims/carpetPlan";
 import FabricBlock from "./FabricBlock.jsx";
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-// A figure as the supervisor counts it: in pieces for a line made of one piece size (Platform 8x4 - kept in sqft underneath, as the truck
-// loads it), else in the line's own unit. A part piece shows one decimal (51 sqft of 32 sqft pieces = 1.6 pc).
+// A figure as the supervisor counts it. Two ways a line ends up "in pieces": its own unit already is "pc" (Platform once its
+// event has moved to real piece loading, owner ask 2026-11-28 - see platformLoadMode/expandPlatformLoadList in build() below),
+// or `perPiece` converts a still-pooled sqft line made of one piece size (Platform 8x4, loaded/kept as sqft underneath). A part
+// piece shows one decimal (51 sqft of 32 sqft pieces = 1.6 pc).
 const qtyText = (q, line) => {
   const per = Number(line?.perPiece) || 0;
   if (per > 0) return `${Math.round(((Number(q) || 0) / per) * 10) / 10} pc`;
@@ -53,6 +56,91 @@ function GotBox({ value, onCommit, className }) {
       onChange={(e) => { dirty.current = true; setDraft(e.target.value); }} onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { cancel.current = true; e.currentTarget.blur(); } }}
       className={className} />
+  );
+}
+
+// The Flag note field, with an optional 🎤 dictation button (owner ask, 2026-11-28) — a site
+// supervisor typing a damage/shortage note one-handed, phone in the other, is the exact case voice
+// input is for. Browser-native (SpeechRecognition/webkitSpeechRecognition) — no server, no extra
+// dependency; the button simply doesn't render where the API isn't available (Safari/Firefox today),
+// same as GotBox above's own commit-on-blur pattern, so a half-finished dictation or a stray blur
+// mid-listen never loses what was already said - only ever appends onto the current draft.
+function NoteField({ value, onCommit, placeholder, className }) {
+  const [draft, setDraft] = useState(String(value ?? ""));
+  const [listening, setListening] = useState(false);
+  const editing = useRef(false);
+  const dirty = useRef(false);
+  const recogRef = useRef(null);
+  // toggleMic's onresult closure is created once per mic tap and otherwise would hold the `draft`/
+  // `onCommit` from that render forever - a flag-reason chip tap, a Got-count edit or "Clear this
+  // flag" landing WHILE dictation is still listening would have its own onCommit call overwritten by
+  // dictation's stale one once the result finally arrives (found during regression review). Reading
+  // through refs instead means the committed text always lands on top of whatever is current.
+  const draftRef = useRef(draft);
+  const commitRef = useRef(onCommit);
+  useEffect(() => { draftRef.current = draft; commitRef.current = onCommit; });
+  useEffect(() => { if (!editing.current) setDraft(String(value ?? "")); }, [value]);
+  const commit = () => {
+    editing.current = false;
+    if (!dirty.current) return;
+    dirty.current = false;
+    if (draft === String(value ?? "")) return;
+    onCommit(draft);
+  };
+  const Recognition = typeof window !== "undefined" ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+  const toggleMic = () => {
+    if (!Recognition) return;
+    if (listening) { recogRef.current?.stop(); return; }
+    const r = new Recognition();
+    r.lang = "en-IN"; r.interimResults = false; r.continuous = false;
+    r.onresult = (e) => {
+      const said = Array.from(e.results).map((res) => res[0]?.transcript || "").join(" ").trim();
+      if (!said) return;
+      // Commits immediately, same as hitting Enter — a supervisor tapping away to the next trip (or
+      // closing the panel) right after speaking must not lose what was just said waiting for a manual
+      // blur that may never come (found live during regression review: the dictated text showed on
+      // screen but nothing was ever saved unless the field was separately tapped into and back out of).
+      // Reads draftRef/commitRef (not the closed-over draft/onCommit) so a flag/got change made while
+      // dictation was still listening is never clobbered by this call landing on top of it afterward.
+      const d = draftRef.current.trim();
+      const next = d ? d + " " + said : said;
+      setDraft(next);
+      editing.current = false;
+      dirty.current = false;
+      commitRef.current(next);
+    };
+    r.onend = () => { setListening(false); editing.current = false; };
+    r.onerror = () => { setListening(false); editing.current = false; };
+    recogRef.current = r;
+    try {
+      r.start();
+      setListening(true);
+      editing.current = true;
+    } catch {
+      // A denied mic permission or an insecure (non-HTTPS) context can throw synchronously here —
+      // without this, the button was left stuck reading "Stop dictating" forever with nothing listening.
+      recogRef.current = null;
+    }
+  };
+  // abort(), not stop() — stop() still asks the API to deliver whatever it already has, which can fire
+  // onresult (and call onCommit) after this field has already unmounted.
+  useEffect(() => () => recogRef.current?.abort(), []);
+  return (
+    <div className="flex items-center gap-1.5">
+      <input value={draft} aria-label={placeholder} placeholder={placeholder}
+        onFocus={() => { editing.current = true; }}
+        onChange={(e) => { dirty.current = true; setDraft(e.target.value); }}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        className={className} />
+      {Recognition && (
+        <button type="button" onClick={toggleMic} title={listening ? "Stop dictating" : "Dictate note"}
+          aria-label={listening ? "Stop dictating" : "Dictate note"}
+          className={"shrink-0 h-7 w-7 rounded-full flex items-center justify-center text-[12px] " + (listening ? "bg-red-100 text-red-600 animate-pulse" : "bg-gray-100 text-gray-500 hover:bg-gray-200")}>
+          🎤
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -125,6 +213,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     let mapped = [];
     try { mapped = mappedStockRowsOf(liveFloral, sel, inventory); } catch { /* no live floral plan: none */ }
     const deptsHere = [...new Set([...DEPTS, ...Object.keys(sel?.deptInventory || {})])];
+    const perDept = [];
     deptsHere.forEach((d) => {
       try {
         const grouped = blockedGroupedFor(d, { sel, inventory, blocks, catToDept, mappedStockRows: mapped });
@@ -145,42 +234,54 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           if (pl && d === "Fabric") choice = choiceNotesForRows(flat, pl.elementPlanOf().rows);
           else if (pl && d === "Tenting") choice = carpetNotesForRows(flat, pl.carpetPlanOf().rows);
         } catch { /* no plan for the choices: the line's own name */ }
-        // Platform: the pieces to pull, as Planning's Inventory blocked list shows them (owner report 2026-11-27: Planning shows pieces, the
-        // Site page only sqft). The line itself stays in sqft - trucks load it as one line - and the pieces are a note under it.
-        const piecesOf = (it) => {
-          if (!trussInv || !/^platform structure/i.test(String(it.sub || "").trim()) || !Array.isArray(it.parts)) return null;
-          try {
-            const by = new Map();
-            platformPullPlansByFn(it.parts.filter((p) => !isStandingPart(p, atVenueOf.repeatBacked)), trussInv).forEach(({ plan }) => (plan?.pieces || []).forEach((p) => {
-              const k = `${p.label}|${p.material}|${p.thicknessIn ?? ""}`;
-              const cur = by.get(k) || { ...p, qty: 0 }; cur.qty += p.qty; by.set(k, cur);
-            }));
-            const list = [...by.values()].filter((p) => p.qty > 0);
-            if (!list.length) return null;
-            const sizes = [...new Set(list.map((p) => Number(p.sqftPerPiece) || 0))];
-            return {
-              text: list.map((p) => `${p.qty} pc ${p.label} ${PLATFORM_MATERIAL_LABEL[p.material] || p.material || ""}${p.thicknessIn ? ` ${p.thicknessIn}″` : ""}`.trim()).join(" · "),
-              // one piece size: the line can be read in pieces (owner ask 2026-11-27: "need 4 pcs, not 128 sqft") - the truck still loads sqft
-              perPiece: sizes.length === 1 && sizes[0] > 0 ? sizes[0] : null,
-            };
-          } catch { return null; }
-        };
-        load.forEach((it) => {
-          const key = truckKeyOf(it);
-          const pcs = piecesOf(it);
-          const id = d + "|" + key;
-          const cv = choice.get(it.id);
-          const fresh = !need.has(id);
-          const c = need.get(id) || { dept: d, key, qty: 0, label: cv?.name || it.name, photo: cv?.name ? (cv.photo || "") : (it.photo || ""), unit: it.qtyUnit || "", invId: it.invId || null,
-            perPiece: pcs?.perPiece || null,
-            notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly ? ["Blocked for this event in Inventory - not in Deal Check's list"] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : [])] };
-          // the same line from another function: pieces only while every part is the same piece size
-          if (!fresh && c.perPiece !== (pcs?.perPiece || null)) c.perPiece = null;
-          c.qty += Number(it.qty) || 0;
-          need.set(id, c);
-        });
-        av.forEach(({ it, a }) => atVenue.push({ dept: d, key: truckKeyOf(it), label: it.name, photo: it.photo || "", qty: Number(it.fullQty ?? it.qty) || 0, unit: it.qtyUnit || "", a }));
+        perDept.push({ d, load, av, choice });
       } catch (e) { console.error("[site-receiving] dept list", d, e); }
+    });
+    // the trucks as Planning reads them: the shared list with any department's older per-department trucks folded in - computed
+    // here, before need is built below, because whether Platform is still one pooled sqft line or real "plat:<id>" piece lines
+    // (platformLoadMode) depends on what's actually saved on THIS event's own trucks, and must be known before need is built
+    let trucks = Array.isArray(sel.trucks) ? sel.trucks : [];
+    try { trucks = mergeLegacyTrucks(sel, (d) => flatByDept.get(d) || []); } catch (e) { console.error("[site-receiving] legacy trucks:", e); }
+    const platMode = platformLoadMode(trucks).mode;
+    // Platform: the pieces to pull, as Planning's Inventory blocked list shows them (owner report 2026-11-27: Planning shows pieces, the
+    // Site page only sqft). Still used as a note on the pooled line itself while this event's trucks haven't started loading
+    // Platform in real pieces yet (platMode "pooled") - once they have (or the event is brand new, "pieces"/"mixed"), the pooled
+    // row is expanded below into real "plat:<id>" rows instead, matching what the truck actually saved (owner ask 2026-11-28).
+    const piecesOf = (it) => {
+      if (!trussInv || !/^platform structure/i.test(String(it.sub || "").trim()) || !Array.isArray(it.parts)) return null;
+      try {
+        const by = new Map();
+        platformPullPlansByFn(it.parts.filter((p) => !isStandingPart(p, atVenueOf.repeatBacked)), trussInv).forEach(({ plan }) => (plan?.pieces || []).forEach((p) => {
+          const k = `${p.label}|${p.material}|${p.thicknessIn ?? ""}`;
+          const cur = by.get(k) || { ...p, qty: 0 }; cur.qty += p.qty; by.set(k, cur);
+        }));
+        const list = [...by.values()].filter((p) => p.qty > 0);
+        if (!list.length) return null;
+        const sizes = [...new Set(list.map((p) => Number(p.sqftPerPiece) || 0))];
+        return {
+          text: list.map((p) => `${p.qty} pc ${p.label} ${PLATFORM_MATERIAL_LABEL[p.material] || p.material || ""}${p.thicknessIn ? ` ${p.thicknessIn}″` : ""}`.trim()).join(" · "),
+          // one piece size: the line can be read in pieces (owner ask 2026-11-27: "need 4 pcs, not 128 sqft") - the truck still loads sqft
+          perPiece: sizes.length === 1 && sizes[0] > 0 ? sizes[0] : null,
+        };
+      } catch { return null; }
+    };
+    perDept.forEach(({ d, load, av, choice }) => {
+      const loadX = d === "Tenting" ? expandPlatformLoadList(load, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode }) : load;
+      loadX.forEach((it) => {
+        const key = truckKeyOf(it);
+        const pcs = piecesOf(it);
+        const id = d + "|" + key;
+        const cv = choice.get(it.id);
+        const fresh = !need.has(id);
+        const c = need.get(id) || { dept: d, key, qty: 0, label: cv?.name || it.name, photo: cv?.name ? (cv.photo || "") : (it.photo || ""), unit: it.qtyUnit || "", invId: it.invId || null,
+          perPiece: pcs?.perPiece || null,
+          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly ? ["Blocked for this event in Inventory - not in Deal Check's list"] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
+        // the same line from another function: pieces only while every part is the same piece size
+        if (!fresh && c.perPiece !== (pcs?.perPiece || null)) c.perPiece = null;
+        c.qty += Number(it.qty) || 0;
+        need.set(id, c);
+      });
+      av.forEach(({ it, a }) => atVenue.push({ dept: d, key: truckKeyOf(it), label: it.name, photo: it.photo || "", qty: Number(it.fullQty ?? it.qty) || 0, unit: it.qtyUnit || "", a }));
     });
     // ♻ Repeat zones' fabric (Liza / curtains / masking) is already standing at the venue: listed there, and its need line says how much
     // more is there besides what comes on the trucks (owner ask 2026-11-26: show the exact extra to bring)
@@ -205,9 +306,6 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     // one row per item: the same item in several kits stood once each in the list (mergeAtVenueRows)
     atVenue = mergeAtVenueRows(atVenue);
     atVenue.sort((x, y) => String(x.label || "").localeCompare(String(y.label || "")));
-    // the trucks as Planning reads them: the shared list with any department's older per-department trucks folded in
-    let trucks = Array.isArray(sel.trucks) ? sel.trucks : [];
-    try { trucks = mergeLegacyTrucks(sel, (d) => flatByDept.get(d) || []); } catch (e) { console.error("[site-receiving] legacy trucks:", e); }
     return { need, atVenue, fabricGroups, trucks, flatByDept };
    };
    const all = build(null);
@@ -219,7 +317,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
 
   // one function picked: only the trips going to it (and trips with no destination set)
   const trucksShown = trucksForFn(plan.trucks, fnSel);
-  const manifest = truckManifest(sel ? { ...sel, trucks: trucksShown } : sel, inventory);
+  const manifest = truckManifest(sel ? { ...sel, trucks: trucksShown } : sel, inventory, { trussInv });
   const transfers = incomingTransfersFor(eventOrders, sel?.id);
   const receiving = receivingOf(sel);
   // Flattened — every line carries its OWN truck back-reference, so the list is items-first; a
@@ -614,7 +712,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                     </button>
                   ))}
                 </div>
-                <input defaultValue={r.note || ""} onBlur={(e) => setLine(ln.truck.id, ln.dept, ln.key, { got, flag: r.flag, note: e.target.value })}
+                <NoteField value={r.note || ""} onCommit={(v) => setLine(ln.truck.id, ln.dept, ln.key, { got, flag: r.flag, note: v })}
                   placeholder="Note for the dept head" className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11.5px]" />
                 {r.flag && canSiteDel && (
                   <button onClick={() => { clearLine(ln.truck.id, ln.dept, ln.key); setFlaggingKey(null); }} className="mt-1.5 text-[10.5px] font-semibold text-gray-400 hover:text-gray-700">Clear this flag</button>
@@ -677,7 +775,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           </div>
           <div className="divide-y divide-gray-100">
             {trucksShown.map((t, ti) => tripsOf(t).map((tr) => {
-              const rows = tripChallanRows(tr, (d) => plan.flatByDept.get(d) || []);
+              const rows = tripChallanRows(tr, (d) => plan.flatByDept.get(d) || [], { trussInv });
               const st = tr.status || "loading";
               // the trip's own number on its truck (a picked function shows only some trips), and where it goes
               const allTrips = tripsOf(plan.trucks.find((x) => x.id === t.id) || t);

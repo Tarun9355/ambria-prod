@@ -18,6 +18,11 @@
 // an item with no inventory id at all (e.g. a folded fabric-colour group, "nm:<name>"), to fall
 // back to a readable version of the key's own text. That keeps this file simple and dept-agnostic,
 // at the cost of a plainer label for the rare "nm:" item (no photo, title-cased key text).
+// platformLoadRows.js itself imports tripsOf FROM this file (its own platformLoadMode) - this is a
+// deliberate two-way reference, not an accident: neither side calls the other at module-evaluation
+// time (only from inside later function bodies), so it resolves fine under ESM's live bindings.
+import { platformPieceLabel } from "./platformLoadRows.js";
+
 export const TRUCK_STATUS = ["loading", "dispatched", "at-site", "returned"];
 export const TRUCK_STATUS_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
 
@@ -60,8 +65,12 @@ export function trucksForFn(trucks, fi) {
 // item with no inventory id but its own reference photo - Carpet New's colour photo, say, which the
 // key carries precisely so two differently-coloured floors of the same material name never share
 // one load) → a display label + photo.
-export function labelForLoadKey(key, inventory) {
+export function labelForLoadKey(key, inventory, trussInv) {
   const k = String(key || "");
+  if (k.startsWith("plat:")) {
+    const r = platformPieceLabel(k, trussInv);
+    return r ? { label: r.label, photo: r.photo || "", invId: null } : { label: k, photo: "", invId: null };
+  }
   if (k.startsWith("inv:")) {
     const invId = k.slice(4).split("@")[0];
     const item = (inventory || []).find((i) => String(i.id) === invId);
@@ -84,7 +93,7 @@ export function labelForLoadKey(key, inventory) {
 // them yet are still included (status is still worth showing), with an empty `lines` array.
 // Summed across EVERY trip (a Receiving supervisor confirms what's physically on the truck when it
 // arrives, whichever trip brought it - trip-by-trip detail belongs to Dept Ops' own loading screen).
-export function truckManifest(sel, inventory) {
+export function truckManifest(sel, inventory, opts = {}) {
   const trucks = Array.isArray(sel?.trucks) ? sel.trucks : [];
   return trucks.map((t) => {
     const totals = new Map(); // `${dept}|${key}` -> { dept, key, planned, extra }
@@ -138,7 +147,7 @@ export function truckManifest(sel, inventory) {
       });
     });
     const lines = [...totals.values()].map((v) => {
-      const resolved = labelForLoadKey(v.key, inventory);
+      const resolved = labelForLoadKey(v.key, inventory, opts.trussInv);
       // labelForLoadKey's own fallback for an "inv:" key with no matching inventory row is the raw
       // id itself — true for a virtual (trussInv-backed) custom item, which has no inventory row by
       // design. Use its own stored name/photo (stashed above) instead, when there is one.
