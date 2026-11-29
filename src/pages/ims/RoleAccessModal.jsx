@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useConfirm } from "../../components/ui";
 import { PERM_GROUPS, PERM_LABELS, PERM_UNWIRED, effectiveRolePerms } from "../../lib/ims/constants";
 import { IMS_TABS, IMS_SUBTABS, SETTINGS_PANELS, MASTER_DATA_CHILDREN, STUDIO_TABS, STUDIO_SUBTABS, roleTabVed } from "../../lib/ims/tabAccess";
 
@@ -185,6 +186,20 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
 
   const isAdminRole = role === "Admin";
 
+  // ── Attendance only (owner ask 2026-11-29: a role like Transport that should just punch in and out) ──
+  // Attendance is every role's own, unconditionally (IMS.jsx); "only" means no other IMS tab, no Studio area and no action permission.
+  const [confirm, confirmDialog] = useConfirm();
+  const attendanceOnly = !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rcSt.tabs || []).length && !rolePerms.length;
+  const makeAttendanceOnly = async () => {
+    if (isAdminRole || attendanceOnly) return;
+    if (!(await confirm({ title: `Give ${role} Attendance only?`, body: `Everyone with the ${role} role will see only Attendance: every other IMS tab, every Studio area and every action permission is switched off. You can switch things back on here any time.`, confirmLabel: "Attendance only", danger: false }))) return;
+    setSettings((s) => ({
+      ...s,
+      roleTabs: { ...(s.roleTabs || {}), [role]: { ...((s.roleTabs || {})[role] || {}), tabs: [], subTabs: {}, ved: {}, studio: { tabs: [], subTabs: {} } } },
+      rolePerms: { ...(s.rolePerms || {}), [role]: [] },
+    }));
+  };
+
   // z-[60], not z-50 — reachable from INSIDE the Edit User modal (also z-50, components/ui's Modal,
   // not a portal) via its own "Edit this role's defaults" link, same latent stacking bug
   // UserAccessModal.jsx's own comment describes (regression review, 2026-11-16).
@@ -229,6 +244,18 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
           </div>
         ) : (
           <div className="overflow-y-auto p-6 space-y-6">
+
+            {/* ═══ Attendance only - one click ═══ */}
+            <div className={"flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3 " + (attendanceOnly ? "border-emerald-200 bg-emerald-50" : "border-gray-200 bg-gray-50")}>
+              <span aria-hidden="true" className="text-lg">👥</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-gray-900">{attendanceOnly ? "Attendance only" : "Only Attendance for this role?"}</div>
+                <div className="text-xs text-gray-500 mt-0.5">{attendanceOnly ? "This role sees only Attendance: punch in and out, and their own record." : "Switch everything else off in one go: they will only punch in and out."}</div>
+              </div>
+              {attendanceOnly
+                ? <span className="text-xs font-semibold text-emerald-700">✓ Set</span>
+                : <button type="button" onClick={makeAttendanceOnly} className="h-9 px-4 rounded-lg text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1">Give Attendance only</button>}
+            </div>
 
             {/* ═══ IMS ═══ */}
             <div>
@@ -375,6 +402,8 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
           <button onClick={onClose} className="px-4 py-2 border rounded-lg text-sm text-gray-600 hover:bg-gray-50">{isAdminRole ? "Close" : "Done"}</button>
         </div>
       </div>
+      {/* clicks inside the confirm must not reach the backdrop, which closes this modal */}
+      <div onClick={(e) => e.stopPropagation()}>{confirmDialog}</div>
     </div>
   );
 }
