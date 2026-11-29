@@ -8,6 +8,7 @@ import { deriveUsername } from "../../lib/auth";
 import RoleAccessModal from "./RoleAccessModal.jsx";
 import UserAccessModal from "./UserAccessModal.jsx";
 import StaffImportModal from "./StaffImportModal.jsx";
+import NewRoleModal from "./NewRoleModal.jsx";
 import { ATTENDANCE_ONLY_DEPTS } from "../../lib/ims/staffImport";
 import { userHasAnyOverride } from "../../lib/ims/tabAccess";
 
@@ -38,6 +39,7 @@ export default function UsersTab({ users, setUsers, addUser, settings, setSettin
   const [resetPw, setResetPw]=useState("");
   const [showPw, setShowPw]=useState(false);
   const [roleEditor, setRoleEditor]=useState(null); // role name being edited
+  const [newRoleOpen, setNewRoleOpen]=useState(false); // the Create role dialog
   const [newRoleName, setNewRoleName]=useState("");
   const [renameRole, setRenameRole]=useState(null); // {old, draft}
   const [userSearch, setUserSearch]=useState("");
@@ -181,12 +183,15 @@ export default function UsersTab({ users, setUsers, addUser, settings, setSettin
         ))}
         <div className={"border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center "+(canManageUsers?"border-indigo-200 cursor-pointer hover:border-indigo-400":"border-gray-200 cursor-not-allowed opacity-60")}
           title={canManageUsers ? undefined : "Requires \"Manage Users & Permissions\""}
-          onClick={()=>{if(!canManageUsers)return; const name=window.prompt("New role name:");if(name&&name.trim()&&!dynamicRoles.includes(name.trim())){setSettings(s=>({...s,rolesList:[...(s.rolesList||ROLES),name.trim()],roleTabs:{...(s.roleTabs||{}), [name.trim()]:{tabs:["dashboard"],subTabs:{}}}}));}}}>
+          onClick={()=>{if(!canManageUsers)return; setNewRoleOpen(true);}}>
           <p className={"text-2xl "+(canManageUsers?"text-indigo-300":"text-gray-300")}>+</p>
           <p className={"text-xs mt-1 "+(canManageUsers?"text-indigo-400":"text-gray-400")}>Create role</p>
         </div>
       </div>
 
+      {/* the app's own dialog, not the browser's prompt (owner ask 2026-11-29) */}
+      <NewRoleModal open={newRoleOpen} onClose={()=>setNewRoleOpen(false)} existingRoles={dynamicRoles}
+        onCreate={(name)=>setSettings(s=>({...s,rolesList:[...(s.rolesList||ROLES),name],roleTabs:{...(s.roleTabs||{}), [name]:{tabs:["dashboard"],subTabs:{}}}}))} />
       {roleEditor && <RoleAccessModal key={roleEditor} role={roleEditor} settings={settings} setSettings={setSettings} onClose={()=>setRoleEditor(null)} />}
       {userAccessOpen && <UserAccessModal form={form} setForm={setForm} settings={settings} onClose={()=>setUserAccessOpen(false)} />}
 
