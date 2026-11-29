@@ -115,15 +115,34 @@ function DeptQuizEditor({ dept, settings }) {
 
   // One shared debounce map for every bilingual field on the page (question text, each option,
   // each accepted answer) keyed by a field id, rather than a separate timer/effect per field —
-  // there can be a dozen+ of these on one department's page.
+  // there can be a dozen+ of these on one department's page. Per-field status (loading / error)
+  // surfaces to the Hindi input so a failed call doesn't silently disappear — owner report
+  // 2026-11-29: "automatically hindi mai translate kyu ni kar ra". A retry button next to a
+  // failed field asks for one more attempt without having to retype anything.
   const timersRef = useRef({});
+  const lastTextRef = useRef({});
+  const [txStatus, setTxStatus] = useState({}); // { [key]: "loading" | "error" }
   useEffect(() => () => Object.values(timersRef.current).forEach(clearTimeout), []);
+  function runTranslate(key, text, apply) {
+    const source = String(text || "").trim();
+    if (!source) { setTxStatus((m) => { const { [key]: _removed, ...rest } = m; return rest; }); return; }
+    lastTextRef.current[key] = source;
+    setTxStatus((m) => ({ ...m, [key]: "loading" }));
+    translateToHindi(source, "hinglish").then((hi) => {
+      if (hi != null && hi !== "") { apply(hi); setTxStatus((m) => { const { [key]: _removed, ...rest } = m; return rest; }); }
+      else { console.warn("[quiz-translate] empty/null result for", key, source); setTxStatus((m) => ({ ...m, [key]: "error" })); }
+    }).catch((e) => {
+      console.warn("[quiz-translate] failed for", key, source, e);
+      setTxStatus((m) => ({ ...m, [key]: "error" }));
+    });
+  }
   function scheduleTranslate(key, text, apply) {
     clearTimeout(timersRef.current[key]);
-    timersRef.current[key] = setTimeout(async () => {
-      const hi = await translateToHindi(text, "hinglish");
-      if (hi != null) apply(hi);
-    }, 700);
+    timersRef.current[key] = setTimeout(() => runTranslate(key, text, apply), 600);
+  }
+  function retryTranslate(key, apply) {
+    const text = lastTextRef.current[key];
+    if (text) runTranslate(key, text, apply);
   }
 
   // null = modal closed · id of a question currently being edited in the focused modal
@@ -343,6 +362,8 @@ function DeptQuizEditor({ dept, settings }) {
                   value={q.text} valueHi={q.textHi || ""}
                   onChange={(v) => { updateQuestion(q.id, { text: v }); scheduleTranslate(`${q.id}_text`, v, (hi) => updateQuestion(q.id, { textHi: hi })); }}
                   onChangeHi={(v) => updateQuestion(q.id, { textHi: v })}
+                  txState={txStatus[`${q.id}_text`]}
+                  onRetry={() => retryTranslate(`${q.id}_text`, (hi) => updateQuestion(q.id, { textHi: hi }))}
                 />
 
                 {type === "single" && (
@@ -369,6 +390,8 @@ function DeptQuizEditor({ dept, settings }) {
                             value={opt} valueHi={(q.optionsHi || [])[oi] || ""}
                             onChange={(v) => { updateOption(q.id, oi, v); scheduleTranslate(`${q.id}_opt_${oi}`, v, (hi) => updateOptionHi(q.id, oi, hi)); }}
                             onChangeHi={(v) => updateOptionHi(q.id, oi, v)}
+                            txState={txStatus[`${q.id}_opt_${oi}`]}
+                            onRetry={() => retryTranslate(`${q.id}_opt_${oi}`, (hi) => updateOptionHi(q.id, oi, hi))}
                           />
                         </div>
                         );
@@ -404,6 +427,8 @@ function DeptQuizEditor({ dept, settings }) {
                             value={opt} valueHi={(q.optionsHi || [])[oi] || ""}
                             onChange={(v) => { updateOption(q.id, oi, v); scheduleTranslate(`${q.id}_opt_${oi}`, v, (hi) => updateOptionHi(q.id, oi, hi)); }}
                             onChangeHi={(v) => updateOptionHi(q.id, oi, v)}
+                            txState={txStatus[`${q.id}_opt_${oi}`]}
+                            onRetry={() => retryTranslate(`${q.id}_opt_${oi}`, (hi) => updateOptionHi(q.id, oi, hi))}
                           />
                         </div>
                         );
@@ -430,6 +455,8 @@ function DeptQuizEditor({ dept, settings }) {
                               value={a} valueHi={(q.acceptedAnswersHi || [])[ai] || ""}
                               onChange={(v) => { updateAcceptedAnswer(q.id, ai, v); scheduleTranslate(`${q.id}_acc_${ai}`, v, (hi) => updateAcceptedAnswerHi(q.id, ai, hi)); }}
                               onChangeHi={(v) => updateAcceptedAnswerHi(q.id, ai, v)}
+                              txState={txStatus[`${q.id}_acc_${ai}`]}
+                              onRetry={() => retryTranslate(`${q.id}_acc_${ai}`, (hi) => updateAcceptedAnswerHi(q.id, ai, hi))}
                             />
                           </div>
                           {q.acceptedAnswers.length > 1 && (
@@ -538,7 +565,7 @@ function CorrectPill() {
 // translation hiccup (translateToHindi resolving null) must not leave them stuck with no way in.
 // Each input carries a small EN / हिं tag so a compact (unlabelled) pair still reads as a pair;
 // a labelled field ties its labels to the inputs via `id`, a compact one names them by `ariaLabel`.
-function BilingualField({ id, label, ariaLabel, value, valueHi, onChange, onChangeHi, placeholder, hiPlaceholder, compact = false }) {
+function BilingualField({ id, label, ariaLabel, value, valueHi, onChange, onChangeHi, placeholder, hiPlaceholder, compact = false, txState, onRetry }) {
   const tag = "absolute left-2.5 top-1/2 -translate-y-1/2 rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-500 pointer-events-none";
   return (
     <div>
@@ -554,7 +581,24 @@ function BilingualField({ id, label, ariaLabel, value, valueHi, onChange, onChan
         <span className={tag} aria-hidden="true">हिं</span>
         <input id={label ? `${id}-hi` : undefined} aria-label={label ? undefined : `${ariaLabel} (Hindi)`}
           value={valueHi} onChange={(e) => onChangeHi(e.target.value)} placeholder={hiPlaceholder} dir="auto" lang="hi"
-          className={inputCls + " bg-gray-50/60 focus:bg-white"} />
+          className={inputCls + " bg-gray-50/60 focus:bg-white pr-24"} />
+        {/* Status indicator on the right of the Hindi input: a spinner while the translation call
+            is in flight, a small red "Retry" pill when it failed, nothing when it is settled or
+            idle. Owner saw a Hindi field stay blank with no feedback at all — a translator that
+            quietly swallows errors is worse than no translator. */}
+        {txState === "loading" && (
+          <span aria-live="polite" aria-label="Translating" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 text-[11px] text-gray-500">
+            <span className="w-3 h-3 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin" aria-hidden="true" />
+            Translating…
+          </span>
+        )}
+        {txState === "error" && onRetry && (
+          <button type="button" onClick={onRetry} title="Try the Hindi translation again"
+            className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold text-red-700 bg-red-50 ring-1 ring-red-200 hover:bg-red-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" /></svg>
+            Retry
+          </button>
+        )}
       </div>
     </div>
   );
