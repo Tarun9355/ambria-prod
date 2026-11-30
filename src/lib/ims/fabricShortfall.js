@@ -273,7 +273,11 @@ export function fabricBuyLinesFromNeed(need, stockIdx, { alsoOnDate = [] } = {})
     const stock = stockEntry || { old: 0, new: 0 };
     const { needOld, needNew } = tierDeficits({ Q: entry.Q, QO: entry.QO, QN: entry.QN }, stock);
     const buy = needOld + needNew;
-    if (!(buy > 0)) return;
+    // A pooled deficit that is 100% someone else's demand (this call's own qty is 0 for this colour)
+    // is not this event's "to buy" - it belongs on whichever event actually asked for it (owner report,
+    // 2026-11-30: "Orange curtains" showing under an unrelated function's card with its own "needs 0 pcs",
+    // only because another same-day wedding needed more than the shelf held).
+    if (!(buy > 0) || !(entry.ownQ > 0)) return;
     lines.push({
       kind: entry.kind, label: entry.label, unit: entry.unit, emoji: entry.emoji, stockKey: entry.stockKey,
       colour: entry.colour, colourKey: entry.colourKey,
