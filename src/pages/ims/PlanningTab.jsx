@@ -3,7 +3,6 @@ import { Tabs } from "../../components/ui";
 import PaintPlanningTab from "./PaintPlanningTab.jsx";
 import AdminSettingsTab from "./AdminSettingsTab.jsx";
 import StructurePlanningTab from "./StructurePlanningTab.jsx";
-import FabricBlocksTab from "./FabricBlocksTab.jsx";
 import DepartmentOpsTab from "./DepartmentOpsTab.jsx";
 import { hasTabPerm, userSubTabs } from "../../lib/ims/tabAccess";
 
@@ -29,7 +28,6 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
     { id: "trussbatta", label: "🏗️ Truss & Batta Config" },
     { id: "platformconfig", label: "🛏️ Platform Config" },
     { id: "fabricstock", label: "🧵 Fabric Stock" },
-    { id: "fabricblocks", label: "🧵 Fabric Blocks" },
     { id: "truck", label: "🚚 Truck" },
   ];
   const isAdmin = authUser?.role === "Admin" || authUser?.id === "u_admin";
@@ -81,7 +79,6 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
       {sub === "trussbatta" && <AdminSettingsTab mode="trussbatta" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} saveTrussRate={saveTrussRate} authUser={authUser} canEdit={canEditPlanning} />}
       {sub === "platformconfig" && <AdminSettingsTab mode="platformconfig" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} canEdit={canEditPlanning} />}
       {sub === "fabricstock" && <AdminSettingsTab mode="fabricstock" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} saveTrussRate={saveTrussRate} authUser={authUser} canEdit={canEditPlanning} />}
-      {sub === "fabricblocks" && <FabricBlocksTab eventOrders={eventOrders} inventory={inventory} settings={settings} trussInv={trussInv} purchase={purchase} />}
       {sub === "truck" && <AdminSettingsTab mode="truck" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} rateCardCategories={rateCardCategories} rcItems={rcItems} rcCats={rcCats} inventory={inventory} canEdit={canEditPlanning} />}
     </div>
   );
