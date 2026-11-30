@@ -6218,12 +6218,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 {!l.inStock && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700">Not in Fabric Stock</span>}
                                 {l.hiddenInBuild && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">Hidden in Build</span>}
                               </div>
-                              {/* "same day as Kamal" alone read as a paradox when THIS event's own need is 0 but the
-                                  line is still short (owner report, 2026-11-30: "14 in stock, needs 0, why is it
-                                  buying 2?") - the shortfall is real, it's just driven by the other event's own
-                                  qty, which this line never showed. Naming it here (Kamal's own requirement, not
-                                  this event's) answers that in place, scoped to this event's own date same as the
-                                  rest of the card already is - no separate date-browsing view needed. */}
+                              {/* A line only ever reaches this card when THIS event's own need for that colour is
+                                  above 0 (fabricBuyLinesFromNeed's ownQ>0 guard, owner report 2026-11-30: a
+                                  zero-own-need line was showing here driven entirely by a same-day event's own
+                                  demand, e.g. "needs 0 · 2 to buy · same day as Kamal"). Naming the other event's
+                                  own qty here still matters for the remaining case - this event DOES need some,
+                                  but the shortfall is bigger because Kamal shares the shelf. */}
                               <div className="text-[10.5px] text-gray-500 mt-1 tabular-nums">needs {l.qty} {l.unit} · in stock {l.stockOld} old + {l.stockNew} new{l.sharedWith.length > 0 ? ` · same day as ${l.sharedWith.map(s => `${s.client} (${s.qty} ${l.unit})`).join(", ")}` : ""}</div>
                               {poText(l.po.old, "Old")}
                               {poText(l.po.new, "New")}
