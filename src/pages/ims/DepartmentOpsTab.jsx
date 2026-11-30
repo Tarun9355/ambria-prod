@@ -5589,7 +5589,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     const shownIds = new Set([...addedIds, ...venueSups.map((s) => s.id)]);
                     const saveAdded = (list) => setEventOrders((prev) => prev.map((ev) => ev.id === sel.id ? withAddedSupervisors(ev, list) : ev));
                     const none = !added.length && !venueSups.length;
-                    const canPickSup = isAdmin; // only an Admin adds or removes an event's supervisors (owner ask 2026-11-25); everyone sees the names
+                    const canPickSup = isAdmin || hasIMSPerm(authUser, "events_supervisors"); // Admin, or anyone given "Assign Site Supervisors" in Users & Roles (owner ask 2026-11-30, Omapal); everyone sees the names
                     if (onsiteOnly) return none ? null : (
                       <div className="mt-1 flex items-center gap-1.5 text-xs min-w-0">
                         <span className="text-gray-500 shrink-0">👷 Site Supervisor</span>

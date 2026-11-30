@@ -3,7 +3,7 @@ export const ROLES = ["Admin", "Sales", "Production", "Logistics", "Dept Head - 
 export const PERM_GROUPS = {
   "Inventory": ["inv_view", "inv_add", "inv_delete", "inv_import", "inv_categories", "inv_images"],
   "Blocking": ["block_single", "block_bulk", "block_release"],
-  "Events": ["events_create", "events_edit", "events_manpower", "events_view"],
+  "Events": ["events_create", "events_edit", "events_manpower", "events_view", "events_supervisors"],
   "Reports": ["reports_generate"],
   "Purchase": ["purchase_request", "purchase_approve", "purchase_add"],
   "Admin": ["admin_users"],
@@ -15,6 +15,7 @@ export const PERM_LABELS = {
   block_single: "Block Items", block_bulk: "Bulk Block", block_release: "Release Items",
   events_create: "Create Events", events_edit: "Edit / Delete Events",
   events_manpower: "Manage Manpower", events_view: "View Events",
+  events_supervisors: "Assign Site Supervisors",
   reports_generate: "Generate Reports",
   purchase_request: "Create Requests", purchase_approve: "Approve / Reject", purchase_add: "Add to Inventory",
   admin_users: "Manage Users & Permissions",
