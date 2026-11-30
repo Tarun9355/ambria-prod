@@ -8,6 +8,7 @@ vi.mock("../../components/ui", () => ({ Tabs: ({ tabs, active }) => h("nav", { "
 vi.mock("./PaintPlanningTab.jsx", () => ({ default: () => h("div", { id: "paint" }) }));
 vi.mock("./AdminSettingsTab.jsx", () => ({ default: ({ mode }) => h("div", { id: mode }) }));
 vi.mock("./StructurePlanningTab.jsx", () => ({ default: () => h("div", { id: "structure" }) }));
+vi.mock("./FabricBlocksTab.jsx", () => ({ default: () => h("div", { id: "fabricblocks" }) }));
 vi.mock("./DepartmentOpsTab.jsx", () => ({ default: ({ onsiteOnly, autoPdfFor }) => h("div", { id: "deptops", "data-onsite": String(!!onsiteOnly), "data-auto": autoPdfFor || "" }) }));
 
 import PlanningTab from "./PlanningTab.jsx";

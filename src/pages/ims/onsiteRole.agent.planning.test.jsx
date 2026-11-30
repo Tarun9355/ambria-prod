@@ -9,6 +9,7 @@ vi.mock("../../components/ui", () => ({ Tabs: ({ tabs, active }) => h("nav", { "
 vi.mock("./PaintPlanningTab.jsx", () => ({ default: () => h("div", { id: "paint" }) }));
 vi.mock("./AdminSettingsTab.jsx", () => ({ default: ({ mode }) => h("div", { id: mode }) }));
 vi.mock("./StructurePlanningTab.jsx", () => ({ default: () => h("div", { id: "structure" }) }));
+vi.mock("./FabricBlocksTab.jsx", () => ({ default: () => h("div", { id: "fabricblocks" }) }));
 vi.mock("./DepartmentOpsTab.jsx", () => ({ default: (p) => h("div", { id: "deptops", "data-onsite": String(p.onsiteOnly), "data-has-supervisors": String(Array.isArray(p.supervisors)), "data-auto": p.autoPdfFor || "" }) }));
 
 import PlanningTab from "./PlanningTab.jsx";
@@ -60,19 +61,19 @@ describe("PlanningTab - onsiteOnly derivation", () => {
   it("sentinel 'ALL' override and unrestricted roles: every tab, never onsiteOnly (even when the ROLE is onsite-only)", () => {
     const settings = { roleTabs: { "PDF Viewer": { tabs: ["planning"], subTabs: { planning: ["deptops_onsite"] } } } };
     const html = render({ authUser: { id: "u1", role: "PDF Viewer", tab_override: { ims: { subTabs: { planning: "ALL" } } } }, settings });
-    expect(navOf(html)).toHaveLength(7);
+    expect(navOf(html)).toHaveLength(8);
     expect(onsite(html)).toBe("false");
     expect(onsite(render({ authUser: { id: "u2", role: "Sales" } }))).toBe("false");
   });
   it("an override with an EMPTY list falls back to every tab and is not onsiteOnly (documented pre-existing fallback)", () => {
     const html = render({ authUser: ov([]) });
-    expect(navOf(html)).toHaveLength(7);
+    expect(navOf(html)).toHaveLength(8);
     expect(onsite(html)).toBe("false");
   });
   it("admin by role OR by the u_admin id, even holding the sub-tab through an override: all tabs, never onsiteOnly", () => {
     for (const u of [{ id: "x", role: "Admin", tab_override: { ims: { subTabs: { planning: ["deptops_onsite"] } } } }, { id: "u_admin", role: "Sales", tab_override: { ims: { subTabs: { planning: ["deptops_onsite"] } } } }]) {
       const html = render({ authUser: u });
-      expect(navOf(html)).toHaveLength(7);
+      expect(navOf(html)).toHaveLength(8);
       expect(onsite(html)).toBe("false");
     }
   });
