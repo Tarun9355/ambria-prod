@@ -313,8 +313,12 @@ export function computeFnRawFlowerUsage(fn, opts) {
         const resolved = resolveMandiFlower(fl.flowerId, mandiCatalogue);
         const parent = resolved?.parent || null;
         const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
-        const effRealFrac = flowerType === "real_only" ? 1 : realFrac;
-        const effArtFrac = flowerType === "real_only" ? 0 : artFrac;
+        // A "mapping" flower (a manufactured/reusable form substituted by a specific IMS inventory
+        // item, e.g. "Rajnigandha 3ft") is always 100% inventory-sourced regardless of this
+        // element's own real/artificial slider — same fix as computeFnFloralCost's matching skip
+        // below (owner report, 2026-11-30: it showed up as a real quantity to buy at mandi).
+        const effRealFrac = flowerType === "real_only" ? 1 : flowerType === "mapping" ? 0 : realFrac;
+        const effArtFrac = flowerType === "real_only" ? 0 : flowerType === "mapping" ? 1 : artFrac;
         const realQty = (fl.qty || 0) * elQty * effRealFrac;
         const artUnits = (fl.qty || 0) * elQty * effArtFrac;
         add(fl.flowerId, realQty, artUnits, parent, resolved?.variant || null);
@@ -617,13 +621,20 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const resolved = resolveMandiFlower(fl.flowerId, mandiCatalogue);
           const parent = resolved?.parent || null;
           const parentId = parent?.id || fl.flowerId;
+          const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
+          // A "mapping" flower (a manufactured/reusable form substituted by a specific IMS inventory
+          // item, e.g. "Rajnigandha 3ft") is never bought fresh at any real/artificial ratio — the
+          // whole quantity is sourced from its mapped inventory item on the artificial side below,
+          // regardless of this element's own real/artificial slider (owner report, 2026-11-30: it was
+          // showing up in the mandi shopping list with a real quantity to buy, when it should only
+          // ever appear as a blocked inventory item).
+          if (flowerType === "mapping") return;
           const override = overrideByParentId.get(parentId);
           const prefArr = effectiveColorPrefRows(colorPrefsForFn, parentId, fn, parent);
           const prefRate = Array.isArray(prefArr) && prefArr.length > 0 ? Number(prefArr[0].rate) : 0;
           const variantRate = Number(override?.colorVariant?.rate) || 0;
           const basePrice = prefRate > 0 ? prefRate : variantRate > 0 ? variantRate : (Number(parent?.currentPrice) || 0);
           const unitPrice = (prefRate > 0 || variantRate > 0) ? basePrice : basePrice * seasonMult;
-          const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
           const effectiveRealFrac = flowerType === "real_only" ? 1 : realFrac;
           const totalFlowerQtyFull = (fl.qty || 0) * elQty * effectiveRealFrac;
           // Reuse credit: the manual toggle credits by SPECIES identity alone (fl.flowerId found
@@ -663,18 +674,24 @@ export function computeFnFloralCost(fn, allFns, opts) {
           }
         });
       }
-      // ── ARTIFICIAL SIDE ── a separate pass, gated on artFrac > 0: real_only flowers are
-      // skipped (100% real regardless of the element's own blend), everything else converts
-      // its replaced real-flower quantity into artificial bunches/cost.
+      // ── ARTIFICIAL SIDE ── a separate pass: real_only flowers are skipped (100% real regardless
+      // of the element's own blend), a mapping flower always converts its full quantity (see below),
+      // everything else converts its replaced real-flower quantity into artificial bunches/cost.
       const artLines = [];
       let artBunchesFlowerFull = 0, artBunchesGreenFull = 0;
-      if (artFrac > 0 && comp && Array.isArray(comp.flowers)) {
+      // Not gated on artFrac > 0 alone: a "mapping" flower must still be priced here even when this
+      // element's slider is at 100% real, since it is never bought fresh regardless of the slider
+      // (see the matching skip on the real side above) — every other flower type needs SOME
+      // artificial % to produce anything, so it early-returns below when artFrac is 0, same as the
+      // old outer `artFrac > 0` gate used to do for them.
+      if (comp && Array.isArray(comp.flowers)) {
         comp.flowers.forEach(fl => {
           if (fl.invItemId) return; // physical prop — already counted on the real side, in full
           const resolved = resolveMandiFlower(fl.flowerId, mandiCatalogue);
           const parent = resolved?.parent || null;
           const parentId = parent?.id || fl.flowerId;
           const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
+          if (artFrac <= 0 && flowerType !== "mapping") return;
           if (flowerType === "real_only") {
             artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplaced: 0, unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: 0, lineCost: 0, missingRatio: false, realOnly: true });
             return;
@@ -684,7 +701,9 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
           const artReuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
           if (flowerType === "mapping") {
-            const realUnitsReplacedFull = (fl.qty || 0) * elQty * artFrac;
+            // Full qty, not × artFrac: always 100% inventory-sourced regardless of this element's
+            // real/artificial split (see the matching skip on the real side above).
+            const realUnitsReplacedFull = (fl.qty || 0) * elQty;
             const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit);
             const mapCost = Number(parent?.artificialMapCost) || 0;
             // pieces of the mapped item standing in for the real flower (migration 071; unset = 1 per unit)
