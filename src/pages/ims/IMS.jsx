@@ -2999,7 +2999,10 @@ export default function IMS() {
   const attSubs = [
     labourPunchDepts(user, myLabourAccess).length > 0 && { id: "labour", label: "Labour Punch" },
     isAdmin && { id: "manage", label: "Manage People" },
-    canManageAtt && { id: "quiz", label: "Quiz Setup" },
+    // Quiz Setup hidden on owner ask 2026-11-30 — keep the panel + edge-function wiring in the
+    // repo but drop the sidebar entry so nobody opens it mid-flow until the Hindi translation
+    // path is fully verified on the new Gemini key. Flip back by uncommenting this line.
+    // canManageAtt && { id: "quiz", label: "Quiz Setup" },
     canManageAtt && { id: "log", label: "Attendance Log" },
     isAdmin && { id: "location", label: "Manage Locations" },
   ].filter(Boolean);

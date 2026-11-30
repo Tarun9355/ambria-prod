@@ -610,7 +610,8 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
             <span>Back to Attendance</span>
           </button>
           {adminView === "manage" && <AttendanceManagePanel authUser={authUser} users={users} setUsers={setUsers} settings={settings} />}
-          {adminView === "quiz" && <QuizSetupPanel settings={settings} authUser={authUser} />}
+          {/* Quiz Setup hidden on owner ask 2026-11-30 — see IMS.jsx sidebar comment. */}
+          {/* {adminView === "quiz" && <QuizSetupPanel settings={settings} authUser={authUser} />} */}
           {adminView === "log" && <AttendanceLogView users={users} authUser={authUser} />}
           {adminView === "location" && <AttendanceLocationsPanel settings={settings} />}
           {adminView === "labour" && (
