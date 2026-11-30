@@ -67,23 +67,23 @@ describe("buildLiveFloralPlan — IMS runs Deal Check's own engine on the deal's
     const m = live.floralDetail[0].art.mapped;
     expect(m).toHaveLength(1);
     expect(m[0]).toMatchObject({ mappedItemId: "inv_art_ladi", realFlowerName: "guldavari ladi", unit: "kg" });
-    expect(m[0].qty).toBeCloseTo(26.4, 1); // 0.3667 × 144 × 50% artificial
-    expect(m[0].cost).toBe(264); // × ₹10 saved when mapped — the rate Deal Check uses too
+    expect(m[0].qty).toBeCloseTo(52.8, 1); // 0.3667 × 144, full — a mapping flower is always 100% inventory, never scaled by the real/artificial split
+    expect(m[0].cost).toBe(528); // × ₹10 saved when mapped — the rate Deal Check uses too
     const bigger = buildLiveFloralPlan(detail({ elements: { vedi: [{ name: "Guldavari + Tussel SQFT", patternId: "FP1", qty: 288, size: "M" }] } }), { ...LOADED, settings: s });
-    expect(bigger.floralDetail[0].art.mapped[0].qty).toBeCloseTo(52.8, 1); // Build's qty doubled → doubled at once
+    expect(bigger.floralDetail[0].art.mapped[0].qty).toBeCloseTo(105.6, 1); // Build's qty doubled → doubled at once
   });
 
-  it("pieces per unit: 26.4 kg × 3 pcs/kg = 79.2 → 80 whole pieces to block and load; cost follows the pieces", () => {
+  it("pieces per unit: 52.8 kg (full qty, mapping is always 100% inventory) × 3 pcs/kg = 158.4 → 159 whole pieces to block and load; cost follows the pieces", () => {
     const mappedLadi = { ...ladi, flowerType: "mapping", artificialMapItemId: "inv_art_ladi", artificialMapCost: 10, artificialMapPcsPerUnit: 3 };
     const s = { ...settingsWith("gl"), mandiCatalogue: [hanging, mappedLadi, tussel] };
     const live = buildLiveFloralPlan(detail(), { ...LOADED, settings: s });
     const m = live.floralDetail[0].art.mapped[0];
-    expect(m.pcsExact).toBeCloseTo(79.2, 1);
-    expect(m.pcs).toBe(80);
-    expect(m.cost).toBe(792); // 79.2 pieces × ₹10 a piece
+    expect(m.pcsExact).toBeCloseTo(158.4, 1); // 52.8 kg full qty × 3 pcs/kg (always 100% inventory, never scaled by the real/artificial split)
+    expect(m.pcs).toBe(159);
+    expect(m.cost).toBe(1584); // 158.4 pieces × ₹10 a piece
     const fn = fnFromDetail(detail()[0], 0);
     const eb = computeFnFloralCost(fn, [fn], { flowerPatterns: s.flowerPatterns, mandiCatalogue: s.mandiCatalogue, mandiMults: {}, seasonMap: {}, floralRatio: 70, rcItems: [], rcFloralModeByKey: {}, resolveMandiFlower, imsInventory: [], dcInventoryCache: [] }).elementBreakdown;
-    expect(mappedPiecesByItem(eb)).toEqual({ inv_art_ladi: 80 }); // what Studio's reconcile reserves in `blocks`
+    expect(mappedPiecesByItem(eb)).toEqual({ inv_art_ladi: 159 }); // what Studio's reconcile reserves in `blocks`
   });
 
   it("pieces per unit unset = 1, exactly what pricing assumed before (no price moves on its own)", () => {
