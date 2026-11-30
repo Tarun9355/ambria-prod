@@ -1,28 +1,34 @@
 import { useState } from "react";
-import { Badge, Modal } from "../../components/ui";
+import { Badge, Modal, useConfirm } from "../../components/ui";
 import { fmt } from "../../lib/format";
 import { INV_CATS } from "../../lib/inventory/constants";
 import { PRICE_HISTORY, hasIMSPerm } from "../../lib/ims/constants";
 import { useAuth } from "../../lib/AuthContext";
 import { isFabricAutoPO, fabricPOTarget } from "../../lib/ims/fabricAutoPurchase";
 import { fabricStockIndex } from "../../lib/ims/fabricShortfall";
+import { safeUid, mintPoNumber, todayLocal, safeNum, safeInt, findVendorMatch, findInventoryMatch } from "../../lib/ims/safeIds";
 
 // Faithful copy of the reference IMS PurchaseTab (Supply → Purchase sub-tab), plus a read-only section for
 // the fabric auto-purchase engine's own POs (lib/ims/fabricAutoPurchase.js) - those are raised, resized,
 // cancelled and credited entirely automatically, so they're deliberately kept OUT of the manual
 // request/approve/purchase flow below (no "Approve"/"Log Purchase" button would do anything real on one).
-export default function PurchaseTab({ purchase, setPurchase, inventory, setInventory, projects, functions, studio, trussInv }) {
+export default function PurchaseTab({ purchase, setPurchase, inventory, setInventory, projects, functions, studio, trussInv, vendors = [] }) {
   const { user: authUser } = useAuth();
   const canRequest = hasIMSPerm(authUser, "purchase_request");
   const canApprovePO = hasIMSPerm(authUser, "purchase_approve");
   const canAddInv = hasIMSPerm(authUser, "purchase_add");
+  // Who is actually filing / approving / receiving — not a hardcoded owner name. Falls back to a
+  // dash so a stray punch from an un-named session is still obvious in the audit column instead of
+  // silently signed as Tarun.
+  const myName = authUser?.name || authUser?.username || "—";
   const studioCatLabels = studio?.catLabels || [];
+  const [confirm, confirmDialog] = useConfirm();
   const [filter, setFilter] = useState("All");
   const [modal, setModal] = useState(false);
   const [approveId, setApproveId] = useState(null);
   const [purchaseId, setPurchaseId] = useState(null);
   const [fromFlagId, setFromFlagId] = useState(null);
-  const [form, setForm] = useState({ item: "", qty: "", unit: "Piece", cat: "Florals", reason: "", requestedBy: "Tarun Sharma", estimatedCost: "", vendor: "", notes: "" });
+  const [form, setForm] = useState({ item: "", qty: "", unit: "Piece", cat: "Florals", reason: "", requestedBy: myName, estimatedCost: "", vendor: "", notes: "" });
   const [purchaseForm, setPurchaseForm] = useState({ actualCost: "", actualQty: "", vendor: "", mobile: "", contactPerson: "", invoiceRef: "" });
 
   const statuses = ["All", "Pending", "Approved", "Rejected", "Purchased", "AddedToInventory"];
@@ -39,24 +45,26 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
 
   function createPR() {
     if (!canRequest) return;
-    const ts = Date.now();
-    const id = "PR_" + ts;
-    const poNum = `PO-${new Date().getFullYear()}-${String(purchase.length + 1).padStart(3, "0")}`;
+    // Collision-safe PR id (uid suffix, not Date.now which two users in the same ms would share)
+    // and a monotonic PO number mint that scans the HIGHEST existing PO rather than counting rows
+    // (counting lets a deleted row free its number for the next add to silently reuse).
+    const id = safeUid("PR");
+    const poNum = mintPoNumber(new Date().getFullYear(), purchase);
     const newPR = {
-      ...form, id, poNumber: poNum, date: new Date().toISOString().split("T")[0],
-      qty: parseInt(form.qty) || 1, estimatedCost: parseFloat(form.estimatedCost) || 0,
+      ...form, id, poNumber: poNum, date: todayLocal(),
+      qty: safeInt(form.qty, 1), estimatedCost: safeNum(form.estimatedCost, 0),
       status: "Pending", actualCost: null, actualQty: null, approvedBy: null, approvedDate: null, vendorSnapshot: null, functionAllocation: null, buildType: null,
     };
     // If this PO came from an AI flag, consume that flag so it leaves the flagged section.
     setPurchase((prev) => [...(fromFlagId ? prev.filter((p) => p.id !== fromFlagId) : prev), newPR]);
-    setForm({ item: "", qty: "", unit: "Piece", cat: "Florals", reason: "", requestedBy: "Tarun Sharma", estimatedCost: "", vendor: "", notes: "" });
+    setForm({ item: "", qty: "", unit: "Piece", cat: "Florals", reason: "", requestedBy: myName, estimatedCost: "", vendor: "", notes: "" });
     setFromFlagId(null);
     setModal(false);
   }
 
   // AI flag → prefill the New Request form so the salesperson reviews + raises the PO manually.
   function createPOFromFlag(p) {
-    setForm({ item: p.item || "", qty: String(p.qty || 1), unit: p.unit || "Piece", cat: p.cat || "Florals", reason: p.reason || "", requestedBy: "Tarun Sharma", estimatedCost: "", vendor: "", notes: p.notes || "" });
+    setForm({ item: p.item || "", qty: String(p.qty || 1), unit: p.unit || "Piece", cat: p.cat || "Florals", reason: p.reason || "", requestedBy: myName, estimatedCost: "", vendor: "", notes: p.notes || "" });
     setFromFlagId(p.id);
     setModal(true);
   }
@@ -65,21 +73,41 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
     setPurchase((prev) => prev.filter((p) => p.id !== id));
   }
 
-  function approve(id, action) {
+  async function approve(id, action) {
     if (!canApprovePO) return;
-    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: action, approvedBy: "Tarun Sharma", approvedDate: new Date().toISOString().split("T")[0] } : p));
+    // Reject is destructive to the salesperson's PR — confirm first; Approve is routine, no modal.
+    if (action === "Rejected") {
+      const pr = purchase.find((p) => p.id === id);
+      const ok = await confirm({
+        title: `Reject "${pr?.item || "this request"}"?`,
+        body: "The salesperson's purchase request will be marked Rejected. They can raise a fresh one afterwards.",
+      });
+      if (!ok) return;
+    }
+    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: action, approvedBy: myName, approvedDate: todayLocal() } : p));
     setApproveId(null);
   }
 
   function markPurchased(id) {
     const pr = purchase.find((p) => p.id === id);
     if (!pr) return;
+    // Resolve a real vendor row (if one already exists for this name/phone) — a V_<prId> stub broke
+    // vendor history and scorecards because it never matched the vendors table. If no match, leave
+    // vendorId null; Admin → Vendors can promote it to a persistent row later.
+    const matchedVendor = findVendorMatch(vendors || [], {
+      name: purchaseForm.vendor, contact: purchaseForm.mobile, mobile: purchaseForm.mobile,
+    });
+    const actualCost = safeNum(purchaseForm.actualCost, pr.estimatedCost);
+    const actualQty = safeInt(purchaseForm.actualQty, safeInt(pr.qty, 1));
+    const total = actualCost * actualQty;
     setPurchase((prev) => prev.map((p) => p.id === id ? {
       ...p, status: "Purchased",
-      actualCost: parseFloat(purchaseForm.actualCost) || p.estimatedCost,
-      actualQty: parseInt(purchaseForm.actualQty) || p.qty,
-      vendorSnapshot: { vendorId: "V_" + id, name: purchaseForm.vendor, mobile: purchaseForm.mobile, contactPerson: purchaseForm.contactPerson },
+      actualCost, actualQty,
+      vendorSnapshot: { vendorId: matchedVendor?.id || null, name: purchaseForm.vendor, mobile: purchaseForm.mobile, contactPerson: purchaseForm.contactPerson },
       invoiceRef: purchaseForm.invoiceRef,
+      // Persist the 40/60 split the modal shows so Finance can reconstruct allocations from the
+      // PO row itself; the UI was displaying the split but writing functionAllocation: null.
+      functionAllocation: { amount40pct: Math.round(total * 0.4), amount60pct: Math.round(total * 0.6) },
     } : p));
     setPurchaseId(null);
     setPurchaseForm({ actualCost: "", actualQty: "", vendor: "", mobile: "", contactPerson: "", invoiceRef: "" });
@@ -89,13 +117,28 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
     if (!canAddInv) return;
     const pr = purchase.find((p) => p.id === id);
     if (!pr) return;
-    const newItem = {
-      id: "I" + String(inventory.length + 10).padStart(3, "0"), name: pr.item, cat: pr.cat, type: "Budgeted",
-      itemClass: "discrete", qty: pr.actualQty || pr.qty, unit: pr.unit, loc: "Incoming", img: "", boxId: "", notes: pr.notes || "",
-      price: 0, cost: pr.actualCost || pr.estimatedCost, breakagePct: 0, blocked: 0, source: "purchase",
-    };
-    setInventory([...inventory, newItem]);
-    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: "AddedToInventory", inventoryId: newItem.id } : p));
+    // Idempotency guard: once a PR already carries an inventoryId, re-click only navigates — never
+    // inserts again (the old flow silently duplicated stock on a double click).
+    if (pr.inventoryId) return;
+    const qtyIn = safeInt(pr.actualQty, safeInt(pr.qty, 1));
+    const costIn = safeNum(pr.actualCost, safeNum(pr.estimatedCost, 0));
+    // Top-up the EXISTING SKU row when one is already in inventory (same name + category); only mint
+    // a fresh row when no match. The old flow always minted a new row — a repeat buy of the same
+    // candle, fabric or prop would scatter stock across many I### rows that Planning couldn't unify.
+    const match = findInventoryMatch(inventory, { name: pr.item, cat: pr.cat });
+    let invId;
+    if (match) {
+      invId = match.id;
+      setInventory((prev) => prev.map((i) => i.id === match.id ? { ...i, qty: safeInt(i.qty, 0) + qtyIn } : i));
+    } else {
+      invId = safeUid("I");
+      setInventory([...inventory, {
+        id: invId, name: pr.item, cat: pr.cat, type: "Budgeted",
+        itemClass: "discrete", qty: qtyIn, unit: pr.unit, loc: "Incoming", img: "", boxId: "", notes: pr.notes || "",
+        price: 0, cost: costIn, breakagePct: 0, blocked: 0, source: "purchase",
+      }]);
+    }
+    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: "AddedToInventory", inventoryId: invId } : p));
   }
 
   function getPriceHistory(itemName) {
@@ -142,7 +185,7 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
   }
   function saveFabricBill(id) {
     if (!canRequest) return;
-    const billed = { vendor: billForm.vendor, actualCost: parseFloat(billForm.actualCost) || 0, actualQty: parseFloat(billForm.actualQty) || undefined, invoiceRef: billForm.invoiceRef, by: authUser?.name || "—", at: Date.now() };
+    const billed = { vendor: billForm.vendor, actualCost: safeNum(billForm.actualCost, 0), actualQty: billForm.actualQty ? safeNum(billForm.actualQty, 0) : undefined, invoiceRef: billForm.invoiceRef, by: authUser?.name || "—", at: Date.now() };
     setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, billed, history: [...(p.history || []), { at: Date.now(), action: "billed", by: authUser?.name || "—" }] } : p));
     setBillId(null);
     setBillForm({ vendor: "", actualCost: "", actualQty: "", invoiceRef: "" });
@@ -150,6 +193,7 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       {autoFabric.length > 0 && (
         <div className="border border-rose-200 bg-rose-50 rounded-xl p-4 space-y-3">
           <div className="flex items-center gap-2">
@@ -253,7 +297,7 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
                   <Badge color={statusColors[pr.status] || "gray"}>{pr.status}</Badge>
                   <span className="text-xs text-gray-400">{pr.poNumber}</span>
                 </div>
-                <p className="text-sm text-gray-500">{pr.qty} {pr.unit} · {pr.cat} · Est. {fmt(pr.estimatedCost * pr.qty)}</p>
+                <p className="text-sm text-gray-500">{pr.qty} {pr.unit} · {pr.cat} · Est. {fmt(safeNum(pr.estimatedCost, 0) * safeNum(pr.qty, 0))}</p>
                 <p className="text-sm text-gray-500">Reason: {pr.reason}</p>
                 <p className="text-xs text-gray-400 mt-1">By {pr.requestedBy} on {pr.date}</p>
                 {pr.vendorSnapshot && <p className="text-xs text-gray-500 mt-1">Purchased from: {pr.vendorSnapshot.name} ({pr.vendorSnapshot.mobile}) — Contact: {pr.vendorSnapshot.contactPerson}</p>}
@@ -347,18 +391,21 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
             <div key={k}><label className="text-xs text-gray-500">{l}</label>
               <input type={t} value={purchaseForm[k]} onChange={(e) => setPurchaseForm({ ...purchaseForm, [k]: e.target.value })}
                 className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
-              {k === "actualCost" && bestPrice && parseFloat(purchaseForm.actualCost) > bestPrice && (
-                <p className="text-xs text-red-600 mt-1">⚠️ Paying {Math.round((parseFloat(purchaseForm.actualCost) / bestPrice - 1) * 100)}% more than best price ({fmt(bestPrice)} from {priceHist.sort((a, b) => a.price - b.price)[0]?.vendorName})</p>
+              {k === "actualCost" && bestPrice && safeNum(purchaseForm.actualCost, 0) > bestPrice && (
+                <p className="text-xs text-red-600 mt-1">⚠️ Paying {Math.round((safeNum(purchaseForm.actualCost, 0) / bestPrice - 1) * 100)}% more than best price ({fmt(bestPrice)} from {priceHist.sort((a, b) => a.price - b.price)[0]?.vendorName})</p>
               )}
             </div>
           ))}
-          {purchaseForm.actualCost && purchaseForm.actualQty && (
-            <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-3 text-sm">
-              <p className="text-gray-700">Total paid: <strong>{fmt(parseFloat(purchaseForm.actualCost) * parseInt(purchaseForm.actualQty))}</strong></p>
-              <p className="text-xs text-gray-500 mt-1">40% to function P&L: {fmt(parseFloat(purchaseForm.actualCost) * parseInt(purchaseForm.actualQty) * 0.4)}</p>
-              <p className="text-xs text-gray-500">60% to Central Procurement: {fmt(parseFloat(purchaseForm.actualCost) * parseInt(purchaseForm.actualQty) * 0.6)}</p>
-            </div>
-          )}
+          {purchaseForm.actualCost && purchaseForm.actualQty && (() => {
+            const total = safeNum(purchaseForm.actualCost, 0) * safeInt(purchaseForm.actualQty, 0);
+            return (
+              <div className="bg-indigo-50 border border-indigo-100 rounded-lg p-3 text-sm">
+                <p className="text-gray-700">Total paid: <strong>{fmt(total)}</strong></p>
+                <p className="text-xs text-gray-500 mt-1">40% to function P&L: {fmt(Math.round(total * 0.4))}</p>
+                <p className="text-xs text-gray-500">60% to Central Procurement: {fmt(Math.round(total * 0.6))}</p>
+              </div>
+            );
+          })()}
           <button onClick={() => markPurchased(purchaseId)} className="w-full bg-blue-600 text-white rounded-lg py-2 text-sm">✓ Mark Purchased</button>
         </div>}
       </Modal>

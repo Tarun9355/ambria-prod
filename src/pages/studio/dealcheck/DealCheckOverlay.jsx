@@ -3105,6 +3105,21 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     const zk = mi.zoneKey || "(unzoned)";
                     if (!byZone[zk]) byZone[zk] = [];
                   });
+                  // Same gap for Production / Buying custom items (dcCustomItems). The §26.13 block
+                  // further down renders them nested under each zone card, keyed by fnIdx + zoneKey —
+                  // but zoneList comes from Object.keys(byZone), so a zone whose ONLY content is a
+                  // Production/Buying item (zero inventory cards, no platform, no manual item, no
+                  // carpet, no note) was never added to byZone and dropped out of the zone list
+                  // entirely. The custom item then didn't render anywhere in Deal Check — reported
+                  // by the owner 2026-11-30 ("Build mai add kiya, Deal Check mai gayab"). Its cost
+                  // was still being counted into the total (lines 2040-2052 above don't require a
+                  // byZone entry), so the sidebar's figure and the list silently disagreed too —
+                  // exactly the dcManualItems symptom.
+                  (dcCustomItems || []).forEach(ci => {
+                    if (ci.fnIdx !== fnIdx) return;
+                    const zk = ci.zoneKey || "(unzoned)";
+                    if (!byZone[zk]) byZone[zk] = [];
+                  });
                   // Same gap, found live: a zone with carpet configured but NO cards/platform/manual
                   // items of its own (dcCostRollup's carpet loop walks zoneConfig directly and charges
                   // for ANY enabled zone whose cpT isn't explicitly CARPET_OFF — an unset/undefined
@@ -3335,7 +3350,11 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                         const hasPlatform = platformEntriesForZone.length > 0;
                         const recipeFlorals = recipeFloralsByZone[zk] || [];
                         const manualItemsInZone = dcManualItems.filter(mi => mi.fnIdx === fnIdx && mi.zoneKey === zk);
-                        const totalRowCount = zoneCards.length + platformEntriesForZone.length + recipeFlorals.length + manualItemsInZone.length;
+                        // Production/Buying custom items in this zone also render below (§26.13), so
+                        // they must count toward the chip's "N cards" tally — otherwise a zone with
+                        // only a Production item showed "0 cards" under a header that visibly held one.
+                        const customItemsInZone = dcCustomItems.filter(ci => ci.fnIdx === fnIdx && ci.zoneKey === zk);
+                        const totalRowCount = zoneCards.length + platformEntriesForZone.length + recipeFlorals.length + manualItemsInZone.length + customItemsInZone.length;
                         const zonePhoto = fns[fnIdx]?.elSelectedPhoto?.[zk]?.src || null;
                         const zonePhotoName = fns[fnIdx]?.elSelectedPhoto?.[zk]?.eventName || "";
                         // ♻️ Repeat vs ✨ Fresh — set in Build's own zone toggle (zoneConfig[k].repeat,

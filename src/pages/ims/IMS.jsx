@@ -3184,7 +3184,7 @@ export default function IMS() {
             projects={projects} functions={functions}
             prodRequests={prodRequests} setProdRequests={setProdRequests}
             studio={studio} authUser={user} settings={settings}
-            trussInv={trussInv}
+            trussInv={trussInv} vendors={vendors}
           />
         ) : activeTab === "planning" ? (
           <PlanningTab

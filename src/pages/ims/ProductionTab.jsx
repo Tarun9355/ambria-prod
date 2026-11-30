@@ -3,6 +3,7 @@ import { Badge, Modal, Tabs, useConfirm } from "../../components/ui";
 import { callClaudeStreaming } from "../../lib/ai";
 import { PROD_STATUSES, PROD_DEPTS, DIM_UNITS, hasIMSPerm } from "../../lib/ims/constants";
 import { canSeeProdDept } from "../../lib/ims/deptClassify";
+import { safeUid, mintPoNumber, todayLocal, safeInt, safeNum } from "../../lib/ims/safeIds";
 
 // Each production department gets its own colour so a card's department reads at a glance,
 // before its name or image. Keys are PROD_DEPTS; a department added there later falls back to grey.
@@ -121,7 +122,8 @@ export default function ProductionTab({ prodRequests, setProdRequests, inventory
     const id = "PROD" + String(maxNo + 1).padStart(3, "0");
     setProdRequests(prev => [...prev, {
       ...form, qty: qtyOf(form), id, raisedBy: myName,
-      raisedDate: new Date().toISOString().split("T")[0],
+      // Business-local date (IST) — toISOString rolls back by hours before IST midnight.
+      raisedDate: todayLocal(),
       status: "Requested", finishedImg: null, finishedQty: null,
       aiComparison: null, confirmedBy: null, confirmedDate: null, inventoryId: null,
     }]);
@@ -144,6 +146,12 @@ export default function ProductionTab({ prodRequests, setProdRequests, inventory
 
   function updateStatus(id, status) {
     if (!canUpdate) return;
+    // "Added to Inventory" is reserved — it means a finished photo was uploaded and inventory was
+    // written. The raw <select> used to list it alongside the other statuses, so any user with
+    // prod_update could jump a card straight there without ever going through Confirm & Add (no
+    // inventory row got created, the card just disappeared to History with inventoryId=null).
+    // Only confirmAndAdd below sets this status.
+    if (status === "Added to Inventory") return;
     setProdRequests(prev => prev.map(r => r.id === id ? { ...r, status } : r));
   }
 
@@ -186,13 +194,18 @@ Compare the two and return ONLY JSON:
   // ── Confirm & Add to Inventory ───────────────────────────────────────────────
   async function confirmAndAdd(req) {
     if (!canAddInv) return;
-    const finQty = parseInt(confirmForm.finishedQty) || 1;
+    // safeInt guards against "0", "3.5", "" and NaN — the old `parseInt || 1` silently wrote 1 pc
+    // when the operator typed "0", and truncated "3.5" to 3 pcs with no warning.
+    const finQty = Math.max(1, safeInt(confirmForm.finishedQty, 1));
     const finImg = confirmForm.finishedImg;
     setAiComparing(true);
     const comparison = req.refImg && finImg ? await runAIComparison(req, finImg) : null;
     setAiComparing(false);
     if (comparison) setAiCompResult(comparison);
 
+    // Deterministic inventory id derived from req.id is deliberate — createRequest's maxOf scan
+    // reserves the number (I-PROD-PROD003 counts against PROD003) so deleting a PROD request never
+    // frees that number for the next request to overwrite the still-live inventory row.
     const invId = "I-PROD-" + req.id;
     setInventory(prev => [...prev, {
       id: invId, name: req.name, cat: deptToCategory(req.dept),
@@ -204,7 +217,7 @@ Compare the two and return ONLY JSON:
     setProdRequests(prev => prev.map(r => r.id === req.id ? {
       ...r, status: "Added to Inventory", finishedImg: finImg, finishedQty: finQty,
       aiComparison: comparison, confirmedBy: myName,
-      confirmedDate: new Date().toISOString().split("T")[0], inventoryId: invId,
+      confirmedDate: todayLocal(), inventoryId: invId,
     } : r));
     setConfirmModal(null);
     setConfirmForm({ finishedImg: null, finishedQty: 1, notes: "" });
@@ -225,18 +238,20 @@ Compare the two and return ONLY JSON:
     if (!setPurchase || !purchaseModal) return;
     const req = prodRequests.find(r => r.id === purchaseModal);
     if (!req) return;
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayLocal();
     const fn = functions.find(f => f.id === req.functionId);
+    const year = new Date().getFullYear();
 
     if (purchaseMode === "full") {
-      // Send entire production item to purchase department
-      const prNum = String(Date.now()).slice(-6);
+      // safeUid PR id + mintPoNumber that scans the HIGHEST existing PO. Old flow used a 6-digit
+      // Date.now().slice(-6) suffix that cycles every ~16 minutes and collided across Partial lines
+      // raised in the same ms (`Date.now()+idx` differed only by 1 in the last digit).
       setPurchase(prev => [...prev, {
-        id: "PR-PROD-" + prNum, poNumber: "PO-PROD-" + prNum,
+        id: safeUid("PR-PROD"), poNumber: mintPoNumber(year, prev),
         item: req.name, qty: qtyOf(req) ?? 1, unit: "Piece", cat: deptToCategory(req.dept),
         reason: `Full production item outsourced — ${req.description || req.name}`,
-        requestedBy: req.raisedBy || "Production Head", requestedByRole: "Production",
-        date: today, estimatedCost: parseFloat(materialLines[0]?.estimatedCost) || 0,
+        requestedBy: req.raisedBy || myName, requestedByRole: "Production",
+        date: today, estimatedCost: safeNum(materialLines[0]?.estimatedCost, 0),
         vendor: materialLines[0]?.vendor || "", notes: `Linked to ${req.id} · ${fn ? fn.name + " " + fn.date : ""}`,
         requestType: "production_full", buildTaskId: req.id,
         status: "Pending", adminApproval: null, actualCost: null, actualQty: null,
@@ -250,24 +265,28 @@ Compare the two and return ONLY JSON:
       // Partial materials
       const validLines = materialLines.filter(l => l.name.trim());
       if (validLines.length === 0) return;
-      const newPRs = validLines.map((line, idx) => {
-        const prNum = String(Date.now() + idx).slice(-6);
-        return {
-          id: "PR-MAT-" + prNum, poNumber: "PO-MAT-" + prNum,
-          item: line.name, qty: parseFloat(line.qty) || 1, unit: line.unit || "Piece",
-          cat: deptToCategory(req.dept),
-          reason: `Material for production: ${req.name} (${req.id})`,
-          requestedBy: "Production Head", requestedByRole: "Production",
-          date: today, estimatedCost: parseFloat(line.estimatedCost) || 0,
-          vendor: line.vendor || "", notes: line.notes || `Material for building ${req.name} · ${fn ? fn.name : ""}`,
-          requestType: "production_material", buildTaskId: req.id,
-          status: "Pending", adminApproval: null, actualCost: null, actualQty: null,
-          approvedBy: null, approvedDate: null, vendorSnapshot: null,
-          functionAllocation: req.functionId ? { functionId: req.functionId, amount40pct: 0 } : null,
-          centralAllocation: null,
-        };
+      // Build PR list in one setPurchase call so mintPoNumber sees the growing list; using `prev`
+      // inside the mint for every PR ensures each new PO number is one greater than the last.
+      setPurchase(prev => {
+        let next = prev;
+        for (const line of validLines) {
+          next = [...next, {
+            id: safeUid("PR-MAT"), poNumber: mintPoNumber(year, next),
+            item: line.name, qty: Math.max(1, safeInt(line.qty, 1)), unit: line.unit || "Piece",
+            cat: deptToCategory(req.dept),
+            reason: `Material for production: ${req.name} (${req.id})`,
+            requestedBy: myName, requestedByRole: "Production",
+            date: today, estimatedCost: safeNum(line.estimatedCost, 0),
+            vendor: line.vendor || "", notes: line.notes || `Material for building ${req.name} · ${fn ? fn.name : ""}`,
+            requestType: "production_material", buildTaskId: req.id,
+            status: "Pending", adminApproval: null, actualCost: null, actualQty: null,
+            approvedBy: null, approvedDate: null, vendorSnapshot: null,
+            functionAllocation: req.functionId ? { functionId: req.functionId, amount40pct: 0 } : null,
+            centralAllocation: null,
+          }];
+        }
+        return next;
       });
-      setPurchase(prev => [...prev, ...newPRs]);
       setProdRequests(prev => prev.map(r => r.id === req.id ? {
         ...r, notes: (r.notes || "") + ` [${validLines.length} material PRs raised]`,
         purchaseRaised: "partial", materialPRCount: (r.materialPRCount || 0) + validLines.length,
@@ -390,11 +409,18 @@ Compare the two and return ONLY JSON:
                               </p>
                             )}
                             {proj && <p className="text-xs text-gray-400 truncate">{proj.name}</p>}
-                            {/* Status dropdown */}
+                            {/* Status dropdown — only the five board columns (Requested → Confirmed)
+                                are selectable. "Added to Inventory" is a terminal state reached only
+                                via Confirm & Add after a finished photo is uploaded (see the guard
+                                in updateStatus). Listing it here let users skip the whole photo
+                                flow and land in History with no inventory row. Reuses BOARD_COLS
+                                (defined once above) so a future rename of the terminal status can
+                                only drift one definition, not two — both the board columns and the
+                                dropdown track the same list. */}
                             <select value={req.status} onChange={e => updateStatus(req.id, e.target.value)}
                               onClick={e => e.stopPropagation()} disabled={!canUpdate}
                               className={"mt-2 w-full border rounded-lg px-2 py-1.5 text-xs " + (canUpdate ? "bg-gray-50 hover:bg-gray-100 cursor-pointer" : "bg-gray-100 text-gray-400 cursor-not-allowed")}>
-                              {PROD_STATUSES.map(s => <option key={s}>{s}</option>)}
+                              {BOARD_COLS.map(s => <option key={s}>{s}</option>)}
                             </select>
                             {/* Purchase button */}
                             {req.status !== "Added to Inventory" && setPurchase && (

@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { Tabs, Badge, Modal } from "../../components/ui";
+import { Tabs, Badge, Modal, useConfirm } from "../../components/ui";
 import { fmt } from "../../lib/format";
 import { VENDOR_TYPES } from "../../lib/ims/constants";
+import { safeUid, safeNum, findVendorMatch, todayLocal } from "../../lib/ims/safeIds";
 
 // Faithful copy of the reference IMS VendorsTab (Admin → Vendors sub-tab).
 export default function VendorsTab({ vendors, setVendors, functions, settings }) {
+  const [confirm, confirmDialog] = useConfirm();
+  const [dupeErr, setDupeErr] = useState("");
   const [subTab, setSubTab] = useState("list");
   const [addModal, setAddModal] = useState(false);
   const [bookModal, setBookModal] = useState(null);
@@ -14,15 +17,27 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
   const STATUS_C = { Pending: "amber", Confirmed: "green", Rejected: "red" };
 
   function addVendor() {
-    const id = "V" + String(vendors.length + 1).padStart(3, "0");
-    const key = "PK-" + id + "-" + form.name.toUpperCase().replace(/\s/g, "").slice(0, 4);
+    const nameTrim = form.name.trim();
+    if (!nameTrim) { setDupeErr("Vendor name is required."); return; }
+    // Dedup on normalised name + phone: "ABC Traders", "ABC traders " and "ABC-Traders" all collapse
+    // to one key, so a second add doesn't silently overwrite the existing row's bookings via a
+    // reused V### id (the old flow minted V001/V002/... by `length+1`, which also reused a deleted
+    // vendor's id the moment one was removed).
+    const existing = findVendorMatch(vendors, { name: nameTrim, contact: form.contact, mobile: form.contact });
+    if (existing) { setDupeErr(`A vendor named "${existing.name}" already exists (id ${existing.id}). Edit that row instead of adding a duplicate.`); return; }
+    const id = safeUid("V");
+    // Portal key must be unguessable — the old `PK-V001-ABCD` was derived from the vendor's name
+    // letters and sequential id, so anyone with the name could forge the URL. uidSuffix is a crypto
+    // uuid slice, safe to share with a vendor as their login-less portal token.
+    const key = `PK-${safeUid("K").replace(/^K_/, "")}`;
     setVendors((p) => [...p, {
-      id, name: form.name, type: form.type, contact: form.contact, email: form.email,
-      isFixed: form.isFixed, storedRate: form.isFixed ? { desc: form.storedRateDesc, amount: parseFloat(form.storedRateAmount) || 0 } : null,
+      id, name: nameTrim, type: form.type, contact: form.contact, email: form.email,
+      isFixed: form.isFixed, storedRate: form.isFixed ? { desc: form.storedRateDesc, amount: safeNum(form.storedRateAmount, 0) } : null,
       labourType: form.type === "Manpower Contractor" ? (form.labourType || "") : "",
       overallScore: 0, portalKey: key, active: true, bookings: [], bills: [], ratings: [],
     }]);
     setForm({ name: "", type: "Manpower Contractor", contact: "", email: "", isFixed: true, storedRateDesc: "", storedRateAmount: "", labourType: "" });
+    setDupeErr("");
     setAddModal(false);
   }
 
@@ -30,10 +45,12 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
     const v = vendors.find((x) => x.id === bookModal);
     if (!v || !bookForm.functionId) return;
     const fn = functions.find((f) => f.id === bookForm.functionId);
-    const rate = v.isFixed ? (v.storedRate?.amount || 0) : parseFloat(bookForm.rate) || 0;
-    const qty = parseInt(bookForm.qty) || 1;
+    const rate = v.isFixed ? (v.storedRate?.amount || 0) : safeNum(bookForm.rate, 0);
+    const qty = Math.max(1, Math.floor(safeNum(bookForm.qty, 1)));
     const bk = {
-      id: "BK" + Date.now(), functionId: bookForm.functionId,
+      // Collision-safe booking id — Date.now alone collided when two admins booked the same vendor
+      // within the same ms (one booking's row silently overwrote the other's).
+      id: safeUid("BK"), functionId: bookForm.functionId,
       functionName: (fn?.name || "") + " — " + (fn?.date || ""),
       serviceDesc: bookForm.serviceDesc || (v.storedRate?.desc || ""),
       qty, unit: bookForm.unit, rate, totalAmount: rate * qty,
@@ -45,12 +62,23 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
   }
 
   function vendorRespond(vendorId, bookingId, accept) {
+    // todayLocal — business is IST; UTC via toISOString rolls the respondedAt date back by hours
+    // before IST midnight, so a Confirmed booking looked a day stale on the admin's own screen.
     setVendors((p) => p.map((v) => v.id === vendorId ? { ...v, bookings: v.bookings.map((b) => b.id === bookingId ?
-      { ...b, status: accept ? "Confirmed" : "Rejected", vendorAccepted: accept, respondedAt: new Date().toISOString().split("T")[0] } : b) } : v));
+      { ...b, status: accept ? "Confirmed" : "Rejected", vendorAccepted: accept, respondedAt: todayLocal() } : b) } : v));
   }
 
-  function regenKey(vendorId) {
-    setVendors((p) => p.map((v) => v.id === vendorId ? { ...v, portalKey: "PK-" + vendorId + "-" + Date.now().toString(36).toUpperCase().slice(-4) } : v));
+  async function regenKey(vendorId) {
+    // Regenerating invalidates the vendor's live portal URL right away — one accidental click used
+    // to lock them out with no undo. Confirm first, and mint a crypto-random key (not Date.now,
+    // which is guessable once the old pattern is known).
+    const v = vendors.find((x) => x.id === vendorId);
+    const ok = await confirm({
+      title: `Regenerate ${v?.name || "vendor"} portal key?`,
+      body: "The current portal link stops working right away. The vendor will need the new key to see their bookings. There's no undo.",
+    });
+    if (!ok) return;
+    setVendors((p) => p.map((x) => x.id === vendorId ? { ...x, portalKey: `PK-${safeUid("K").replace(/^K_/, "")}` } : x));
   }
 
   const pv = portalVendor ? vendors.find((v) => v.id === portalVendor) : null;
@@ -59,6 +87,7 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
 
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <Tabs tabs={[{ id: "list", label: "🏢 Vendors" }, { id: "bookings", label: `📋 Bookings (${allBookings.length})` }, { id: "portal", label: "🔗 Vendor Portal Preview" }]} active={subTab} onChange={setSubTab} />
 
       {/* ── Vendors List ── */}
@@ -208,11 +237,12 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
       )}
 
       {/* Add Vendor Modal */}
-      <Modal open={addModal} onClose={() => setAddModal(false)} title="Add Vendor">
+      <Modal open={addModal} onClose={() => { setAddModal(false); setDupeErr(""); }} title="Add Vendor">
         <div className="space-y-3">
+          {dupeErr && <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-2 text-xs">{dupeErr}</div>}
           {[["Vendor Name", "name"], ["Contact Phone", "contact"], ["Email", "email"]].map(([l, k]) => (
             <div key={k}><label className="text-xs text-gray-500">{l}</label>
-              <input value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></div>
+              <input value={form[k]} onChange={(e) => { setForm({ ...form, [k]: e.target.value }); if (dupeErr) setDupeErr(""); }} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></div>
           ))}
           <div><label className="text-xs text-gray-500">Vendor Type</label>
             <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
@@ -275,7 +305,7 @@ export default function VendorsTab({ vendors, setVendors, functions, settings })
           </div>
           {bookForm.qty && (bv.isFixed ? bv.storedRate?.amount : bookForm.rate) && (
             <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-3 text-sm">
-              <p>Total: <strong className="text-indigo-800">{fmt((bv.isFixed ? bv.storedRate?.amount || 0 : parseFloat(bookForm.rate) || 0) * parseInt(bookForm.qty || 1))}</strong></p>
+              <p>Total: <strong className="text-indigo-800">{fmt((bv.isFixed ? bv.storedRate?.amount || 0 : safeNum(bookForm.rate, 0)) * Math.max(1, Math.floor(safeNum(bookForm.qty, 1))))}</strong></p>
               <p className="text-xs text-gray-500 mt-1">Booking sent to vendor portal ({bv.portalKey}). Vendor must respond within 7 days.</p>
             </div>
           )}
