@@ -199,7 +199,7 @@ const ChipScrollRow = ({ className = "", wrap = true, children }) => {
 // "pura ek color karo background, seedhi line mein column banao"). A solid black left border marks
 // the boundary between every such column (owner ask 2026-12-01).
 const StatCell = ({ label, w, tint, children }) => (
-  <div className={"min-w-0 text-left sm:flex-none sm:text-right " + w + (tint ? ` ${tint} sm:self-stretch sm:flex sm:flex-col sm:justify-center sm:-my-2.5 sm:px-1.5 sm:border-l-2 sm:border-black` : " sm:self-center")}>
+  <div className={"min-w-0 text-left sm:flex-none sm:text-right " + w + (tint ? ` ${tint} sm:self-stretch sm:flex sm:flex-col sm:justify-center sm:-my-2.5 sm:px-1.5 sm:border-l sm:border-black` : " sm:self-center")}>
     <div className="sm:hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 leading-none whitespace-nowrap">{label}</div>
     <div className="mt-1 sm:mt-0">{children}</div>
   </div>
@@ -6448,12 +6448,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-[61px] z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-stretch gap-0 sm:pl-1">
-                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
-                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + qtyColTint + " " + STAT_W.qty}>Other</div>}
-                      {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + qtyColTint + " " + STAT_W.qty}>{qtyHeaderLabel}</div>}
-                      {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + rentalColTint + " " + STAT_W.rentalQty}>Rental qty</div>}
-                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + rateColTint + " " + STAT_W.rate}>Rate</div>
-                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l-2 border-black " + totalColTint + " " + STAT_W.total}>Total</div>
+                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
+                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + qtyColTint + " " + STAT_W.qty}>Other</div>}
+                      {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + qtyColTint + " " + STAT_W.qty}>{qtyHeaderLabel}</div>}
+                      {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + rentalColTint + " " + STAT_W.rentalQty}>Rental qty</div>}
+                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + rateColTint + " " + STAT_W.rate}>Rate</div>
+                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + totalColTint + " " + STAT_W.total}>Total</div>
                     </div>
                   </div>}
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
