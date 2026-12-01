@@ -127,6 +127,7 @@ import { todayStr } from "../../lib/ims/attendance";
 import { cancelledEventIds, liveDateBlocks, isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 import { supabase, fetchAll, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
+import { mergeTrucks } from "../../lib/eoWriteSync";
 import { writeWithRetry } from "../../lib/writeRetry";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
 import { guestRepeatLineCost, flaggedUnitRate } from "../../lib/studio/repeatPricing.js";
@@ -4603,7 +4604,16 @@ export default function StudioApp() {
       for (const eo of (neo || [])) {
         const before = prevMap.get(eo.id);
         if (!before || JSON.stringify(before) !== JSON.stringify(eo)) {
-          const { error } = await retryingUpsert("event_orders", eoToRow(eo));
+          // Trucks belong to IMS Dept Ops and Studio's copy can be stale: lay Studio's (normally zero) truck changes over what
+          // the server holds now, never write its whole list back over trucks IMS added meanwhile (owner report 2026-12-02).
+          let row = eo;
+          if (before) {
+            try {
+              const { data: cur, error: readErr } = await supabase.from("event_orders").select("trucks:data->trucks").eq("id", eo.id).maybeSingle();
+              if (!readErr && cur) row = { ...eo, trucks: mergeTrucks(before.trucks || [], eo.trucks || [], cur.trucks || []) };
+            } catch { /* read failed: write as before */ }
+          }
+          const { error } = await retryingUpsert("event_orders", eoToRow(row));
           if (error) throw error;
         }
       }

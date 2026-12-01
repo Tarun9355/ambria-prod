@@ -7,7 +7,7 @@ import { changeOwnPassword } from "../../lib/auth";
 import { Modal } from "../../components/ui";
 import { supabase, fetchAll, updateRow, deleteRow } from "../../lib/supabase";
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
-import { createLatestWriter, createEchoGuard } from "../../lib/eoWriteSync";
+import { createLatestWriter, createEchoGuard, mergeTrucks } from "../../lib/eoWriteSync";
 import { rowToItem, itemToRow, diffInventory } from "../../lib/inventory/adapter";
 import { notePlanningInputChange } from "../../lib/planningInputBus";
 import AutoPlanningSync from "./AutoPlanningSync.jsx";
@@ -232,6 +232,13 @@ const prodToRow = (p) => ({ id: p.id, item_id: p.inventoryId ?? null, fn_id: p.f
 // one write per event order at a time (newest wins) and this tab's own echoes kept from putting an older copy back (lib/eoWriteSync)
 const eoWriteLatest = createLatestWriter();
 const eoEchoGuard = createEchoGuard();
+// This tab's own write stamp (data._w = "<tab>:<n>") - lets the echo guard tell our echoes from someone else's change.
+const EO_TAB = Math.random().toString(36).slice(2, 8);
+let eoWriteSeq = 0;
+// Per order: the trucks on screen when the first not-yet-written change was made - the base mergeTrucks compares this tab's
+// change against (owner report 2026-12-02). Taken (and cleared) when that write starts; changes queued meanwhile collapse into
+// one write, so they share the base of the first of them.
+const eoTruckBase = new Map();
 const rowToEO = (row) => ({ ...(expandEoData(row.data) || {}), id: row.id, status: row.status ?? row.data?.status });
 // An event order held with no deal in it - no client, no functions: what a dataless realtime change used to leave behind.
 // Never written whole over a real row (setEventOrders).
@@ -1735,7 +1742,7 @@ export default function IMS() {
           // already did this (StudioApp.jsx, "dataless").
           const dataless = payload.new?.data == null;
           // an echo of this tab's own earlier write while a newer one is still coming back: older than the screen, skipped
-          if (!dataless && eoEchoGuard.shouldSkip(eo.id)) return;
+          if (!dataless && eoEchoGuard.shouldSkip(eo.id, payload.new?.data?._w)) return;
           const held = prev.find((r) => r.id === eo.id);
           if (dataless && held) {
             next = prev.map((r) => (r.id === eo.id ? { ...r, status: eo.status ?? r.status } : r));
@@ -2537,14 +2544,39 @@ export default function IMS() {
     setEventOrdersState(next);
     const prevMap = new Map(prev.map((e) => [e.id, e]));
     const nextIds = new Set(next.map((e) => e.id));
+    const changed = next.filter((eo) => {
+      const before = prevMap.get(eo.id);
+      return !before || JSON.stringify(before) !== JSON.stringify(eo);
+    });
+    // the trucks each change was made from (kept if an earlier change is still waiting to be written) - set right now, before
+    // any await, so a later change can never slip in first
+    changed.forEach((eo) => { if (!eoTruckBase.has(eo.id)) eoTruckBase.set(eo.id, Array.isArray(prevMap.get(eo.id)?.trucks) ? prevMap.get(eo.id).trucks : []); });
     trackWrite((async () => {
-      for (const eo of next) {
-        const before = prevMap.get(eo.id);
-        if (!before || JSON.stringify(before) !== JSON.stringify(eo)) {
+      for (const eo of changed) {
+        { // (kept as a block so the write below reads as it always has)
           // one write per order at a time, newest wins (lib/eoWriteSync) - three quick chip clicks used to send three heavy writes
           // whose echoes came back one by one and put the older picks back on screen (owner video 2026-11-29)
-          await eoWriteLatest(eo.id, eo, async (eo) => {
-            eoEchoGuard.wrote(eo.id);
+          await eoWriteLatest(eo.id, eo, async (eoIn) => {
+            const nonce = `${EO_TAB}:${++eoWriteSeq}`;
+            // Trucks are shared by every department on the event: lay this tab's truck changes over what the server holds
+            // NOW, never write its whole (possibly stale) list over someone else's trucks (owner report 2026-12-02).
+            let eo = { ...eoIn, _w: nonce };
+            const base = eoTruckBase.get(eoIn.id) || [];
+            eoTruckBase.delete(eoIn.id); // a change made from here on starts from the screen as it is then
+            if (!isStubEO(eoIn)) {
+              const { data: cur, error: readErr } = await supabase.from("event_orders").select("trucks:data->trucks").eq("id", eoIn.id).maybeSingle();
+              if (!readErr && cur) {
+                const merged = mergeTrucks(base, eoIn.trucks || [], cur.trucks || []);
+                if (JSON.stringify(merged) !== JSON.stringify(eoIn.trucks || [])) {
+                  eo = { ...eo, trucks: merged };
+                  // show the merged list straight away (only trucks - nothing else on screen is touched, nothing re-written)
+                  const shown = eventOrdersRef.current.map((r) => (r.id === eoIn.id ? { ...r, trucks: merged } : r));
+                  eventOrdersRef.current = shown;
+                  setEventOrdersState(shown);
+                }
+              }
+            }
+            eoEchoGuard.wrote(eo.id, nonce);
             // An order held without its deal (no client, no functions) is a stub - see the realtime handler. Written whole it
             // would wipe the row; instead its few fields (status, blockedAt, ...) are laid over the row as it stands.
             if (isStubEO(eo)) {
@@ -2552,12 +2584,12 @@ export default function IMS() {
               if (row && row.data && !isStubEO(row.data)) {
                 const { error: e } = await writeWithRetry(() => supabase.from("event_orders").update({ status: eo.status ?? row.data.status ?? "pending", data: compactEoData({ ...row.data, ...eo }) }).eq("id", eo.id),
                   { target: `event_orders:${eo.id}`, label: "event_orders row", retryable: false });
-                if (e) { eoEchoGuard.failed(eo.id); setError(`Save failed: ${e.message}`); }
+                if (e) { eoEchoGuard.failed(eo.id, nonce); setError(`Save failed: ${e.message}`); }
                 return;
               }
             }
             const { error: e } = await retryingUpsert("event_orders", { id: eo.id, client_name: eo.clientName ?? null, event_id: eo.eventId ?? null, fn_id: eo.fnId ?? null, status: eo.status ?? "pending", items: eo.items || [], manual_items: eo.manualItems || [], decisions: eo.decisions || {}, data: compactEoData(eo) });
-            if (e) { eoEchoGuard.failed(eo.id); setError(`Save failed: ${e.message}`); }
+            if (e) { eoEchoGuard.failed(eo.id, nonce); setError(`Save failed: ${e.message}`); }
           });
         }
       }
