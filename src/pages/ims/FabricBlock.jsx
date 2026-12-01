@@ -10,6 +10,11 @@ import { thumbUrl } from "../../lib/studio/thumb.js";
 
 // A segment colour per zone, shared by the allocation bar and the zone rows so the two read together.
 const ZONE_TONES = ["bg-indigo-500", "bg-rose-500", "bg-amber-500", "bg-emerald-500", "bg-sky-500", "bg-violet-500", "bg-orange-500", "bg-teal-500"];
+// A fill colour per event-date column (header, each zone row and the "Per date" footer), cycling if
+// there are more dates than colours — stable by position (dates is sorted), with a black divider
+// between columns, matching the same per-date treatment in the Inventory blocked list
+// (DepartmentOpsTab.jsx) — owner ask 2026-12-01 ("same here also"), dates only, not the Total column.
+const DATE_COL_TINTS = ["bg-blue-50", "bg-violet-50", "bg-amber-50", "bg-emerald-50", "bg-rose-50"];
 
 // The photo when there is one, else the colour's own swatch (a dynamic fill, so inline), else the emoji.
 function Thumb({ photo, hex, emoji, size = 48, onZoom, label }) {

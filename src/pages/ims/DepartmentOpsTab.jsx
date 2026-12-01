@@ -192,14 +192,13 @@ const ChipScrollRow = ({ className = "", wrap = true, children }) => {
 };
 
 // Phone: one cell of a 3-across grid, label above, read left to right; from sm up a fixed-width right-aligned column under the header.
-// `tint` (desktop only) is a solid background fill, stretched to the row's own full height
-// (sm:self-stretch, with a negative margin cancelling the row's own vertical padding so the colour
-// reaches the card's top/bottom edges) — one continuous filled column straight down the whole list,
-// not separate tinted/bordered chips with a gap at every card boundary (owner feedback 2026-12-01:
-// "pura ek color karo background, seedhi line mein column banao"). A solid black left border marks
-// the boundary between every such column (owner ask 2026-12-01).
+// A solid black left border marks the boundary between every column, every row stretched to its own
+// full height (sm:self-stretch, with a negative margin cancelling the row's own vertical padding so
+// the border reaches the card's top/bottom edges). `tint` (desktop only) ADDS a solid background
+// fill on top of that structure — reserved for the per-date columns only (owner ask 2026-12-01:
+// "color sirf dates pe karo" — the other stat columns keep the divider line but no fill).
 const StatCell = ({ label, w, tint, children }) => (
-  <div className={"min-w-0 text-left sm:flex-none sm:text-right " + w + (tint ? ` ${tint} sm:self-stretch sm:flex sm:flex-col sm:justify-center sm:-my-2.5 sm:px-1.5 sm:border-l sm:border-black` : " sm:self-center")}>
+  <div className={"min-w-0 text-left sm:flex-none sm:text-right sm:self-stretch sm:flex sm:flex-col sm:justify-center sm:-my-2.5 sm:px-1.5 sm:border-l sm:border-black " + w + (tint ? " " + tint : "")}>
     <div className="sm:hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 leading-none whitespace-nowrap">{label}</div>
     <div className="mt-1 sm:mt-0">{children}</div>
   </div>
@@ -6412,14 +6411,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 (() => {
                   const anyRentalQty = invShown.some(rentalDiffers);
                   const qtyHeaderLabel = anyRentalQty ? "To load" : "Qty";
-                  // The column fill continues in sequence across every stat column, not just the
-                  // per-date ones (owner ask 2026-12-01) — Qty/Other picks up where the dates left
-                  // off, then Rental qty (if shown), then Rate, then Total.
-                  const dateColCount = showDates ? dateCols.length : 0;
-                  const qtyColTint = DATE_COL_TINTS[dateColCount % DATE_COL_TINTS.length];
-                  const rentalColTint = DATE_COL_TINTS[(dateColCount + 1) % DATE_COL_TINTS.length];
-                  const rateColTint = DATE_COL_TINTS[(dateColCount + (anyRentalQty ? 2 : 1)) % DATE_COL_TINTS.length];
-                  const totalColTint = DATE_COL_TINTS[(dateColCount + (anyRentalQty ? 3 : 2)) % DATE_COL_TINTS.length];
                   // Artificial flowers/greens already get their own detailed card above (bunches,
                   // kg, by-colour split) when it's showing — don't also list them as plain rows
                   // here, same item twice on one screen (owner ask 2026-11-15). Loading & dispatch
@@ -6445,15 +6436,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       would have stuck (owner report 2026-12-01, confirmed live via DevTools: the
                       header's own rect had top=0, exactly where the app bar already sits). The
                       aside nav rail takes the same 61px offset for the same reason. */}
-                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-[61px] z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
+                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-[61px] z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-2.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-stretch gap-0 sm:pl-1">
-                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
-                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + qtyColTint + " " + STAT_W.qty}>Other</div>}
-                      {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + qtyColTint + " " + STAT_W.qty}>{qtyHeaderLabel}</div>}
-                      {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + rentalColTint + " " + STAT_W.rentalQty}>Rental qty</div>}
-                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + rateColTint + " " + STAT_W.rate}>Rate</div>
-                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + totalColTint + " " + STAT_W.total}>Total</div>
+                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
+                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>Other</div>}
+                      {!showDates && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>{qtyHeaderLabel}</div>}
+                      {anyRentalQty && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rentalQty}>Rental qty</div>}
+                      <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rate}>Rate</div>
+                      <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.total}>Total</div>
                     </div>
                   </div>}
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
@@ -6655,14 +6646,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               </StatCell>
                             ); })}
                             {anyOther && (() => { const o = otherQty(it); return (
-                              <StatCell label="Other" w={STAT_W.qty} tint={qtyColTint}>
+                              <StatCell label="Other" w={STAT_W.qty}>
                                 {o > 0
                                   ? <span className="text-sm font-semibold text-gray-700 tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)">×{o}{it.qtyUnit ? <span className="ml-0.5 text-xs font-normal text-gray-400">{it.qtyUnit}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums">—</span>}
                               </StatCell>
                             ); })()}
                             {/* with a column per date the single To load figure is left out: each date says what loads on it */}
-                            {!showDates && (<StatCell label={showRentalQty ? "To load" : "Qty"} w={STAT_W.qty} tint={qtyColTint}>
+                            {!showDates && (<StatCell label={showRentalQty ? "To load" : "Qty"} w={STAT_W.qty}>
                               {/* Platform's own piece-type rows (owner ask, 2026-11-26): the headline figure is the real
                                   piece count ("×50 pc"), not the sqft that still drives rate/total/truck-fill math
                                   underneath (it.qty stays sqft for every other purpose — see splitPlatformRows above). */}
@@ -6676,20 +6667,20 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 same header column instead of shifting left on rows with nothing to
                                 net, which is what a per-row-only column would do under a shared header. */}
                             {anyRentalQty && (
-                              <StatCell label="Rental qty" w={STAT_W.rentalQty} tint={rentalColTint}>
+                              <StatCell label="Rental qty" w={STAT_W.rentalQty}>
                                 {showRentalQty
                                   ? <span className="text-sm text-gray-600 tabular-nums" title="Raw qty billed per function, summed with no cross-function reuse credit — this is the billing basis the averaged rate is derived from.">×{rentalQty}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums" title="Same as qty — nothing to net for this item.">—</span>}
                               </StatCell>
                             )}
-                            <StatCell label="Rate" w={STAT_W.rate} tint={rateColTint}>
+                            <StatCell label="Rate" w={STAT_W.rate}>
                               {it.stockOnly && it.infoRate > 0
                                 ? <span className="text-sm text-gray-500 tabular-nums" title="The mapped item's cost per piece, as Deal Check costs it (saved when it was mapped)">{fmt(it.infoRate)}</span>
                                 : it.stockOnly
                                 ? <span className="text-sm text-gray-300 tabular-nums" title="Stock/quantity only — this line has no rate of its own.">—</span>
                                 : <span className="text-sm text-gray-600 tabular-nums" title={showRentalQty ? "Averaged across functions — a reused unit's repeat-discounted rate blends with a fresh unit's full rate." : undefined}>{fmt(avgRate)}{it.qtyUnit ? <span className="text-xs text-gray-400">/{it.qtyUnit}</span> : null}</span>}
                             </StatCell>
-                            <StatCell label="Total" w={STAT_W.total} tint={totalColTint}>
+                            <StatCell label="Total" w={STAT_W.total}>
                               {it.stockOnly && it.infoTotal > 0
                                 ? <div title="Already counted in Floral's Artificial total — shown here for reference, not added to this list's total">
                                     <div className="text-sm font-bold text-gray-500 tabular-nums">{fmt(it.infoTotal)}</div>
