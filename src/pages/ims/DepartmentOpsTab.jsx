@@ -6411,15 +6411,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                    what made the previous attempt look broken. */
                 <div className="p-2.5 space-y-2">
                   {fabricGroupInfo.groups.length > 0 && <FabricBlock groups={fabricGroupInfo.groups} fmt={fmt} onZoom={setZoomImg} fnDates={mpFns.map(f => String(f?.date || "").slice(0, 10))} />}
-                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-0 z-10 bg-white rounded-lg ring-1 ring-gray-100 py-1.5 -mt-0.5 mb-1">
+                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-0 z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-start gap-0 sm:pl-1">
-                      {showDates && dateCols.map(c => <div key={c.date} title={c.names} className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.qty}>{c.label}</div>)}
-                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.qty}>Other</div>}
-                      {!showDates && <div className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.qty}>{qtyHeaderLabel}</div>}
-                      {anyRentalQty && <div className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.rentalQty}>Rental qty</div>}
-                      <div className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.rate}>Rate</div>
-                      <div className={"text-right text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 " + STAT_W.total}>Total</div>
+                      {showDates && dateCols.map(c => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{c.label}</div>)}
+                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>Other</div>}
+                      {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{qtyHeaderLabel}</div>}
+                      {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.rentalQty}>Rental qty</div>}
+                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.rate}>Rate</div>
+                      <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.total}>Total</div>
                     </div>
                   </div>}
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
