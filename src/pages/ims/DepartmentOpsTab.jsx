@@ -3242,6 +3242,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // keeps it from asking again for the same thing (a capped grant reads back lower than asked, which must not loop).
   const truckExtraSentRef = useRef({});
   const truckExtraSeenRef = useRef({}); // eventId -> already looked at once since this page opened
+  // The truck-extra shortfall notice (below) - an in-app Modal instead of a native browser alert()
+  // (owner ask 2026-12-01), { lines: string[] } or null.
+  const [stockShortAlert, setStockShortAlert] = useState(null);
   useEffect(() => {
     // a cancelled event holds nothing (its entries are filtered out of `blocks`, so this would rewrite them on every open)
     if (!sel?.id || !applyBlocksRpc || !canEditPlanning || onsiteOnly || sel.status === "cancelled") return;
@@ -3268,7 +3271,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const short = shortfallsOf(res).filter(s => { const k = `${eventId}|${s.item_id}|${s.date}|${s.requested}`; if (TRUCK_EXTRA_ALERTED.has(k)) return false; TRUCK_EXTRA_ALERTED.add(k); return true; });
       if (short.length) {
         const nm = (id) => (inventory || []).find(i => String(i.id) === String(id))?.name || id;
-        alert(`Not enough free stock to block everything added on the trucks:\n${short.map(s => `• ${nm(s.item_id)} - ${s.date}: ${s.short} short`).join("\n")}\nThe rest is blocked.`);
+        setStockShortAlert({ lines: short.map(s => `${nm(s.item_id)} — ${s.date}: ${s.short} short`) });
       }
     })();
   }, [sel?.id, sel?.date, sel?.status, truckExtrasAll, blocks, applyBlocksRpc, canEditPlanning, onsiteOnly, mpFns, inventory]);
@@ -9403,6 +9406,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={() => { setReopenPrompt(false); setReopenReason(""); }} className="px-4 py-2 text-sm rounded-lg font-medium text-gray-700 bg-gray-100 hover:bg-gray-200">Cancel</button>
           <button onClick={doReopenActuals} disabled={!reopenReason.trim()} className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50">Reopen</button>
+        </div>
+      </Modal>
+      <Modal open={!!stockShortAlert} onClose={() => setStockShortAlert(null)} title="Not enough free stock for the trucks">
+        <p className="text-sm text-gray-600 mb-3">The rest is blocked — these fell short:</p>
+        <div className="rounded-lg bg-amber-50 ring-1 ring-amber-200 divide-y divide-amber-100">
+          {(stockShortAlert?.lines || []).map((line, i) => (
+            <div key={i} className="px-3 py-2 text-sm text-amber-800">{line}</div>
+          ))}
+        </div>
+        <div className="flex justify-end mt-4">
+          <button onClick={() => setStockShortAlert(null)} className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-indigo-600 hover:bg-indigo-700">OK</button>
         </div>
       </Modal>
     </div>
