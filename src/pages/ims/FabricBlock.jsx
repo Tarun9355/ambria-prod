@@ -88,7 +88,12 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
           ))}
         </div>
         {showDates && (
-          <div className="hidden sm:flex items-stretch gap-2.5 mt-2 px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-gray-700">
+          // sticky top-[61px], not top-0: IMS's own app bar (IMS.jsx) is itself `sticky top-0 z-40` —
+          // at top-0 this header would stick at the exact same spot and lose to it (lower z-index),
+          // the same collision already fixed on the Inventory blocked list's own header
+          // (DepartmentOpsTab.jsx, owner report 2026-12-01). Solid background + a touch of shadow so
+          // it reads as a header once stuck, not a translucent row the zone cards show through.
+          <div className="hidden sm:flex items-stretch gap-2.5 mt-2 px-2 py-1 sticky top-[61px] z-10 bg-white shadow-sm text-[11px] font-bold uppercase tracking-[0.06em] text-gray-700">
             <span className="flex-1" />
             {/* Each date column carries its own colour fill + black divider, header through every
                 zone row and the "Per date" footer (owner ask 2026-12-01: "same here also", dates
@@ -156,7 +161,7 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
             });
             return [...groups.values()].sort((a, b) => (a.fi ?? 0) - (b.fi ?? 0)).map((g) => (
               <div key={g.fi} className="space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-gray-500 px-1">
+                <div className="text-[13px] font-bold uppercase tracking-[0.05em] text-indigo-700 bg-indigo-50 rounded-lg px-2.5 py-1 inline-block">
                   {g.fnLabel}{g.date ? ` · ${dayLabel(g.date)}` : ""}
                 </div>
                 {g.items.map(([z, i]) => renderZone(z, i))}
