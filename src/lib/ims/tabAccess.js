@@ -39,6 +39,8 @@ export const IMS_SUBTABS = {
     { id: "trussbatta", label: "🏗️ Truss & Batta Config" },
     { id: "platformconfig", label: "🛏️ Platform Config" },
     { id: "fabricstock", label: "🧵 Fabric Stock" },
+    { id: "artflowerblocks", label: "🌸 Artificial Flowers" },
+    { id: "custmaskblocks", label: "🎨 Custom Masking & Ceiling" },
     { id: "truck", label: "🚚 Truck" },
   ],
   supply: [

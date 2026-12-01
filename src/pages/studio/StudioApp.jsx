@@ -56,8 +56,9 @@ import { withKitEdit } from "../../lib/studio/dealCheckSync";
 import { autoFillDecision, bookedSyncAction } from "../../lib/studio/dealCheckAutoFill";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs";
 import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity } from "../../lib/studio/crossFnReuse";
-import { computeFnFloralCost, buildMandiBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
+import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
+import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
 import { rowToClient } from "../../lib/studio/clientRow";
@@ -1054,6 +1055,20 @@ export function computeTruckItems(zoneElements, zoneConfig, enabledEls, rcItems,
       if (fab.maskingPieces > 0) addSub("Masking", fab.maskingPieces);
       if (fab.lizaKg > 0) addSub("Liza", fab.lizaKg);
       if (fab.curtainPieces > 0) addSub("Curtains", fab.curtainPieces);
+    }
+    // Custom Masking / Custom Ceiling picks (customMaskingDemand.js) — a real inventory item, never
+    // trucked before: like Fabric Allocation above, it's computed from the truss row, not a
+    // zoneElement, so it fell through the elements loop entirely (confirmed live, 2026-11-30: a real
+    // fabric panel picked as Stage's masking never appeared in a single truck estimate). Same scope as
+    // the fabric-allocation block just above — base row only, not extraTrussRows, matching this
+    // function's existing truss-row-field treatment. Waived under the same skipTruss rule (Repeat/
+    // Fixed Venue) as masking/liza/curtains, since it's the same physical masking install.
+    if (!skipTruss) {
+      customMaskingDemandOf(cfg).forEach(({ invId, qty }) => {
+        const item = (imsInventory || []).find(i => i.id === invId);
+        const sub = item?.subCat || item?.subcategory || "";
+        if (sub) addSub(sub, qty);
+      });
     }
   });
   // Floral material (real mandi flowers + artificial bunches) — also never trucked: it's derived
@@ -4704,7 +4719,7 @@ export default function StudioApp() {
     // subscription in IMS.jsx had nothing to even receive, so the mandi list stayed on the pre-swap
     // flower indefinitely regardless of how many times Deal Check tried to push it.
     // Stored as a short fingerprint, not the whole string (it was ~72 KB a row — see lib/sigHash.js).
-    const sig = sigHash(JSON.stringify({ inc: snap.income || {}, mp: snap.manpowerDetail || {}, inv: snap.inventory || {}, fab: snap.fabricPlan || {}, dv: snap.dealValue || null, lay: [...layout.entries()],
+    const sig = sigHash(JSON.stringify({ inc: snap.income || {}, mp: snap.manpowerDetail || {}, inv: snap.inventory || {}, fab: snap.fabricPlan || {}, af: snap.artFlowerPlan || {}, dv: snap.dealValue || null, lay: [...layout.entries()],
       flo: (snap.floralPlan?.flowers || []).map(f => `${f.name}:${Math.round((f.qty || 0) * 100)}:${f.colorVariant?.label || ""}:${(f.colorPrefs || []).map(p => p.label).join("/")}`) ,
       // The Florals-tab detail: a short marker (not the whole thing), so an order synced before it existed re-pushes once
       // to get it, and a changed element list or total re-pushes too.
@@ -4763,7 +4778,7 @@ export default function StudioApp() {
       // function whose type/date got refused above (because it actually belonged to a different
       // function) can't still leak its wrong date in here.
       const firstDate = Array.isArray(nextFunctionsDetail) ? nextFunctionsDetail.map(f => f?.date).filter(Boolean).sort()[0] : null;
-      return { ...base, ...(firstDate ? { date: firstDate } : {}), functionsDetail: nextFunctionsDetail, deptIncome: snap.income || {}, deptInventory: snap.inventory || {}, floralPlan: snap.floralPlan || base.floralPlan || null, fabricPlan: snap.fabricPlan || base.fabricPlan || null, manpowerPlan: snap.manpowerPlan || [], manpowerDetail: snap.manpowerDetail || {}, mpPhases: snap.mpPhases || null, deptSeason: snap.season || null, deptIncomeSig: sig, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION, floralDetail: snap.floralDetail || base.floralDetail || null, dealValue: snap.dealValue || base.dealValue || null, transportPlan: snap.transportPlan ?? null };
+      return { ...base, ...(firstDate ? { date: firstDate } : {}), functionsDetail: nextFunctionsDetail, deptIncome: snap.income || {}, deptInventory: snap.inventory || {}, floralPlan: snap.floralPlan || base.floralPlan || null, fabricPlan: snap.fabricPlan || base.fabricPlan || null, artFlowerPlan: snap.artFlowerPlan || base.artFlowerPlan || null, manpowerPlan: snap.manpowerPlan || [], manpowerDetail: snap.manpowerDetail || {}, mpPhases: snap.mpPhases || null, deptSeason: snap.season || null, deptIncomeSig: sig, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION, floralDetail: snap.floralDetail || base.floralDetail || null, dealValue: snap.dealValue || base.dealValue || null, transportPlan: snap.transportPlan ?? null };
     };
     try {
       // Read the FRESHEST row so we never clobber IMS-owned fields with Studio's stale local copy.
@@ -7468,6 +7483,10 @@ export default function StudioApp() {
       totalReal: tReal, totalArtificial: result.totalArtificial, grandTotal: tReal + result.totalArtificial,
       breakdown, artFlowerBunches: result.artFlowerBunches, artGreenBunches: result.artGreenBunches,
       income: result.income,
+      // Mapping-flower demand on the mapped INVENTORY item (not mandi) — feeds Deal Check's
+      // artificial-flower-beyond-stock preview and the event_orders.artFlowerPlan push
+      // (buildArtFlowerPlan, lib/studio/floralCost.js).
+      mappedItems: buildMappedBreakdown(result.mappedAgg),
     };
     if (cacheable) floralCostCache.set(fn, out);
     return out;
@@ -15074,6 +15093,24 @@ export default function StudioApp() {
         if (!(inventoryList || []).some((x) => x.id === itemId)) return;
         requiredByFn[fnIdx][itemId] = (requiredByFn[fnIdx][itemId] || 0) + n;
         directByFn[fnIdx].add(itemId);
+      });
+    });
+
+    // Custom Masking / Custom Ceiling picks (owner ask 2026-11-30, customMaskingDemand.js): a truss
+    // row's masking/ceiling item is a real inventory draw, cost-only until now — same treatment as
+    // Mapping flowers just above (a non-card source of real demand folded straight into this
+    // function's own card requirement, so it reserves/releases with the build exactly like any other
+    // Studio-owned entry). Pure function of fn.zoneConfig/fn.enabledEls already on hand — no ref
+    // indirection needed (unlike mappedPiecesForFnRef, which depends on the live floral-cost engine).
+    fnsToProcess.forEach((fn, i) => {
+      const fnIdx = fn.fnIdx ?? i;
+      Object.keys(fn.zoneConfig || {}).forEach((zoneKey) => {
+        if (!fn.enabledEls?.[zoneKey]) return;
+        customMaskingDemandOfZone(fn.zoneConfig, zoneKey).forEach(({ invId, qty }) => {
+          if (!(inventoryList || []).some((x) => x.id === invId)) return;
+          requiredByFn[fnIdx][invId] = (requiredByFn[fnIdx][invId] || 0) + qty;
+          directByFn[fnIdx].add(invId);
+        });
       });
     });
 

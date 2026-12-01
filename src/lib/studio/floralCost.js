@@ -409,6 +409,12 @@ export function computeFnFloralCost(fn, allFns, opts) {
   }
 
   const flowerAgg = new Map();
+  // Mapping-flower demand, keyed by the mapped INVENTORY item (not the mandi flower) — a mapping
+  // flower is always 100% inventory-sourced (see the "mapping" branch below), so this is the
+  // event's real draw on that item's stock. Feeds buildArtFlowerPlan's event-wide rollup, the
+  // Studio-side input to the artificial-flower auto-purchase pipeline (lib/ims/artFlowerShortfall.js)
+  // — same role flowerAgg plays for the mandi shopping list, just for stock instead of mandi cost.
+  const mappedAgg = new Map();
   const elementBreakdown = [];
   const uncosted = [];
   let totalReal = 0, totalArtificial = 0, realIncome = 0, artIncome = 0, fixedExtras = 0;
@@ -712,6 +718,16 @@ export function computeFnFloralCost(fn, allFns, opts) {
             const lineCost = mappedPcs * mapCost;
             // perPattern / realUnitsReplacedFull / reuseCredit: Deal Check's "how" table writes the artificial side step by step, like the real side
             artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
+            // Roll the pieces needed into mappedAgg, keyed by the mapped item — an orphaned mapping
+            // (artificialMapItemId never picked yet) can't be bought against, same treatment
+            // fabricDemandByDate gives an "(unassigned)" colour, so it's skipped here rather than
+            // aggregated under a falsy key.
+            if (mappedPcs > 0 && parent?.artificialMapItemId) {
+              const mid = parent.artificialMapItemId;
+              const cur = mappedAgg.get(mid) || { itemId: mid, name: parent?.artificialMapName || "Mapped item", qty: 0 };
+              cur.qty += mappedPcs;
+              mappedAgg.set(mid, cur);
+            }
             return;
           }
           const bunchesPerUnit = Number(parent?.artificialBunchesPerUnit) || 0;
@@ -823,12 +839,21 @@ export function computeFnFloralCost(fn, allFns, opts) {
   });
 
   return {
-    elementBreakdown, flowerAgg, uncosted, fixedExtras,
+    elementBreakdown, flowerAgg, mappedAgg, uncosted, fixedExtras,
     totalReal, totalArtificial, grandTotal: totalReal + totalArtificial,
     income: { real: realIncome, art: artIncome },
     artFlowerBunches, artGreenBunches, artFlowerBunchesFull, artGreenBunchesFull,
     precedingFn, overlapColors,
   };
+}
+
+// Mapped-item breakdown, same shape convention as buildMandiBreakdown: mappedAgg's fractional
+// per-item need, rounded UP to whole pieces (ops buys whole pieces of a mapped item, not a
+// fraction of one) — feeds buildArtFlowerPlan below.
+export function buildMappedBreakdown(mappedAgg) {
+  return Array.from((mappedAgg instanceof Map ? mappedAgg : new Map()).values())
+    .filter((v) => v.qty > 0)
+    .map((v) => ({ itemId: v.itemId, name: v.name, qty: Math.ceil(v.qty) }));
 }
 
 // flowerAgg's rows with a swap kept on its own row (`<flowerId>::swap`, see the swap loop above) added back into its
@@ -901,4 +926,27 @@ export function floralPlanByFn(allFns, calcFn) {
       flowers,
     };
   }).filter(Boolean);
+}
+
+// Event-wide mapped-item (artificial-flower) plan — every function's calcFn(fn).mappedItems folded
+// into one flat { byItem: [{ itemId, name, qty }] } total, the exact shape pushed to
+// event_orders.artFlowerPlan (DealCheckOverlay.jsx's buildDeptSnapshot) for IMS's artFlowerShortfall/
+// artFlowerAutoPurchase (lib/ims/) to read. Mirrors buildDealFabricPlan's role for fabric, but flat —
+// a mapped item has no colour/tier dimension, just one stock number per item. calcFn is the same
+// calcFnFloralSourcingCost closure floralPlanByFn takes, now also carrying `mappedItems` (see
+// computeFnFloralCost/buildMappedBreakdown above) — reuses figures that calc already produced this
+// render for the florals cost rollup, so this never recomputes the floral engine a second time.
+export function buildArtFlowerPlan(allFns, calcFn) {
+  const agg = new Map();
+  (allFns || []).forEach((fn) => {
+    const r = calcFn(fn);
+    (r?.mappedItems || []).forEach((m) => {
+      if (!m?.itemId || !(Number(m.qty) > 0)) return;
+      const cur = agg.get(m.itemId) || { itemId: m.itemId, name: m.name || "Mapped item", qty: 0 };
+      cur.qty += Number(m.qty) || 0;
+      agg.set(m.itemId, cur);
+    });
+  });
+  const byItem = Array.from(agg.values()).map((m) => ({ ...m, qty: Math.ceil(m.qty) })).filter((m) => m.qty > 0);
+  return { byItem };
 }

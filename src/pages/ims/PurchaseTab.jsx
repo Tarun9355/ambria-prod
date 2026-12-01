@@ -6,6 +6,8 @@ import { PRICE_HISTORY, hasIMSPerm } from "../../lib/ims/constants";
 import { useAuth } from "../../lib/AuthContext";
 import { isFabricAutoPO, fabricPOTarget } from "../../lib/ims/fabricAutoPurchase";
 import { fabricStockIndex } from "../../lib/ims/fabricShortfall";
+import { isArtFlowerAutoPO, artFlowerPOTarget } from "../../lib/ims/artFlowerAutoPurchase";
+import { artFlowerStockIndex } from "../../lib/ims/artFlowerShortfall";
 import { safeUid, mintPoNumber, todayLocal, safeNum, safeInt, findVendorMatch, findInventoryMatch } from "../../lib/ims/safeIds";
 
 // Faithful copy of the reference IMS PurchaseTab (Supply → Purchase sub-tab), plus a read-only section for
@@ -35,8 +37,8 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
   const statusColors = { Pending: "amber", Approved: "green", Rejected: "red", Purchased: "blue", AddedToInventory: "purple" };
 
   // Everything below (requests, approve/reject, Log Purchase, Add to Inventory, AI-flagged) is the manual
-  // flow - a fabric auto-PO never enters it, whatever its status.
-  const manualPurchase = purchase.filter((p) => !isFabricAutoPO(p));
+  // flow - a fabric or artificial-flower auto-PO never enters it, whatever its status.
+  const manualPurchase = purchase.filter((p) => !isFabricAutoPO(p) && !isArtFlowerAutoPO(p));
   // AI-flagged unmatched items — never auto-become POs. Includes new flags (status "Flagged")
   // and any legacy auto-POs from before this change (Pending + "Auto: unmatched item…").
   const isAiFlag = (p) => p.status === "Flagged" || (p.status === "Pending" && typeof p.reason === "string" && p.reason.startsWith("Auto: unmatched"));
@@ -191,6 +193,38 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
     setBillForm({ vendor: "", actualCost: "", actualQty: "", invoiceRef: "" });
   }
 
+  // ── Artificial-flower auto-purchase (read-only, except Cancel / Restore / Add bill details — same
+  // reasoning as the fabric section above) ──
+  const autoArtFlower = purchase.filter(isArtFlowerAutoPO);
+  const [artFlowFilter, setArtFlowFilter] = useState("Open");
+  const artFlowBucket = (status) => (status === "Crediting" ? "Open" : status);
+  const artFlowCounts = { Open: 0, Credited: 0, Cancelled: 0 };
+  autoArtFlower.forEach((p) => { const b = artFlowBucket(p.status); if (artFlowCounts[b] !== undefined) artFlowCounts[b] += 1; });
+  const artFlowShown = autoArtFlower.filter((p) => artFlowBucket(p.status) === artFlowFilter).sort((a, b) => (a.artFlower?.needDate || "").localeCompare(b.artFlower?.needDate || ""));
+  const artFlowStockIdx = artFlowerStockIndex(inventory);
+  const [artFlowCancelId, setArtFlowCancelId] = useState(null);
+  const [artFlowCancelReason, setArtFlowCancelReason] = useState("");
+  const [artFlowBillId, setArtFlowBillId] = useState(null);
+  const [artFlowBillForm, setArtFlowBillForm] = useState({ vendor: "", actualCost: "", actualQty: "", invoiceRef: "" });
+
+  function cancelArtFlowPO(id) {
+    if (!canApprovePO) return;
+    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: "Cancelled", cancelled: { at: Date.now(), by: authUser?.name || "—", reason: artFlowCancelReason || "cancelled by ops" }, history: [...(p.history || []), { at: Date.now(), action: "cancelled", by: authUser?.name || "—", reason: artFlowCancelReason || "cancelled by ops" }] } : p));
+    setArtFlowCancelId(null);
+    setArtFlowCancelReason("");
+  }
+  function restoreArtFlowPO(id) {
+    if (!canApprovePO) return;
+    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, status: "Open", cancelled: null, history: [...(p.history || []), { at: Date.now(), action: "reopened", by: authUser?.name || "—" }] } : p));
+  }
+  function saveArtFlowBill(id) {
+    if (!canRequest) return;
+    const billed = { vendor: artFlowBillForm.vendor, actualCost: safeNum(artFlowBillForm.actualCost, 0), actualQty: artFlowBillForm.actualQty ? safeNum(artFlowBillForm.actualQty, 0) : undefined, invoiceRef: artFlowBillForm.invoiceRef, by: authUser?.name || "—", at: Date.now() };
+    setPurchase((prev) => prev.map((p) => p.id === id ? { ...p, billed, history: [...(p.history || []), { at: Date.now(), action: "billed", by: authUser?.name || "—" }] } : p));
+    setArtFlowBillId(null);
+    setArtFlowBillForm({ vendor: "", actualCost: "", actualQty: "", invoiceRef: "" });
+  }
+
   return (
     <div className="space-y-4">
       {confirmDialog}
@@ -254,6 +288,56 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
         </div>
       )}
 
+      {autoArtFlower.length > 0 && (
+        <div className="border border-pink-200 bg-pink-50 rounded-xl p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-base">🌸</span>
+            <span className="font-semibold text-pink-900">Artificial Flowers — bought automatically</span>
+            <span className="text-xs text-pink-700">Mapping-flower items raised and credited by the system, off live deal shortfalls — nothing here is a manual request.</span>
+          </div>
+          <div className="flex gap-2 flex-wrap">
+            {["Open", "Credited", "Cancelled"].map((s) => (
+              <button key={s} onClick={() => setArtFlowFilter(s)}
+                className={"px-3 py-1.5 rounded-full text-sm font-medium transition-all " + (artFlowFilter === s ? "bg-pink-600 text-white" : "bg-white text-gray-600 border border-pink-200 hover:bg-pink-100")}>
+                {s} <span className="ml-1 text-xs opacity-70">({artFlowCounts[s]})</span>
+              </button>
+            ))}
+          </div>
+          <div className="space-y-2">
+            {artFlowShown.map((p) => {
+              const target = artFlowerPOTarget(p);
+              const stock = target?.itemId ? artFlowStockIdx.get(target.itemId) : null;
+              return (
+                <div key={p.id} className="bg-white border border-pink-100 rounded-lg p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                        <span className="font-medium text-gray-900">{p.item}</span>
+                        <Badge color={p.status === "Open" ? "amber" : p.status === "Credited" ? "green" : p.status === "Crediting" ? "blue" : "gray"}>{p.status === "Crediting" ? "Crediting…" : p.status}</Badge>
+                        <span className="text-xs text-gray-400">{p.poNumber}</span>
+                        {p.artFlower?.itemId && !artFlowStockIdx.has(p.artFlower.itemId) && <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 font-semibold">Not in Inventory</span>}
+                      </div>
+                      <p className="text-sm text-gray-500">{p.qty} {p.unit} · needed by {p.artFlower?.needDate || "—"}</p>
+                      {stock && <p className="text-xs text-gray-400">In stock now: {stock.qty}</p>}
+                      {Array.isArray(p.events) && p.events.length > 0 && <p className="text-xs text-gray-500 mt-1">{p.events.map((e) => `${e.client} (${e.date}) · ${e.qty}`).join(" · ")}</p>}
+                      {p.status === "Credited" && p.credited && <p className="text-xs font-medium text-green-700 mt-1">Credited {p.credited.qty} {p.unit} to stock on {new Date(p.credited.at).toLocaleDateString("en-IN")}{p.credited.recoveredFromStuck ? " (recovered)" : ""}</p>}
+                      {p.status === "Cancelled" && p.cancelled && <p className="text-xs text-gray-500 mt-1">Cancelled by {p.cancelled.by === "system" ? "the system (need gone)" : p.cancelled.by}{p.cancelled.reason ? ` — ${p.cancelled.reason}` : ""}</p>}
+                      {p.billed && <p className="text-xs text-gray-500 mt-1">Billed: {p.billed.vendor || "—"} · {fmt(p.billed.actualCost)}{p.billed.actualQty ? ` · ${p.billed.actualQty} ${p.unit}` : ""}{p.billed.invoiceRef ? ` · ${p.billed.invoiceRef}` : ""}</p>}
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      {p.status === "Open" && canApprovePO && <button onClick={() => setArtFlowCancelId(p.id)} className="text-xs bg-red-100 text-red-700 hover:bg-red-200 px-2 py-1 rounded-lg">Cancel</button>}
+                      {p.status === "Cancelled" && p.cancelled?.by !== "system" && canApprovePO && <button onClick={() => restoreArtFlowPO(p.id)} className="text-xs bg-green-100 text-green-700 hover:bg-green-200 px-2 py-1 rounded-lg">Restore</button>}
+                      {!p.billed && p.status === "Open" && canRequest && <button onClick={() => { setArtFlowBillId(p.id); setArtFlowBillForm({ vendor: "", actualCost: "", actualQty: String(p.qty), invoiceRef: "" }); }} className="text-xs bg-indigo-100 text-indigo-700 hover:bg-indigo-200 px-2 py-1 rounded-lg">+ Add bill details</button>}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {artFlowShown.length === 0 && <div className="text-center py-6 text-gray-400 text-sm">Nothing {artFlowFilter.toLowerCase()}</div>}
+          </div>
+        </div>
+      )}
+
       {/* Cancel reason modal */}
       <Modal open={!!cancelId} onClose={() => { setCancelId(null); setCancelReason(""); }} title="Cancel this fabric purchase?">
         <div className="space-y-3">
@@ -272,6 +356,27 @@ export default function PurchaseTab({ purchase, setPurchase, inventory, setInven
           ))}
           <p className="text-xs text-gray-400">Once billed, this purchase is frozen - the system never resizes or cancels it again, and crediting uses the actual quantity bought here instead of the planned one.</p>
           <button onClick={() => saveFabricBill(billId)} className="w-full bg-indigo-600 text-white rounded-lg py-2 text-sm">Save</button>
+        </div>
+      </Modal>
+
+      {/* Artificial-flower Cancel reason modal */}
+      <Modal open={!!artFlowCancelId} onClose={() => { setArtFlowCancelId(null); setArtFlowCancelReason(""); }} title="Cancel this artificial-flower purchase?">
+        <div className="space-y-3">
+          <div><label className="text-xs text-gray-500">Reason (optional)</label>
+            <input value={artFlowCancelReason} onChange={(e) => setArtFlowCancelReason(e.target.value)} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          <button onClick={() => cancelArtFlowPO(artFlowCancelId)} className="w-full bg-red-600 text-white rounded-lg py-2 text-sm">Cancel this purchase</button>
+        </div>
+      </Modal>
+
+      {/* Artificial-flower Add bill details modal */}
+      <Modal open={!!artFlowBillId} onClose={() => setArtFlowBillId(null)} title="Add bill details">
+        <div className="space-y-3">
+          {[["Vendor", "vendor", "text"], ["Actual Cost (₹)", "actualCost", "number"], ["Actual Quantity Bought", "actualQty", "number"], ["Invoice / Bill Ref", "invoiceRef", "text"]].map(([l, k, t]) => (
+            <div key={k}><label className="text-xs text-gray-500">{l}</label>
+              <input type={t} value={artFlowBillForm[k]} onChange={(e) => setArtFlowBillForm({ ...artFlowBillForm, [k]: e.target.value })} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" /></div>
+          ))}
+          <p className="text-xs text-gray-400">Once billed, this purchase is frozen - the system never resizes or cancels it again, and crediting uses the actual quantity bought here instead of the planned one.</p>
+          <button onClick={() => saveArtFlowBill(artFlowBillId)} className="w-full bg-indigo-600 text-white rounded-lg py-2 text-sm">Save</button>
         </div>
       </Modal>
 

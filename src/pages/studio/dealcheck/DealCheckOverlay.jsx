@@ -7,7 +7,7 @@
 // ═══════════════════════════════════════════════════════════════
 import { useState, useEffect, useRef } from "react";
 import { dealAgencyFeePct } from "../../../lib/studio/agencyFee";
-import { floralPlanByFn } from "../../../lib/studio/floralCost";
+import { floralPlanByFn, buildArtFlowerPlan } from "../../../lib/studio/floralCost";
 import { trussPieceLines } from "../../../lib/studio/trussLines";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, floorSqftOf, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
 import { validDecision } from "../../../lib/ims/carpetPlan";
@@ -35,6 +35,8 @@ import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnI
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js"; // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
+import { artFlowerBuyLinesFromNeed, artFlowerStockIndex } from "../../../lib/ims/artFlowerShortfall.js"; // mapping-flower sibling of fabricBuyLinesFromNeed/fabricStockIndex — buildArtFlowerPlan above is pushed to event_orders.artFlowerPlan for IMS's artFlowerAutoPurchase
+import { customMaskingDemandOf } from "../../../lib/ims/customMaskingDemand.js";
 import { fabricStockIndex, fabricBuyLinesFromNeed, colourKey as fabricColourKey } from "../../../lib/ims/fabricShortfall"; // the Buying tab's own live "beyond stock" preview - same maths the auto-purchase engine buys against
 
 // ══ THE PAGE'S GROUND ══
@@ -1338,6 +1340,24 @@ export default function DealCheckOverlay({ ctx }) {
                           sub: imsField.subcategory(ceilItem) || "custom ceiling", imsId: ceilItem.id, fnIdx: fi, customCeilingZone: zk });
                       }
                     }
+                    // ── CUSTOM MASKING ── the inventory panel(s) picked in Build's Custom Masking picker
+                    // (row.customMaskingItemId whole-truss, row.mkWallMat[wallId].customItemId per-wall) —
+                    // same gap as Custom Ceiling had until 2026-10-31, confirmed live 2026-11-30 (client
+                    // Mayank/Shubhangi, CLI_mv0v5025): a real fabric panel picked for Stage's masking never
+                    // reached a single IMS department list, truck, or PDF beyond the printed label
+                    // (deptBookHtml.js). customMaskingDemandOf (customMaskingDemand.js) is the one place
+                    // that reads these fields; filtered to masking/per-wall sources only here since ceiling
+                    // is already pushed above (reading it again would duplicate that row).
+                    if (!isRepeat) {
+                      customMaskingDemandOf(row).filter(d => d.source !== "ceiling").forEach(({ invId, qty, source }) => {
+                        const maskItem = (dcInventoryCache || []).find(x => x.id === invId);
+                        const maskDept = maskItem ? catToDept(imsField.category(maskItem)) : null;
+                        if (!maskItem || !deptInv[maskDept]) return;
+                        const mu = Math.round(Number(maskItem.price ?? maskItem.rentalCost) || 0);
+                        deptInv[maskDept].push({ name: maskItem.name, photo: imsField.photos(maskItem)[0] || "", qty, rentalQty: qty, unit: mu, total: mu * qty,
+                          sub: imsField.subcategory(maskItem) || "custom masking", imsId: maskItem.id, fnIdx: fi, customMaskingZone: zk, customMaskingSource: source });
+                      });
+                    }
                     // existed before (addD above only ever fed a dollar total, nothing a warehouse team
                     // could actually shop/pull against). Old vs New in the name so whoever's pulling
                     // stock knows which tier this zone was billed at, straight from the salesperson's
@@ -2315,6 +2335,20 @@ export default function DealCheckOverlay({ ctx }) {
           catch { return { plan, lines: [], unassigned: [] }; }
         })();
 
+        // Deal Check's own live "artificial flowers beyond stock" preview (Buying tab) — the Mapping-
+        // flower sibling of dcFabricBuy above, built off the SAME per-function mappedItems
+        // (calcFnFloralSourcingCost, already called for the florals cost rollup this render — no
+        // second floral-engine pass) that gets pushed to IMS as event_orders.artFlowerPlan below, so
+        // this can never disagree with what the artificial-flower auto-purchase engine buys against
+        // once sold. No same-day contention with other deals here, same reasoning as dcFabricBuy.
+        const dcArtFlowerBuy = (() => {
+          let plan = { byItem: [] };
+          try { plan = buildArtFlowerPlan(dcCostRollup.fns || [], calcFnFloralSourcingCost); }
+          catch { return { plan, lines: [] }; }
+          try { return { plan, ...artFlowerBuyLinesFromNeed(plan, artFlowerStockIndex(dcInventoryCache)) }; }
+          catch { return { plan, lines: [] }; }
+        })();
+
         // ── Build + auto-push the department snapshot to IMS whenever Deal Check is open (any tab),
         // so Dept Ops mirrors Studio without anyone navigating to the Dept Income tab. ──
         const dcSeasonMap = dealCheckData?.seasonMap || {};
@@ -2454,6 +2488,8 @@ export default function DealCheckOverlay({ ctx }) {
           // Same aggregation the Buying tab's own live preview already computed this render
           // (dcFabricBuy, above) — reused here rather than recomputed, so the two can never disagree.
           const fabricPlan = dcFabricBuy.plan;
+          // Mapped-item (artificial-flower) demand — same reuse reasoning as fabricPlan just above.
+          const artFlowerPlan = dcArtFlowerBuy.plan;
           // Deal value: the negotiated amount stays frozen once booked (owner decision — no silent
           // auto-update); this only surfaces the delta so a salesperson can see and choose to apply
           // it. bookedSystemTotal is the live-build baseline captured at booking (or the last Apply);
@@ -2502,7 +2538,7 @@ export default function DealCheckOverlay({ ctx }) {
           const inventory = floralArtificialExtra
             ? { ...dcCostRollup.deptInv, Floral: [...(dcCostRollup.deptInv.Floral || []), ...floralArtificialExtra] }
             : dcCostRollup.deptInv;
-          return { income: incomeRounded, inventory, floralPlan, manpowerPlan, manpowerDetail, season: dcSeasonInfo, fabricPlan, mpPhases: dcCostRollup.mpPhases || null, dealValue, transportPlan };
+          return { income: incomeRounded, inventory, floralPlan, manpowerPlan, manpowerDetail, season: dcSeasonInfo, fabricPlan, artFlowerPlan, mpPhases: dcCostRollup.mpPhases || null, dealValue, transportPlan };
         };
         // Deliberately NOT gated on scanOutOfStockElements, unlike syncToOps/markSold/
         // applyBookedChanges/the sold-deal reconcile above: confirmed by reading persistDeptSnapshot
@@ -2885,6 +2921,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           <span style={{fontSize:14,lineHeight:1}}>{t.icon}</span>{t.label}
                           {!t.live && <span style={{marginLeft:6,fontSize:10,padding:"2px 5px",borderRadius:4,background:"rgba(245,158,11,0.18)",color:"#F59E0B",fontWeight:700,letterSpacing:0.4}}>{t.ship}</span>}
                           {t.id === "buying" && dcFabricBuy.lines.length > 0 && <span title="Fabric beyond stock — will be bought (see Buying)" style={{marginLeft:4,fontSize:9.5,padding:"2px 5px",borderRadius:4,background:"#FCEFD2",color:"#946417",fontWeight:800}}>🧵{dcFabricBuy.lines.length}</span>}
+                          {t.id === "buying" && dcArtFlowerBuy.lines.length > 0 && <span title="Artificial flowers beyond stock — will be bought (see Buying)" style={{marginLeft:4,fontSize:9.5,padding:"2px 5px",borderRadius:4,background:"#FBD5E8",color:"#9D174D",fontWeight:800}}>🌸{dcArtFlowerBuy.lines.length}</span>}
                         </span>
                         <span className="dc-money" style={{fontSize:10.5,fontWeight:700,opacity:amount?(on?0.85:0.55):0,marginTop:1}}>{!dcPriceSettled && amount ? <span aria-label="Loading price" className="dc-sk" style={{display:"inline-block",width:46,height:9,borderRadius:4,verticalAlign:"-1px"}}/> : amount || " "}</span>
                       </button>
@@ -5289,6 +5326,47 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               {dcFabricBuy.unassigned.map((u, i) => (
                                 <div key={i} style={{fontSize:11,color:INK_3,marginTop:8}}>{u.qty} {u.unit} of {u.label} has no colour picked — it can't be bought until one is picked (Deal Check → Truss).</div>
                               ))}
+                            </div>
+                          )}
+                          {/* Buying-only: Mapping-flower (artificial flower) items beyond physical
+                              stock — the mapped-item sibling of the fabric card just above. Read-only,
+                              computed off the SAME aggregation (buildArtFlowerPlan) pushed to IMS, so
+                              this can never disagree with what the artificial-flower auto-purchase
+                              engine actually buys once the deal sells. The ₹ for these is already
+                              inside the Florals tab's cost (a Mapping flower's artRate — see
+                              floralCost.js's mapping branch), never added to this tab's own total. */}
+                          {!isP && dcArtFlowerBuy.lines.length > 0 && (
+                            <div style={{padding:"12px 15px 14px",borderTop:`1px solid ${HAIRLINE}`}}>
+                              <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
+                                <div style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>🌸 Artificial flowers beyond stock</div>
+                                <span style={{fontSize:9,fontWeight:800,letterSpacing:0.4,color:"#9D174D",background:"#FBD5E8",padding:"2px 7px",borderRadius:6}}>AUTO-DETECTED</span>
+                                {(collectAllFunctionData ? collectAllFunctionData() : []).length > 1 && <span style={{fontSize:10.5,color:INK_3}}>· Whole booking · all functions</span>}
+                              </div>
+                              <div style={{fontSize:11,color:INK_3,marginBottom:10,lineHeight:1.4}}>
+                                Mapping-flower recipes sourced from a specific IMS inventory item: more than Ambria's shelf holds. {isSold ? "IMS raises the purchase order for this automatically." : "Will be bought automatically once this deal is SOLD."} Compared against physical stock only — IMS works out the final amount (another booking on the same day can raise it, an earlier purchase can lower it).
+                              </div>
+                              <div className="dc2-grid4">
+                                {dcArtFlowerBuy.lines.map((line) => (
+                                  <div key={line.itemId} className="dc2-row" style={{borderRadius:12,background:TILE_BG,border:`1px solid ${TILE_BORDER}`,overflow:"hidden",display:"flex",flexDirection:"column"}}>
+                                    <div style={{display:"flex",gap:10,padding:"11px 12px"}}>
+                                      {line.photo
+                                        ? <HoverZoom src={thumbUrl(line.photo, 320)}><img loading="lazy" decoding="async" src={thumbUrl(line.photo, 96)} alt="" style={{width:46,height:46,borderRadius:9,objectFit:"cover",flexShrink:0,border:`1px solid ${CARD_BORDER}`}} /></HoverZoom>
+                                        : <div style={{width:46,height:46,borderRadius:9,background:"#FBD5E8",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>🌸</div>}
+                                      <div style={{flex:"1 1 auto",minWidth:0}}>
+                                        <div style={{fontSize:9.5,fontWeight:700,letterSpacing:0.7,textTransform:"uppercase",color:INK_3,marginBottom:2}}>Mapping flower</div>
+                                        <div title={line.name} style={{fontSize:12.5,fontWeight:650,color:INK,letterSpacing:-0.1,lineHeight:1.25,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{line.name}</div>
+                                        <div style={{display:"flex",flexWrap:"wrap",gap:4,marginTop:4}}>
+                                          {!line.inStock && <span style={{fontSize:9,fontWeight:700,padding:"2px 6px",borderRadius:6,background:BAD_SOFT,color:BAD}}>Not in Inventory</span>}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <div style={{marginTop:"auto",padding:"10px 12px 11px"}}>
+                                      <div style={{fontSize:17,fontWeight:750,color:INK,letterSpacing:-0.45,lineHeight:1.1,...NUM}}>{line.buy} pcs <span style={{fontSize:11,fontWeight:600,color:INK_3}}>to buy</span></div>
+                                      <div style={{fontSize:10,color:INK_3,marginTop:3,...NUM}}>needs {line.need} pcs · in stock {line.stockQty}</div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           )}
                           {/* Buying-only: a print job is priced from material + area, not picked

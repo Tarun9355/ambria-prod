@@ -10,6 +10,7 @@
 import { walkKitUnits } from "../ims/helpers";
 import { cardIsFoc } from "./foc.js";
 import { venueKey, fnVenueKey } from "../venueKey.js";
+import { customMaskingDemandOfZone } from "../ims/customMaskingDemand.js";
 
 // A zone that is switched off in Build keeps its element list but is not part of the deal — it is not priced,
 // not on the PDFs, so it must not hold stock either. (enabledEls missing/empty = nothing recorded yet: every
@@ -40,9 +41,13 @@ export function qtyUsedElsewhereInBuild(invId, fns, imsInventory, exclude = {}, 
   (fns || []).forEach((fn, fnIdx) => {
     if (targetDate && (fn?.fnDate || "") !== targetDate) return;
     if (targetVenue && fnVenueKey(fn, fns) !== tvkElsewhere) return;
-    Object.entries(fn?.zoneElements || {}).forEach(([zk, elems]) => {
+    // Every zone key either side knows about — a zone carrying ONLY a custom masking/ceiling pick
+    // (no zoneElements of its own) would otherwise never be visited at all, since
+    // Object.entries(zoneElements) alone misses a zone absent from that object entirely.
+    const zoneKeys = new Set([...Object.keys(fn?.zoneElements || {}), ...Object.keys(fn?.zoneConfig || {})]);
+    zoneKeys.forEach((zk) => {
       if (zoneIsOff(fn, zk)) return;
-      (elems || []).forEach((el, elIdx) => {
+      (fn?.zoneElements?.[zk] || []).forEach((el, elIdx) => {
         const isExcluded = fnIdx === exclude.fnIdx && zk === exclude.zoneKey &&
           (exclude.elIdx == null || elIdx === exclude.elIdx);
         if (isExcluded) return;
@@ -58,6 +63,18 @@ export function qtyUsedElsewhereInBuild(invId, fns, imsInventory, exclude = {}, 
         const topItem = (imsInventory || []).find((i) => i.id === el.invId);
         if (!topItem) { if (el.invId === invId) used += elQty; return; }
         walkKitUnits(topItem, elQty, imsInventory, el.kitOverrides, (node, nodeQty) => { if (node?.id === invId) used += nodeQty; });
+      });
+      // Custom masking/ceiling picks (zoneConfig[zk], customMaskingDemand.js) — a real inventory
+      // draw, same as a zone element, cost-only until this fold-in. Excluded only when the WHOLE
+      // zone is excluded (elIdx omitted — the zone's own truss row is "not elsewhere" the same way
+      // its own elements already aren't); a single excluded element row (elIdx given) still faces
+      // this zone's own masking/ceiling demand as real competing stock.
+      const isZoneExcluded = fnIdx === exclude.fnIdx && zk === exclude.zoneKey && exclude.elIdx == null;
+      if (isZoneExcluded) return;
+      customMaskingDemandOfZone(fn.zoneConfig, zk).forEach(({ invId: mInvId, qty: mQty }) => {
+        if (mInvId === invId) { used += mQty; return; }
+        const topItem = (imsInventory || []).find((i) => i.id === mInvId);
+        if (topItem) walkKitUnits(topItem, mQty, imsInventory, null, (node, nodeQty) => { if (node?.id === invId) used += nodeQty; });
       });
     });
   });
@@ -83,9 +100,12 @@ function bookingRowIndex(fns, imsInventory, targetDate) {
   const index = new Map();
   key.forEach((fn, fnIdx) => {
     if (targetDate && (fn?.fnDate || "") !== targetDate) return;
-    Object.entries(fn?.zoneElements || {}).forEach(([zk, elems]) => {
+    // See qtyUsedElsewhereInBuild's identical comment — a masking/ceiling-only zone has no
+    // zoneElements entry of its own to be found by Object.entries(zoneElements) alone.
+    const zoneKeys = new Set([...Object.keys(fn?.zoneElements || {}), ...Object.keys(fn?.zoneConfig || {})]);
+    zoneKeys.forEach((zk) => {
       if (zoneIsOff(fn, zk)) return;
-      (elems || []).forEach((el, elIdx) => {
+      (fn?.zoneElements?.[zk] || []).forEach((el, elIdx) => {
         if (!el?.invId) return;
         if (el.foc) return; // left at the venue from a previous event — never competes for stock
         const elQty = Number(el.qty) || 0;
@@ -100,6 +120,23 @@ function bookingRowIndex(fns, imsInventory, targetDate) {
           if (!(qty > 0)) return;
           if (!index.has(id)) index.set(id, []);
           index.get(id).push({ fnIdx, zk, elIdx, qty });
+        });
+      });
+      // Custom masking/ceiling picks (zoneConfig[zk], customMaskingDemand.js) — folded into the SAME
+      // index every other row competes through. elIdx is a non-numeric sentinel (never matches a real
+      // element's elIdx), so a masking/ceiling row can never spuriously be treated as some OTHER
+      // target's "own row" — it only ever counts as real competing demand, which is correct: nothing
+      // calls allocateRowAvailability/maxQtyForRow FOR a masking/ceiling pick itself (pricing.js prices
+      // it directly off the item's own rate, never through this availability engine).
+      customMaskingDemandOfZone(fn.zoneConfig, zk).forEach(({ invId: mInvId, qty: mQty }, i) => {
+        const topItem = invById.get(mInvId);
+        const perId = new Map();
+        if (!topItem) perId.set(mInvId, mQty);
+        else walkKitUnits(topItem, mQty, imsInventory, null, (node, nodeQty) => { if (node?.id != null) perId.set(node.id, (perId.get(node.id) || 0) + nodeQty); });
+        perId.forEach((qty, id) => {
+          if (!(qty > 0)) return;
+          if (!index.has(id)) index.set(id, []);
+          index.get(id).push({ fnIdx, zk, elIdx: `custmask:${i}`, qty });
         });
       });
     });
@@ -398,6 +435,18 @@ export function fnUnitQty(fnData, imsInventory) {
       const item = (imsInventory || []).find((i) => i.id === el.invId);
       if (item && Array.isArray(item.subItems) && item.subItems.length) walkKitUnits(item, q, imsInventory, el.kitOverrides, (node, nq) => add(node?.id, Number(nq) || 0));
       else add(el.invId, q);
+    });
+  });
+  // Custom masking/ceiling picks (zoneConfig[zk], customMaskingDemand.js) — the SAME "en[zk] must be
+  // explicitly true" gate as the zoneElements loop above (this function's own conservative reuse-
+  // credit rule, not zoneIsOff's "missing = every zone counts"). Iterated over zoneConfig's own keys
+  // too, not just zoneElements', so a masking-only zone (no elements of its own) still contributes.
+  Object.keys(fnData?.zoneConfig || {}).forEach((zk) => {
+    if (!en[zk]) return;
+    customMaskingDemandOfZone(fnData.zoneConfig, zk).forEach(({ invId: mInvId, qty: mQty }) => {
+      const item = (imsInventory || []).find((i) => i.id === mInvId);
+      if (item && Array.isArray(item.subItems) && item.subItems.length) walkKitUnits(item, mQty, imsInventory, null, (node, nq) => add(node?.id, Number(nq) || 0));
+      else add(mInvId, mQty);
     });
   });
   return m;

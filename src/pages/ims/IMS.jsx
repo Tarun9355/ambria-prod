@@ -37,6 +37,7 @@ import FlowersTab from "./FlowersTab.jsx";
 import ApprovalsTab from "./ApprovalsTab.jsx";
 import { useEventOrderAutoConfirm } from "../../lib/ims/eventAutoConfirm";
 import { useFabricAutoPurchase } from "../../lib/ims/fabricAutoPurchase";
+import { useArtFlowerAutoPurchase } from "../../lib/ims/artFlowerAutoPurchase";
 import { AMEND_SK, canApprove } from "../../lib/ims/amend";
 import { fetchMyLabourAccess, labourPunchDepts } from "../../lib/ims/labourAttendance";
 import AppSwitcher from "../../components/AppSwitcher.jsx";
@@ -2858,6 +2859,12 @@ export default function IMS() {
   useFabricAutoPurchase({
     eventOrders, inventory: items, settings, trussInv, purchase, setPurchase,
     applyTrussInvNow, ready: autoConfirmReady,
+  });
+  // Artificial-flower (Mapping-flower) sibling of the fabric pass above — same readiness gate, its
+  // own settings-lock key (artFlowerAutoPoLock) so the two passes never block each other.
+  useArtFlowerAutoPurchase({
+    eventOrders, inventory: items, setInventory, purchase, setPurchase,
+    ready: autoConfirmReady,
   });
 
   const handleLogout = async () => {
