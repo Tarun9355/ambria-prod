@@ -27,6 +27,8 @@ import { DEFAULT_TRUSS_RATES, DEFAULT_MASKING_RATES, DEFAULT_PLATFORM_RATES, TRU
 import { GUEST_FABRIC_MULTIPLIER, guestFabricMultiplier } from "../../lib/studio/pricing";
 import { paletteMatches } from "../../components/studio/filterUI.jsx";
 import { platformMaterialOf, PLATFORM_MATERIAL_LABEL } from "../../lib/ims/platformEngine";
+import { makeAmendRequest } from "../../lib/ims/amend.js";
+import { affectedOrderIds } from "../../lib/ims/affectedOrders.js";
 
 // Same canonical unit list as the Mandi Prices panel's own flower-unit dropdown (below), plus two
 // descriptive fallbacks ("pcs"/"made") that recipe ingredient rows have always defaulted their
@@ -116,7 +118,7 @@ function withPrevPrice(history, price) {
   return last && last.date === today ? h : [...h, { price: price || 0, date: today }];
 }
 
-export default function AdminSettingsTab({ settings, setSettings: setSettingsProp, supervisors, setSupervisors, studio, mode, syncRecipeRatesToStudio, tier15LastSync, tier15Syncing, trussInv, setTrussInv: setTrussInvProp, inventory = [], rateCardCategories = [], onUpdateSubcatFactor, onUpdateSubcatCostPercent, onAddSubcat, onRenameSubcat, onUpdateSubcatCategory, onSyncSubcatsFromInventory, onDeleteSubcat, onUpdateSubcatFloralMode, onUpdateSubcatTagHidden, rcItems = [], rcCats = [], authUser, settingsLoaded = false, canEdit = true, saveTrussRate = null }) {
+export default function AdminSettingsTab({ settings, setSettings: setSettingsProp, supervisors, setSupervisors, studio, mode, syncRecipeRatesToStudio, tier15LastSync, tier15Syncing, trussInv, setTrussInv: setTrussInvProp, inventory = [], rateCardCategories = [], onUpdateSubcatFactor, onUpdateSubcatCostPercent, onAddSubcat, onRenameSubcat, onUpdateSubcatCategory, onSyncSubcatsFromInventory, onDeleteSubcat, onUpdateSubcatFloralMode, onUpdateSubcatTagHidden, rcItems = [], rcCats = [], authUser, settingsLoaded = false, canEdit = true, saveTrussRate = null, eventOrders = [] }) {
   // Only meaningful for the handful of `forcedMode` mounts this task gates (Planning's Truss &
   // Batta Config / Platform Config / Fabric Stock / Truck, Flowers' Mandi Prices / Recipes) — every
   // other caller (Admin → Settings itself, Master Data, …) doesn't pass `canEdit` at all, so it
@@ -131,6 +133,36 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
   const saveRate = async (mat, key, v) => { const ok = await saveTrussRate(mat, key, v); if (ok) setRateLogTick((t) => t + 1); return ok; };
   const setSettings = canEdit ? setSettingsProp : () => {};
   const updateRow = canEdit ? rawUpdateRow : () => Promise.reject(new Error("View only — you don't have edit access here"));
+  // ── A RECIPE EDIT SILENTLY CHANGED EVERY SOLD DEAL USING IT, WITH NO TRACE ──
+  // A flower recipe is global master data — edit it here and every sold deal whose live floral plan
+  // reads that recipe (lib/ims/liveFloralPlan.js) just shows different numbers next time anyone
+  // opens Dept Ops, with nothing in that deal's own Activity log saying why (owner ask 2026-12-01:
+  // "sab sold deal mai jo bhi changes hote hai sab dikhna chaiye" — every change to a sold deal
+  // should be visible, not just the ones made inside that deal's own Build). affectedOrderIds (the
+  // same lookup AutoPlanningSync already uses to decide which deals need a silent re-sync) finds
+  // every synced deal whose saved data names this recipe's id; one "logged" amend_requests row per
+  // affected deal reuses the exact mechanism/table a Build edit already writes through
+  // (StudioApp.jsx's submitAmendRequest), so it shows up in that deal's Activity log the same way —
+  // no new table, no new UI, best-effort (a failed write here never blocks the recipe save itself).
+  const logRecipeChange = (pattern) => {
+    try {
+      if (!pattern?.id || !Array.isArray(eventOrders) || !eventOrders.length) return;
+      const affected = affectedOrderIds({ changes: [{ table: "flower_patterns", ids: [pattern.id] }], eventOrders, flowerPatterns: settings.flowerPatterns || [] });
+      if (!affected.length) return;
+      const byId = new Map(eventOrders.map((eo) => [eo.id, eo]));
+      affected.forEach((eoId) => {
+        const eo = byId.get(eoId);
+        if (!eo) return;
+        const req = { ...makeAmendRequest({
+          eventOrderId: eoId, clientId: eo.clientId || null, clientName: eo.clientName || "",
+          fnIdx: 0, fnDate: eo.date || "", department: "Floral",
+          items: [{ name: pattern.name || "Recipe", change: "recipe_changed" }],
+          reason: "Auto-logged: flower recipe changed", requestedBy: authUser?.name || "—",
+        }), status: "logged" };
+        supabase.from("amend_requests").upsert({ id: req.id, status: req.status, data: req }).then(() => {}, () => {});
+      });
+    } catch { /* best-effort */ }
+  };
   const deleteRow = canEdit ? rawDeleteRow : () => Promise.reject(new Error("View only — you don't have edit access here"));
   // One-time self-heal (owner report, 2026-11-11: "changing the qty in the mandi for a flower
   // changes its qty in the recipes"). A recipe's flower row freezes its own pieces/unit ratio
@@ -1694,7 +1726,9 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
           const sizeKeys = m === "smb" ? ["small", "medium", "big"] : ["medium"];
           const emptyTemplate = sizeKeys.reduce((a, k) => ({ ...a, [k]: { flowers: [], totalPieces: 0 } }), {});
           if (existing) {
-            updateRow("flower_patterns", existing.id, flowerPatternToRow(mutator(existing))).catch(() => {});
+            const next = mutator(existing);
+            updateRow("flower_patterns", existing.id, flowerPatternToRow(next)).catch(() => {});
+            logRecipeChange(next);
             return;
           }
           const fresh = mutator({ id: genFlowerPatternId(), name: targetName, mode: m, sub: (studioItem.sub || "").trim(), unit: studioItem.unit || "pc", unitBasis: "per piece", sizes: emptyTemplate });

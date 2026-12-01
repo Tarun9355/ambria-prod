@@ -56,6 +56,9 @@ describe("itemsSummary / agoText", () => {
   it("reads Studio's qty_changed as a change, not a bare count", () => {
     expect(itemsSummary([{ name: "Coffee Table", change: "qty_changed", from: 5, to: 6, qty: 6 }])).toBe("Coffee Table 5 → 6");
   });
+  it("a recipe changed elsewhere gets its own words, not a bare name or a false +/- sign", () => {
+    expect(itemsSummary([{ name: "Rajnigandha 3ft", change: "recipe_changed" }])).toBe("Rajnigandha 3ft recipe");
+  });
   it("hands the inventory entry its items, for the log-style list", () => {
     const items = [{ name: "Round Table", change: "added", to: 2 }];
     const out = eventChanges({ id: "e1" }, [{ eventOrderId: "e1", status: "logged", requestedAt: NOW - H, requestedBy: "Ritika", department: "Floral", items }], NOW);

@@ -50,6 +50,10 @@ export function itemsSummary(items, max = 3) {
     const name = String(it.name || "Item").trim();
     if (it.change === "swapped") return `${String(it.fromName || "item").trim()} → ${name}`;
     if (it.change === "changed" || it.change === "qty_changed") return `${name} ${it.from ?? "?"} → ${it.to ?? "?"}`;
+    // Not a qty change on this deal's own Build - a global recipe it uses changed elsewhere (owner
+    // ask 2026-12-01). No qty/sign makes sense here, so it gets its own words instead of silently
+    // falling through to "Item" with no "+"/"-" and no indication anything is different.
+    if (it.change === "recipe_changed") return `${name} recipe`;
     const q = Number(it.qty ?? (it.change === "removed" ? it.from : it.to)) || 0;
     return `${sign[it.change] || ""}${q ? q + " " : ""}${name}`;
   };

@@ -14,10 +14,14 @@ const VERB = {
   added: { label: "Added", mark: "+", tile: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200", qty: "text-emerald-700" },
   removed: { label: "Removed", mark: "−", tile: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", qty: "text-rose-700" },
   qty_changed: { label: "Quantity changed", mark: "±", tile: "bg-amber-50 text-amber-700 ring-1 ring-amber-200", qty: "text-amber-700" },
+  // Not a Build edit — a global flower recipe this deal uses was changed elsewhere (IMS → Flowers →
+  // Recipes), so the deal's own live floral plan quietly reads different numbers next time anyone
+  // opens it (owner ask 2026-12-01). Its own mark/colour so it never reads as "added".
+  recipe_changed: { label: "Recipe changed", mark: "🌸", tile: "bg-purple-50 text-purple-700 ring-1 ring-purple-200", qty: "text-purple-700" },
 };
 const EDIT_TILE = "bg-amber-50 text-amber-700 ring-1 ring-amber-200";
 
-const verbOf = (it) => (it.change === "swapped" ? "swapped" : it.change === "removed" ? "removed" : (it.change === "qty_changed" || it.change === "changed") ? "qty_changed" : "added");
+const verbOf = (it) => (it.change === "swapped" ? "swapped" : it.change === "removed" ? "removed" : it.change === "recipe_changed" ? "recipe_changed" : (it.change === "qty_changed" || it.change === "changed") ? "qty_changed" : "added");
 
 // What the row says on its right: the count, "151 → 157 (+6)" for a change, "×8 → ×4" for a switch. Entries logged before
 // from / to were recorded have only qty.
@@ -37,7 +41,7 @@ export default function ChangeLogEntry({ items, title = "", by, when, stamp = ""
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   const groups = {};
   list.forEach((it) => { const k = verbOf(it); (groups[k] = groups[k] || []).push(it); });
-  const keys = ["swapped", "added", "qty_changed", "removed"].filter((k) => groups[k]);
+  const keys = ["swapped", "added", "qty_changed", "removed", "recipe_changed"].filter((k) => groups[k]);
   // The mark takes the verb of the entry's largest group; a mixed entry still lists each verb below.
   const lead = keys.slice().sort((a, b) => groups[b].length - groups[a].length)[0] || null;
   const count = list.length;
