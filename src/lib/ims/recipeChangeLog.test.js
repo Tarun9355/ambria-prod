@@ -43,6 +43,37 @@ describe("affectedOrderIds finds a sold deal by the recipe id it uses", () => {
   });
 });
 
+// Owner ask 2026-12-01 (broadened from recipes to "sab Florals mai... choti se choti cheez"): a
+// mandi flower's price/markup/name/category/etc. is the same kind of global master data as a recipe
+// - but unlike recipes (one chokepoint, mutatePattern), every field had its own inline
+// updateRow("mandi_flowers", ...) call, so there was no single place to log from. updateMandi is a
+// thin wrapper used at every one of those call sites instead.
+describe("AdminSettingsTab wires a mandi flower edit into the Activity log", () => {
+  const src = readFileSync(resolve(__dirname, "../../pages/ims/AdminSettingsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
+  it("updateMandi: affected deals only, department Floral, change mandi_changed, status logged, best-effort, real write still happens", () => {
+    const body = src.slice(src.indexOf("const updateMandi = (id, patch) => {"), src.indexOf("const deleteRow = canEdit"));
+    expect(body).toContain('affectedOrderIds({ changes: [{ table: "mandi_flowers"');
+    expect(body).toContain('department: "Floral"');
+    expect(body).toContain('change: "mandi_changed"');
+    expect(body).toContain('status: "logged"');
+    expect(body).toContain('supabase.from("amend_requests").upsert(');
+    expect(body).toMatch(/catch \{ \/\* best-effort \*\/ \}/);
+    expect(body).toContain('return updateRow("mandi_flowers", id, patch);');
+  });
+  it("every direct single-field mandi edit (price, name, category, unit, markup, ...) writes through updateMandi, not the bare updateRow", () => {
+    for (const marker of [
+      'updateMandi(p.id, { photo_url: url })', 'updateMandi(p.id, { name: v })', 'updateMandi(p.id, { flower_cat: v })',
+      'updateMandi(p.id, { unit: v })', 'updateMandi(p.id, { gatthar_size: v })',
+      'updateMandi(p.id, { price_history: withPrevPrice(p.priceHistory, p.currentPrice), current_price: nv })',
+      'updateMandi(p.id, { markup: isNaN(v) ? null : v })',
+    ]) expect(src).toContain(marker);
+  });
+  it("known, deliberate gap: the colour-variant row editor (photo/price/name per variant, add/delete) still writes through the bare updateRow - its exact source is sliced into a sandboxed regression test (mandiVariants.agent.test.js) that only ever injects updateRow, not this newer wrapper", () => {
+    expect(src).toContain('write: (id, patch) => updateRow("mandi_flowers", id, patch),');
+    expect(src).not.toContain('write: (id, patch) => updateMandi(id, patch),');
+  });
+});
+
 describe("makeAmendRequest carries a recipe_changed item through unchanged", () => {
   it("items/department/requestedBy pass through verbatim; status defaults to pending (the caller overrides it to logged)", () => {
     const req = makeAmendRequest({ eventOrderId: "e1", clientId: "c1", clientName: "Anushka", fnIdx: 0, fnDate: "2026-12-05", department: "Floral", items: [{ name: "Rajnigandha 3ft", change: "recipe_changed" }], reason: "Auto-logged: flower recipe changed", requestedBy: "Sudhir" });

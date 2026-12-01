@@ -54,6 +54,7 @@ export function itemsSummary(items, max = 3) {
     // ask 2026-12-01). No qty/sign makes sense here, so it gets its own words instead of silently
     // falling through to "Item" with no "+"/"-" and no indication anything is different.
     if (it.change === "recipe_changed") return `${name} recipe`;
+    if (it.change === "mandi_changed") return `${name} mandi price/settings`;
     const q = Number(it.qty ?? (it.change === "removed" ? it.from : it.to)) || 0;
     return `${sign[it.change] || ""}${q ? q + " " : ""}${name}`;
   };

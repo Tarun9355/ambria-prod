@@ -24,3 +24,13 @@ describe("ChangeLogEntry — recipe_changed", () => {
     expect(html).toContain("Added");
   });
 });
+
+describe("ChangeLogEntry — mandi_changed", () => {
+  it("gets its own headline/mark too, distinct from a recipe change", () => {
+    const html = render({ items: [{ name: "Rose", change: "mandi_changed" }] });
+    expect(html).toContain("Mandi flower changed 1 item");
+    expect(html).toContain("🌼");
+    expect(html).not.toContain("Recipe changed");
+    expect(html).not.toContain("Added 1 item");
+  });
+});

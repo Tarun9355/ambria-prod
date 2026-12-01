@@ -163,6 +163,36 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
       });
     } catch { /* best-effort */ }
   };
+  // ── SAME GAP, THE MANDI CATALOGUE (owner ask 2026-12-01: "sab Florals mai... choti se choti cheez") ──
+  // A mandi flower's price/markup/name/category/etc. is ALSO global master data, read live by every
+  // sold deal's floral plan the same way a recipe is — and, unlike recipes (one chokepoint,
+  // mutatePattern), every field here was written by its own inline updateRow("mandi_flowers", ...)
+  // call, so there was no single place to add this. One thin wrapper, used everywhere instead: logs
+  // (affectedOrderIds already folds in every recipe that uses this flower, so a deal is found even
+  // if it only reaches this flower through a recipe, never directly) then does the real write.
+  const updateMandi = (id, patch) => {
+    try {
+      if (id && Array.isArray(eventOrders) && eventOrders.length) {
+        const flower = (settings.mandiCatalogue || []).find((m) => String(m.id) === String(id));
+        const affected = affectedOrderIds({ changes: [{ table: "mandi_flowers", ids: [id] }], eventOrders, flowerPatterns: settings.flowerPatterns || [] });
+        if (affected.length) {
+          const byId = new Map(eventOrders.map((eo) => [eo.id, eo]));
+          affected.forEach((eoId) => {
+            const eo = byId.get(eoId);
+            if (!eo) return;
+            const req = { ...makeAmendRequest({
+              eventOrderId: eoId, clientId: eo.clientId || null, clientName: eo.clientName || "",
+              fnIdx: 0, fnDate: eo.date || "", department: "Floral",
+              items: [{ name: flower?.name || "Mandi flower", change: "mandi_changed" }],
+              reason: "Auto-logged: mandi flower price/settings changed", requestedBy: authUser?.name || "—",
+            }), status: "logged" };
+            supabase.from("amend_requests").upsert({ id: req.id, status: req.status, data: req }).then(() => {}, () => {});
+          });
+        }
+      }
+    } catch { /* best-effort */ }
+    return updateRow("mandi_flowers", id, patch);
+  };
   const deleteRow = canEdit ? rawDeleteRow : () => Promise.reject(new Error("View only — you don't have edit access here"));
   // One-time self-heal (owner report, 2026-11-11: "changing the qty in the mandi for a flower
   // changes its qty in the recipes"). A recipe's flower row freezes its own pieces/unit ratio
@@ -1072,7 +1102,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
               // pieces-per-unit belongs to the item it was set for — a different item (or no item) starts again at 1
               // (blank), re-picking the same item keeps it (test-agent finding R7, 2026-11-20)
               const keepPcs = !!it && it.id === flower?.artificialMapItemId;
-              updateRow("mandi_flowers", sMandiMapPicker.flowerId, mandiFlowerPatchToRow({ artificialMapItemId: it ? it.id : null, artificialMapName: it ? it.name : null, artificialMapPrice: price, artificialMapCost: cost, ...(keepPcs ? {} : { artificialMapPcsPerUnit: null }) })).catch(() => {});
+              updateMandi(sMandiMapPicker.flowerId, mandiFlowerPatchToRow({ artificialMapItemId: it ? it.id : null, artificialMapName: it ? it.name : null, artificialMapPrice: price, artificialMapCost: cost, ...(keepPcs ? {} : { artificialMapPcsPerUnit: null }) })).catch(() => {});
               setSMandiMapPicker(null);
             };
             return (
@@ -1290,6 +1320,11 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                 const saveVariants = (change, priced = false) => saveVariantsFresh({
                   flowerId: p.id, fallback: p.colorVariants, change, parentPrice: priced ? recalcParentLowest : null,
                   readFresh: async (id) => { const { data, error } = await supabase.from("mandi_flowers").select("color_variants").eq("id", id).single(); if (error) throw error; return data?.color_variants; },
+                  // Not updateMandi here on purpose: this exact line is sliced verbatim into a sandboxed
+                  // test harness (mandiVariants.agent.test.js - the confirmed-bug regression suite for
+                  // concurrent variant edits/stale reads), which only ever injects `updateRow`, not the
+                  // newer logging wrapper. Per-variant photo/price/name/add/delete edits made through
+                  // this row editor are the one mandi write path the Activity log does not yet cover.
                   write: (id, patch) => updateRow("mandi_flowers", id, patch),
                 }).catch(() => {});
                 return (
@@ -1325,7 +1360,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                           try {
                             const compressed = await compressImageForUpload(file);
                             const url = await uploadToStorage(compressed, STORAGE_FOLDERS.MANDI);
-                            updateRow("mandi_flowers", p.id, { photo_url: url }).catch(() => {});
+                            updateMandi(p.id, { photo_url: url }).catch(() => {});
                           } catch (err) { alert("Photo upload failed: " + (err?.message || err)); }
                           finally { setSMandiUploading((prev) => { const np = { ...prev }; delete np[parentUploadKey]; return np; }); }
                         };
@@ -1351,28 +1386,28 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                       })()}
                       {/* Name */}
                       <DraftInput value={p.name} onClick={(e) => e.stopPropagation()}
-                        onCommit={(v) => { updateRow("mandi_flowers", p.id, { name: v }).catch(() => {}); }}
+                        onCommit={(v) => { updateMandi(p.id, { name: v }).catch(() => {}); }}
                         className="border rounded px-2 py-1 text-sm w-full font-semibold" />
                       {/* Category */}
                       <select value={p.flowerCat || "Other"} onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => { const v = e.target.value; updateRow("mandi_flowers", p.id, { flower_cat: v }).catch(() => {}); }}
+                        onChange={(e) => { const v = e.target.value; updateMandi(p.id, { flower_cat: v }).catch(() => {}); }}
                         className="border rounded px-1 py-1 text-xs w-full">
                         {(settings.flowerCategories || ["Other"]).map((c) => <option key={c}>{c}</option>)}
                       </select>
                       {/* Unit */}
                       <select value={p.unit} onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => { const v = e.target.value; updateRow("mandi_flowers", p.id, { unit: v }).catch(() => {}); }}
+                        onChange={(e) => { const v = e.target.value; updateMandi(p.id, { unit: v }).catch(() => {}); }}
                         className="border rounded px-2 py-1 text-xs w-full">
                         {["piece", "bundle", "gatthar", "kg", "dozen", "kodi", "pair"].map((u) => <option key={u}>{u}</option>)}
                       </select>
                       {/* Pcs/Unit */}
                       {p.unit !== "piece" ? (
                         <DraftInput type="number" min="1" value={p.gattharSize || ""} placeholder={"pcs/" + p.unit} onClick={(e) => e.stopPropagation()}
-                          onCommit={(raw) => { const v = parseInt(raw) || null; updateRow("mandi_flowers", p.id, { gatthar_size: v }).catch(() => {}); }}
+                          onCommit={(raw) => { const v = parseInt(raw) || null; updateMandi(p.id, { gatthar_size: v }).catch(() => {}); }}
                           className="border rounded px-2 py-1 text-xs text-center w-full" />
                       ) : <span className="text-center text-gray-300">—</span>}
                       {/* Type */}
-                      <button onClick={(e) => { e.stopPropagation(); updateRow("mandi_flowers", p.id, { flower_type: nextType, is_green: nextType === "green" }).catch(() => {}); }}
+                      <button onClick={(e) => { e.stopPropagation(); updateMandi(p.id, { flower_type: nextType, is_green: nextType === "green" }).catch(() => {}); }}
                         title={typeCfg.title} className={"text-xs px-2 py-1 rounded font-medium border w-full " + typeCfg.cls}>
                         {typeCfg.emoji} {typeCfg.label}
                       </button>
@@ -1390,7 +1425,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                         );
                       })() : type !== "real_only" ? (
                         <DraftInput type="number" min="0" step="0.01" value={p.artificialBunchesPerUnit ?? ""} onClick={(e) => e.stopPropagation()} placeholder="art b/u"
-                          onCommit={(raw) => { const v = parseFloat(raw); updateRow("mandi_flowers", p.id, { artificial_bunches_per_unit: isNaN(v) ? null : v }).catch(() => {}); }}
+                          onCommit={(raw) => { const v = parseFloat(raw); updateMandi(p.id, { artificial_bunches_per_unit: isNaN(v) ? null : v }).catch(() => {}); }}
                           title={`How many artificial ${type === "green" ? "green" : "flower"} bunches replace 1 ${p.unit} of ${p.name}`}
                           className="border rounded px-2 py-1 text-xs text-center w-full" />
                       ) : <span className="text-center text-gray-300">—</span>}
@@ -1437,14 +1472,14 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                                 onCommit={(raw) => {
                                   if (hasVariants) return;
                                   const nv = parseFloat(raw) || 0;
-                                  updateRow("mandi_flowers", p.id, { price_history: withPrevPrice(p.priceHistory, p.currentPrice), current_price: nv }).catch(() => {});
+                                  updateMandi(p.id, { price_history: withPrevPrice(p.priceHistory, p.currentPrice), current_price: nv }).catch(() => {});
                                 }}
                                 className={"border rounded px-2 py-1 text-xs text-center w-20 font-semibold " + (hasVariants ? "bg-gray-100 text-gray-500 cursor-not-allowed" : "bg-white")} />
                             </div>
                             <div className="flex items-center justify-center gap-0.5" onClick={(e) => e.stopPropagation()}
                               title="Selling markup % over mandi price. Give this a value to make the flower directly addable in Build (same as Loose Petals) — billed at mandi price × (1 + markup%). Leave blank for recipe-only flowers.">
                               <DraftInput type="number" min="0" step="1" value={p.markup ?? ""} placeholder="0"
-                                onCommit={(raw) => { const v = parseFloat(raw); updateRow("mandi_flowers", p.id, { markup: isNaN(v) ? null : v }).catch(() => {}); }}
+                                onCommit={(raw) => { const v = parseFloat(raw); updateMandi(p.id, { markup: isNaN(v) ? null : v }).catch(() => {}); }}
                                 className="border rounded px-1.5 py-1 text-xs text-center w-12" />
                               <span className="text-gray-400 text-[10px]">%</span>
                             </div>
@@ -1482,7 +1517,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                               <span className="ml-3 flex items-center gap-1.5 text-gray-600" onClick={(e) => e.stopPropagation()}>
                                 1 {p.unit || "unit"} =
                                 <DraftInput type="number" min="0" step="0.01" value={p.artificialMapPcsPerUnit ?? ""} placeholder="1"
-                                  onCommit={(raw) => { const v = parseFloat(raw); updateRow("mandi_flowers", p.id, mandiFlowerPatchToRow({ artificialMapPcsPerUnit: v > 0 ? v : null })).catch(() => {}); }}
+                                  onCommit={(raw) => { const v = parseFloat(raw); updateMandi(p.id, mandiFlowerPatchToRow({ artificialMapPcsPerUnit: v > 0 ? v : null })).catch(() => {}); }}
                                   title={`How many pieces of "${mapped.name}" replace 1 ${p.unit || "unit"} of ${p.name}. Blank = 1.`} aria-label={`Pieces of ${mapped.name} per ${p.unit || "unit"} of ${p.name}`}
                                   className="w-16 border rounded px-1.5 py-0.5 text-xs text-center" />
                                 <span>{mapped.unit ? String(mapped.unit).toLowerCase() : "pcs"}</span>
