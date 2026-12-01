@@ -192,19 +192,13 @@ const ChipScrollRow = ({ className = "", wrap = true, children }) => {
 };
 
 // Phone: one cell of a 3-across grid, label above, read left to right; from sm up a fixed-width right-aligned column under the header.
-// `tint` (desktop only) is a background class so one event-date's whole column reads as the same
-// colour from the sticky header down through every row — a figure can be traced back to its date
-// without scrolling back up to re-read the header.
-const StatCell = ({ label, w, tint, children }) => (
-  <div className={"min-w-0 text-left sm:flex-none sm:text-right sm:rounded-md sm:px-1 " + w + (tint ? " " + tint : "")}>
+const StatCell = ({ label, w, children }) => (
+  <div className={"min-w-0 text-left sm:flex-none sm:text-right " + w}>
     <div className="sm:hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 leading-none whitespace-nowrap">{label}</div>
     <div className="mt-1 sm:mt-0">{children}</div>
   </div>
 );
 const STAT_W = { qty: "sm:w-16", rentalQty: "sm:w-20", rate: "sm:w-20", total: "sm:w-24" };
-// One tint per event-date column, cycling if there are more dates than colours — stable by position
-// (dateCols is date-sorted, so the same date keeps the same colour across every item in the list).
-const DATE_COL_TINTS = ["bg-blue-50", "bg-violet-50", "bg-amber-50", "bg-emerald-50", "bg-rose-50"];
 
 /* Page with a down-arrow: a document you take away, which is what the export produces. Not a
    printer glyph — the print dialog is how it is saved, not what it is for. */
@@ -6420,7 +6414,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-0 z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-start gap-0 sm:pl-1">
-                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 rounded-md px-1 " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
+                      {showDates && dateCols.map(c => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{c.label}</div>)}
                       {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>Other</div>}
                       {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{qtyHeaderLabel}</div>}
                       {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.rentalQty}>Rental qty</div>}
@@ -6431,7 +6425,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
                   {invShown.filter(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it) && !isLateSwap(it))
                     .map((it, i) => { const a = invAtVenueRow(it); return { it, i, last: (a.repeat || a.fixed > 0) ? 1 : a.foc ? 2 : 0 }; })
-                    .sort((x, y) => x.last - y.last || x.i - y.i).map(x => x.it).map(it => {
+                    .sort((x, y) => x.last - y.last || x.i - y.i).map(x => x.it).map((it, rowIdx) => {
                     // ── TWO DIFFERENT QUANTITIES, ON PURPOSE ──
                     // `qty` ("To load") is the true physical peak: the most this item is ever
                     // needed on-site at once, net of cross-function reuse (two back-to-back
@@ -6469,7 +6463,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     return (
                     <div key={it.id} data-flash={lit ? "1" : undefined}
                       className={"rounded-xl ring-1 shadow-[0_1px_2px_rgba(16,24,40,0.05)] overflow-hidden transition-[background-color,box-shadow] duration-700 ease-out "
-                        + (lit ? "bg-amber-50 ring-2 ring-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.25)]" : "bg-white ring-gray-100")}>
+                        // Alternating row tint (owner ask 2026-12-01) — a long list of plain white
+                        // cards blurred together on scroll with nothing marking where one item ends
+                        // and the next begins; every other row now carries a faint tint all the way
+                        // down the list, independent of the "changed in the last 48h" flash above.
+                        + (lit ? "bg-amber-50 ring-2 ring-amber-400 shadow-[0_0_0_4px_rgba(251,191,36,0.25)]" : (rowIdx % 2 ? "bg-slate-50 ring-gray-100" : "bg-white ring-gray-100"))}>
                       {/* flex-wrap, so the figures drop to their own full-width line on a phone
                           and sit inline beside the name from sm up — one rule instead of two
                           layouts. */}
@@ -6615,8 +6613,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               grid instead, two short rows; from sm up the same divided columns as before. */}
                           <div className="w-full grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-lg bg-gray-50 px-3 py-2.5 sm:w-auto sm:flex sm:items-start sm:gap-0 sm:rounded-none sm:bg-transparent sm:p-0 sm:pl-1 sm:divide-x sm:divide-gray-100 sm:border-l sm:border-gray-100">
                             {/* one column per event date (see dateCols): what loads on that day */}
-                            {showDates && dateCols.map((c, i) => { const q = qtyOnDate(c, it); return (
-                              <StatCell key={c.date} label={c.label} w={STAT_W.qty} tint={DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>
+                            {showDates && dateCols.map(c => { const q = qtyOnDate(c, it); return (
+                              <StatCell key={c.date} label={c.label} w={STAT_W.qty}>
                                 {q > 0
                                   ? <span className="text-base font-bold text-gray-800 tabular-nums" title={`Loaded on ${c.label} (${c.names}) — what is not already standing at the venue from the day before`}>×{q}{it.qtyUnit ? <span className="ml-0.5 text-xs font-normal text-gray-400">{it.qtyUnit}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums" title={`Nothing new to load on ${c.label}`}>—</span>}
