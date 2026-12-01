@@ -27,7 +27,7 @@ import { elementChoices } from "../studio/elementPrefs";
 import { orderZoneKeys } from "./zoneOrder";
 import { calcZoneFabric, dcFabricMultOf, repeatCatFor, trussInvForMaterial, parseFlowerPalette, parseFabricPalette } from "../studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "./trussEngine";
-import { platformPullPlansByFn } from "./platformEngine";
+import { platformPullPlansByFn, platformSupportsOfParts } from "./platformEngine";
 import { trussDiagramSvg } from "./trussDiagramSvg";
 import { fitUrl } from "../studio/thumb.js";
 import { matchFlowerPattern, resolveSizeKey, sizeClassToPatternKey, resolveMandiFlower } from "./flowerHelpers";
@@ -888,6 +888,9 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
       return blocks.map(({ fnIdx, fnLabel, plan }) => {
         const cap = (fns || []).length > 1 ? `<p class="meta"><b>${esc(hn(fns[fnIdx]?.type || fns[fnIdx]?.fnType || fnLabel || ""))}</b></p>` : "";
         const rows = plan.pieces.map(p => `<tr><td>${esc(hn(p.label))}<div class="sub">${esc(p.material === "wood" ? t("Wood") : t("Iron"))}${p.thicknessIn ? ` · ${esc(p.thicknessIn)}″` : ""}</div>${p.overStock > 0 ? `<div class="sub bad">${esc(t("{n} beyond stock", { n: p.overStock }))}</div>` : ""}</td><td class="n b">${esc(p.qty)}</td></tr>`);
+        // Bottom supports (stands) under this function's floors - count only (owner report 2026-12-02).
+        const supports = platformSupportsOfParts(parts.filter(p => (fnIdx != null ? p.fnIdx === fnIdx : (p.fn || "") === (fnLabel || ""))));
+        if (supports > 0) rows.push(`<tr><td>${esc(t("Bottom support (stand)"))}<div class="sub">${esc(t("Under the boards — 4-inch floors need none"))}</div></td><td class="n b">${esc(supports)}</td></tr>`);
         return cap + table([t("Piece"), t("Qty")], rows, ["80%", "20%"]) + floorNotes(plan.floors);
       }).join("");
     })();

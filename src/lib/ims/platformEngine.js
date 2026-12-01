@@ -705,6 +705,33 @@ export const platformPullPlan = (input, trussInv) => {
 // dimensions should use platformPullPlan directly for the tiling/warning detail.
 export const platformPiecesFor = (input, trussInv) => platformPullPlan(input, trussInv).pieces;
 
+// ─── Bottom supports (stands) under a platform — a COUNT ONLY, never billed ──────────────────
+// Owner report 2026-12-02 ("Platform Bottom Support (Fatta) missing"): when the Fatta/Stand
+// inventory items were retired (2026-11-01) the stand-count geometry went with them, so nothing told
+// the crew how many supports to load any more — only the deck boards (Platform Config pieces above).
+// Owner call: bring the count back for the pull list / Planning / PDF only; billing stays ₹/sqft.
+//
+// Same geometry the retired pricing.js computePlatformComponents used: 8×4 ft boards on a grid, one
+// stand at every grid corner, whichever orientation needs fewer stands. A 4-inch platform sits flush
+// on the floor and needs none.
+export const PLATFORM_SUPPORT_NAME = "Platform Bottom Support (Stand)";
+export const platformSupportCount = (L, W, plH) => {
+  const Lv = Number(L) || 0, Wv = Number(W) || 0;
+  if (Lv <= 0 || Wv <= 0 || !plH || plH === "4in") return 0;
+  const sA = (Math.ceil(Lv / 8) + 1) * (Math.ceil(Wv / 4) + 1);
+  const sB = (Math.ceil(Lv / 4) + 1) * (Math.ceil(Wv / 8) + 1);
+  return Math.min(sA, sB);
+};
+
+// Supports for a list of Platform parts (DealCheckOverlay.jsx's per-floor rows): each part's own
+// stands × its copies. A part on Repeat is already standing at the venue, so it loads nothing. A part
+// saved before plH travelled with it can't be sized and counts 0 until the deal is re-synced.
+export const platformSupportsOfParts = (parts) => (Array.isArray(parts) ? parts : []).reduce((s, pt) => {
+  if (!pt || pt.repeat) return s;
+  const copies = Math.max(1, Math.round(Number(pt.copies) || 1));
+  return s + platformSupportCount(pt.floorL, pt.floorW, pt.plH) * copies;
+}, 0);
+
 // One plan per function (owner call, 2026-11-25: each function is its own build, so the pull list
 // reads "for Haldi, pull these; for Sangeet, pull these" rather than one pooled list across the
 // whole deal) — groups `parts` by fnIdx (falling back to the `fn` label when fnIdx is absent).

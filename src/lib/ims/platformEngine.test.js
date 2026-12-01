@@ -15,7 +15,32 @@ import {
   platformPullPlansByFn,
   platformFloorsFromParts,
   PLATFORM_POOL_KEY,
+  platformSupportCount,
+  platformSupportsOfParts,
 } from "./platformEngine";
+
+// Owner report 2026-12-02: the bottom-support (Fatta/Stand) count is back - a count only, never billed.
+describe("platformSupportCount / platformSupportsOfParts — bottom supports under a raised floor", () => {
+  it("one stand per corner of an 8×4 grid, whichever way round needs fewer", () => {
+    expect(platformSupportCount(8, 4, "1ft")).toBe(4);
+    expect(platformSupportCount(16, 24, "1ft")).toBe(20);
+    expect(platformSupportCount(10, 10, "1ft")).toBe(12);
+  });
+  it("a 4-inch floor, a missing height or bad dims need none", () => {
+    expect(platformSupportCount(16, 24, "4in")).toBe(0);
+    expect(platformSupportCount(16, 24, "")).toBe(0);
+    expect(platformSupportCount(0, 24, "1ft")).toBe(0);
+  });
+  it("sums parts × their copies and skips Repeat (already standing) parts", () => {
+    const parts = [
+      { floorL: 8, floorW: 4, copies: 2, plH: "1ft" },
+      { floorL: 16, floorW: 24, copies: 1, plH: "1ft", repeat: true },
+      { floorL: 16, floorW: 24, copies: 1, plH: "4in" },
+    ];
+    expect(platformSupportsOfParts(parts)).toBe(8);
+    expect(platformSupportsOfParts(null)).toBe(0);
+  });
+});
 
 describe("buildEventPlatformAllocation — one combined pool (owner decision, 2026-11-05)", () => {
   const meta = { eoId: "eo1", clientId: "c1", clientName: "Test Client", createdAt: 100 };

@@ -47,6 +47,22 @@ describe("deptBookHtml — Platform pieces to pull", () => {
     expect(html).toContain("The stocked sizes do not fit this floor evenly — check on site");
   });
 
+  // Owner report 2026-12-02: bottom supports (the retired Fatta/Stand count) were missing - a count only.
+  it("a raised floor also lists its bottom supports (16×24 at 1ft → 20 stands)", () => {
+    const parts = [{ zone: "Stage", fn: "Wedding", fnIdx: 0, dims: "16 × 24", floorL: 16, floorW: 24, copies: 1, plH: "1ft", qty: 384 }];
+    const html = buildDeptBookHtml(baseCtx("Tenting", parts, { platforms: [PLATFORM_8X4] }));
+    expect(html).toContain("Bottom support (stand)");
+    expect(html).toMatch(/Bottom support \(stand\).*?<td class="n b">20<\/td>/s);
+  });
+
+  it("a 4-inch floor, a Repeat floor, or an old part with no height lists no supports", () => {
+    for (const extra of [{ plH: "4in" }, { plH: "1ft", repeat: true }, {}]) {
+      const parts = [{ zone: "Stage", fn: "Wedding", fnIdx: 0, dims: "16 × 24", floorL: 16, floorW: 24, copies: 1, qty: 384, ...extra }];
+      const html = buildDeptBookHtml(baseCtx("Tenting", parts, { platforms: [PLATFORM_8X4] }));
+      expect(html).not.toContain("Bottom support (stand)");
+    }
+  });
+
   it("Hindi book carries the Hindi heading", () => {
     const parts = [{ zone: "Stage", fn: "Wedding", fnIdx: 0, dims: "16 × 24", floorL: 16, floorW: 24, copies: 1, qty: 384 }];
     const html = buildDeptBookHtml(baseCtx("Tenting", parts, { platforms: [PLATFORM_8X4] }), {}, {}, { lang: "hi" });

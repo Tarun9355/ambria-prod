@@ -116,12 +116,12 @@ import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingRed
 import { getSharingAwareAvailable, collapsedDealShiftFor } from "../../../lib/ims/fixedVenueSharing";
 import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
-import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
+import { platformAvgRatePerSqft, platformSupportsOfParts, PLATFORM_SUPPORT_NAME } from "../../../lib/ims/platformEngine";
 import { carpetPricingFor, CARPET_OFF, carpetTakesStockPick, trussBaseArea } from "../../../lib/studio/taxonomy";
 import { qtyUsedElsewhereInDealCheck } from "../../../lib/studio/dealAvailability";
 import { isHiddenSubcat, oosCostPctFor, canFulfillShortfall } from "../../../lib/rateCard";
 import { matchKit } from "../../../lib/studio/kitVariants";
-import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns } from "../../../lib/studio/crossFnReuse";
+import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns, sameTrussStructure } from "../../../lib/studio/crossFnReuse";
 import { computePeopleRaw, computePeople, situationalFactorsFor, heavySayaMultFor as sharedHeavySayaMultFor, tentingZoneUsage, fabricBangaliZone } from "../../../lib/studio/manpowerCount";
 import { dcRentalCost } from "../../../lib/studio/repeatPricing.js";
 import { kitShortfallSplit } from "../../../lib/studio/kitShortfallSplit";
@@ -1254,7 +1254,16 @@ export default function DealCheckOverlay({ ctx }) {
                   // still standing here too — zone keys are a shared taxonomy across functions (the
                   // same "entrance"/"stage"/etc vocabulary), so the same key in two consecutive
                   // functions at the same venue is the same physical setup.
-                  const isRepeat = repeatCatFor(zc[zk], "truss") || !!(crossFnPrevFn?.enabledEls?.[zk] && crossFnPrevFn?.zoneConfig?.[zk]);
+                  const isRepeatManual = repeatCatFor(zc[zk], "truss");
+                  const crossFnZc = crossFnPrevFn?.enabledEls?.[zk] ? crossFnPrevFn?.zoneConfig?.[zk] : null;
+                  // isRepeat drives PRICING only (the 75% Repeat rate) - unchanged (owner call 2026-12-02: billing stays as is).
+                  const isRepeat = isRepeatManual || !!crossFnZc;
+                  // What to list/block for Tenting is a physical question: only a rig that is actually the same structure as
+                  // the earlier function's is still standing. A same-named zone with a different truss (Mehendi's 8×8 box stage
+                  // vs Cocktail's 29.5 ft Single U stage) needs its own pillars/beams/batta - they were skipped, so about half the
+                  // truss blocking went missing while the Planning PDF was right (owner report 2026-12-02). A manual Repeat chip
+                  // is the salesperson's own confirmation and still skips.
+                  const skipTrussPull = isRepeatManual || (!!crossFnZc && sameTrussStructure(zc[zk], crossFnZc));
                   const repeatFabMult = isRepeat ? 0.75 : 1;
                   const photoUrl = (fn.elSelectedPhoto || {})[zk];
                   let density = "moderate";
@@ -1288,7 +1297,7 @@ export default function DealCheckOverlay({ ctx }) {
                     // and skipped for an explicit 0 Truss Qty the same way: no physical truss is being
                     // built, so there is nothing for Tenting to load/haul even though the dims still
                     // drive the Liza/Curtain fabric lines pushed further below.
-                    if (!isRepeat && row.trussQty !== 0 && pv?.topology && deptInv["Tenting"]) {
+                    if (!skipTrussPull && row.trussQty !== 0 && pv?.topology && deptInv["Tenting"]) {
                       // Real stock pieces, not the ideal pre-stock-rounding topology length — a
                       // pillar/beam named by a length no stock size can make in one piece (e.g. a
                       // 23ft beam segment when the longest in stock is 15ft) used to go straight onto
@@ -1340,7 +1349,7 @@ export default function DealCheckOverlay({ ctx }) {
                     // reached Deal Check's department lists, so the department pulling it (and IMS Dept Ops / its PDF) never
                     // saw it (owner ask 2026-10-31). Listed under the item's own department, like any inventory line; a
                     // Repeat zone's ceiling is already up, so nothing to pull - same rule as the truss pieces above.
-                    if (row.customCeilingItemId && !isRepeat) {
+                    if (row.customCeilingItemId && !skipTrussPull) {
                       const ceilItem = (dcInventoryCache || []).find(x => x.id === row.customCeilingItemId);
                       const ceilDept = ceilItem ? catToDept(imsField.category(ceilItem)) : null;
                       if (ceilItem && deptInv[ceilDept]) {
@@ -1358,7 +1367,7 @@ export default function DealCheckOverlay({ ctx }) {
                     // (deptBookHtml.js). customMaskingDemandOf (customMaskingDemand.js) is the one place
                     // that reads these fields; filtered to masking/per-wall sources only here since ceiling
                     // is already pushed above (reading it again would duplicate that row).
-                    if (!isRepeat) {
+                    if (!skipTrussPull) {
                       customMaskingDemandOf(row).filter(d => d.source !== "ceiling").forEach(({ invId, qty, source }) => {
                         const maskItem = (dcInventoryCache || []).find(x => x.id === invId);
                         const maskDept = maskItem ? catToDept(imsField.category(maskItem)) : null;
@@ -1430,7 +1439,7 @@ export default function DealCheckOverlay({ ctx }) {
                   // this is a physical-pieces display only, the same invariant as `dims` always was).
                   // repeat: the zone's Platform chip is on Repeat - the floor is already laid at the venue; IMS lists it as standing,
                   // not to load (site audit 2026-11-27). Billing is untouched.
-                  (partsByFn[fnIdx] ||= []).push({ zone: rowsP.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx, dims: `${L} × ${W}${qty > 1 ? ` ×${qty}` : ""}`, floorL: L, floorW: W, copies: qty, qty: Math.round(sqft * 100) / 100, ...(repeatCatFor(zc, "platform") ? { repeat: true } : {}) });
+                  (partsByFn[fnIdx] ||= []).push({ zone: rowsP.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx, dims: `${L} × ${W}${qty > 1 ? ` ×${qty}` : ""}`, floorL: L, floorW: W, copies: qty, plH: row.plH, qty: Math.round(sqft * 100) / 100, ...(repeatCatFor(zc, "platform") ? { repeat: true } : {}) });
                 });
               });
             });
@@ -1453,6 +1462,10 @@ export default function DealCheckOverlay({ ctx }) {
                 const parts = (partsByFn[fnIdx] || []).map(p => ({ ...p, rate: Math.round(rate), total: Math.round(p.qty * rate) }));
                 // (a fixed venue's standing-platform discount shows as the line's "≠ rate × qty" note)
                 deptInv["Tenting"].push({ name: "Platform", photo: "", qtyUnit: "sqft", qty: Math.round(sqft * 100) / 100, unit: Math.round(rate), total: pc, sub: "platform structure (blended Wood+Iron rate)", fnIdx: Number(fnIdx), parts });
+                // Bottom supports (stands) under these floors - a count for the crew to load, never billed
+                // (owner call 2026-12-02: the Platform sqft line above already carries the whole cost).
+                const supports = platformSupportsOfParts(partsByFn[fnIdx]);
+                if (supports > 0) deptInv["Tenting"].push({ name: PLATFORM_SUPPORT_NAME, photo: "", qtyUnit: "pc", qty: supports, unit: 0, total: 0, sub: "platform support · count only (cost is in the Platform sqft line)", fnIdx: Number(fnIdx) });
               }
             });
           } catch {}

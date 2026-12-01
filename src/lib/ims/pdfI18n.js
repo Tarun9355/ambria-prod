@@ -51,6 +51,8 @@ export const PDF_HI = {
   "Wood": "लकड़ी",
   "Iron": "आयरन",
   "{n} beyond stock": "स्टॉक से {n} ज़्यादा",
+  "Bottom support (stand)": "नीचे का सपोर्ट (स्टैंड)",
+  "Under the boards — 4-inch floors need none": "फट्टों के नीचे — 4 इंच वाले फ़्लोर में नहीं लगता",
   "Mixed thickness — the deck will be uneven, check on site": "मोटाई मिक्स हो गई — डेक असमान रहेगा, साइट पर जाँच लें",
   "The stocked sizes do not fit this floor evenly — check on site": "स्टॉक के साइज़ इस फ़्लोर पर ठीक से फ़िट नहीं होते — साइट पर जाँच लें",
   "Builds as {size} ft": "{size} ft में बनेगा",

@@ -31,7 +31,7 @@ import { dcFabricMultOf, trussInvForMaterial, parseFlowerPalette, repeatCatFor }
 import { trussBaseArea } from "../../lib/studio/taxonomy";
 import { isTrussFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
-import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems } from "../../lib/ims/platformEngine";
+import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
@@ -6813,6 +6813,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         </span>
                                       </div>
                                     ))}
+                                    {/* Bottom supports (stands) under this function's floors - count only (owner report 2026-12-02) */}
+                                    {(() => {
+                                      const n = platformSupportsOfParts(fnSel ? parts : parts.filter((p) => (b.fnIdx != null ? p.fnIdx === b.fnIdx : (p.fn || "") === (b.fnLabel || ""))));
+                                      return n > 0 ? (
+                                        <div className="flex items-center justify-between gap-2 text-gray-700">
+                                          <span>Bottom support (stand)</span>
+                                          <span className="tabular-nums font-medium">×{n}</span>
+                                        </div>
+                                      ) : null;
+                                    })()}
                                     {floorNotes(b.plan.floors).map((n, ni) => <div key={ni} className={n.cls + " text-[11px] mt-0.5"}>{n.text}</div>)}
                                   </div>
                                 ))}
