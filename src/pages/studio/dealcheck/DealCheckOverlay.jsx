@@ -1091,17 +1091,27 @@ export default function DealCheckOverlay({ ctx }) {
                   const cq = perKit * qty;   // component qty × number of kits — the $ WEIGHT below (and
                   // the scale it feeds) stays keyed to this raw figure on purpose: lineRental already
                   // prices the kit net of reuse, so scale (lineRental ÷ fullBase, fullBase also raw)
-                  // correctly nets the dollars back down regardless. Only the physical count shown/
-                  // loaded needs its own net-of-reuse figure — the kit's own displayed qty already gets
-                  // this same treatment (Math.max(0, qty - reusedQty)) and a component is physically
-                  // just a part of a kit unit, so it must shrink the same way or the "to load" peak
-                  // fix above would show e.g. 12 kits but the components list under it would still sum
-                  // to 36 kits' worth of parts once merged across the same sibling functions.
+                  // correctly nets the dollars back down regardless.
+                  // ── A COMPONENT IS ONLY "ALREADY STANDING" IF ITS OWN ID IS ──
+                  // This used to shrink every component by the KIT's own (qty - reusedQty) — the
+                  // Round Table itself genuinely carries over day to day, but a colour-specific part
+                  // of its dressing (a bow tie, an overlay, a design pref) does NOT just because the
+                  // table underneath it does: each function can pick its own colour for the same slot
+                  // (owner report 2026-12-01: Cocktail's "Dark blue weaving bow tie" showed 24 of a
+                  // real 72 because Mehendi's own 8 Rose-gold-dressed tables were treated as already
+                  // covering 8 of Cocktail's 12 Dark-blue ones — a different physical item, wrongly
+                  // credited). A component now draws its OWN reuse credit from the SAME cross-function
+                  // pool (crossFnTake) the kit's own id and every plain element already use, keyed to
+                  // its OWN id — so a part that's genuinely identical across functions (the chair, the
+                  // same-coloured underlay) still nets down correctly, and a part that differs (a
+                  // different colour/design each time, never contributed to this id's own pool by an
+                  // earlier function) shows its true, full per-function qty instead.
                   // Rounded — a component's per-kit qty can be fractional now (a user directly
                   // edited a kit's "× Kits = total" column), and this physical count is what Dept
                   // Ops/the Dept PDF print verbatim, so raw floating-point noise (15/11*11 style)
                   // must not reach ops as e.g. "14.999999999999998".
-                  const cqNet = Math.round(perKit * Math.max(0, qty - reusedQty) * 100) / 100;
+                  const compReused = crossFnTake(ci.id, cq);
+                  const cqNet = Math.round(Math.max(0, cq - compReused) * 100) / 100;
                   const cr = imsField.rentalCost(ci);
                   return { ci, name: ci.name, imsId: ci.id, qty: cqNet, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "" };
                 }).filter(Boolean);
