@@ -1,5 +1,33 @@
 import { describe, it, expect } from "vitest";
-import { groupConsecutiveFns, computeFnInvQty } from "./crossFnReuse";
+import { groupConsecutiveFns, computeFnInvQty, sameTrussStructure } from "./crossFnReuse";
+
+// Owner report 2026-12-02: about half the truss blocking was wrong while the Planning PDF was right -
+// Deal Check took a same-named zone in the earlier function ("stage" in Mehendi and in Cocktail) as the
+// same standing rig even when the trusses were different, so the later one's pillars/beams/batta were
+// never listed or blocked.
+describe("sameTrussStructure — only an identical rig is still standing", () => {
+  const box = { trT: "box", dims: { L: 8, W: 8, H: 10 }, trussQty: 1, trussMaterial: "aluminium" };
+  const singleU = { trT: "singleU", dims: { W: 29.5, H: 13 }, trussQty: 1, trussMaterial: "aluminium" };
+  it("the same shape, dims, qty and material is the same structure", () => {
+    expect(sameTrussStructure(box, { ...box })).toBe(true);
+  });
+  it("a different shape/size under the same zone key is NOT (Mehendi's 8×8 box vs Cocktail's 29.5 ft U)", () => {
+    expect(sameTrussStructure(box, singleU)).toBe(false);
+    expect(sameTrussStructure(box, { ...box, dims: { L: 12, W: 8, H: 10 } })).toBe(false);
+  });
+  it("a different truss qty or material is NOT", () => {
+    expect(sameTrussStructure(box, { ...box, trussQty: 2 })).toBe(false);
+    expect(sameTrussStructure(box, { ...box, trussMaterial: "iron" })).toBe(false);
+  });
+  it("an extra truss row on one side only is NOT; matching extra rows are", () => {
+    expect(sameTrussStructure({ ...box, extraTrussRows: [singleU] }, box)).toBe(false);
+    expect(sameTrussStructure({ ...box, extraTrussRows: [singleU] }, { ...box, extraTrussRows: [{ ...singleU }] })).toBe(true);
+  });
+  it("nothing to compare is never 'the same'", () => {
+    expect(sameTrussStructure(null, box)).toBe(false);
+    expect(sameTrussStructure(box, undefined)).toBe(false);
+  });
+});
 
 describe("computeFnInvQty — FOC never earns reuse credit for a different function", () => {
   it("skips a FOC'd element entirely, counts an ordinary one normally", () => {

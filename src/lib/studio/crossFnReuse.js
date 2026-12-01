@@ -181,6 +181,25 @@ export function findSiblingFnSubcatOpportunity(fnData, allFns, imsInventory) {
   return out;
 }
 
+// Is the truss of zone config `a` physically the same structure as zone config `b`'s? Every truss row
+// (the zone's own + its extraTrussRows) compared on shape, dims, qty and material. Deal Check's
+// cross-function Repeat used to trust the zone KEY alone - "stage" in Mehendi (an 8×8 box) and "stage"
+// in Cocktail (a 29.5 ft Single U) read as the same standing rig, so Cocktail's pillars/beams/batta
+// were never listed or blocked (owner report 2026-12-02: about half the truss blocking was wrong while
+// the Planning PDF, which has no such skip, was right). Only a truly identical rig is still standing.
+const trussRowSig = (r) => {
+  if (!r) return "";
+  const d = r.dims || {};
+  const n = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  return [String(r.trT || ""), n(d.L), n(d.W), n(d.S), n(d.H), Number(r.trussQty ?? 1), String(r.trussMaterial || "").trim().toLowerCase()].join("|");
+};
+export function sameTrussStructure(a, b) {
+  if (!a || !b) return false;
+  const rows = (zc) => [zc, ...(Array.isArray(zc.extraTrussRows) ? zc.extraTrussRows : [])].map(trussRowSig);
+  const ra = rows(a), rb = rows(b);
+  return ra.length === rb.length && ra.every((s, i) => s === rb[i]);
+}
+
 // Connected groups of functions at the same venue with no gap day anywhere along the chain —
 // same pairwise adjacency rule as findCrossFnReuseSource above (same calendar date, or exactly
 // the day before/after), but as a full graph instead of "this one function's eligible siblings":
