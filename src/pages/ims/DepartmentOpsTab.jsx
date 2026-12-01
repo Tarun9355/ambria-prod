@@ -6421,7 +6421,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                    what made the previous attempt look broken. */
                 <div className="p-2.5 space-y-2">
                   {fabricGroupInfo.groups.length > 0 && <FabricBlock groups={fabricGroupInfo.groups} fmt={fmt} onZoom={setZoomImg} fnDates={mpFns.map(f => String(f?.date || "").slice(0, 10))} />}
-                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-0 z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
+                  {/* top-[61px], not top-0: IMS's own app bar (IMS.jsx) is itself `sticky top-0
+                      z-40` — at top-0 this header stuck at the exact same spot and lost to it
+                      (lower z-index), rendering fully hidden behind the app bar the instant it
+                      would have stuck (owner report 2026-12-01, confirmed live via DevTools: the
+                      header's own rect had top=0, exactly where the app bar already sits). The
+                      aside nav rail takes the same 61px offset for the same reason. */}
+                  {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-[61px] z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-start gap-0 sm:pl-1">
                       {showDates && dateCols.map(c => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{c.label}</div>)}
