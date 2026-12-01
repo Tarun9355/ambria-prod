@@ -5775,7 +5775,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-6">
                   <div className="absolute inset-0 bg-gray-900/30 backdrop-blur-md" onClick={() => setLogOpen(false)} />
                   <div role="dialog" aria-modal="true" aria-label="Activity log"
-                    className="relative w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[85vh] sm:max-h-[80vh]">
+                    className="relative w-full sm:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl flex flex-col max-h-[85vh] sm:max-h-[88vh]">
                   {/* Grab handle: the platform's mark for "this is a sheet, swipe or tap out". */}
                   <div aria-hidden="true" className="sm:hidden pt-2 flex justify-center"><span className="w-9 h-1 rounded-full bg-gray-200" /></div>
                   <div className="shrink-0 px-4 pt-3 pb-3 flex items-start gap-3 border-b border-gray-100">
