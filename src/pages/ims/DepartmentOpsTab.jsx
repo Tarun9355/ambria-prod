@@ -45,6 +45,7 @@ import { buildFabricGroups, foldFabricLines } from "../../lib/ims/fabricGroups";
 import { mandiHow } from "../../lib/ims/floralHow";
 import useHindiDom from "../../lib/ims/useHindiDom";
 import PdfLangToggle from "./PdfLangToggle";
+import ManpowerPlanExportButton from "./ManpowerPlanExportButton";
 import { splitCrewByDept } from "../../lib/ims/crewSplit";
 import { makeEventPlans } from "../../lib/ims/eventPlans";
 import { buildDeptBookHtml, buildFinish } from "../../lib/ims/deptBookHtml";
@@ -5181,6 +5182,24 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               : <IconDownload />}
             <span>{exporting === "download" && exportNote ? exportNote : "Download PDF"}</span>
           </button>}
+          {/* Every sold event's crew need for the month, for whichever department(s) THIS login can
+              see — deptOptions, same restriction the department tabs above already apply, minus
+              Paint (it has no manpower/crew of its own — buildEventCrewByDept only ever covers the
+              7 real departments). Not gated on `sel`: unlike Download PDF this never needed one
+              event picked, since it rolls up every sold event in the month shown in the picker
+              below (owner ask 2026-12-01). */}
+          {!onsiteOnly && (
+            <ManpowerPlanExportButton
+              eventOrders={eventOrders}
+              pickMonth={pickMonth}
+              deptOptions={deptOptions.filter((d) => d !== PAINT)}
+              settings={settings}
+              inventory={inventory}
+              flowerPatterns={flowerPatterns}
+              venueFilter={venueFilter}
+              authUser={authUser}
+            />
+          )}
           {/* Only while an event's planning is older than an IMS setting / inventory change. */}
           {!onsiteOnly && <PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} />}
         </div>
