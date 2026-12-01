@@ -65,7 +65,9 @@ function applicationText(kind, fab, row) {
   }
   if (kind.key === "curtain") {
     const pillars = Number(fab.curtainPillarCount) || 0, pieces = Number(fab.curtainPieces) || 0;
-    if (pillars > 0 && pieces > 0) return `${pillars} pillar${pillars === 1 ? "" : "s"} × ${Math.round(pieces / pillars)} curtains`;
+    // The maths spelled out (6 pillars × 4 curtains each = 24 pcs), not just "6 pillars × 4 curtains" —
+    // that read as two separate counts, not one multiplied into the other (owner report 2026-12-01).
+    if (pillars > 0 && pieces > 0) return `${pillars} pillar${pillars === 1 ? "" : "s"} × ${Math.round(pieces / pillars)} curtains each = ${pieces} pcs`;
     return "";
   }
   // Only the walls the masking FABRIC goes on - the rule the pieces are counted by (pricing.js calcZoneFabric wallIsFabric): masking
@@ -148,8 +150,14 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       }
       rowCols.forEach((c) => { const ck = colourKey(c.colour); const cur = z.colours.get(ck) || { colour: c.colour, qty: 0 }; cur.qty += c.qty; z.colours.set(ck, cur); });
       const note = q > 0 ? applicationText(kind, e.fab, e.row) : "";
-      if (note) z.notes.push(note);
-      if (looseQ > 0) z.notes.push(`${r2(looseQ)} ${kind.unit} loose`);
+      // Loose fabric used to just get tacked on as its own "8 pcs loose" note, joined to the main
+      // one with " · " — read as one more unrelated fact, not what it actually is: extra pieces
+      // ADDED on top of the calculated amount (owner ask 2026-12-01: spell out the maths, then add
+      // the loose amount to it, then show the real total). Folded into one note when both exist, so
+      // the whole chain (base math -> what's added -> the true total) reads left to right.
+      if (note && looseQ > 0) z.notes.push(`${note} + ${r2(looseQ)} ${kind.unit} extra (added) = ${r2(q + looseQ)} ${kind.unit} total`);
+      else if (note) z.notes.push(note);
+      else if (looseQ > 0) z.notes.push(`${r2(looseQ)} ${kind.unit} extra (added)`);
       z.tier.add(e.row?.useNewFabric ? "New" : "Old");
       byZone.set(k, z);
     });

@@ -25,4 +25,13 @@ describe("fabric groups count Build's loose fabric", () => {
   it("no fabric at all: nothing listed", () => {
     expect(liza(buildFabricGroups({ entries: [entry()] }))?.zones || []).toHaveLength(0);
   });
+  // owner report 2026-12-01: "6 pillars × 4 curtains · 8 pcs loose" read as two unrelated facts, not
+  // the calculated amount plus 8 pieces added on top of it. The combined note now spells out the
+  // maths, what's added, and the true total, left to right.
+  it("the base calc and loose fabric fold into one note: maths, what's added, the true total", () => {
+    const g = buildFabricGroups({ entries: [entry({ fab: { curtainPieces: 24, curtainPillarCount: 6 }, row: { looseFabric: [{ kind: "curtain", colour: "Ivory", qty: 8 }] } })] });
+    const curtain = g.groups.find((x) => x.key === "curtain");
+    expect(curtain.zones[0].application).toBe("6 pillars × 4 curtains each = 24 pcs + 8 pcs extra (added) = 32 pcs total");
+    expect(curtain.zones[0].qty).toBe(32);
+  });
 });

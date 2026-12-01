@@ -50,7 +50,7 @@ describe("buildFabricGroups — three fabrics, not a row per zone", () => {
     expect(stage.application).toBe("Wrap 3.5 kg + ceiling 10.17 kg (moderate)");
     expect(entryZ.application).toBe("Wrap 2.17 kg + ceiling 10.57 kg (moderate)");
     expect(booth.application).toBe("Wrap 5.42 kg around the truss (no ceiling)");
-    expect(groups[1].zones[1].application).toBe("5 pillars × 4 curtains");
+    expect(groups[1].zones[1].application).toBe("5 pillars × 4 curtains each = 20 pcs");
     expect(groups[2].zones[0].application).toBe("Back + left walls · 13 ft panels");
   });
   it("the individual fabric lines are folded away; other lines (cushions) are not", () => {
