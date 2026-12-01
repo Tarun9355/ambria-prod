@@ -6052,7 +6052,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const plDept = dcCostRollup.dept || {};
                   const plActual = dcCostRollup.deptActual || {};
                   const plDepts = dcCostRollup.DEPTS || [];
-                  const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
                   const fmt = (n) => n < 0 ? "−₹" + Math.round(Math.abs(n)).toLocaleString("en-IN") : "₹" + Math.round(n).toLocaleString("en-IN");
                   const pctStr = (n) => (n < 0 ? "−" : "") + (Math.abs(Math.round(n * 10) / 10)).toFixed(1) + "%";
                   const deltaTone = (d) => d > 0 ? BAD : d < 0 ? GOOD : INK_3;
@@ -6089,10 +6088,43 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const SUM_TILE = { background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 11, boxShadow: CARD_SHADOW, padding: "9px 13px", minWidth: 0 };
                   const EYEBROW = { fontSize: 9.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: INK_2, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
                   const LINE_DEFS = [
-                    ["rental", "📦 Inventory rental"], ["truss", "🏗️ Truss"], ["fabric", "🧵 Fabric / draping"],
-                    ["florals", "🌸 Florals (mandi)"], ["production", "🏭 Production"], ["buying", "🛒 Buying"],
-                    ["transport", "🚚 Transport"], ["power", "⚡ Power / genset"], ["manpower", "👷 Manpower"],
+                    ["rental", "📦", "Inventory rental"], ["truss", "🏗️", "Truss"], ["fabric", "🧵", "Fabric / draping"],
+                    ["florals", "🌸", "Florals (mandi)"], ["production", "🏭", "Production"], ["buying", "🛒", "Buying"],
+                    ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"], ["manpower", "👷", "Manpower"],
                   ];
+                  const lateKindLabel = { removed: { text: "Removed", ink: BAD, soft: BAD_SOFT }, swapped: { text: "Swapped out", ink: GOLD, soft: GOLD_SOFT }, cut: { text: "Qty cut", ink: INK_2, soft: CHIP_BG } };
+                  const lateWhen = (at) => at ? new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+                  // One cost line per category, pooled across every department — the same category
+                  // split the GYV & Buffer tab's own "Project cost breakdown" shows, just set beside
+                  // the actual Ops has logged instead of collapsed into one deal-wide figure. A
+                  // department that hasn't logged actuals yet contributes its PLANNED figure to the
+                  // actual column (same fallback totActual already uses), so this list's own actual
+                  // total never disagrees with the summary tile above it.
+                  const catTotals = LINE_DEFS.map(([k, icon, label]) => {
+                    let planned = 0, actual = 0;
+                    rows.forEach(({ d }) => {
+                      const pv = plDept[d]?.[k] || 0;
+                      const a = plActual[d];
+                      planned += pv;
+                      actual += a?.hasActuals ? (a[k] || 0) : pv;
+                    });
+                    return { key: k, icon, label, planned, actual, delta: actual - planned };
+                  }).filter((r) => r.planned > 0 || r.actual > 0);
+                  // On-site expenses aren't one of the 9 LINE_DEFS keys but ARE part of a.total (the
+                  // same total the footer and the summary tiles above already sum to) — without this
+                  // row the category rows undercounted the footer by exactly whatever Ops logged here
+                  // (QA agent catch, 2026-12-01). No planned counterpart: nothing is budgeted for an
+                  // on-site expense in advance, so it's 100% actual against a baseline of 0.
+                  const expenseActual = rows.reduce((s, { d }) => s + (plActual[d]?.hasActuals ? (plActual[d]?.expenseTotal || 0) : 0), 0);
+                  if (expenseActual > 0) catTotals.push({ key: "expenses", icon: "🧾", label: "On-site expenses", planned: 0, actual: expenseActual, delta: expenseActual });
+                  // Late changes and on-site expenses used to sit inside each department's own card —
+                  // pooled here the same way, with the department named on each row so that context
+                  // isn't lost now that the cards themselves are gone.
+                  const allLateCharges = rows.flatMap(({ d }) => (plActual[d]?.lateCharges || []).filter((r) => (Number(r.total) || 0) > 0).map((r) => ({ ...r, dept: d })));
+                  const allExpenses = rows.flatMap(({ d }) => (plActual[d]?.expenses || []).filter((e) => (Number(e.amount) || 0) > 0).map((e) => ({ ...e, dept: d })));
+                  const breakdownKey = "pl:breakdown";
+                  const breakdownOpen = dcCollapsedFnBlocks[breakdownKey] !== undefined ? dcCollapsedFnBlocks[breakdownKey] : true;
+                  const toggleBreakdown = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [breakdownKey]: !breakdownOpen }));
 
                   return (
                     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -6119,124 +6151,91 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                         </div>
                       )}
 
-                      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {rows.map(({ d, planned, income }) => {
-                          const acc = deptAccent(d);
-                          const a = plActual[d] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, expenses: [], expenseTotal: 0, lateCharges: [], lateChargesTotal: 0, total: planned, hasActuals: false };
-                          const delta = a.total - planned;
-                          const projPct = income > 0 ? ((income - planned) / income) * 100 : 0;
-                          const finPct = income > 0 ? ((income - a.total) / income) * 100 : 0;
-                          const key = "pl:" + d;
-                          const open = dcCollapsedFnBlocks[key] !== undefined ? dcCollapsedFnBlocks[key] : a.hasActuals;
-                          const toggle = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [key]: !open }));
-                          const plannedLines = { rental: plDept[d]?.rental || 0, truss: plDept[d]?.truss || 0, fabric: plDept[d]?.fabric || 0, florals: plDept[d]?.florals || 0, production: plDept[d]?.production || 0, buying: plDept[d]?.buying || 0, transport: plDept[d]?.transport || 0, power: plDept[d]?.power || 0, manpower: plDept[d]?.manpower || 0 };
-                          const lineRows = LINE_DEFS.filter(([k]) => plannedLines[k] > 0 || a[k] > 0);
-                          // A dept head's "+ Add on-site expense" row starts blank ({label:"",
-                          // amount:""}) until they fill it in — with realtime sync, that blank row
-                          // can already be on this event while they're mid-edit. Not worth showing
-                          // as a logged "Expense ₹0" line here; expenseTotal already only counts
-                          // the ones with a real amount.
-                          const loggedExpenses = a.expenses.filter((e) => (Number(e.amount) || 0) > 0);
-                          // ₹0 late-charge rows (a stock re-count, a kit part's cross-department copy, an item with no
-                          // rate) never reach here at all — lateChanges.js already excludes/zero-prices them — but kept
-                          // as a filter anyway so this list can never show a billed ₹0 row.
-                          const billedLateCharges = a.lateCharges.filter((r) => (Number(r.total) || 0) > 0);
-                          const lateKindLabel = { removed: { text: "Removed", ink: BAD, soft: BAD_SOFT }, swapped: { text: "Swapped out", ink: GOLD, soft: GOLD_SOFT }, cut: { text: "Qty cut", ink: INK_2, soft: CHIP_BG } };
-                          const lateWhen = (at) => at ? new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
-
-                          return (
-                            <div key={d} className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
-                              <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: acc.stripe }} />
-                              <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                                <div onClick={toggle} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 15px", cursor: "pointer", borderBottom: open ? `1px solid ${HAIRLINE}` : "none" }}>
-                                  <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 17, background: acc.tile }}>{deptIcon[d] || "🏦"}</span>
-                                  <div style={{ minWidth: 0 }}>
-                                    <div style={{ fontSize: 15, fontWeight: 700, color: INK, letterSpacing: -0.2 }}>{d}</div>
-                                    <div style={{ fontSize: 11, color: a.hasActuals ? GOOD : INK_3, fontWeight: a.hasActuals ? 650 : 500, marginTop: 2 }}>
-                                      {a.hasActuals ? "✓ Actuals recorded" : "No actuals logged yet"}
-                                    </div>
-                                  </div>
-                                  <div style={{ marginLeft: "auto", display: "flex", gap: 20, flexShrink: 0 }}>
-                                    {[
-                                      { l: "Income", v: fmt(income) },
-                                      { l: "Planned", v: fmt(planned) },
-                                      { l: "Actual", v: a.hasActuals ? fmt(a.total) : "—", muted: !a.hasActuals },
-                                      { l: "Margin", v: a.hasActuals ? `${pctStr(projPct)} → ${pctStr(finPct)}` : `${pctStr(projPct)} proj.`, tone: a.hasActuals ? deltaTone(delta) : INK },
-                                    ].map((f, fi) => (
-                                      <div key={fi} style={{ textAlign: "right", minWidth: 64 }}>
-                                        <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3 }}>{f.l}</div>
-                                        <div style={{ fontSize: 14, fontWeight: 700, color: f.muted ? INK_3 : (f.tone || INK), marginTop: 2, ...NUM }}>{f.v}</div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                  <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: open ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
-                                </div>
-                                {open && (
-                                  <div style={{ padding: "11px 15px 13px" }}>
-                                    <div style={{ display: "grid", gridTemplateColumns: "1fr 90px 90px 70px", gap: 8, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 8px 4px" }}>
-                                      <span>Cost line</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
-                                    </div>
-                                    {lineRows.map(([k, label]) => {
-                                      const pv = plannedLines[k]; const av = a.hasActuals ? a[k] : null;
-                                      const dl = av == null ? null : av - pv;
-                                      return (
-                                        <div key={k} className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 90px 90px 70px", gap: 8, padding: "6px 8px", borderRadius: 8, fontSize: 12.5, alignItems: "center" }}>
-                                          <span style={{ color: INK_2, fontWeight: 600 }}>{label}</span>
-                                          <span style={{ textAlign: "right", ...NUM }}>{fmt(pv)}</span>
-                                          <span style={{ textAlign: "right", color: av == null ? INK_3 : INK, ...NUM }}>{av == null ? "—" : fmt(av)}</span>
-                                          <span style={{ textAlign: "right", fontWeight: 650, color: dl == null ? INK_3 : deltaTone(dl), ...NUM }}>{dl == null ? "—" : (dl > 0 ? "+" : dl < 0 ? "−" : "") + fmt(Math.abs(dl)).replace("₹", "")}</span>
-                                        </div>
-                                      );
-                                    })}
-                                    {billedLateCharges.length > 0 && (
-                                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
-                                        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>Changed in the 48 hours before the event · still billed</div>
-                                        {billedLateCharges.map((r, ri) => {
-                                          const lk = lateKindLabel[r.kind] || lateKindLabel.removed;
-                                          const sub = [r.fn, lateWhen(r.at), r.by].filter(Boolean).join(" · ");
-                                          return (
-                                            <div key={ri} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ri ? 4 : 0 }}>
-                                              <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-                                                <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                                                  <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: lk.soft, color: lk.ink, flexShrink: 0 }}>{lk.text}</span>
-                                                  <span style={{ color: INK_2, fontWeight: 600 }}>{r.kind === "swapped" ? `${r.name} → ${r.swappedFor}` : r.kind === "cut" ? `${r.name} · ${r.from} → ${r.to}` : `${r.name} · ×${r.qty}`}</span>
-                                                </span>
-                                                {sub && <span style={{ fontSize: 10.5, color: INK_3 }}>{sub}</span>}
-                                              </span>
-                                              <span style={{ fontWeight: 650, flexShrink: 0, ...NUM }} title={`${r.qty} × ${fmt(r.rate)}`}>{fmt(r.total)}</span>
-                                            </div>
-                                          );
-                                        })}
-                                      </div>
-                                    )}
-                                    {loggedExpenses.length > 0 && (
-                                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
-                                        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>On-site expenses logged</div>
-                                        {loggedExpenses.map((e, ei) => (
-                                          <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
-                                            <span style={{ color: INK_2 }}>{e.label || e.category || "Expense"}</span>
-                                            <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
+                      {/* ── PROJECT COST BREAKDOWN ── Same card the GYV & Buffer tab shows (one flat
+                          list of cost lines, icon tile + label, left accent stripe, collapsible), just
+                          with Planned/Actual/Δ instead of one value — department detail lives in the
+                          per-department "Dept income" view, not duplicated here as its own set of cards. */}
+                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
+                        <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: "#6F63A8" }} />
+                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                          <div onClick={toggleBreakdown} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px", cursor: "pointer", borderBottom: breakdownOpen ? `1px solid ${HAIRLINE}` : "none" }}>
+                            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#EBE8F4" }}>💰</span>
+                            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                              <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Project cost breakdown</div>
+                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>Planned vs. actual by cost line — same categories the GYV &amp; Buffer tab breaks down, pooled across every department. {catTotals.length} line{catTotals.length === 1 ? "" : "s"}.</div>
                             </div>
-                          );
-                        })}
+                            <div style={{ textAlign: "right", flexShrink: 0 }}>
+                              <div style={{ fontSize: 17, fontWeight: 750, color: INK, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{fmt(totActual)}</div>
+                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>actual so far</div>
+                            </div>
+                            <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: breakdownOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
+                          </div>
+                          {breakdownOpen && <div style={{ padding: "10px 15px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 8px 4px" }}>
+                              <span>Cost line</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
+                            </div>
+                            {catTotals.map((r) => (
+                              <div key={r.key} className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
+                                <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                                  <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{r.icon}</span>
+                                  <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{r.label}</span>
+                                </span>
+                                <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
+                                <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: anyActuals ? INK : INK_3, ...NUM }}>{fmt(r.actual)}</span>
+                                <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
+                              </div>
+                            ))}
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
+                              <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Project cost</span>
+                              <span style={{ textAlign: "right", fontSize: 14, fontWeight: 750, color: INK, ...NUM }}>{fmt(totPlanned)}</span>
+                              <span style={{ textAlign: "right", fontSize: 14, fontWeight: 750, color: anyActuals ? INK : INK_3, ...NUM }}>{fmt(totActual)}</span>
+                              <span style={{ textAlign: "right", fontSize: 14, fontWeight: 750, color: Math.round(totActual - totPlanned) === 0 ? INK_3 : deltaTone(totActual - totPlanned), ...NUM }}>{Math.round(totActual - totPlanned) === 0 ? "—" : (totActual > totPlanned ? "+" : "−") + fmt(Math.abs(totActual - totPlanned)).replace("₹", "")}</span>
+                            </div>
+                            {allLateCharges.length > 0 && (
+                              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
+                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>Changed in the 48 hours before the event · still billed</div>
+                                {allLateCharges.map((r, ri) => {
+                                  const lk = lateKindLabel[r.kind] || lateKindLabel.removed;
+                                  const sub = [r.dept, r.fn, lateWhen(r.at), r.by].filter(Boolean).join(" · ");
+                                  return (
+                                    <div key={ri} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ri ? 4 : 0 }}>
+                                      <span style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+                                        <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                          <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", padding: "2px 6px", borderRadius: 999, background: lk.soft, color: lk.ink, flexShrink: 0 }}>{lk.text}</span>
+                                          <span style={{ color: INK_2, fontWeight: 600 }}>{r.kind === "swapped" ? `${r.name} → ${r.swappedFor}` : r.kind === "cut" ? `${r.name} · ${r.from} → ${r.to}` : `${r.name} · ×${r.qty}`}</span>
+                                        </span>
+                                        {sub && <span style={{ fontSize: 10.5, color: INK_3 }}>{sub}</span>}
+                                      </span>
+                                      <span style={{ fontWeight: 650, flexShrink: 0, ...NUM }} title={`${r.qty} × ${fmt(r.rate)}`}>{fmt(r.total)}</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {allExpenses.length > 0 && (
+                              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
+                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>On-site expenses logged</div>
+                                {allExpenses.map((e, ei) => (
+                                  <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
+                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}</span>
+                                    <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>}
+                        </div>
                       </div>
 
                       <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, padding: "13px 15px", fontSize: 11.5, color: INK_3, lineHeight: 1.6 }}>
-                        Income is each department's share of the deal amount — the deal's revenue split by each department's
-                        share of planned cost (GYV fixed, buffer and commission are company-level and left out of the split,
-                        same as the <b style={{ color: INK_2 }}>GYV &amp; Buffer</b> tab). Actual cost is whatever Ops has logged
-                        so far in IMS Dept Ops and the Site tab — real mandi bills, on-site expenses, any crew a dept head
-                        changed, and the rental of inventory removed, cut or swapped out in the 48 hours before the event
-                        (the stock was already held, so it is still billed; a swap bills the item taken out on top of the
-                        one brought in). Late changes to truss, fabric, carpets and prints aren't logged, so they don't
-                        show here. A department shows only its projected margin until it has logged something real.
+                        Each cost line pools every department's planned and actual cost for that category — the same split
+                        the <b style={{ color: INK_2 }}>GYV &amp; Buffer</b> tab uses, just set beside the actual Ops has logged
+                        instead of collapsed into one deal-wide figure. Actual cost is whatever Ops has entered so far in
+                        IMS Dept Ops and the Site tab — real mandi bills, on-site expenses, any crew a dept head changed, and
+                        the rental of inventory removed, cut or swapped out in the 48 hours before the event (the stock was
+                        already held, so it is still billed; a swap bills the item taken out on top of the one brought in).
+                        Late changes to truss, fabric, carpets and prints aren't logged, so they don't show here. A cost
+                        line shows its planned figure as actual until Ops logs something real for it.
                       </div>
                     </div>
                   );
