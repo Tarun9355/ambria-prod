@@ -36,7 +36,22 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
   ];
   const isAdmin = authUser?.role === "Admin" || authUser?.id === "u_admin";
   // the user's own Tab Access override (Admin → Users → Edit) on top of the role - userSubTabs (lib/ims/tabAccess); it read the role only
-  const subsOn = userSubTabs(authUser, settings, "ims", "planning");
+  const subsOnRaw = userSubTabs(authUser, settings, "ims", "planning");
+  // Owner ask 2026-12-01: a role restricted to OTHER Planning sub-tabs (Truss/Platform/Batta, Paint,
+  // Fabric Stock, …) with neither "deptops" nor "deptops_onsite" assigned had no way to download the
+  // department PDF at all — the only two places that button lives. Every such role now falls back to
+  // the Site-Supervisor-only view (PDF download + Receiving + Dismantle&Routing + Inventory/Manpower
+  // tiles, no income/financial data) rather than nothing — assigned or not, anyone reaching Planning
+  // can at least get the PDF. A role that already has "deptops" (full) or "deptops_onsite" of its own
+  // keeps exactly that, unchanged; an unrestricted role (subsOnRaw null) already sees every tab in
+  // full, nothing to add here.
+  // length > 0 guard: an EMPTY override list is its own pre-existing, documented fallback
+  // ("falls back to every tab" — see `allowed.length > 0 ? allowed : allTabs` below) meaning
+  // "nothing explicitly restricted" — injecting deptops_onsite into it would turn that into a
+  // ONE-tab onsite-only list instead, a much narrower result than the empty list has always meant.
+  const subsOn = (Array.isArray(subsOnRaw) && subsOnRaw.length > 0 && !subsOnRaw.includes("deptops") && !subsOnRaw.includes("deptops_onsite"))
+    ? [...subsOnRaw, "deptops_onsite"]
+    : subsOnRaw;
   // "deptops_onsite" (lib/ims/tabAccess): Dept Ops with only its Site Supervisor view. The full "deptops" wins when both are given, and the
   // hidden Deal Check PDF run (autoPdfFor) always gets the full one.
   const onsiteOnly = !isAdmin && !autoPdfFor && Array.isArray(subsOn) && subsOn.includes("deptops_onsite") && !subsOn.includes("deptops");

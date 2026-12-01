@@ -28,12 +28,11 @@ const salesRestricted = (subs) => ({ id: "u1", role: "Sales", tab_override: { im
 const settingsFor = {};
 
 describe("PlanningTab forces Dept Ops during the Deal Check run", () => {
-  it("a role whose Planning sub-tabs exclude Dept Ops: no run -> Dept Ops is not even offered", () => {
-    saved = "deptops"; // stale value cannot select a tab that is not offered
+  it("a role whose Planning sub-tabs exclude Dept Ops: no run -> Dept Ops is still offered, as the Site-Supervisor-only fallback (owner ask 2026-12-01: everyone with any Planning access can at least download the department PDF)", () => {
+    saved = "deptops"; // now a valid tab to select (the onsite fallback), not stale
     const html = render({ authUser: salesRestricted(["structure"]), settings: settingsFor });
-    expect(html).toContain('id="structure"');
-    expect(html).not.toContain('id="deptops"');
-    expect(html).toContain(">structure<");
+    expect(html).toContain("deptops,structure"); // both offered, Dept Ops first (allTabs' own order)
+    expect(html).toContain('id="deptops"'); // the stored "deptops" is now valid, so it's the one that mounts
   });
 
   it("same role during the run (autoPdfFor) with the frame's private storage holding 'deptops' (IMS.openEventInPlanning writes it) -> Dept Ops mounts and gets autoPdfFor", () => {

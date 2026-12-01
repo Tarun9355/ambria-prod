@@ -48,16 +48,25 @@ describe("PlanningTab - onsiteOnly derivation", () => {
     expect(navOf(html)).toEqual(["deptops", "truck"]);
     expect(onsite(html)).toBe("false");
   });
-  it("without deptops_onsite (any other list): never onsiteOnly", () => {
-    for (const subs of [["deptops"], ["truck"], ["paint", "structure"]]) {
+  it("a list that already has 'deptops' (full): never onsiteOnly", () => {
+    const html = render({ authUser: ov(["deptops"]) });
+    expect(html.includes('data-onsite="true"')).toBe(false);
+  });
+  it("owner ask 2026-12-01: a non-empty list with NEITHER deptops nor deptops_onsite falls back to the Site-Supervisor-only view, not nothing — so anyone assigned any Planning sub-tab can still download the department PDF", () => {
+    for (const subs of [["truck"], ["paint", "structure"]]) {
       const html = render({ authUser: ov(subs) });
-      expect(html.includes('data-onsite="true"')).toBe(false);
+      expect(html.includes('data-onsite="true"')).toBe(true);
+      expect(html).toContain('id="deptops"');
     }
   });
-  it("another sub-tab only (no Dept Ops at all): the Dept Ops tab is not offered and not mounted", () => {
+  it("the fallback Dept Ops tab is added FIRST (allTabs' own order), the originally-listed tabs follow, nothing unlisted appears", () => {
     const html = render({ authUser: ov(["truck"]) });
-    expect(navOf(html)).toEqual(["truck"]);
-    expect(html).not.toContain('id="deptops"');
+    expect(navOf(html)).toEqual(["deptops", "truck"]);
+    expect(activeOf(html)).toBe("deptops");
+  });
+  it("an empty list is untouched by the fallback (it means unrestricted already, not 'nothing picked') — still every tab, still not onsiteOnly", () => {
+    const html = render({ authUser: ov([]) });
+    expect(onsite(html)).toBe("false");
   });
   it("sentinel 'ALL' override and unrestricted roles: every tab, never onsiteOnly (even when the ROLE is onsite-only)", () => {
     const settings = { roleTabs: { "PDF Viewer": { tabs: ["planning"], subTabs: { planning: ["deptops_onsite"] } } } };
