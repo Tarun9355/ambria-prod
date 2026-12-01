@@ -98,47 +98,71 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
           </div>
         )}
         <div className={showDates ? "mt-1 space-y-1.5" : "mt-2 space-y-1.5"}>
-          {cur.zones.map((z, i) => {
-            const share = cur.qty > 0 ? Math.round((z.qty / cur.qty) * 100) : 0;
-            return (
-              <div key={`${z.fi}|${z.zoneKey}`} className="flex items-stretch gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2 overflow-hidden">
-                <Thumb photo={z.photo} emoji="📍" size={48} onZoom={onZoom} label={`${z.name} photo`} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span aria-hidden="true" className={"shrink-0 w-2 h-2 rounded-full " + ZONE_TONES[i % ZONE_TONES.length]} />
-                    <span className="text-sm font-semibold text-gray-900 truncate">{z.name}</span>
-                    {z.fnLabel && <span className="text-[11px] text-gray-400 truncate">· {z.fnLabel}</span>}
-                    {z.tier && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{z.tier} stock</span>}
-                    {z.standing && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700" title="Repeat zone: this fabric is already standing - nothing new is pulled from stock">♻ Repeat<span className="hidden sm:inline"> · standing</span></span>}
-                  </div>
-                  <div className="text-[12px] text-gray-500 mt-0.5">{z.application || "—"}</div>
-                  {z.dims && <div className="text-[12px] text-gray-700 mt-0.5 tabular-nums"><span className="text-gray-400">Truss </span>{z.dims}</div>}
-                  {!z.colours?.length && cur.colours.length > 1 && z.fi != null && <div className="text-[12px] text-gray-400 mt-0.5">Colour: not recorded for this zone yet - sync the event from Deal Check</div>}
-                  {/* the colour(s) this zone's fabric goes in: a square of the colour's own photo (tap to see it large), its name and how much */}
-                  {z.colours?.length > 0 && (
-                    <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-1.5">
-                      {z.colours.map((c) => (
-                        <div key={c.colour} className="flex items-center gap-1.5 min-w-0">
-                          <Thumb photo={c.photo} hex={c.hex} emoji={cur.emoji} size={28} onZoom={onZoom} label={`${c.colour} ${cur.label}`} />
-                          <span className="text-[12px] text-gray-700 truncate"><span className="font-semibold">{c.colour}</span><span className="text-gray-400 tabular-nums"> · {qtyShown(r2(c.qty), cur.unit)} {cur.unit}</span></span>
-                        </div>
-                      ))}
+          {(() => {
+            // ── GROUPED BY FUNCTION, NOT ONE INTERLEAVED LIST ──
+            // "All functions" folds every function's zones into one biggest-first list - Centrelounge
+            // (Cocktail), Entry & Passage (Wedding), Centrelounge (Wedding), Entry & Passage
+            // (Cocktail), ... - reading as one random-looking list instead of "this function's zones,
+            // then that function's" (owner ask 2026-12-01). fnLabel is only ever set when zones span
+            // more than one function (fabricGroups.js), so grouping only kicks in exactly when there's
+            // more than one function to tell apart; a single-function view is unaffected.
+            const renderZone = (z, i) => {
+              const share = cur.qty > 0 ? Math.round((z.qty / cur.qty) * 100) : 0;
+              return (
+                <div key={`${z.fi}|${z.zoneKey}`} className="flex items-stretch gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2 overflow-hidden">
+                  <Thumb photo={z.photo} emoji="📍" size={48} onZoom={onZoom} label={`${z.name} photo`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span aria-hidden="true" className={"shrink-0 w-2 h-2 rounded-full " + ZONE_TONES[i % ZONE_TONES.length]} />
+                      <span className="text-sm font-semibold text-gray-900 truncate">{z.name}</span>
+                      {z.fnLabel && <span className="text-[11px] text-gray-400 truncate">· {z.fnLabel}</span>}
+                      {z.tier && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{z.tier} stock</span>}
+                      {z.standing && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700" title="Repeat zone: this fabric is already standing - nothing new is pulled from stock">♻ Repeat<span className="hidden sm:inline"> · standing</span></span>}
                     </div>
-                  )}
-                </div>
-                {showDates && dates.map((d, i) => (
-                  <div key={d} className={"hidden sm:flex flex-col justify-center shrink-0 w-16 text-right tabular-nums -my-2 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]} title={`${dayLabel(d)}${z.fnLabel ? " · " + z.fnLabel : ""}`}>
-                    {dateOf(z) === d ? <span className="text-sm font-semibold text-gray-700">{r2(z.qty)}</span> : <span className="text-sm text-gray-300">—</span>}
+                    <div className="text-[12px] text-gray-500 mt-0.5">{z.application || "—"}</div>
+                    {z.dims && <div className="text-[12px] text-gray-700 mt-0.5 tabular-nums"><span className="text-gray-400">Truss </span>{z.dims}</div>}
+                    {!z.colours?.length && cur.colours.length > 1 && z.fi != null && <div className="text-[12px] text-gray-400 mt-0.5">Colour: not recorded for this zone yet - sync the event from Deal Check</div>}
+                    {/* the colour(s) this zone's fabric goes in: a square of the colour's own photo (tap to see it large), its name and how much */}
+                    {z.colours?.length > 0 && (
+                      <div className="flex flex-wrap gap-x-3 gap-y-1.5 mt-1.5">
+                        {z.colours.map((c) => (
+                          <div key={c.colour} className="flex items-center gap-1.5 min-w-0">
+                            <Thumb photo={c.photo} hex={c.hex} emoji={cur.emoji} size={28} onZoom={onZoom} label={`${c.colour} ${cur.label}`} />
+                            <span className="text-[12px] text-gray-700 truncate"><span className="font-semibold">{c.colour}</span><span className="text-gray-400 tabular-nums"> · {qtyShown(r2(c.qty), cur.unit)} {cur.unit}</span></span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                ))}
-                <div className={"shrink-0 text-right tabular-nums self-center " + (showDates ? "sm:w-24" : "")}>
-                  {showDates && dateOf(z) && <div className="sm:hidden text-[11px] text-gray-400">{dayLabel(dateOf(z))}</div>}
-                  <div className="text-sm font-bold text-gray-900">{qtyShown(z.qty, cur.unit)} {cur.unit}</div>
-                  <div className="text-[11px] text-gray-400">{share}%{fmt && z.amount > 0 ? ` · ${fmt(z.amount)}` : ""}</div>
+                  {showDates && dates.map((d, di) => (
+                    <div key={d} className={"hidden sm:flex flex-col justify-center shrink-0 w-16 text-right tabular-nums -my-2 px-1.5 border-l border-black " + DATE_COL_TINTS[di % DATE_COL_TINTS.length]} title={`${dayLabel(d)}${z.fnLabel ? " · " + z.fnLabel : ""}`}>
+                      {dateOf(z) === d ? <span className="text-sm font-semibold text-gray-700">{r2(z.qty)}</span> : <span className="text-sm text-gray-300">—</span>}
+                    </div>
+                  ))}
+                  <div className={"shrink-0 text-right tabular-nums self-center " + (showDates ? "sm:w-24" : "")}>
+                    {showDates && dateOf(z) && <div className="sm:hidden text-[11px] text-gray-400">{dayLabel(dateOf(z))}</div>}
+                    <div className="text-sm font-bold text-gray-900">{qtyShown(z.qty, cur.unit)} {cur.unit}</div>
+                    <div className="text-[11px] text-gray-400">{share}%{fmt && z.amount > 0 ? ` · ${fmt(z.amount)}` : ""}</div>
+                  </div>
                 </div>
+              );
+            };
+            const byFn = cur.zones.every((z) => z.fnLabel) && new Set(cur.zones.map((z) => z.fi)).size > 1;
+            if (!byFn) return cur.zones.map((z, i) => renderZone(z, i));
+            const groups = new Map();
+            cur.zones.forEach((z, i) => {
+              if (!groups.has(z.fi)) groups.set(z.fi, { fi: z.fi, fnLabel: z.fnLabel, date: dateOf(z), items: [] });
+              groups.get(z.fi).items.push([z, i]);
+            });
+            return [...groups.values()].sort((a, b) => (a.fi ?? 0) - (b.fi ?? 0)).map((g) => (
+              <div key={g.fi} className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-gray-500 px-1">
+                  {g.fnLabel}{g.date ? ` · ${dayLabel(g.date)}` : ""}
+                </div>
+                {g.items.map(([z, i]) => renderZone(z, i))}
               </div>
-            );
-          })}
+            ));
+          })()}
           {showDates && (
             <div className="hidden sm:flex items-stretch gap-2.5 rounded-xl bg-white ring-1 ring-gray-100 px-2 py-1.5 overflow-hidden">
               <span className="flex-1 text-[12px] font-semibold text-gray-600 self-center">Per date</span>
