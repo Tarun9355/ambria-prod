@@ -11834,7 +11834,16 @@ export default function StudioApp() {
   const runPlanningSweep = async () => {
     const sw = sweepRef.current; sw.stop = false;
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    const eoOf = (c) => (eventOrdersRef2.current || []).find(e => e.clientId === c.id) || (eventOrdersRef2.current || []).find(e => c.name && (e.clientName || "") === (c.name || "").trim());
+    // A client can carry several event orders (a booking cancelled and booked again, a date moved and
+    // re-booked) — the plain "first match" this used to be picked whichever happened to come first in
+    // eventOrdersRef2 (fetch order, not relevance), which could be a cancelled/never-synced duplicate
+    // instead of the live one "Sync this event" was actually asked to fix (owner report 2026-12-01:
+    // pradeep singh & Dil bahadur singh had two orders; pressing "Sync this event" on the live one kept
+    // matching the other, so the sweep's own onlyId check never lined up and nothing ran, with no error
+    // — it just quietly reported nothing to sync). eventOrderFor already solves exactly this (not
+    // cancelled first, then newest) for Build's own save path; this sweep had grown its own unsafe copy
+    // instead of reusing it.
+    const eoOf = (c) => eventOrderFor(eventOrdersRef2.current, c?.id, c?.name);
     // Tells the page that started this hidden run (IMS's "Sync planning" button) how it is going.
     // `shard` says which slice of the run this frame is (IMS's button runs several side by side).
     const shardOf = (() => { const m = /[?&]shard=(\d+)&of=(\d+)/.exec(window.location.hash); return m && Number(m[2]) > 1 ? { i: Number(m[1]), n: Number(m[2]) } : null; })();
