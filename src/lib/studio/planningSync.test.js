@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, PLANNING_SNAPSHOT_VERSION } from "./planningSync.js";
+import { planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, buildChangedSinceSync, PLANNING_SNAPSHOT_VERSION } from "./planningSync.js";
 
 const future = new Date(Date.now() + 5 * 86400000).toLocaleDateString("en-CA");
 const eo = (over = {}) => ({ date: future, deptSyncedAt: Date.now() - 3600000, deptSnapVer: PLANNING_SNAPSHOT_VERSION, ...over });
@@ -34,5 +34,25 @@ describe("planningNeedsSync", () => {
   it("a finished sweep (since) stops flagging an order it skipped", () => {
     const old = eo({ deptSnapVer: undefined, deptSyncedAt: Date.parse("2026-10-21T08:00:00Z") });
     expect(planningNeedsSync(old, 1, Date.parse("2030-01-01T00:00:00Z"))).toBe(false);
+  });
+});
+
+describe("buildChangedSinceSync", () => {
+  it("false with no buildUpdatedAt (never stamped, or nothing shared ever changed either)", () => {
+    expect(buildChangedSinceSync(eo())).toBe(false);
+  });
+  it("false while the edit's own sync chain is still in flight (a minute of slack)", () => {
+    const e = eo({ deptSyncedAt: Date.now() - 40000, buildUpdatedAt: Date.now() - 30000 });
+    expect(buildChangedSinceSync(e)).toBe(false);
+  });
+  it("true once a Build edit on a sold deal has sat unsynced past the slack — even with no shared input changed", () => {
+    const e = eo({ buildUpdatedAt: Date.now() });
+    expect(buildChangedSinceSync(e)).toBe(true);
+    // feeds straight into planningNeedsSync, with latest=0 (nothing shared changed at all)
+    expect(planningNeedsSync(e, 0)).toBe(true);
+  });
+  it("false again once a later sync actually lands (deptSyncedAt catches up past buildUpdatedAt)", () => {
+    const e = eo({ buildUpdatedAt: Date.now() - 120000, deptSyncedAt: Date.now() });
+    expect(buildChangedSinceSync(e)).toBe(false);
   });
 });

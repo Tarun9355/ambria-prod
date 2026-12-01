@@ -10127,6 +10127,31 @@ export default function StudioApp() {
   // runDealCheckGenerateRef/syncDeptOpsHeadlessRef just above/below.
   const requestBookedSyncRef = useRef(null);
   requestBookedSyncRef.current = requestBookedSync;
+  // ── CATCH A SYNC THAT NEVER LANDS, NOT JUST ONE THAT DOES ──
+  // requestBookedSync's own chain (wake the headless Deal Check / regenerate / persistDeptSnapshot)
+  // is what actually refreshes IMS, but it's a multi-second dance (fetch inventory, re-match every
+  // element, settle pricing, a 200ms debounce) that a closed tab or a slow network can cut off before
+  // deptSyncedAt ever gets bumped — and IMS's own "needs sync" check (planningNeedsSync) only watches
+  // SHARED inputs (inventory, settings, recipes), never one deal's own Build edits, so a cut-off sync
+  // left no trace anywhere in IMS: no banner, no "Sync this event" button, nothing but the Setup
+  // Book PDF's own buried "last synced" date (owner report 2026-12-01: a kit edited two days earlier
+  // still printed its old, removed swap alternates with no warning). Stamp buildUpdatedAt the moment
+  // the edit itself is detected — independent of whether the regenerate chain ever finishes — so
+  // planningNeedsSync (lib/studio/planningSync.js, buildChangedSinceSync) can flag this deal stale on
+  // its own even when nothing shared changed. A normal edit's own chain finishes well inside the
+  // 60s slack both checks already allow, so this never flags a sync that's merely still in flight.
+  const stampBuildEdited = useCallback((cli) => {
+    const eo = eventOrderFor(eventOrdersRef2.current, cli?.id, cli?.name);
+    if (!eo?.id) return;
+    (async () => {
+      try {
+        const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
+        if (row && row.data) await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...row.data, buildUpdatedAt: Date.now() }) }, "id", { report: false });
+      } catch { /* the next edit's debounce stamps again */ }
+    })();
+  }, []);
+  const stampBuildEditedRef = useRef(null);
+  stampBuildEditedRef.current = stampBuildEdited;
   const buildHasDataRef = useRef(false);
   useEffect(() => {
     // Auto-save as soon as there's a named deal with any build data — even a BRAND-NEW deal with no
@@ -10223,7 +10248,10 @@ export default function StudioApp() {
         // IMS Dept Ops follows the edit too, on this same save, whichever action requestBookedSync
         // picks: a direct call's reconcile needs nothing further; a wake's own auto-fill mounts the
         // overlay, which pushes Dept Ops itself once its pricing settles.
-        if (cli?.status === "booked") requestBookedSyncRef.current?.();
+        if (cli?.status === "booked") {
+          requestBookedSyncRef.current?.();
+          stampBuildEditedRef.current?.(cli);
+        }
       } catch { /* ignore */ }
     }
   }, []);

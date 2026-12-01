@@ -115,6 +115,20 @@ export function planningNeverSynced(eo, now = Date.now()) {
   return planningUpcoming(eo, now);
 }
 
+// A booked deal's OWN Build changed after its last sync, even though nothing SHARED (inventory,
+// settings, recipes) did — the "latest" check below has no way to see this, since it only watches
+// those shared inputs. autoSaveBuild (StudioApp.jsx) stamps `buildUpdatedAt` onto the order the
+// moment an edit is detected, independent of whether the sync chain that follows (wake Deal Check,
+// regenerate, persistDeptSnapshot) ever actually lands — so this still catches a tab closed mid-sync,
+// not only a completed one. Same minute of slack as below: a normal edit's own chain finishes well
+// inside it, so this never flags a sync that's merely still in flight (owner report 2026-12-01: a
+// kit edited on a sold deal left its Setup Book printing removed items two days later with no
+// warning anywhere in IMS, because nothing shared had changed for the old check to notice).
+export function buildChangedSinceSync(eo) {
+  if (!eo || !eo.buildUpdatedAt || !eo.deptSyncedAt) return false;
+  return Number(eo.buildUpdatedAt) > Number(eo.deptSyncedAt) + 60000;
+}
+
 // Synced before, and a planning input changed after that sync (a minute of slack: the sync's own write
 // lands moments after the run it belongs to). An outdated snapshot shape counts as a change made when
 // it shipped. Past events count too (owner ask) — their dates having gone by is no reason to leave
@@ -123,6 +137,7 @@ export function planningNeverSynced(eo, now = Date.now()) {
 export function planningNeedsSync(eo, latest, since = 0, now = Date.now()) {
   if (!eo) return false;
   if (planningNeverSynced(eo, now)) return true;
+  if (buildChangedSinceSync(eo)) return true;
   if (!eo.deptSyncedAt || !latest) return false;
   const changed = planningSnapshotOutdated(eo) ? Math.max(latest, PLANNING_SNAPSHOT_SHIPPED_AT) : latest;
   return changed > Math.max(Number(eo.deptSyncedAt), Number(since) || 0) + 60000;
