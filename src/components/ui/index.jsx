@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { shownValue } from "../../lib/ims/draftValue";
 
 // ─── Shared UI primitives (faithful copies of the reference IMS app) ──────────
@@ -93,7 +94,7 @@ export function TypeBadge({ type }) {
 
 export function Modal({ open, onClose, title, children, wide = false }) {
   if (!open) return null;
-  return (
+  const box = (
     <div className="ui-overlay-in fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}>
       <div className={"ui-pop-in bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] " + (wide ? "w-full max-w-4xl" : "w-full max-w-lg")}>
         <div className="flex items-center justify-between px-6 py-4 border-b">
@@ -104,6 +105,16 @@ export function Modal({ open, onClose, title, children, wide = false }) {
       </div>
     </div>
   );
+  // Portaled straight to document.body — a modal nested deep in a page's own layout (IMS's sidebar
+  // account block, say) otherwise inherits whatever clipping/stacking quirk that ancestor chain
+  // happens to have (e.g. an `overflow-x-clip` root wrapper), which can confine this `fixed inset-0`
+  // box to that ancestor's own bounds instead of the real viewport — confirmed live, 2026-12-01:
+  // the sidebar's own "Change Password" modal rendered cut off, with the page behind it (role cards)
+  // bleeding through un-dimmed. A portal makes this immune to the caller's own DOM position entirely.
+  // `typeof document` guard: several existing tests render this component via react-dom/server's
+  // renderToString in a plain Node environment with no DOM at all — portal there, not plain inline
+  // render.
+  return typeof document !== "undefined" ? createPortal(box, document.body) : box;
 }
 
 // ─── Confirmation dialog ──────────────────────────────────────────────────────
