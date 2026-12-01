@@ -1096,8 +1096,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // column header (further down, its own overflow-hidden already dropped for the same reason)
   // still never stuck to the page scroll: this ancestor became its own scroll container for
   // sticky-positioning purposes, trapping the header inside a box that never itself scrolls.
-  const PANEL_CARD = "relative w-full max-h-[85vh] flex flex-col rounded-t-2xl bg-white/85 ring-1 ring-white/70 sm:bg-gray-50 sm:ring-gray-200 sm:max-h-none sm:block sm:rounded-2xl";
-  const PANEL_BODY = "flex-1 min-h-0 overflow-y-auto overscroll-contain rounded-t-2xl p-3 space-y-3 sm:rounded-none sm:flex-none sm:overflow-visible sm:p-4";
+  // ── max-sm:, NOT a bare utility + its sm: override ──
+  // `max-h-[85vh]` (base) + `sm:max-h-none`, and `overflow-y-auto` (base) + `sm:overflow-visible`,
+  // both target the SAME computed property from two rules of equal specificity — which one wins at
+  // the sm breakpoint then depends on which rule Tailwind happened to emit LATER in the generated
+  // stylesheet, which is usage-order-based in this version, not guaranteed to put every `sm:` rule
+  // after its bare counterpart. Confirmed live (DevTools, 1920px wide — well past sm): PANEL_BODY's
+  // overflow-y computed to `auto`, not the intended `visible`, so the sticky header a few lines down
+  // was attaching to THIS element's own scroll instead of the real page scroll (owner report
+  // 2026-12-01). Writing both states as mutually exclusive `max-sm:`/`sm:` pairs removes the
+  // competing bare rule entirely — there's nothing left for ordering to get wrong.
+  const PANEL_CARD = "relative w-full max-sm:max-h-[85vh] flex flex-col rounded-t-2xl bg-white/85 ring-1 ring-white/70 sm:bg-gray-50 sm:ring-gray-200 sm:max-h-none sm:block sm:rounded-2xl";
+  const PANEL_BODY = "flex-1 min-h-0 max-sm:overflow-y-auto overscroll-contain rounded-t-2xl p-3 space-y-3 sm:rounded-none sm:flex-none sm:overflow-visible sm:p-4";
   // Tapping the dimmed area closes, the way every sheet on the platform does. Guarded on the
   // phone breakpoint: from sm up this same element is the plain inline wrapper, and a click that
   // lands on it rather than on a child would otherwise shut the panel for no visible reason.
