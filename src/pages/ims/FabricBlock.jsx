@@ -23,12 +23,12 @@ function Thumb({ photo, hex, emoji, size = 48, onZoom, label }) {
     return (
       <img src={thumbUrl(photo, size * 2)} loading="lazy" decoding="async" alt={label || ""} style={box}
         onClick={onZoom ? (e) => { e.stopPropagation(); onZoom(photo); } : undefined}
-        className={"rounded-lg object-cover border border-gray-200 shrink-0 " + (onZoom ? "cursor-zoom-in" : "")} />
+        className={"rounded-lg object-cover border border-gray-200 shrink-0 self-center " + (onZoom ? "cursor-zoom-in" : "")} />
     );
   }
   return (
     <span aria-hidden="true" style={hex ? { ...box, background: hex } : box}
-      className={"rounded-lg border border-gray-200 shrink-0 inline-flex items-center justify-center text-lg " + (hex ? "" : "bg-gray-50")}>
+      className={"rounded-lg border border-gray-200 shrink-0 self-center inline-flex items-center justify-center text-lg " + (hex ? "" : "bg-gray-50")}>
       {hex ? "" : emoji}
     </span>
   );
@@ -88,17 +88,20 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
           ))}
         </div>
         {showDates && (
-          <div className="hidden sm:flex items-center gap-2.5 mt-2 px-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">
+          <div className="hidden sm:flex items-stretch gap-2.5 mt-2 px-2 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-gray-700">
             <span className="flex-1" />
-            {dates.map((d) => <span key={d} className="w-16 text-right">{dayLabel(d)}</span>)}
-            <span className="w-24 text-right">Total</span>
+            {/* Each date column carries its own colour fill + black divider, header through every
+                zone row and the "Per date" footer (owner ask 2026-12-01: "same here also", dates
+                only, not Total). */}
+            {dates.map((d, i) => <span key={d} className={"w-16 text-right flex flex-col justify-center -my-1 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>{dayLabel(d)}</span>)}
+            <span className="w-24 text-right self-center">Total</span>
           </div>
         )}
         <div className={showDates ? "mt-1 space-y-1.5" : "mt-2 space-y-1.5"}>
           {cur.zones.map((z, i) => {
             const share = cur.qty > 0 ? Math.round((z.qty / cur.qty) * 100) : 0;
             return (
-              <div key={`${z.fi}|${z.zoneKey}`} className="flex items-center gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2">
+              <div key={`${z.fi}|${z.zoneKey}`} className="flex items-stretch gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2 overflow-hidden">
                 <Thumb photo={z.photo} emoji="📍" size={48} onZoom={onZoom} label={`${z.name} photo`} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -123,12 +126,12 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
                     </div>
                   )}
                 </div>
-                {showDates && dates.map((d) => (
-                  <div key={d} className="hidden sm:block shrink-0 w-16 text-right tabular-nums" title={`${dayLabel(d)}${z.fnLabel ? " · " + z.fnLabel : ""}`}>
+                {showDates && dates.map((d, i) => (
+                  <div key={d} className={"hidden sm:flex flex-col justify-center shrink-0 w-16 text-right tabular-nums -my-2 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]} title={`${dayLabel(d)}${z.fnLabel ? " · " + z.fnLabel : ""}`}>
                     {dateOf(z) === d ? <span className="text-sm font-semibold text-gray-700">{r2(z.qty)}</span> : <span className="text-sm text-gray-300">—</span>}
                   </div>
                 ))}
-                <div className={"shrink-0 text-right tabular-nums " + (showDates ? "sm:w-24" : "")}>
+                <div className={"shrink-0 text-right tabular-nums self-center " + (showDates ? "sm:w-24" : "")}>
                   {showDates && dateOf(z) && <div className="sm:hidden text-[11px] text-gray-400">{dayLabel(dateOf(z))}</div>}
                   <div className="text-sm font-bold text-gray-900">{qtyShown(z.qty, cur.unit)} {cur.unit}</div>
                   <div className="text-[11px] text-gray-400">{share}%{fmt && z.amount > 0 ? ` · ${fmt(z.amount)}` : ""}</div>
@@ -137,10 +140,10 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
             );
           })}
           {showDates && (
-            <div className="hidden sm:flex items-center gap-2.5 rounded-xl bg-white ring-1 ring-gray-100 px-2 py-1.5">
-              <span className="flex-1 text-[12px] font-semibold text-gray-600">Per date</span>
-              {dates.map((d) => <span key={d} className="w-16 text-right text-sm font-bold text-gray-900 tabular-nums">{r2(cur.zones.filter((z) => dateOf(z) === d).reduce((a, z) => a + z.qty, 0)) || "—"}</span>)}
-              <span className="w-24 text-right text-sm font-bold text-gray-900 tabular-nums">{qtyShown(cur.qty, cur.unit)} {cur.unit}</span>
+            <div className="hidden sm:flex items-stretch gap-2.5 rounded-xl bg-white ring-1 ring-gray-100 px-2 py-1.5 overflow-hidden">
+              <span className="flex-1 text-[12px] font-semibold text-gray-600 self-center">Per date</span>
+              {dates.map((d, i) => <span key={d} className={"w-16 text-right text-sm font-bold text-gray-900 tabular-nums flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>{r2(cur.zones.filter((z) => dateOf(z) === d).reduce((a, z) => a + z.qty, 0)) || "—"}</span>)}
+              <span className="w-24 text-right text-sm font-bold text-gray-900 tabular-nums self-center">{qtyShown(cur.qty, cur.unit)} {cur.unit}</span>
             </div>
           )}
         </div>
