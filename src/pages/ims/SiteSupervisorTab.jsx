@@ -76,37 +76,18 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
   const isAdmin = authUser?.role === "Admin" || authUser?.id === "u_admin";
   // the function the calendar date opened (owner ask 2026-11-27: opening the 28th showed the 27th's function)
   const [startFn, setStartFn] = useState(null);
-  const [notAssigned, setNotAssigned] = useState(null); // { client, venue, date } - the "not assigned to you" message
-  // A logged-in site supervisor's own functions of an event (indexes into functionsDetail): the ones at a venue they are fixed at, else
-  // - added on the event in Planning - every function; [] = none of theirs. null for anyone else (no limit).
-  const myFnsOf = (eo) => {
-    if (!eo || isAdmin || !supervisorIdsOfUser(authUser, supervisors).length) return null;
-    const fns = Array.isArray(eo.functionsDetail) && eo.functionsDetail.length ? eo.functionsDetail : [{ venue: eo.venue }];
-    const places = [...inhouse.properties, ...inhouse.inhouse];
-    const fixed = fns.map((f, i) => (fixedAtVenue(authUser, f?.venue || eo.venue, settings, places, supervisors, inhouse.inhouse) ? i : -1)).filter((i) => i >= 0);
-    if (fixed.length) return fixed;
-    return isMyEvent(eo, authUser, supervisors) ? fns.map((_, i) => i) : [];
-  };
+  // Every function of an event opens for everyone, and its PDF downloads for everyone (owner ask 2026-12-01). It used to open only the
+  // logged-in supervisor's own function(s) and answer "This venue is not assigned to you" on any other date. "My events" on the
+  // calendar is still there as a filter, not a lock.
   const pick = (id, date = null) => {
     if (id) {
-      const eo = (eventOrders || []).find((e) => e.id === id);
-      const fns = Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : [];
+      const fns = Array.isArray((eventOrders || []).find((e) => e.id === id)?.functionsDetail) ? (eventOrders || []).find((e) => e.id === id).functionsDetail : [];
       const fi = date ? fns.findIndex((f) => String(f?.date || "").slice(0, 10) === date) : -1;
-      const mine = myFnsOf(eo);
-      // a supervisor tapping a date whose function is not theirs: nothing opens, they are told why
-      if (mine && (fi >= 0 ? !mine.includes(fi) : mine.length === 0)) {
-        const f = fi >= 0 ? fns[fi] : fns[0];
-        setNotAssigned({ client: eo?.clientName || "Event", venue: venueWithParent(settings, f?.venue || eo?.venue || "") || f?.venue || eo?.venue || "", date: String(f?.date || eo?.date || "").slice(0, 10) });
-        return;
-      }
       setStartFn(fi >= 0 ? fi : null);
     } else setStartFn(null);
     setSelId(id); try { sessionStorage.setItem(PICK_KEY, id); } catch { /* private window — fine, just won't be remembered */ }
   };
-  // A site supervisor who logs in sees only their own function(s) of the event (owner ask 2026-11-27): the functions at a venue they are
-  // fixed at (Admin → Settings → 👷 Supervisors), else - added on the event in Planning - every function of it. Anyone else (an Admin, a
-  // department head, ops) sees every function. null = no limit.
-  const myFns = useMemo(() => myFnsOf(sel), [sel, isAdmin, authUser, supervisors, settings, inhouse.properties, inhouse.inhouse]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myFns = null; // no limit: every function of the event is shown to everyone
   const [reopenPrompt, setReopenPrompt] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const lock = sel ? actualsLockState(sel, settings) : { locked: false, reopened: false };
@@ -122,19 +103,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
     logWrite(authUser, "actuals.relock", { targetType: "event_order", targetId: sel.id, targetName: sel.clientName, ok: true });
   };
 
-  const notAssignedPopup = notAssigned && (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/50" onClick={() => setNotAssigned(null)}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
-        <div className="text-[15px] font-semibold text-gray-900">{"This venue is not assigned to you"}</div>
-        <div className="mt-1.5 text-sm text-gray-600">{[notAssigned.client, notAssigned.venue, notAssigned.date].filter(Boolean).join(" · ")}</div>
-        <div className="mt-1 text-xs text-gray-500">{"Ask Planning to add you as this event's site supervisor if you should receive it."}</div>
-        <div className="mt-4 flex justify-end">
-          <button type="button" autoFocus onClick={() => setNotAssigned(null)} className="h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">{"OK"}</button>
-        </div>
-      </div>
-    </div>
-  );
-  if (!sel) return <>{notAssignedPopup}<EventPicker eventOrders={eventOrders} settings={settings} onPick={pick} authUser={authUser} supervisors={supervisors} /></>;
+  if (!sel) return <EventPicker eventOrders={eventOrders} settings={settings} onPick={pick} authUser={authUser} supervisors={supervisors} />;
 
   return (
     <div className="space-y-4 w-full min-w-0">
