@@ -192,19 +192,21 @@ const ChipScrollRow = ({ className = "", wrap = true, children }) => {
 };
 
 // Phone: one cell of a 3-across grid, label above, read left to right; from sm up a fixed-width right-aligned column under the header.
-// `tint` (desktop only) is a background class so one event-date's whole column reads as the same
-// colour from the sticky header down through every row — a figure can be traced back to its date
-// without scrolling back up to re-read the header (owner ask 2026-12-01).
+// `tint` (desktop only) is a left-border accent class, not a background fill — a continuous coloured
+// line straight down the column (header through every row), not separate tinted chips with a gap at
+// every card boundary (owner feedback 2026-12-01: "ek same line mein seedha niche tak color", not
+// per-row tinted boxes).
 const StatCell = ({ label, w, tint, children }) => (
-  <div className={"min-w-0 text-left sm:flex-none sm:text-right sm:rounded-md sm:px-1 " + w + (tint ? " " + tint : "")}>
+  <div className={"min-w-0 text-left sm:flex-none sm:text-right " + w + (tint ? " " + tint + " sm:border-l-2 sm:pl-1.5" : "")}>
     <div className="sm:hidden text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 leading-none whitespace-nowrap">{label}</div>
     <div className="mt-1 sm:mt-0">{children}</div>
   </div>
 );
 const STAT_W = { qty: "sm:w-16", rentalQty: "sm:w-20", rate: "sm:w-20", total: "sm:w-24" };
-// One tint per event-date column, cycling if there are more dates than colours — stable by position
-// (dateCols is date-sorted, so the same date keeps the same colour across every item in the list).
-const DATE_COL_TINTS = ["bg-blue-50", "bg-violet-50", "bg-amber-50", "bg-emerald-50", "bg-rose-50"];
+// One accent colour per event-date column, cycling if there are more dates than colours — stable by
+// position (dateCols is date-sorted, so the same date keeps the same colour across every item in the
+// list, forming one continuous line down the column from the header).
+const DATE_COL_TINTS = ["border-blue-300", "border-violet-300", "border-amber-300", "border-emerald-300", "border-rose-300"];
 
 /* Page with a down-arrow: a document you take away, which is what the export produces. Not a
    printer glyph — the print dialog is how it is saved, not what it is for. */
@@ -6436,7 +6438,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   {invShown.some(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it)) && <div className="hidden sm:flex items-center gap-x-3 px-2.5 sticky top-[61px] z-10 bg-white rounded-lg ring-1 ring-gray-200 border-b-2 border-gray-200 py-1.5 -mt-0.5 mb-1 shadow-sm">
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-start gap-0 sm:pl-1">
-                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 rounded-md px-1 " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
+                      {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 border-l-2 pl-1.5 " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
                       {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>Other</div>}
                       {!showDates && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.qty}>{qtyHeaderLabel}</div>}
                       {anyRentalQty && <div className={"text-right text-[11px] font-bold uppercase tracking-[0.05em] text-gray-700 " + STAT_W.rentalQty}>Rental qty</div>}
