@@ -4,7 +4,6 @@ import { SHIFT_START_HOUR } from "../../lib/studio/dihariWindows.js";
 import { fmt } from "../../lib/format";
 import { mpDayWise, mpBaseDay, mpDayCost, mpDayDihari, aggregateEventManpower, isLiveEventOrder, phone10, walkKitUnits, flowerPaletteHexFor } from "../../lib/ims/helpers";
 import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
-import { shortfallsOf } from "../../lib/ims/blocksRpc";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
@@ -134,9 +133,6 @@ function crewIcon(type) {
 // shared row for a header to sit above) but is hidden from sm up, where the inventory-blocked list
 // now has ONE sticky header row instead — repeating it on every card there was the exact "confusing"
 // the header replaces.
-
-// Stock shortfalls already alerted for items added on trucks (event|item|date|qty) - once per browser session, not on every open.
-const TRUCK_EXTRA_ALERTED = new Set();
 
 // What a truck still needs before it is a real truck (Loading & dispatch): vehicle no. and driver. The phone is optional (owner ask
 // 2026-11-25) - but a number typed in must be all 10 digits, so a half-typed one is never saved as the driver's number.
@@ -3242,9 +3238,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // keeps it from asking again for the same thing (a capped grant reads back lower than asked, which must not loop).
   const truckExtraSentRef = useRef({});
   const truckExtraSeenRef = useRef({}); // eventId -> already looked at once since this page opened
-  // The truck-extra shortfall notice (below) - an in-app Modal instead of a native browser alert()
-  // (owner ask 2026-12-01), { lines: string[] } or null.
-  const [stockShortAlert, setStockShortAlert] = useState(null);
   useEffect(() => {
     // a cancelled event holds nothing (its entries are filtered out of `blocks`, so this would rewrite them on every open)
     if (!sel?.id || !applyBlocksRpc || !canEditPlanning || onsiteOnly || sel.status === "cancelled") return;
@@ -3265,14 +3258,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     truckExtraSentRef.current[sel.id] = sig;
     const eventId = sel.id;
     (async () => {
+      // Owner ask 2026-12-01: no popup for this at all, here or anywhere - whatever free stock exists
+      // is still blocked (applyBlocksRpc's own "cap" behaviour), just silently; any genuine shortfall
+      // still shows wherever inventory/truck shortfalls normally do (SHORT badges, etc.), not as an
+      // interrupting dialog the moment this event is opened.
       const res = await applyBlocksRpc(ops, { onShort: "cap" });
-      if (res?.error) { delete truckExtraSentRef.current[eventId]; return; } // failed (applyBlocksRpc said so): the next render may try again
-      // each shortfall said once per event / item / date / qty in this browser session, never again on every open
-      const short = shortfallsOf(res).filter(s => { const k = `${eventId}|${s.item_id}|${s.date}|${s.requested}`; if (TRUCK_EXTRA_ALERTED.has(k)) return false; TRUCK_EXTRA_ALERTED.add(k); return true; });
-      if (short.length) {
-        const nm = (id) => (inventory || []).find(i => String(i.id) === String(id))?.name || id;
-        setStockShortAlert({ lines: short.map(s => `${nm(s.item_id)} — ${s.date}: ${s.short} short`) });
-      }
+      if (res?.error) delete truckExtraSentRef.current[eventId]; // failed (applyBlocksRpc said so): the next render may try again
     })();
   }, [sel?.id, sel?.date, sel?.status, truckExtrasAll, blocks, applyBlocksRpc, canEditPlanning, onsiteOnly, mpFns, inventory]);
   // A truck "has room" when its current (newest) trip is still loading and not full - an earlier trip has already left.
@@ -9406,17 +9397,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         <div className="flex justify-end gap-2 mt-4">
           <button onClick={() => { setReopenPrompt(false); setReopenReason(""); }} className="px-4 py-2 text-sm rounded-lg font-medium text-gray-700 bg-gray-100 hover:bg-gray-200">Cancel</button>
           <button onClick={doReopenActuals} disabled={!reopenReason.trim()} className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50">Reopen</button>
-        </div>
-      </Modal>
-      <Modal open={!!stockShortAlert} onClose={() => setStockShortAlert(null)} title="Not enough free stock for the trucks">
-        <p className="text-sm text-gray-600 mb-3">The rest is blocked — these fell short:</p>
-        <div className="rounded-lg bg-amber-50 ring-1 ring-amber-200 divide-y divide-amber-100">
-          {(stockShortAlert?.lines || []).map((line, i) => (
-            <div key={i} className="px-3 py-2 text-sm text-amber-800">{line}</div>
-          ))}
-        </div>
-        <div className="flex justify-end mt-4">
-          <button onClick={() => setStockShortAlert(null)} className="px-4 py-2 text-sm rounded-lg font-medium text-white bg-indigo-600 hover:bg-indigo-700">OK</button>
         </div>
       </Modal>
     </div>
