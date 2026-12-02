@@ -220,7 +220,8 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     const perDept = [];
     deptsHere.forEach((d) => {
       try {
-        const grouped = blockedGroupedFor(d, { sel, inventory, blocks, catToDept, mappedStockRows: mapped });
+        // trussZones: Dept Ops' own Truss plan edits reach the truss lines here too (lib/ims/trussPlanEdits)
+        const grouped = blockedGroupedFor(d, { sel, inventory, blocks, catToDept, mappedStockRows: mapped, trussInv, trussZones: d === "Tenting" && pl ? pl.trussPlanOf() : null });
         if (!grouped.length) return;
         const flat = blockedFlatFor(grouped, d, { sel, trussInv, fabricEntriesOf: pl?.fabricEntriesOf, fabricPalettesOf: pl?.fabricPalettesOf });
         flatByDept.set(d, flat);

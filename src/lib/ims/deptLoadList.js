@@ -14,6 +14,7 @@ import { buildFabricGroups, foldFabricLines } from "./fabricGroups";
 import { atVenueByRow } from "./atVenue";
 import { isStandingPart } from "../repeatGuard.js";
 import { PLATFORM_PIECE_PREFIX, platformPieceLabel } from "./platformLoadRows.js";
+import { applyTrussPlanEdits, hasTrussPlanEdits } from "./trussPlanEdits";
 
 // One id -> item index per inventory list (the list is replaced, never mutated, when it changes), so looking items up row by row
 // is not a scan of 600+ items each time (owner's QA audit 2026-11-26: the Site page did that for every row).
@@ -138,7 +139,17 @@ export function blockedNotInSnapshot(d, { sel, inventory, blocks, catToDept, map
 }
 
 // GROUPED view (kit as one line + its components): Deal Check's snapshot when synced, else the event's live blocks in the ledger.
+// Tenting with opts.trussZones (lib/ims/eventPlans' trussPlanOf()) + opts.trussInv: a pillar / beam change made in Dept Ops' Truss plan
+// moves the truss lines too (lib/ims/trussPlanEdits, owner ask 2026-12-02) - Planning's list, trucks, challans, PDF and Site all read this.
 export function blockedGroupedFor(d, opts) {
+  const rows = blockedGroupedForSnapPlusExtra(d, opts);
+  const tp = opts?.sel?.deptOps?.Tenting?.trussPlan;
+  if (d !== "Tenting" || !opts?.trussZones || !hasTrussPlanEdits(tp)) return rows;
+  try { return applyTrussPlanEdits(rows, { zones: opts.trussZones, trussPlan: tp, trussInv: opts.trussInv }); }
+  catch (e) { console.warn("[deptLoadList] truss plan edits", e); return rows; }
+}
+
+function blockedGroupedForSnapPlusExtra(d, opts) {
   const base = blockedGroupedForSnap(d, opts);
   const snapD = opts?.sel?.deptInventory && Array.isArray(opts.sel.deptInventory[d]) ? opts.sel.deptInventory[d] : null;
   // only when the list came from Deal Check's snapshot - without one the list already is the event's blocks

@@ -32,6 +32,7 @@ import { trussBaseArea } from "../../lib/studio/taxonomy";
 import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { trussDiagramSvg } from "../../lib/ims/trussDiagramSvg";
+import { trussZonePieces } from "../../lib/ims/trussPlanEdits";
 import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
@@ -1094,12 +1095,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           const mode = trussBaseArea(row).mode;
           const type = [mode === "box" ? "Box" : mode === "singleU" ? "Single U" : (mode || ""), Number(row.trussQty) > 1 ? `×${row.trussQty}` : "", row.trussMaterial ? String(row.trussMaterial) : ""].filter(Boolean).join(" ");
           const zone = z.fn?.zoneNames?.[z.zk] || zoneDefLabels[z.zk] || String(z.zLabel || z.zk).replace(/\s*\(truss #\d+\)$/, "");
-          const matInv = trussInvForMaterial(trussInv, row.trussMaterial);
-          const pm = {}, bm = {};
-          (pv.topology.pillars || []).forEach(p => (resolvePillarHeight(p.H, matInv).pieces || []).forEach(pc => { const m = pc.type === "beam" ? bm : pm; m[pc.size] = (m[pc.size] || 0) + pc.qty; }));
-          (pv.topology.beams || []).forEach(b => (resolveBeamSegment(b.lengthFt, matInv).pieces || []).forEach(pc => { bm[pc.size] = (bm[pc.size] || 0) + pc.qty; }));
-          Object.entries(pm).forEach(([ft, n]) => add(`Truss pillar ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n, ...rep }));
-          Object.entries(bm).forEach(([ft, n]) => add(`Truss beam ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n, ...rep }));
+          // the Truss plan's own pillar / beam edits win, same pieces the list's lines carry (lib/ims/trussPlanEdits)
+          const pcs = {};
+          trussZonePieces(z, sel?.deptOps?.Tenting?.trussPlan?.[z.key] || null, trussInv).forEach(p => { pcs[p.name] = (pcs[p.name] || 0) + p.n; });
+          Object.entries(pcs).forEach(([nm, n]) => add(nm, { fnIdx: z.fi, zone, type, qty: n, ...rep }));
           if (pv.batta?.rftWithBuffer > 0) add("Batta", { fnIdx: z.fi, zone, type, qty: pv.batta.rftWithBuffer, ...rep });
         });
       } catch (e) { console.warn("[deptOps] live truss use failed", e); }
@@ -1826,9 +1825,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return out;
   };
   // lib/ims/deptLoadList (shared with the Site page's Receiving, so both read one list)
-  const blockedGroupedOf = (d, swaps) => blockedGroupedFor(d, { sel, inventory, blocks, catToDept, mappedStockRows, swaps });
+  // Tenting: a pillar / beam change made in the Truss plan below moves the list's truss lines too (lib/ims/trussPlanEdits, owner ask 2026-12-02) -
+  // and with them the trucks, challans and PDF, which all read this list
+  const blockedGroupedOf = (d, swaps) => blockedGroupedFor(d, { sel, inventory, blocks, catToDept, mappedStockRows, swaps, trussInv, trussZones: d === "Tenting" ? trussPlanOf() : null });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const blockedItemsGrouped = useMemo(() => blockedGroupedOf(dept, swapInfo), [sel, blocks, inventory, dept, swapInfo, mappedStockRows]);
+  const blockedItemsGrouped = useMemo(() => blockedGroupedOf(dept, swapInfo), [sel, blocks, inventory, dept, swapInfo, mappedStockRows, trussInv]);
   // Inventory Blocked's OWN display list only (trucks/PDF/receiving/dismantle all keep reading
   // blockedItemsGrouped/blockedItems directly, untouched — see splitPlatformRows above).
   const invBase = useMemo(() => dept === "Tenting" ? splitPlatformRows(blockedItemsGrouped) : dept === "Fabric" ? mergeFabricChoiceRows(blockedItemsGrouped) : blockedItemsGrouped, [blockedItemsGrouped, trussInv, dept, inventory]);
