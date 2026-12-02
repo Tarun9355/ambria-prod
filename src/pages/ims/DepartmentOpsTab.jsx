@@ -1792,7 +1792,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // the Inventory list's rows (grouped; a kit's shell and plain rows keep the flat row's id): for the whole event the same row-adjusted
   // figure as the truck list, so its FIXED badge and order agree with what is loaded; a one-function view keeps its own figure
   // one function's view: that function's own venue's standing stock (venue audit 2026-11-27 - it read the whole event's)
-  const invAtVenueRow = (it) => { const b = it?.src || it; return (invFn === "all" && b?.id != null && atVenueRow.get(b.id)) || atVenueOf(invFn !== "all" && mpFns[invFn]?.venue ? { ...b, venue: mpFns[invFn].venue } : b); };
+  const invAtVenueRow = (it) => { const b = it?.src || it; return standingPartsAtVenue(b, atVenueOf.repeatBacked) || (invFn === "all" && b?.id != null && atVenueRow.get(b.id)) || atVenueOf(invFn !== "all" && mpFns[invFn]?.venue ? { ...b, venue: mpFns[invFn].venue } : b); };
   const loadItems = useMemo(() => blockedItems.map(it => { const a = atVenueOfRow(it); return a.load === (Number(it.qty) || 0) ? it : { ...it, qty: a.load, fullQty: it.qty }; }).filter(it => (Number(it.qty) || 0) > 0), [blockedItems, atVenueOf, atVenueRow]);
   const atVenueItems = useMemo(() => blockedItems.filter(it => { const a = atVenueOfRow(it); return a.repeat || a.repeatPart > 0 || a.fixed > 0 || a.foc; }), [blockedItems, atVenueOf, atVenueRow]);
   const rentalIncome = blockedItemsGrouped.reduce((s, x) => s + x.total, 0);
@@ -6530,6 +6530,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   const a = invAtVenueRow(it);
                                   if (a.foc) return <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-bold" title="FOC - left at venue from a previous event, not billed, not loaded">🎁 FOC – LEAVE AT VENUE</span>;
                                   if (a.repeat) return <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-bold" title="Set to Repeat - stays from before, not loaded">♻ REPEAT</span>;
+                                  // part of the line is a Repeat zone's (a truss piece / a floor): that much stays, the rest loads
+                                  if (a.repeatPart > 0) return <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 font-bold" title={`${a.repeatPart} of ${it.qty} are on Repeat - they stay from before; the rest is loaded`}>♻ REPEAT · {a.repeatPart} of {it.qty}</span>;
+                                  // marked Repeat in Build but nothing was set up at this venue just before: loaded like a new item (lib/repeatGuard) -
+                                  // still says Repeat, so the row matches Build and the setup book (owner ask 2026-12-02)
+                                  if (atVenueOf.markedRepeat?.(it) && !(a.fixed > 0)) return <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold" title="Set to Repeat in Build, but nothing was set up at this venue just before - so it is loaded like a new item">♻ REPEAT · LOADED</span>;
                                   if (a.fixed > 0) return <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-100 text-teal-700 font-bold" title="Standing stock at this fixed venue - not loaded">📌 FIXED{a.load > 0 ? ` · ${a.fixed}` : ""}</span>;
                                   return null;
                                 })()}

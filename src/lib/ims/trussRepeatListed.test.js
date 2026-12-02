@@ -56,3 +56,25 @@ describe("wiring", () => {
     expect(book).toMatch(/repeatCatFor\(z, "truss"\)\) out\.push\(\{ k: t\("Truss"\), v: "♻ " \+ t\("Repeat"\) \}\)/);
   });
 });
+
+describe("a row still SAYS Repeat when it is loaded (owner ask 2026-12-02, florals too)", () => {
+  const sel = { id: "eo1", clientId: "c1", functionsDetail: [{ type: "Wedding", venue: "Pushpanjali", date: "2026-08-29", shift: "Dinner",
+    zones: { stage: { repeatCats: { elements: true } }, entry: {} }, enabledEls: { stage: true, entry: true },
+    elements: { stage: [{ invId: "vase", qty: 10 }], entry: [{ invId: "chair", qty: 50 }] } }] };
+  const a = atVenueOfEvent(sel, {}, [], []);
+  it("an element on Repeat with nothing set up before: loaded, but markedRepeat", () => {
+    expect(a({ id: "r1", invId: "vase", qty: 10 })).toMatchObject({ repeat: false, load: 10 });
+    expect(a.markedRepeat({ invId: "vase" })).toBe(true);
+    expect(a.markedRepeat({ invId: "chair" })).toBe(false);
+  });
+  it("a truss piece / floor carries its own repeat flag", () => {
+    expect(a.markedRepeat({ trussUse: [{ qty: 6, repeat: true }] })).toBe(true);
+    expect(a.markedRepeat({ parts: [{ qty: 100 }] })).toBe(false);
+  });
+  it("Dept Ops shows ♻ REPEAT · n of N for a part-Repeat line and ♻ REPEAT · LOADED for an unbacked one", () => {
+    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ops).toMatch(/♻ REPEAT · \{a\.repeatPart\} of \{it\.qty\}/);
+    expect(ops).toMatch(/atVenueOf\.markedRepeat\?\.\(it\)[\s\S]{0,400}♻ REPEAT · LOADED/);
+    expect(ops).toMatch(/const invAtVenueRow = \(it\) => \{ const b = it\?\.src \|\| it; return standingPartsAtVenue\(b, atVenueOf\.repeatBacked\)/);
+  });
+});

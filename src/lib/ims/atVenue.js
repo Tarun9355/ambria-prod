@@ -41,6 +41,8 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
   const venues = [...new Set([sel?.venue, ...fnsV.map(f => f?.venue)].filter(Boolean))];
   // Repeat only when EVERY use of the item is set to Repeat - one function repeating it while another needs it fresh still loads it.
   const repeatIds = new Set(), freshIds = new Set();
+  // every item marked Repeat in Build, standing or not - so a Repeat with nothing behind it (loaded) can still SAY Repeat on its row
+  const markedRepeatIds = new Set();
   // the venues of the functions that use each item - only their standing stock counts for it (two functions at two venues)
   const venuesOfItem = new Map();
   // How many of each item each venue needs: item -> venue -> the most any one function there uses (the same pieces serve that venue's
@@ -73,6 +75,7 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
     // load" status, since repeat only holds when EVERY use resolves non-fresh.
     if (el?.foc) return;
     (isRepeat ? repeatIds : freshIds).add(String(id));
+    if (markedRepeat) markedRepeatIds.add(String(id));
     const v = f?.venue || sel?.venue;
     if (v) (venuesOfItem.get(String(id)) || venuesOfItem.set(String(id), new Set()).get(String(id))).add(v);
     const elQty = Number(el?.qty) || 1;
@@ -83,6 +86,7 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
     parts.forEach(p => {
       if (!p?.itemId) return;
       (isRepeat ? repeatIds : freshIds).add(String(p.itemId));
+      if (markedRepeat) markedRepeatIds.add(String(p.itemId));
       if (v) (venuesOfItem.get(String(p.itemId)) || venuesOfItem.set(String(p.itemId), new Set()).get(String(p.itemId))).add(v);
       addNeed(p.itemId, v, fi, elQty * (Number(p.qty) || 1));
     });
@@ -136,6 +140,14 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
     return r;
   };
   fn.repeatWithoutSetup = [...unbacked.values()];
+  // a row marked ♻ Repeat in Build (an element / kit part by its item, a truss piece or a floor by its own repeat flag), standing or not
+  fn.markedRepeat = (it) => {
+    const b = it?.src || it;
+    if (!b) return false;
+    if ((Array.isArray(b.parts) && b.parts.some((p) => p?.repeat)) || (Array.isArray(b.trussUse) && b.trussUse.some((u) => u?.repeat))) return true;
+    const id = b.invId || b.imsId;
+    return !!id && markedRepeatIds.has(String(id));
+  };
   fn.repeatBacked = backed;
   return fn;
 }
