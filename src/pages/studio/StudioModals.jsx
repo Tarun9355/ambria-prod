@@ -388,6 +388,12 @@ export default function StudioModals({ ctx }) {
                       opacity:splitEligible?1:0.42,cursor:splitEligible?"pointer":"not-allowed"}}
                   >🔀 {inSplit ? "Cancel split" : "Split"}</button>
                 )}
+                {/* Save sits up here, by the close (owner ask 2026-12-02) - "Save to all" stays at the foot. Split keeps its own
+                    "Save Split" at the foot. */}
+                {multi
+                  ? <button onClick={()=>{if(!canSaveMulti)return;multi.onSave&&multi.onSave(multiPickList, availModal.items);closeModal();}} disabled={!canSaveMulti}
+                      style={{padding:"6px 16px",borderRadius:8,border:"none",background:canSaveMulti?"#059669":"#6B7280",color:"#fff",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"default",whiteSpace:"nowrap"}}>Save{multiPickList.length?` (${multiPickList.length})`:""}</button>
+                  : !inSplit && <button onClick={()=>{saveAvailPick();setAvailSplit(null);}} style={{padding:"6px 16px",borderRadius:8,border:"none",background:"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>Save</button>}
                 <span onClick={closeModal} style={{cursor:"pointer",fontSize:22,color:textS,lineHeight:1}}>×</span>
               </div>
             </div>
@@ -535,8 +541,6 @@ export default function StudioModals({ ctx }) {
                     {multi.onSaveAll && <button onClick={()=>{if(!canSaveMulti)return;multi.onSaveAll(multiPickList, availModal.items);closeModal();}} disabled={!canSaveMulti}
                       title={canSaveMulti?(multi.saveAllTitle||`Use these ${multiPickList.length} on every carpeted floor of this function — stock decides which ones show short`):availModal.loading?"Still loading…":`Pick a ${mNoun} first`}
                       style={{padding:"8px 14px",borderRadius:8,border:"1px solid #059669",background:"transparent",color:canSaveMulti?"#059669":"#9CA3AF",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"not-allowed"}}>Save to all</button>}
-                    <button onClick={()=>{if(!canSaveMulti)return;multi.onSave&&multi.onSave(multiPickList, availModal.items);closeModal();}} disabled={!canSaveMulti}
-                      style={{padding:"8px 18px",borderRadius:8,border:"none",background:canSaveMulti?"#059669":"#6B7280",color:"#fff",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"default"}}>Save{multiPickList.length?` (${multiPickList.length})`:""}</button>
                   </>
                   : inSplit
                   ? <button onClick={()=>{saveAvailSplit(splitIds);setAvailSplit(null);}} disabled={splitIds.length<2} style={{padding:"8px 18px",borderRadius:8,border:"none",background:splitIds.length<2?"#6B7280":"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:splitIds.length<2?"default":"pointer"}}>Save Split{splitIds.length>=2?` (${splitIds.length})`:""}</button>
@@ -547,7 +551,6 @@ export default function StudioModals({ ctx }) {
                       <button onClick={()=>{if(!pick)return;availModal.onPickAll(pick);closeModal();setAvailSplit(null);}} disabled={!pick}
                         title={pick?`Use ${pick.name} on every carpeted floor — ${pick.free} sqft free; floors beyond that are marked short`:"Pick a carpet first"}
                         style={{padding:"8px 14px",borderRadius:8,border:"1px solid #059669",background:"transparent",color:pick?"#059669":"#9CA3AF",fontSize:12,fontWeight:700,cursor:pick?"pointer":"not-allowed"}}>Save to all</button>);})()}
-                    <button onClick={()=>{saveAvailPick();setAvailSplit(null);}} style={{padding:"8px 18px",borderRadius:8,border:"none",background:"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:"pointer"}}>Save</button>
                   </>}
               </div>
             </div>
