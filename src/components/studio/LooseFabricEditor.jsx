@@ -1,10 +1,37 @@
 import { useState } from "react";
 import NumField from "../ui/NumField.jsx";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
+import { paletteSearch } from "./filterUI.jsx";
+
+// Colour search inside the picker (owner ask 2026-12-02). Ranked, multi-word search first (paletteSearch: "pink baby" finds Baby Pink,
+// exact / starts-with names come before the rest). When that finds nothing it forgives a typo or a skipped letter: each typed word
+// must be a letter-subsequence of the name ("blpot" -> Blue Pottery) or one edit away from one of its words ("bisleri" -> Bisleri green).
+const oneEdit = (a, b) => {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+};
+const subseq = (t, s) => { let j = 0; for (let i = 0; i < s.length && j < t.length; i++) if (s[i] === t[j]) j++; return j === t.length; };
+export function searchColours(opts, query) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return opts;
+  const byName = new Map(opts.map((c) => [c.name, c]));
+  let hit = paletteSearch(opts.map((c) => c.name), q);
+  if (!hit.length) {
+    const toks = q.split(/[^a-z0-9]+/).filter(Boolean);
+    hit = opts.map((c) => c.name).filter((name) => {
+      const n = name.toLowerCase(), words = n.split(/[^a-z0-9]+/).filter(Boolean);
+      return toks.every((t) => (t.length >= 3 && subseq(t, n.replace(/[^a-z0-9]/g, ""))) || words.some((w) => oneEdit(t, w) || oneEdit(t, w.slice(0, t.length))));
+    });
+  }
+  return hit.map((n) => byName.get(n));
+}
 
 // Loose Liza / Masking / Curtain added by hand, by colour + qty (zc.looseFabric: [{ kind, colour, qty }]). One editor for both
-// places it is offered: a truss's Fabric card, and (owner ask 2026-11-17) the zone's Elements panel beside "+ Add element",
-// for loose fabric in a zone with no truss. Both write the SAME zone list, so a row added in one shows in the other.
+// places it is offered: a truss's Fabric card (zone.looseFabric), and (owner ask 2026-11-17) the zone's Elements panel beside "+ Add element"
+// (zone.elLooseFabric - a separate list since 2026-12-02, so the two never mirror each other; both are billed).
 // rateKey/rateKeyNew are the rates calcZoneFabricCost bills these rows at (pricing.js looseFabricQty), so the ₹ here is
 // the ₹ billed.
 export const LOOSE_FABRIC_KINDS = [
@@ -17,6 +44,7 @@ export const LOOSE_FABRIC_KINDS = [
 // caption: the small text after the "Loose fabric" heading.
 export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, useNew = false, free = false, caption, showCosts, fmt, S, accent, border, textP, textS, isDark }) {
   const [colourMenu, setColourMenu] = useState(null); // which row's colour picker is open (its index)
+  const [colourQ, setColourQ] = useState(""); // the search box in the open colour picker
   const [preview, setPreview] = useState(null); // { src, name } of the colour swatch hovered - the enlarge-on-hover
   const rows = Array.isArray(rowsIn) ? rowsIn : [];
   const rates = fabricInv?.rates || {};
@@ -55,7 +83,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               {LOOSE_FABRIC_KINDS.map((x) => <option key={x.key} value={x.key}>{x.emoji} {x.label}</option>)}
             </select>
             <div style={{ position: "relative", flex: "1 1 110px", minWidth: 110 }}>
-              <button type="button" onClick={() => setColourMenu((m) => (m === i ? null : i))}
+              <button type="button" onClick={() => { setColourQ(""); setColourMenu((m) => (m === i ? null : i)); }}
                 style={{ ...selStyle, display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: row.colour ? accent : textS, borderColor: row.colour ? accent : border }}>
                 {(() => { const sel = opts.find((c) => c.name === row.colour); return sel?.photo
                   ? <img src={thumbUrl(sel.photo, 14)} loading="lazy" decoding="async" alt="" style={{ width: 14, height: 14, borderRadius: 3, objectFit: "cover", flexShrink: 0, border: `1px solid ${border}` }} /> : null; })()}
@@ -65,9 +93,18 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               {colourMenu === i && <>
                 <div className="fixed inset-0 z-40" onClick={() => { setColourMenu(null); setPreview(null); }} />
                 <div style={{ position: "absolute", top: "100%", left: 0, marginTop: 2, zIndex: 50, width: 180, maxHeight: 230, overflowY: "auto", background: isDark ? "#1A1A2E" : "#fff", border: `1px solid ${border}`, borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.2)", padding: 4 }}>
-                  <div onClick={() => { updRow(i, { colour: "" }); setColourMenu(null); setPreview(null); }}
-                    style={{ padding: "5px 7px", borderRadius: 5, cursor: "pointer", fontSize: 11, color: textS }}>— Colour —</div>
-                  {opts.map((c) => (
+                  <div style={{ position: "sticky", top: -4, zIndex: 1, margin: "-4px -4px 4px", padding: 4, background: isDark ? "#1A1A2E" : "#fff", borderBottom: `1px solid ${border}` }}>
+                    <input autoFocus value={colourQ} onChange={(e) => { setColourQ(e.target.value); setPreview(null); }} placeholder="Search colour…" aria-label="Search colour"
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") { setColourMenu(null); setPreview(null); }
+                        else if (e.key === "Enter") { e.preventDefault(); const first = searchColours(opts, colourQ)[0]; if (first) { updRow(i, { colour: first.name }); setColourMenu(null); setPreview(null); } }
+                      }}
+                      style={{ ...selStyle, padding: "4px 7px", outline: "none" }} />
+                  </div>
+                  {!colourQ.trim() && <div onClick={() => { updRow(i, { colour: "" }); setColourMenu(null); setPreview(null); }}
+                    style={{ padding: "5px 7px", borderRadius: 5, cursor: "pointer", fontSize: 11, color: textS }}>— Colour —</div>}
+                  {colourQ.trim() && searchColours(opts, colourQ).length === 0 && <div style={{ padding: "6px 7px", fontSize: 11, color: textS }}>No colour matches “{colourQ.trim()}”</div>}
+                  {searchColours(opts, colourQ).map((c) => (
                     <div key={c.name} onClick={() => { updRow(i, { colour: c.name }); setColourMenu(null); setPreview(null); }}
                       onMouseEnter={() => c.photo && setPreview({ src: c.photo, name: c.name })} onMouseLeave={() => setPreview(null)}
                       style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 7px", borderRadius: 5, cursor: "pointer", fontSize: 11,
