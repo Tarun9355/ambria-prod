@@ -275,7 +275,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         const fresh = !need.has(id);
         const c = need.get(id) || { dept: d, key, qty: 0, label: cv?.name || it.name, photo: cv?.name ? (cv.photo || "") : (it.photo || ""), unit: it.qtyUnit || "", invId: it.invId || null,
           perPiece: pcs?.perPiece || null,
-          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly ? ["Blocked for this event in Inventory - not in Deal Check's list"] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
+          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly ? [it.partOfKit ? `Part of ${it.partOfKit}` : "Blocked for this event in Inventory - not in Deal Check's list"] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
         // the same line from another function: pieces only while every part is the same piece size
         if (!fresh && c.perPiece !== (pcs?.perPiece || null)) c.perPiece = null;
         c.qty += Number(it.qty) || 0;

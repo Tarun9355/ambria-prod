@@ -108,6 +108,22 @@ export function blockedNotInSnapshot(d, { sel, inventory, blocks, catToDept, map
     (Array.isArray(x?.parts) ? x.parts : []).forEach((c) => { if (c?.imsId) known.add(String(c.imsId)); });
   }));
   (mappedStockRows || []).forEach((m) => { if (m?.invId) known.add(String(m.invId)); });
+  // A kit inside a kit (Vedi -> Mattress -> Booster Cover): Studio's reconcile reserves every level (walkKitUnits), but Deal Check sends
+  // the inner kit as one line with no parts ("Mattress · 0 parts"), so its parts read "not in Deal Check" though the deal needs them
+  // (owner report 2026-12-02, Simran: Booster Cover / Bed Sheet of the Mattress, Table Top / underlay of the Fabric Cocktail Table).
+  // Each part reachable from a kit the snapshot does list is named with that kit - still listed (it is loaded), not flagged as stray.
+  const partOf = new Map(); // part id -> the kit (on the list) it comes from
+  const walk = (kitId, kitName, depth) => {
+    if (depth > 4) return;
+    const kit = itemById(inventory, kitId);
+    (Array.isArray(kit?.subItems) ? kit.subItems : []).forEach((si) => {
+      const pid = si?.itemId != null ? String(si.itemId) : "";
+      if (!pid || partOf.has(pid)) return;
+      partOf.set(pid, kitName);
+      walk(pid, kitName, depth + 1);
+    });
+  };
+  known.forEach((id) => { const k = itemById(inventory, id); if (Array.isArray(k?.subItems) && k.subItems.length) walk(id, k.name || id, 0); });
   const out = [];
   Object.entries(blocks || {}).forEach(([itemId, arr]) => {
     if (known.has(String(itemId))) return;
@@ -116,7 +132,7 @@ export function blockedNotInSnapshot(d, { sel, inventory, blocks, catToDept, map
     const item = itemById(inventory, itemId);
     if (!item || catToDept(item.cat || item.category) !== d) return;
     out.push({ id: "blk:" + itemId, invId: itemId, name: item.name, photo: item.img || (Array.isArray(item.photoUrls) && item.photoUrls[0]) || "", qty, rentalQty: qty, unit: 0, total: 0,
-      sub: item.subCat || item.subcategory || "", blockedOnly: true });
+      sub: item.subCat || item.subcategory || "", blockedOnly: true, ...(partOf.has(String(itemId)) ? { partOfKit: partOf.get(String(itemId)) } : {}) });
   });
   return out.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 }
