@@ -1507,7 +1507,10 @@ export default function DealCheckOverlay({ ctx }) {
                   if (!(cc > 0)) return;
                   rental += cc; byFn[fi].rental += cc;
                   addD("Tenting", "rental", cc);
-                  if (deptInv["Tenting"]) deptInv["Tenting"].push({
+                  // A Flex floor is not a carpet from stock, so ops has nothing to pull or load. It stays in the cost above,
+                  // but gets no line in IMS Planning's inventory list (owner ask 2026-12-02).
+                  const isFlexFloor = !carpetItem && /flex/i.test(cpInfo.label || "");
+                  if (deptInv["Tenting"] && !isFlexFloor) deptInv["Tenting"].push({
                     name: carpetItem?.name || cpInfo.label || "Carpet",
                     // A stock carpet's own photo, else - only for a Carpet New floor - the one uploaded in Build. A zone
                     // switched away from Carpet New to another material keeps cpPhoto set (Build never clears it), so
