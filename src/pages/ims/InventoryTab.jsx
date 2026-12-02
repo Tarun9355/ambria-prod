@@ -16,7 +16,9 @@ import { itemDimsText } from "../../lib/ims/helpers";
 import { catToDept, canSeeDept } from "../../lib/ims/deptClassify";
 import ItemHoverThumb from "../../components/shared/ItemHoverThumb";
 import { getAvailableQty } from "../../lib/ims/eventAutoConfirm";
-import { filterLiveBlocks, heldForEventOnDate } from "../../lib/ims/liveBlocks";
+import { filterLiveBlocks, heldForEventOnDate, isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
+import { logWrite } from "../../lib/studio/userActions";
+import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { effectiveBlockedTotal, collapseVenueShift } from "../../lib/ims/fixedVenueSharing";
 import { appendOp, shortfallsOf } from "../../lib/ims/blocksRpc";
 
@@ -208,6 +210,7 @@ export default function InventoryTab({ inventory, setInventory, functions, setFu
   const [addModal, setAddModal] = useState(false);
   const [blockModal, setBlockModal] = useState(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+  const [deleteTyped, setDeleteTyped] = useState(""); // the second step: type DELETE (owner ask 2026-12-02, after 11 platform items went in seconds on 27 Nov)
   const [bulkModal, setBulkModal] = useState(false);
   const [importModal, setImportModal] = useState(false);
   const [moveSubcatModal, setMoveSubcatModal] = useState(false);
@@ -644,14 +647,21 @@ Rules:
 
   function deleteItem(id) {
     if (!canDelete) return;
+    setDeleteTyped("");
     setDeleteConfirmId(id);
   }
   function confirmDeleteItem() {
     if (!canDelete) return;
+    if (deleteTyped.trim().toUpperCase() !== "DELETE") return; // the button is disabled until then; this refuses the write too
     const id = deleteConfirmId;
+    const it = inventory.find((i) => i.id === id);
     setDeleteConfirmId(null);
+    setDeleteTyped("");
     if (!id) return;
     setInventory((prev) => prev.filter((i) => i.id !== id), [id]);
+    // who deleted what - the audit log keeps the row, but not the person (owner ask 2026-12-02: "delete kisne kiya")
+    logWrite(authUser, "inventory.delete", { targetType: "inventory", targetId: id, targetName: it?.name || id, ok: true,
+      detail: { qty: Number(it?.qty) || 0, cat: it?.cat || it?.category || "", subCat: it?.subCat || it?.subcategory || "" } });
   }
 
   // ── Edit handlers ────────────────────────────────────────────────────────
@@ -1034,6 +1044,13 @@ Rules:
   useEffect(() => { setSelAllDates(false); }, [detailItem]);
   const blockInv = inventory.find((i) => i.id === blockModal);
   const deleteConfirmInv = inventory.find((i) => i.id === deleteConfirmId);
+  // what this item is still held for from today on - said in the delete box, so nobody removes stock an event is counting on
+  const deleteHeld = (() => {
+    if (!deleteConfirmId) return { events: 0, qty: 0 };
+    const today = localToday();
+    const live = (blocks?.[deleteConfirmId] || []).filter((b) => isLiveBlockStatus(b) && String(b?.date || "") >= today);
+    return { events: new Set(live.map((b) => b?.eventId || b?.eoId || "")).size, qty: live.reduce((m, b) => Math.max(m, blockEntryQty(b)), 0) };
+  })();
 
   // Distinct sub-categories across ALL inventory (not scoped to the active category filter) —
   // powers the "Move Sub-Category" bulk-reassign modal below.
@@ -2572,14 +2589,33 @@ Rules:
       </Modal>
 
       {/* ── Delete Confirmation Modal ────────────────────────────────────── */}
-      <Modal open={!!deleteConfirmId} onClose={() => setDeleteConfirmId(null)} title="🗑 Delete item?">
+      <Modal open={!!deleteConfirmId} onClose={() => { setDeleteConfirmId(null); setDeleteTyped(""); }} title="🗑 Delete item?">
         <div className="space-y-4">
+          <div className="rounded-lg bg-gray-50 ring-1 ring-gray-200 px-3 py-2.5">
+            <div className="text-sm font-semibold text-gray-900">{deleteConfirmInv?.name || "this item"}</div>
+            <div className="mt-0.5 text-xs text-gray-500 tabular-nums">
+              {[deleteConfirmInv?.cat || deleteConfirmInv?.category, deleteConfirmInv?.subCat || deleteConfirmInv?.subcategory].filter(Boolean).join(" · ")}
+              {deleteConfirmInv ? ` · ${Number(deleteConfirmInv.qty) || 0} in stock` : ""}
+            </div>
+          </div>
+          {deleteHeld.events > 0 && (
+            <p role="alert" className="text-sm rounded-lg bg-red-50 ring-1 ring-red-200 text-red-800 px-3 py-2">
+              ⚠ Still blocked for <b>{deleteHeld.events} upcoming event{deleteHeld.events === 1 ? "" : "s"}</b> (up to {deleteHeld.qty} on one date). Deleting it leaves those events without this stock.
+            </p>
+          )}
           <p className="text-sm text-gray-700">
-            Delete <strong>"{deleteConfirmInv?.name || "this item"}"</strong> from inventory? This permanently removes it and cannot be undone. A Studio quote already using it keeps its last known price and shows a ⚠ deleted warning in Build until the salesperson swaps it for a current item.
+            This permanently removes it from inventory. A Studio quote already using it keeps its last known price and shows a ⚠ deleted warning in Build until the salesperson swaps it for a current item.
           </p>
+          <div>
+            <label htmlFor="inv-del-typed" className="block text-xs font-semibold text-gray-700 mb-1">Type <span className="font-mono text-red-700">DELETE</span> to confirm</label>
+            <input id="inv-del-typed" value={deleteTyped} onChange={(e) => setDeleteTyped(e.target.value)} autoComplete="off" autoFocus
+              onKeyDown={(e) => { if (e.key === "Enter" && deleteTyped.trim().toUpperCase() === "DELETE") confirmDeleteItem(); }}
+              className="w-full h-10 px-3 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-400/40 focus:border-red-400" placeholder="DELETE" />
+          </div>
           <div className="flex gap-2 justify-end">
-            <button onClick={() => setDeleteConfirmId(null)} className="px-4 py-2 rounded-lg text-sm border text-gray-600 hover:bg-gray-50">Cancel</button>
-            <button onClick={confirmDeleteItem} className="px-4 py-2 rounded-lg text-sm bg-red-600 hover:bg-red-700 text-white font-medium">Delete</button>
+            <button onClick={() => { setDeleteConfirmId(null); setDeleteTyped(""); }} className="px-4 py-2 rounded-lg text-sm border text-gray-600 hover:bg-gray-50">Cancel</button>
+            <button onClick={confirmDeleteItem} disabled={deleteTyped.trim().toUpperCase() !== "DELETE"}
+              className="px-4 py-2 rounded-lg text-sm bg-red-600 hover:bg-red-700 disabled:bg-red-300 disabled:cursor-not-allowed text-white font-medium">Delete permanently</button>
           </div>
         </div>
       </Modal>
