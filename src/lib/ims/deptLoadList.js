@@ -159,9 +159,10 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
     // line). Platform (sqft) and Batta (running ft incl. buffer) came with no unit, so "need 448" read as pieces.
     const unitOf = (x) => x.qtyUnit || (/^platform$/i.test(String(x.name || "").trim()) ? "sqft" : /^batta$/i.test(String(x.name || "").trim()) ? "rft" : "");
     const rows = snapD.map((x, i) => ({ id: x.name + i, invId: x.prodOrBuy ? null : (x.imsId || null), refInvId: x.prodOrBuy ? (x.imsId || null) : null, name: x.name, photo: x.photo || "", qty: x.qty || 0, rentalQty: x.rentalQty != null ? x.rentalQty : (x.qty || 0), byFn: x.byFn || null, calc: x.calc || null, unit: x.unit || 0, total: x.total || 0, sub: x.sub || "", isKit: !!x.isKit, fromKit: x.fromKit || null, components: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)) : null, kitPartsTotal: Array.isArray(x.components) ? x.components.reduce((t, c) => t + (Number(c.total) || 0), 0) : 0, recipeParts: Array.isArray(x.recipeParts) ? x.recipeParts : null, shortQty: x.shortQty || 0, shortCost: x.shortCost || 0, outOfStock: !!x.outOfStock, prodOrBuy: x.prodOrBuy || null, isSwapped: swaps.has(x.name), swappedFrom: swaps.get(x.name)?.swappedFrom || null, qtyUnit: unitOf(x), parts: Array.isArray(x.parts) ? x.parts : null, foc: !!x.foc, fnIdx: x.fnIdx ?? null }));
-    // Short items first, then Production/Buying, then everything else, FOC last. Stable within each group.
-    const rank = (it) => (it.foc ? 3 : it.shortQty > 0 ? 0 : it.prodOrBuy ? 1 : 2);
-    const sorted = rows.sort((a, b) => rank(a) - rank(b));
+    // Every truss piece together, then Batta, then Platform (owner ask 2026-12-02), then the rest; inside each: short items first,
+    // then Production/Buying, then everything else. FOC last of all. Stable within each group.
+    const rank = (it) => (it.shortQty > 0 ? 0 : it.prodOrBuy ? 1 : 2);
+    const sorted = rows.sort((a, b) => (a.foc - b.foc) || (structureGroupOf(a) - structureGroupOf(b)) || (rank(a) - rank(b)));
     if (d !== "Floral" || !mappedStockRows.length) return sorted;
     // The same item already on the list in its own right is ONE row: qty to load = both together, while ₹ stays the item's own line.
     const standalone = [];
@@ -196,7 +197,17 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
     if (mappedRow) { out.push({ ...mappedRow, qty, rentalQty: qty }); return; }
     out.push({ id: itemId, invId: itemId, name: item.name, photo: item.img || (Array.isArray(item.photoUrls) && item.photoUrls[0]) || "", qty, unit, total: unit * qty, sub: item.subCat || item.subcategory || "" });
   });
-  return out.sort((a, b) => b.total - a.total);
+  return out.sort((a, b) => (structureGroupOf(a) - structureGroupOf(b)) || (b.total - a.total));
+}
+
+// Truss pieces (pillars, beams) 0, Batta 1, Platform (platform / fatta / stand) 2, anything else 3.
+export function structureGroupOf(it) {
+  const sub = String(it?.sub || "").toLowerCase();
+  const name = String(it?.name || "").toLowerCase();
+  if (sub === "truss structure" || /\btruss\b/.test(name)) return 0;
+  if (/batta/.test(sub) || /\bbatta\b/.test(name)) return 1;
+  if (/platform|fatt?h?a/.test(sub) || /\bplatform\b|\bfatt?h?a\b/.test(name)) return 2;
+  return 3;
 }
 
 // FLAT view — kits expanded into the kit shell + each component as its own physical row (never a kit's flower recipes), and for
