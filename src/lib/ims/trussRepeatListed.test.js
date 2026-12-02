@@ -111,3 +111,18 @@ describe("Platform piece rows read in pieces in every qty column (owner ask 2026
     expect(ops).not.toMatch(/name: `\$\{p\.label\} · \$\{PLATFORM_MATERIAL_LABEL/);
   });
 });
+
+describe("truss is always new - only the Repeat chip makes it a Repeat (owner rule 2026-12-02)", () => {
+  const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+  const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCTrussTab.jsx", import.meta.url), "utf8");
+  it("Deal Check's rollup: Repeat price, pull skip and the repeat listing all come from the chip alone", () => {
+    expect(dc).toMatch(/const isRepeat = isRepeatManual;/);
+    expect(dc).toMatch(/const skipTrussPull = isRepeatManual;/);
+    expect(dc).toMatch(/const listRepeatTruss = isRepeatManual;/);
+    expect(dc).not.toMatch(/crossFnZc/);
+  });
+  it("Deal Check's Truss tab agrees", () => {
+    expect(tab).toMatch(/const isRepeat = repeatCatFor\(zCfg, "truss"\);/);
+    expect(tab).not.toMatch(/crossFnPrevFn/);
+  });
+});

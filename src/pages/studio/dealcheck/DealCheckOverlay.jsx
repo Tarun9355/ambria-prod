@@ -121,7 +121,7 @@ import { carpetPricingFor, CARPET_OFF, carpetTakesStockPick, trussBaseArea } fro
 import { qtyUsedElsewhereInDealCheck } from "../../../lib/studio/dealAvailability";
 import { isHiddenSubcat, oosCostPctFor, canFulfillShortfall } from "../../../lib/rateCard";
 import { matchKit } from "../../../lib/studio/kitVariants";
-import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns, sameTrussStructure } from "../../../lib/studio/crossFnReuse";
+import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns } from "../../../lib/studio/crossFnReuse";
 import { computePeopleRaw, computePeople, situationalFactorsFor, heavySayaMultFor as sharedHeavySayaMultFor, tentingZoneUsage, fabricBangaliZone } from "../../../lib/studio/manpowerCount";
 import { dcRentalCost } from "../../../lib/studio/repeatPricing.js";
 import { kitShortfallSplit } from "../../../lib/studio/kitShortfallSplit";
@@ -1248,28 +1248,17 @@ export default function DealCheckOverlay({ ctx }) {
                   // rate for both. The pillar/beam loadable-line listing below stays fully excluded for a
                   // repeat zone — there's nothing NEW to source/haul in for a rig that isn't moving,
                   // which is a separate question from what it costs to reuse it.
-                  // Cross-function reuse counts as the SAME fact as a manually-flagged Repeat zone:
-                  // if the immediately-preceding function of this deal (crossFnPrevFn, same venue
-                  // within 24h) also enabled this exact zone key, its structure/fabric is physically
-                  // still standing here too — zone keys are a shared taxonomy across functions (the
-                  // same "entrance"/"stage"/etc vocabulary), so the same key in two consecutive
-                  // functions at the same venue is the same physical setup.
+                  // TRUSS IS ALWAYS NEW (owner rule 2026-12-02: "truss hamesha new hi lagegi, reuse nahi hogi"). Only the
+                  // salesperson's own Truss & Masking Repeat chip makes a zone's truss a Repeat - billed at the Repeat rate and
+                  // listed marked repeat, IMS then deciding standing vs load (lib/repeatGuard). A same-named zone in the
+                  // previous function (cross-function reuse) no longer counts as standing: it used to make the next function's
+                  // truss Repeat-priced and, for an identical rig, drop its pillars/beams/batta from Tenting's list entirely.
                   const isRepeatManual = repeatCatFor(zc[zk], "truss");
-                  const crossFnZc = crossFnPrevFn?.enabledEls?.[zk] ? crossFnPrevFn?.zoneConfig?.[zk] : null;
-                  // isRepeat drives PRICING only (the 75% Repeat rate) - unchanged (owner call 2026-12-02: billing stays as is).
-                  const isRepeat = isRepeatManual || !!crossFnZc;
-                  // What to list/block for Tenting is a physical question: only a rig that is actually the same structure as
-                  // the earlier function's is still standing. A same-named zone with a different truss (Mehendi's 8×8 box stage
-                  // vs Cocktail's 29.5 ft Single U stage) needs its own pillars/beams/batta - they were skipped, so about half the
-                  // truss blocking went missing while the Planning PDF was right (owner report 2026-12-02). A manual Repeat chip
-                  // is the salesperson's own confirmation and still skips.
-                  const skipTrussPull = isRepeatManual || (!!crossFnZc && sameTrussStructure(zc[zk], crossFnZc));
-                  // A manual Repeat's pillars/beams/batta are still LISTED (owner report 2026-12-02, "pratik test": the Repeat zone's
-                  // truss was in Build and the setup book but nowhere in Inventory blocked). Each line is marked repeat (trussUse[].repeat)
-                  // and costs ₹0 here - the zone's truss is billed once, above, at the Repeat rate. IMS then decides (lib/repeatGuard):
-                  // a setup standing at the venue just before -> shown as standing, not loaded; nothing standing -> loaded like a new
-                  // truss and flagged, the same rule elements already follow (venue audit 2026-11-27).
-                  const listRepeatTruss = isRepeatManual && !(!!crossFnZc && sameTrussStructure(zc[zk], crossFnZc));
+                  const isRepeat = isRepeatManual;
+                  const skipTrussPull = isRepeatManual;
+                  // A manual Repeat's pillars/beams/batta are still LISTED (owner report 2026-12-02, "pratik test"), each line
+                  // marked repeat (trussUse[].repeat) at ₹0 - the zone's truss is billed once, above, at the Repeat rate.
+                  const listRepeatTruss = isRepeatManual;
                   const repeatFabMult = isRepeat ? 0.75 : 1;
                   const photoUrl = (fn.elSelectedPhoto || {})[zk];
                   let density = "moderate";

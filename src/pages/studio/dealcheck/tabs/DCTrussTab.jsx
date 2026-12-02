@@ -2,7 +2,6 @@ import { Fragment } from "react";
 import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview } from "../../../../lib/studio/pricing";
 import { fixedVenueFor } from "../../../../lib/ims/fixedVenues";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/trussEngine";
-import { findCrossFnReuseSource } from "../../../../lib/studio/crossFnReuse";
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
 import { supabase } from "../../../../lib/supabase";
 import { liveAllocEvents } from "../../../../lib/ims/liveStructAlloc";
@@ -101,12 +100,12 @@ export default function DCTrussTab({ ctx }) {
                     // used to disagree with the sidebar's function totals (which already read
                     // dcCostRollup, not this tab's own preview) for any function 2+ that cross-fn-
                     // reuses a prior function's structure, even with no zone manually flagged Repeat.
-                    const crossFnPrevFn = findCrossFnReuseSource(fn, fns, { earlierOnly: true }); // same rule as Deal Check's rollup: only an earlier function of the day
                     const previews = zones.flatMap(zk => {
                       const zCfg = (fn.zoneConfig || {})[zk];
                       const zLabel = (zoneMeta?.[zk]?.label) || ((fn.customZones || []).find(cz => cz.id === zk)?.name) || zk;
                       const rows = [zCfg, ...(zCfg.extraTrussRows || [])];
-                      const isRepeat = repeatCatFor(zCfg, "truss") || !!(crossFnPrevFn?.enabledEls?.[zk] && crossFnPrevFn?.zoneConfig?.[zk]);
+                      // truss is always new (owner rule 2026-12-02): only the zone's own Repeat chip - same as Deal Check's rollup
+                      const isRepeat = repeatCatFor(zCfg, "truss");
                       return rows.map((row, rowIdx) => {
                         // snapRowDimsForProduction is a no-op now (owner decision, 2026-11-04) — the
                         // team's own entered dims are trusted completely, never auto-resized.

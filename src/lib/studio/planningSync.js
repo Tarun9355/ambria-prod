@@ -102,8 +102,10 @@ export function planningUpcoming(eo, now = Date.now()) {
 // v31 (2026-12-02): a zone's Truss & Masking chip on ♻ Repeat no longer drops its pillars / beams / batta from Tenting's list - they are
 // listed at ₹0, each piece's trussUse marked repeat, so IMS shows them as standing (a setup there just before) or loads them (nothing
 // standing - lib/repeatGuard). Owner report, "pratik test".
-export const PLANNING_SNAPSHOT_VERSION = 31;
-const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-12-02T00:00:00Z");
+// v32 (2026-12-02): truss is always new - a same-named zone in the previous function no longer makes the next function's truss
+// Repeat (Repeat-rate cost, pieces dropped from Tenting's list); only the zone's own Truss & Masking Repeat chip does.
+export const PLANNING_SNAPSHOT_VERSION = 32;
+const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-12-02T10:00:00Z");
 export const planningSnapshotOutdated = (eo) => (Number(eo?.deptSnapVer) || 1) < PLANNING_SNAPSHOT_VERSION;
 
 // A booked deal whose Deal Check never reached IMS at all (no deptSyncedAt): Planning shows 0 crew and no income for it.
