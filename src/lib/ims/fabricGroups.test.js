@@ -330,3 +330,15 @@ describe("buildFabricGroups — the masking note names only the walls the fabric
     expect(g({ mkOn: false, mkT: "fabric", mkWalls: { back: true } })).toBe("13 ft panels");
   });
 });
+
+// Owner ask 2026-12-02: a ♻ Repeat zone with nothing set up at the venue before takes new fabric but is still marked Repeat.
+describe("buildFabricGroups — an unbacked Repeat zone says Repeat · loaded", () => {
+  it("repeatMarked without repeat → repeatLoaded, never standing", () => {
+    const entries = [{ fi: 0, zk: "entry", ri: 0, zLabel: "Entry", fnLabel: "Wedding", fab: { lizaKg: 10, curtainPieces: 0, maskingPieces: 0 }, row: { dims: { W: 10, D: 20, H: 12 } }, repeat: false, repeatMarked: true }];
+    const { groups } = buildFabricGroups({ entries, lines: [], fabricPlan: null, stock: null, multiFn: false });
+    const z = groups.flatMap((g) => g.zones).find((x) => x.zoneKey === "entry");
+    expect(z).toBeTruthy();
+    expect(z.standing).toBe(false);
+    expect(z.repeatLoaded).toBe(true);
+  });
+});

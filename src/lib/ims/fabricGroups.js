@@ -128,6 +128,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: e.zLabel, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
       z.qty += q + looseQ;
       if (!e.repeat) z.standing = false;
+      if (e.repeatMarked && !e.repeat) z.repeatLoaded = true; // ♻ Repeat in Build, nothing standing there before: new fabric, still marked
       const dt = trussDimsText(e.row);
       if (dt && !z.dims.includes(dt)) z.dims.push(dt);
       let rowCols;
@@ -172,6 +173,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         fi: z.fi, zoneKey: z.zoneKey, name: z.name, fnLabel: multiFn ? z.fnLabel : "", photo: z.photo,
         qty: r2(z.qty), application: z.notes.join(" · "), tier: [...z.tier].join(" + "),
         dims: z.dims.join(" + "), colours: [...z.colours.values()].map((c) => ({ colour: c.colour, qty: r2(c.qty) })).sort((a, b) => b.qty - a.qty), standing: z.standing,
+        repeatLoaded: !z.standing && !!z.repeatLoaded,
         amount: Math.round(exact), exactAmount: exact,
       };
     });
