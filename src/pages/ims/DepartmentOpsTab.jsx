@@ -2677,6 +2677,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const setDispatch = (key, val) => saveDept({ dispatch: { ...dispatch, [key]: val } });
   // ── Multi-truck dispatch — inventory goes out across several trucks, each with its own challan ──
   const TRUCK_STATUS = ["loading", "dispatched", "at-site", "returned"];
+  // a truck with a trip still being loaded; one whose every trip has left drops off Going's list (Challan History has it)
+  const truckStillLoading = (t) => (Array.isArray(t?.trips) && t.trips.length ? t.trips : [t || {}]).some(tr => (tr?.status || "loading") === "loading");
 
   // ── ONE SET OF TRUCKS FOR THE WHOLE EVENT ──
   // The same truck usually carries several departments' loads, so trucks belong to the event
@@ -7938,9 +7940,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <div className="mt-2.5 text-sm font-semibold text-gray-800">No trucks yet</div>
                   <div className="mt-0.5 text-xs text-gray-500">Add a truck to start loading.</div>
                 </div>
+              ) : trucks.every(t => !truckStillLoading(t)) ? (
+                <div className="px-4 py-7 flex flex-col items-center text-center">
+                  <span aria-hidden="true" className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center text-lg leading-none">✅</span>
+                  <div className="mt-2.5 text-sm font-semibold text-gray-800">Every truck is dispatched</div>
+                  <div className="mt-0.5 text-xs text-gray-500">Their challans are in 📜 Challan History. Add a truck to load more.</div>
+                </div>
               ) : (
                 <div className="px-3 sm:px-4 py-3 space-y-3">
-                  {trucks.map((t) => (
+                  {/* a truck leaves this list once dispatched - every trip of it out of Loading (owner ask 2026-12-02); its challan is in Challan History */}
+                  {trucks.filter(truckStillLoading).map((t) => (
                     /* Each truck is its own card. Stacked in bare padding they ran into each
                        other, and nothing marked where one truck's items stopped. */
                     <div key={t.id} ref={el => { truckRefs.current[t.id] = el; }}
