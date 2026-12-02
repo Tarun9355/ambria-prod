@@ -26,7 +26,7 @@ describe("site audit fixes", () => {
   it("Tenting lists every truss piece together, then Batta, then Platform, then the rest (FOC last)", () => {
     const sel = { id: "e", deptInventory: { Tenting: [
       { name: "Food Canopy", qty: 2 }, { name: "Platform", qty: 448, sub: "platform structure" }, { name: "Truss pillar 12ft", qty: 4, sub: "truss structure" },
-      { name: "Batta", qty: 272 }, { name: "Gift Table", qty: 1, foc: true }, { name: "Truss beam 10ft", qty: 4, sub: "truss structure" },
+      { name: "Batta", qty: 272, sub: "truss structure" }, { name: "Gift Table", qty: 1, foc: true }, { name: "Truss beam 10ft", qty: 4, sub: "truss structure" },
       { name: "Platform Fatta", qty: 30, shortQty: 5 }, { name: "Carpet", qty: 100, shortQty: 10 },
     ] } };
     const t = blockedGroupedFor("Tenting", { sel, inventory, blocks: {}, catToDept });

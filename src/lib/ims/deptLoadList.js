@@ -204,8 +204,9 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
 export function structureGroupOf(it) {
   const sub = String(it?.sub || "").toLowerCase();
   const name = String(it?.name || "").toLowerCase();
-  if (sub === "truss structure" || /\btruss\b/.test(name)) return 0;
+  // Batta is filed under "truss structure" too - told apart by name first, or it lands among the truss pieces
   if (/batta/.test(sub) || /\bbatta\b/.test(name)) return 1;
+  if (sub === "truss structure" || /\btruss\b/.test(name)) return 0;
   if (/platform|fatt?h?a/.test(sub) || /\bplatform\b|\bfatt?h?a\b/.test(name)) return 2;
   return 3;
 }
