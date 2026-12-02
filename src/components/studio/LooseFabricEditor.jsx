@@ -2,33 +2,10 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import NumField from "../ui/NumField.jsx";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
-import { paletteSearch } from "./filterUI.jsx";
+import { searchColours, placeMenu } from "./ColourSelect.jsx";
 
-// Colour search inside the picker (owner ask 2026-12-02). Ranked, multi-word search first (paletteSearch: "pink baby" finds Baby Pink,
-// exact / starts-with names come before the rest). When that finds nothing it forgives a typo or a skipped letter: each typed word
-// must be a letter-subsequence of the name ("blpot" -> Blue Pottery) or one edit away from one of its words ("bisleri" -> Bisleri green).
-const oneEdit = (a, b) => {
-  if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
-  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
-};
-const subseq = (t, s) => { let j = 0; for (let i = 0; i < s.length && j < t.length; i++) if (s[i] === t[j]) j++; return j === t.length; };
-export function searchColours(opts, query) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return opts;
-  const byName = new Map(opts.map((c) => [c.name, c]));
-  let hit = paletteSearch(opts.map((c) => c.name), q);
-  if (!hit.length) {
-    const toks = q.split(/[^a-z0-9]+/).filter(Boolean);
-    hit = opts.map((c) => c.name).filter((name) => {
-      const n = name.toLowerCase(), words = n.split(/[^a-z0-9]+/).filter(Boolean);
-      return toks.every((t) => (t.length >= 3 && subseq(t, n.replace(/[^a-z0-9]/g, ""))) || words.some((w) => oneEdit(t, w) || oneEdit(t, w.slice(0, t.length))));
-    });
-  }
-  return hit.map((n) => byName.get(n));
-}
+export { searchColours }; // the search lives in ColourSelect.jsx; re-exported for its tests
+
 
 // Loose Liza / Masking / Curtain added by hand, by colour + qty (zc.looseFabric: [{ kind, colour, qty }]). One editor for both
 // places it is offered: a truss's Fabric card (zone.looseFabric), and (owner ask 2026-11-17) the zone's Elements panel beside "+ Add element"
@@ -43,18 +20,6 @@ export const LOOSE_FABRIC_KINDS = [
 
 // rows / onChange(nextRows): the zone's looseFabric list. useNew: billed at the New fabric rate. free: a FOC truss - shown ₹0.
 // caption: the small text after the "Loose fabric" heading.
-// Where the colour picker opens, from its button's rect: as wide as is comfortable (300px, less on a phone), kept inside the screen, and
-// flipped above the button when there is more room there. previewLeft: where the enlarged swatch fits beside the list (null = no room, none shown).
-function placeMenu(r) {
-  const vw = window.innerWidth, vh = window.innerHeight;
-  const width = Math.min(300, vw - 16);
-  const left = Math.max(8, Math.min(r.left, vw - width - 8));
-  const below = vh - r.bottom - 10, above = r.top - 10;
-  const flip = below < 240 && above > below;
-  const maxHeight = Math.max(160, Math.min(380, flip ? above : below));
-  const previewLeft = left + width + 8 + 140 <= vw ? left + width + 8 : (left - 8 - 140 >= 0 ? left - 8 - 140 : null);
-  return flip ? { left, bottom: vh - r.top + 4, width, maxHeight, previewLeft } : { left, top: r.bottom + 4, width, maxHeight, previewLeft };
-}
 
 export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, useNew = false, free = false, caption, showCosts, fmt, S, accent, border, textP, textS, isDark }) {
   const [colourMenu, setColourMenu] = useState(null); // which row's colour picker is open (its index)

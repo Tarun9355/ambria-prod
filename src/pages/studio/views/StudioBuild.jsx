@@ -40,6 +40,7 @@ import { groupIdsForZones } from "../../../lib/studio/zoneGroups";
 import { CUSTOM_ZONE_TAG_PREFIX } from "../../../lib/studio/keys.js";
 import { thumbUrl, fitUrl } from "../../../lib/studio/thumb.js";
 import LooseFabricEditor from "../../../components/studio/LooseFabricEditor.jsx";
+import ColourSelect from "../../../components/studio/ColourSelect.jsx";
 import { isPastFunction, reducedItems } from "../../../lib/studio/pastFunctionLock.js";
 import { prefetchImages } from "../../../lib/studio/prefetchImages.js";
 import { makeS } from "../../../lib/studio/styles";
@@ -189,6 +190,8 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // calcStructCost adds into the Truss & Masking total. It had no figure on the card, so the chip
   // above showed truss + fabric while the card showed the truss alone, and the two looked unrelated.
   const fabricInv = trussInv || structRates?.trussInv;
+  // IMS's Masking fabric colours with their reference photos, for the masking colour pickers (ColourSelect)
+  const maskColourOpts = maskingColourOptions.map((c) => ({ name: c, photo: ((fabricInv?.maskingStock) || []).find((r) => String(r?.colour || "").trim() === c)?.photo || "" }));
   // Only a colour IMS actually stocks for masking ever belongs on this truss — the Fabric Palette
   // can tag a colour ("Brown") with no real Masking fabric stock row at all, which used to still
   // show up in the "Default" hint with nothing behind it (owner report 2026-11-27). Resolved to the
@@ -788,11 +791,8 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                           above (that stays a hint, this is a free pick). "— Colour —" clears it
                           back to that Fabric-Palette-derived hint. */}
                       {maskingColourOptions.length > 0 && (
-                        <select value={zc.mkColour || ""} onChange={e=>sZ({mkColour:e.target.value})} title="Pick this truss's masking colour (IMS Masking fabric stock)"
-                          style={{fontSize:10.5,padding:"3px 6px",borderRadius:6,border:`1px solid ${zc.mkColour?accent:border}`,background:isDark?"#1A1A2E":"#fff",color:zc.mkColour?accent:textP,fontWeight:zc.mkColour?600:400,marginLeft:2}}>
-                          <option value="">🎨 — Colour —</option>
-                          {maskingColourOptions.map(c=><option key={c} value={c}>{c}</option>)}
-                        </select>
+                        <ColourSelect value={zc.mkColour || ""} onChange={(v)=>sZ({mkColour:v})} options={maskColourOpts} emptyLabel="🎨 — Colour —" title="Pick this truss's masking colour (IMS Masking fabric stock)"
+                          accent={accent} border={border} textP={textP} textS={textS} isDark={isDark} />
                       )}
                     </div>
                     <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
@@ -829,10 +829,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                             {/* Same colour dropdown as the truss-wide Default row, scoped to just
                                 this wall — e.g. the back wall in a different colour from the sides —
                                 from IMS's full Masking fabric stock, same as the Default picker. */}
-                            {maskingColourOptions.length > 0 && (
-                              <select value={ov?.colour || ""} onChange={e=>setWallMat({colour:e.target.value||undefined})} title={`Pick ${w.label}'s masking colour — Default follows the truss-wide colour above (${zc.mkColour || "none set"})`}
-                                style={{fontSize:11,padding:"3px 6px",borderRadius:6,border:`1px solid ${ov?.colour?textP:border}`,background:isDark?"#1A1A2E":"#fff",color:ov?.colour?textP:textS,fontWeight:ov?.colour?600:400}}>
-                                {/* It's the other way round from what this picker implies: masking's
+                            {/* It's the other way round from what this picker implies: masking's
                                     fabric colour is billed and stock-reserved entirely off the TRUSS-
                                     wide zc.mkColour (pricing.js's fabricAnchorsForRow) - a wall's OWN
                                     colour pick here (mkWallMat[w].colour) is read nowhere downstream
@@ -842,9 +839,10 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                                     (owner report 2026-11-27: read as "blank until you pick one" when it
                                     was already set); a DIFFERENT per-wall colour picked here currently
                                     changes nothing - wiring that up for real is unattempted. */}
-                                <option value="">{zc.mkColour ? `🎨 Default (${zc.mkColour})` : "🎨 Default"}</option>
-                                {maskingColourOptions.map(c=><option key={c} value={c}>{c}</option>)}
-                              </select>
+                            {maskingColourOptions.length > 0 && (
+                              <ColourSelect small value={ov?.colour || ""} onChange={(v)=>setWallMat({colour:v||undefined})} options={maskColourOpts}
+                                emptyLabel={zc.mkColour ? `🎨 Default (${zc.mkColour})` : "🎨 Default"} title={`Pick ${w.label}'s masking colour — Default follows the truss-wide colour above (${zc.mkColour || "none set"})`}
+                                accent={accent} border={border} textP={textP} textS={textS} isDark={isDark} />
                             )}
                           </div>}
                         </div>;
