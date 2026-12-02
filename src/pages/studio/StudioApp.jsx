@@ -11848,7 +11848,10 @@ export default function StudioApp() {
     const shardOf = (() => { const m = /[?&]shard=(\d+)&of=(\d+)/.exec(window.location.hash); return m && Number(m[2]) > 1 ? { i: Number(m[1]), n: Number(m[2]) } : null; })();
     // `tag` (?tag=…) echoes back which run asked - IMS's automatic sync (AutoPlanningSync) and its Sync button can run at once
     const runTag = (/[?&]tag=([^&]+)/.exec(window.location.hash) || [])[1] || "";
-    const tell = (phase, extra = {}) => { try { window.parent?.postMessage({ type: "ambria-planning-sweep", phase, shard: shardOf ? shardOf.i : 0, ...(runTag ? { tag: decodeURIComponent(runTag) } : null), ...extra }, window.location.origin); } catch { /* not framed */ } };
+    // `at`: ms since this hidden frame began loading - the page that started the run logs every message ("[planning-sync]"), so
+    // the console shows where a slow sync spends its time (owner report 2026-12-02: "syncing bahut time lera hai")
+    const tell = (phase, extra = {}) => { try { window.parent?.postMessage({ type: "ambria-planning-sweep", phase, at: Math.round(performance.now()), shard: shardOf ? shardOf.i : 0, ...(runTag ? { tag: decodeURIComponent(runTag) } : null), ...extra }, window.location.origin); } catch { /* not framed */ } };
+    const timing = []; // per deal: { name, runStartMs (load → Deal Check started), runMs (Deal Check), echoMs (saved → seen), totalMs }
     // An order belongs to the slice at its place in the id-sorted list of all orders (same list in every frame).
     const allIds = (eventOrdersRef2.current || []).map(e => e.id).sort();
     const inShard = (eo) => !shardOf || allIds.indexOf(eo?.id) % shardOf.n === shardOf.i;
@@ -11886,27 +11889,32 @@ export default function StudioApp() {
         sw.id = c.id;
         const t0 = Date.now();
         let sawRun = false;
+        const tm = { name: c.name || "", runStartMs: null, runMs: null, echoMs: null, how: "" };
         sweepFnsRef.current.loadClientSession(c, resumable.session, 2, { landingFnIdx: resumable.fnIdx });
         // Done when the order's sync stamp moves past the load (the realtime echo of the write), or
         // the unseen run started and ended; give up on this deal after 90 s so one stuck run
         // cannot hold the rest.
         while (Date.now() - t0 < 90000 && !sw.stop) {
           await sleep(250);
-          if (activeClientIdRef.current !== c.id) break;
-          if (dcHeadlessRef.current) sawRun = true;
+          if (activeClientIdRef.current !== c.id) { tm.how = "closed"; break; }
+          if (dcHeadlessRef.current && !sawRun) { sawRun = true; tm.runStartMs = Date.now() - t0; }
+          if (sawRun && !dcHeadlessRef.current && tm.runMs == null) tm.runMs = Date.now() - t0 - tm.runStartMs;
           const eo = eoOf(c);
-          if (eo && Number(eo.deptSyncedAt) >= t0) break;
-          if (sawRun && !dcHeadlessRef.current && Date.now() - t0 > 4000) { await sleep(1500); break; }
-          if (!sawRun && Date.now() - t0 > 40000) break; // the run never started (empty build / already fresh)
+          if (eo && Number(eo.deptSyncedAt) >= t0) { tm.echoMs = Date.now() - t0; tm.how = "saved"; break; }
+          if (sawRun && !dcHeadlessRef.current && Date.now() - t0 > 4000) { await sleep(1500); tm.how = "run ended, no echo"; break; }
+          if (!sawRun && Date.now() - t0 > 40000) { tm.how = "never started (40 s)"; break; } // the run never started (empty build / already fresh)
         }
+        if (!tm.how) tm.how = "gave up (90 s)";
         await sleep(1200); // let the run's last flush land before the deal is closed
+        tm.totalMs = Date.now() - t0;
+        timing.push(tm);
         sw.id = null;
         if (activeClientIdRef.current === c.id) sweepFnsRef.current.startNewDeal();
         done++;
-        tell("progress", { done, total: queue.length });
+        tell("progress", { done, total: queue.length, timing: tm });
         for (let w = 0; w < 10 && activeClientIdRef.current; w++) await sleep(300); // closed deal settles
       }
-      tell("done", { done, total: queue.length, skipped });
+      tell("done", { done, total: queue.length, skipped, timing });
     } catch { tell("done", { done, total: 0, error: true }); /* best effort — the auto-sync on open still covers each deal */ }
     finally { sw.id = null; setSweepInfo(null); }
   };
@@ -11921,7 +11929,7 @@ export default function StudioApp() {
     const why = restoring ? "still restoring a deal" : !authUser ? "not signed in inside the hidden frame" : !(clientLedger || []).length ? "clients not loaded yet" : !(eventOrders || []).length ? "events not loaded yet" : !buildRestoredRef.current ? "start-up restore not finished" : activeClientId ? "a deal is open" : step !== 0 ? "not on Event Info (step " + step + ")" : (clientName || clientPhone) ? "Event Info is pre-filled" : dcRun ? "Deal Check is running" : !pricingReady ? "prices not loaded yet" : "";
     if (why !== sweepWhyRef.current) {
       sweepWhyRef.current = why;
-      try { const tg = (/[?&]tag=([^&]+)/.exec(window.location.hash) || [])[1]; window.parent?.postMessage({ type: "ambria-planning-sweep", phase: "wait", reason: why || "starting", ...(tg ? { tag: decodeURIComponent(tg) } : null) }, window.location.origin); } catch { /* not framed */ }
+      try { const tg = (/[?&]tag=([^&]+)/.exec(window.location.hash) || [])[1]; window.parent?.postMessage({ type: "ambria-planning-sweep", phase: "wait", reason: why || "starting", at: Math.round(performance.now()), ...(tg ? { tag: decodeURIComponent(tg) } : null) }, window.location.origin); } catch { /* not framed */ }
     }
     if (why) return;
     const t = setTimeout(() => {
