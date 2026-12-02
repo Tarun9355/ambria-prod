@@ -77,10 +77,11 @@ describe("timeFromId / dayOf", () => {
 });
 
 describe("ChallanHistoryTab renders and wires up", () => {
-  it("renders the list with an Open challan button per trip", () => {
+  it("renders the list with Download PDF (right here) and Open in Dept Ops per trip", () => {
     const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()], onOpenChallan: () => {} }));
     expect(html).toContain("Challan History");
-    expect(html).toContain("Open challan");
+    expect(html).toContain("Download PDF");
+    expect(html).toContain("Open in Dept Ops");
   });
   it("Planning has the tab, Tab Access lists it, and Dept Ops opens the focused truck", () => {
     const planning = readFileSync(new URL("../../pages/ims/PlanningTab.jsx", import.meta.url), "utf8");

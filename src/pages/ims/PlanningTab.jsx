@@ -105,7 +105,7 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
       {sub === "fabricstock" && <AdminSettingsTab mode="fabricstock" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} saveTrussRate={saveTrussRate} authUser={authUser} canEdit={canEditPlanning} />}
       {sub === "artflowerblocks" && <ArtFlowerBlocksTab eventOrders={eventOrders} inventory={inventory} purchase={purchase} />}
       {sub === "custmaskblocks" && <CustomMaskingBlocksTab eventOrders={eventOrders} inventory={inventory} blocks={blocks} />}
-      {sub === "challans" && <ChallanHistoryTab eventOrders={eventOrders} onOpenChallan={openChallan} />}
+      {sub === "challans" && <ChallanHistoryTab eventOrders={eventOrders} onOpenChallan={openChallan} inventory={inventory} trussInv={trussInv} authUser={authUser} />}
       {sub === "truck" && <AdminSettingsTab mode="truck" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} rateCardCategories={rateCardCategories} rcItems={rcItems} rcCats={rcCats} inventory={inventory} canEdit={canEditPlanning} />}
     </div>
   );

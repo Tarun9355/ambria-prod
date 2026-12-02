@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { challanTrips, filterChallanTrips, dayOf } from "../../lib/ims/challanHistory.js";
 import { TRUCK_STATUS, TRUCK_STATUS_LABEL } from "../../lib/ims/eventTrucks.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
+import { downloadTripChallanPdf } from "../../lib/ims/challanPdf.js";
 
 // ── 📜 CHALLAN HISTORY ── (owner ask 2026-12-02) every truck trip of every event in one list, by the day the trip was started.
 // Read-only: "Open challan" takes you to that event's Dept Ops with the truck and trip open, where the same Print challan /
@@ -19,7 +20,7 @@ const fmtDay = (d) => {
 };
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "");
 
-export default function ChallanHistoryTab({ eventOrders, onOpenChallan }) {
+export default function ChallanHistoryTab({ eventOrders, onOpenChallan, inventory = [], trussInv = null, authUser = null }) {
   const today = localToday();
   const shift = (days) => { const d = new Date(today + "T00:00:00"); d.setDate(d.getDate() + days); return dayOf(d.getTime()); };
   const RANGES = [
@@ -35,6 +36,22 @@ export default function ChallanHistoryTab({ eventOrders, onOpenChallan }) {
   const [q, setQ] = useState("");
   const [statuses, setStatuses] = useState([]);
   const [showEmpty, setShowEmpty] = useState(false);
+  const [busy, setBusy] = useState(null); // row key whose PDF is being made
+  const [pdfErr, setPdfErr] = useState(null); // { key, msg }
+  // "Download PDF" right here (owner ask 2026-12-02) - built from what is saved on the trip (lib/ims/challanPdf)
+  const download = async (r) => {
+    if (busy) return;
+    setBusy(r.key); setPdfErr(null);
+    try {
+      const eo = (eventOrders || []).find((e) => e.id === r.eoId);
+      const truck = (eo?.trucks || []).find((t) => t.id === r.truckId);
+      await downloadTripChallanPdf({ eo, truck, tripId: r.tripId, truckNo: r.truckNo, tripNo: r.tripNo, inventory, trussInv, userName: authUser?.name || "" });
+    } catch (e) {
+      setPdfErr({ key: r.key, msg: e?.message || String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const pickRange = (r) => { setRange(r.id); setFrom(r.from); setTo(r.to); };
   const toggleStatus = (s) => setStatuses((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
@@ -56,7 +73,7 @@ export default function ChallanHistoryTab({ eventOrders, onOpenChallan }) {
       <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-3">
         <div>
           <h2 className="text-xl font-bold text-gray-900">📜 Challan History</h2>
-          <p className="text-xs text-gray-500 mt-1">Every truck trip, by the day it was started. Open one to print or download its challan from Dept Ops.</p>
+          <p className="text-xs text-gray-500 mt-1">Every truck trip, by the day it was started. Download a trip's challan right here, or open it in Dept Ops to print or edit.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {RANGES.map((r) => <button key={r.id} type="button" onClick={() => pickRange(r)} aria-pressed={range === r.id} className={chip(range === r.id)}>{r.label}</button>)}
@@ -114,10 +131,19 @@ export default function ChallanHistoryTab({ eventOrders, onOpenChallan }) {
                     {r.lines ? <>{r.lines} line{r.lines === 1 ? "" : "s"} · {r.pieces} pcs · {r.depts.join(", ")}</> : "Nothing loaded"}
                   </div>
                 </div>
-                <button type="button" onClick={() => onOpenChallan?.(r)}
-                  className="shrink-0 self-start sm:self-center h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
-                  Open challan →
-                </button>
+                <div className="shrink-0 self-start sm:self-center flex flex-col items-start sm:items-end gap-1">
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => onOpenChallan?.(r)} title="Open this truck in Dept Ops (Print challan, edit loads)"
+                      className="h-9 px-3 rounded-lg text-xs font-semibold text-blue-700 ring-1 ring-blue-200 bg-white hover:bg-blue-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+                      Open in Dept Ops
+                    </button>
+                    <button type="button" onClick={() => download(r)} disabled={!!busy} aria-busy={busy === r.key}
+                      className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
+                      {busy === r.key ? "Making PDF…" : "⬇ Download PDF"}
+                    </button>
+                  </div>
+                  {pdfErr?.key === r.key && <p role="alert" className="text-[11px] text-red-600 max-w-xs">Could not make the PDF: {pdfErr.msg}</p>}
+                </div>
               </li>
             ))}
           </ul>
