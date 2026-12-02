@@ -25,7 +25,7 @@ import CarpetPickerModal from "./CarpetPickerModal.jsx";
 import ElementChoicePlan from "./ElementChoicePlan.jsx";
 import { elementStockFor, choiceNotesForRows, preferenceNotesForRows } from "../../lib/ims/elementPlan";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs.js";
-import { loadOnDate } from "../../lib/ims/loadByDate";
+import { loadOnDate, sumOnDate } from "../../lib/ims/loadByDate";
 import { orderZoneKeys } from "../../lib/ims/zoneOrder";
 import { dcFabricMultOf, trussInvForMaterial, parseFlowerPalette, repeatCatFor } from "../../lib/studio/pricing";
 import { trussBaseArea } from "../../lib/studio/taxonomy";
@@ -2133,7 +2133,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return out;
   };
   const needOfFn = (it) => { const needs = rowNeeds(it); return (m) => needs.get(m.key) || 0; };
-  const qtyOnDate = (col, it) => loadOnDate(col.venueChains, col.date, needOfFn(it));
+  // a truss line (pillars / beams / batta) is always new: the date's functions added up, no standing-from-the-day-before / same-day sharing
+  const isTrussLine = (it) => String((it?.src || it)?.sub || "").trim().toLowerCase() === "truss structure";
+  const qtyOnDate = (col, it) => (isTrussLine(it) ? sumOnDate : loadOnDate)(col.venueChains, col.date, needOfFn(it));
   // A Platform piece row's figures are worked in sqft underneath (rate, truck fill) - shown as pieces (owner ask 2026-12-02: "sqft ki jagah
   // qty", and "384 sqft" broke the date column): sqft ÷ the piece's own sqft. Every other row: as it is, in its own unit.
   const shownQty = (it, n) => (it?.pieceRow && Number(it.sqftPerPiece) > 0)
@@ -2188,7 +2190,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         const fnKey = String(mpFns[invFn]?.fnIdx ?? invFn);
         const fnDate = String(mpFns[invFn]?.date || "").slice(0, 10);
         const dcol = dateCols.find(c => c.date === fnDate);
-        if (dcol) {
+        // a truss line loads this function's own need - truss is always new (isTrussLine, 2026-12-02)
+        if (dcol && !isTrussLine(it)) {
           const chain = dcol.venueChains.find(days => days.some(d => d.date === fnDate && d.maps.some(m => m.key === fnKey)));
           if (chain) {
             const needs = rowNeeds(it);

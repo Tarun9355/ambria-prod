@@ -148,3 +148,23 @@ describe("truss zones / platform floors name their function with its date, in da
     expect(ops).toMatch(/shortDate\(mpFns\[f\.fi\]\?\.date\)/);
   });
 });
+
+import { sumOnDate, loadOnDate } from "./loadByDate.js";
+describe("a truss line's date columns add each day's functions up (owner report 2026-12-02: 4, 8 should be 4, 16)", () => {
+  // one venue: Mehendi 1 Dec (4 pillars), Haldi + Wedding 2 Dec (4 + 12)
+  const chains = [[{ date: "2026-12-01", maps: [{ key: "0" }] }, { date: "2026-12-02", maps: [{ key: "1" }, { key: "2" }] }]];
+  const need = { 0: 4, 1: 4, 2: 12 };
+  const needOf = (m) => need[m.key];
+  it("truss: 4 on the 1st, 16 on the 2nd", () => {
+    expect(sumOnDate(chains, "2026-12-01", needOf)).toBe(4);
+    expect(sumOnDate(chains, "2026-12-02", needOf)).toBe(16);
+  });
+  it("inventory items keep the standing / same-day sharing rule (12 - 4 standing = 8)", () => {
+    expect(loadOnDate(chains, "2026-12-02", needOf)).toBe(8);
+  });
+  it("Dept Ops uses the plain sum for truss lines, and a one-function view loads that function's own need", () => {
+    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ops).toMatch(/const qtyOnDate = \(col, it\) => \(isTrussLine\(it\) \? sumOnDate : loadOnDate\)/);
+    expect(ops).toMatch(/if \(dcol && !isTrussLine\(it\)\) \{/);
+  });
+});

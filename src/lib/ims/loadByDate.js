@@ -26,3 +26,15 @@ export function loadOnDate(venueChains, date, needOf) {
   });
   return load;
 }
+
+// Truss is always new (owner rule 2026-12-02): nothing stands over from the day before and two functions on one day do not share their
+// pillars / beams / batta - each function's own truss is loaded. So a truss line's figure for a date is the plain sum of every function
+// held that day, at any venue (Haldi 4 + Wedding 12 on the 2nd = 16, not 12 - 4 standing = 8).
+export function sumOnDate(venueChains, date, needOf) {
+  let total = 0;
+  (venueChains || []).forEach((days) => (days || []).forEach((day) => {
+    if (day.date !== date) return;
+    (day.maps || []).forEach((m) => { total += Math.max(0, Number(needOf(m)) || 0); });
+  }));
+  return total;
+}
