@@ -522,23 +522,12 @@ function computeFnSubQty(fnData, capBySub, imsInventory, flowerPatterns, trussIn
   });
   Object.entries(fZoneConfig).forEach(([zk, cfg]) => {
     if (!cfg || !fEnabledElsFresh[zk]) return;
-    const trussRep = repeatCatFor(cfg, "truss"), platRep = repeatCatFor(cfg, "platform");
-    const d = cfg.dims || {}; const fd = cfg.floorDims || {}; // no truss-dims fallback — see calcStructCost's own comment
-    if (!trussRep && cfg.trT === "box" && !isTrussFoc(cfg)) { const tSqft = (d.L || 0) * (d.W || 0) * (cfg.trussQty === 0 ? 0 : Math.max(1, cfg.trussQty || 1)); if (tSqft > 0) add("Truss", tSqft); }
+    const platRep = repeatCatFor(cfg, "platform");
+    const fd = cfg.floorDims || {};
+    // No truss and no truss fabric (masking / liza / curtains) in the carryover: truss is always new (owner rule 2026-12-02) - the
+    // previous function's truss never nets this function's truss trucks. Only a zone's own Repeat chip does (computeTruckItems).
     const sqft = (fd.L || 0) * (fd.W || 0) * Math.max(1, cfg.plQty || 1);
     if (!platRep && sqft > 0 && !isPlatformFoc(cfg)) { if (cfg.plH) add("Platform", sqft); if (cfg.cpT && cfg.cpT !== CARPET_OFF) add("Carpet", sqft); }
-    // Fabric Allocation (masking/liza/curtains) is a physical rental setup that can plausibly still
-    // be standing at the venue for the next same-day function, same reasoning as Truss/Platform/
-    // Carpet above — so it participates in carryover netting too. Base truss row only (matches
-    // Truss/Platform/Carpet's own scope here — extraTrussRows aren't counted for trucking).
-    // Density defaults to "moderate": precise photo-derived density only matters for rental PRICING
-    // (calcZoneFabricCost), not truck capacity, which is already an approximation.
-    if (!trussRep && trussInv) {
-      const fab = calcZoneFabric(cfg, trussInv, "moderate");
-      if (fab.maskingPieces > 0) add("Masking", fab.maskingPieces);
-      if (fab.lizaKg > 0) add("Liza", fab.lizaKg);
-      if (fab.curtainPieces > 0) add("Curtains", fab.curtainPieces);
-    }
   });
   return qty;
 }
