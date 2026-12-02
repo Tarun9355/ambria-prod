@@ -147,7 +147,7 @@ export function crossEventTripsForVehicle(eventOrders, vehicleNumber, day, exclu
   return out;
 }
 
-// Day(s) to search OTHER bookings against for a given trip (owner's call, 2026-12-03): a trip scoped
+// Day(s) to search OTHER bookings against for a given trip (owner's call, 2026-12-02): a trip scoped
 // to one specific function narrows to exactly that function's day. A trip with no function picked
 // ("all functions") has no day of its own, but its OWN booking still does — the "Goes to" picker
 // never even shows with just one function, so a single-function booking's trip always has no fnIdx

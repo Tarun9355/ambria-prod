@@ -254,7 +254,7 @@ describe("crossEventTripsForVehicle — the same physical truck shared across DI
 });
 
 describe("crossEventPagesFor — same truck, no function picked, found by the clicked booking's own day(s)", () => {
-  // Owner's own example (2026-12-03): Deal 1 has 1 function (2027-06-02). Deal 2 has 2 functions,
+  // Owner's own example (2026-12-02): Deal 1 has 1 function (2027-06-02). Deal 2 has 2 functions,
   // BOTH on 2027-06-02, with no "Goes to" picked for the shared truck ("All functions" selected).
   // A single-function booking's trip never has fnIdx set at all (the "Goes to" picker never shows
   // with just one function) - this must still find Deal 2 by Deal 1's own, unambiguous day.
