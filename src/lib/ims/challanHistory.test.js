@@ -93,13 +93,15 @@ describe("ChallanHistoryTab renders and wires up", () => {
 });
 
 describe("Dept Ops' own 📜 Challan History tab (owner ask 2026-12-02: beside Going / Dismantle)", () => {
-  it("scoped to one event, every date by default, download only", () => {
+  it("scoped to one event, every date by default, only dispatched trips (owner ask 2026-12-02), download only", () => {
     const other = { ...eo(), id: "eo_other", clientName: "Someone Else" };
     const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo(), other], eventId: "eo_1" }));
     expect(html).toContain("Kamal");
     expect(html).not.toContain("Someone Else");
     expect(html).not.toContain("Open truck");
-    expect(html.match(/⬇ Download PDF/g)).toHaveLength(3); // its 3 trips, the other event's left out
+    // its 3 trips less the one still loading (2); the other event's left out
+    expect(html.match(/⬇ Download PDF/g)).toHaveLength(2);
+    expect(html).not.toContain("Show empty trips"); // no filters inside one event
   });
   it("Dept Ops offers the tab beside Going / Dismantle and mounts it for the open event", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
