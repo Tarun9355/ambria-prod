@@ -3601,7 +3601,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         }
         // Event line gets its own highlighted band — the single most important thing to confirm
         // before loading/unloading, so it reads as more than just another line of plain text among
-        // vehicle/driver/phone (owner ask, 2026-12-03).
+        // vehicle/driver/phone (owner ask, 2026-12-02).
         room(28);
         pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
         pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");

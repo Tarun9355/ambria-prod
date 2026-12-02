@@ -71,7 +71,7 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   // Event line gets its own highlighted band — the single most important thing to confirm before
   // loading/unloading, same treatment Dept Ops' and the Site page's own combined challans use
-  // (owner ask, 2026-12-03).
+  // (owner ask, 2026-12-02).
   room(28);
   pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
   pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
