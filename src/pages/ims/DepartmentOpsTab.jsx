@@ -6580,12 +6580,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   if (!grp.size) return null;
                                   // All functions: the list runs to a dozen zones on a big event - folded behind a "which truss" toggle (owner ask 2026-11-21)
                                   const foldable = invFn === "all" && grp.size > 1;
-                                  const tk = "tu:" + it.id, open = !foldable || !!kitOpen[tk];
+                                  // open by default (owner ask 2026-12-02) - the toggle folds it; only an explicit fold (false) keeps it shut
+                                  const tk = "tu:" + it.id, open = !foldable || kitOpen[tk] !== false;
                                   const types = [...new Set([...grp.values()].map(g => g.type).filter(Boolean))];
                                   return (
                                     <>
                                     {foldable && (
-                                      <button onClick={() => setKitOpen(o => ({ ...o, [tk]: !o[tk] }))} aria-expanded={open}
+                                      <button onClick={() => setKitOpen(o => ({ ...o, [tk]: !open }))} aria-expanded={open}
                                         className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 hover:underline">
                                         <span className={`inline-block transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">›</span>
                                         {grp.size} zones · {types.slice(0, 3).join(", ")}{types.length > 3 ? ` +${types.length - 3}` : ""}
