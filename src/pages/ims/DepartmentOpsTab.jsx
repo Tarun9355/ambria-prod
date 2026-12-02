@@ -6661,12 +6661,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       <button onClick={() => setKitOpen(o => ({ ...o, [tk]: !open }))} aria-expanded={open}
                                         className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 hover:underline">
                                         <span className={`inline-block transition-transform ${open ? "rotate-90" : ""}`} aria-hidden="true">›</span>
-                                        {/* the zones' own figures added up (owner ask 2026-12-02: "is line ki jagah calculation") - "2 + 4 + 2 + 4 = 12" */}
-                                        {(() => {
-                                          const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-                                          const parts = [...grp.values()].map((g) => r2(g.qty));
-                                          return <span className="tabular-nums" title={`${grp.size} zones · ${types.join(", ")}`}><span className="font-normal text-gray-500">{"Calculation:"}</span> {parts.join(" + ")} = {r2(parts.reduce((a, b) => a + b, 0))}</span>;
-                                        })()}
+                                        {/* just the word (owner ask 2026-12-02: "maths hatao, only Calculation") - the zone lines below it carry the figures */}
+                                        <span title={`${grp.size} zones · ${types.join(", ")}`}>{"Calculation"}</span>
                                       </button>
                                     )}
                                     {open && <ul className="mt-1 space-y-0.5">

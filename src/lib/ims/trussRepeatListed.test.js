@@ -127,11 +127,11 @@ describe("truss is always new - only the Repeat chip makes it a Repeat (owner ru
   });
 });
 
-describe("a truss line's zone toggle reads as the sum (owner ask 2026-12-02)", () => {
-  it("shows each zone's figure added up - '2 + 4 + 2 + 4 = 12' - instead of 'N zones · types'", () => {
+describe("a truss line's zone toggle just says Calculation (owner ask 2026-12-02)", () => {
+  it("the toggle reads 'Calculation' - no 'N zones · types', no sum", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
-    expect(ops).toMatch(/\{parts\.join\(" \+ "\)\} = \{r2\(parts\.reduce\(\(a, b\) => a \+ b, 0\)\)\}/);
+    expect(ops).toMatch(/<span title=\{`\$\{grp\.size\} zones · \$\{types\.join\(", "\)\}`\}>\{"Calculation"\}<\/span>/);
     expect(ops).not.toMatch(/\{grp\.size\} zones · \{types\.slice/);
-    expect(ops).toMatch(/\{"Calculation:"\}<\/span> \{parts\.join/);
+    expect(ops).not.toMatch(/\{parts\.join\(" \+ "\)\}/);
   });
 });

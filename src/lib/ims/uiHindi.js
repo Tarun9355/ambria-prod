@@ -25,7 +25,7 @@ export const UI_HI = {
   "no truck capacity set": "ट्रक की क्षमता सेट नहीं", "Labours on site, by day": "साइट पर लेबर, दिन के हिसाब से", "On site, by day": "साइट पर, दिन के हिसाब से",
   "On-site expenses (manual)": "साइट के खर्चे (हाथ से)", "All-department labour": "सभी विभागों की लेबर", "Whole event": "पूरा इवेंट",
   "Whole event manpower": "पूरे इवेंट की मैनपावर", "Labour dih.": "लेबर दिहाड़ी", "Dihari": "दिहाड़ी", "dihari": "दिहाड़ी", "+ dihari": "+ दिहाड़ी",
-  "₹/day": "₹/दिन", "₹/unit": "₹/यूनिट", "qty × ₹/unit": "मात्रा × ₹/यूनिट", "Rental qty": "किराए की मात्रा", "Total qty": "कुल मात्रा", "Calculation:": "हिसाब:", "Exact need": "असल ज़रूरत",
+  "₹/day": "₹/दिन", "₹/unit": "₹/यूनिट", "qty × ₹/unit": "मात्रा × ₹/यूनिट", "Rental qty": "किराए की मात्रा", "Total qty": "कुल मात्रा", "Calculation:": "हिसाब:", "Calculation": "हिसाब", "Exact need": "असल ज़रूरत",
   "From Deal Check": "डील चेक से", "Synced from Ops": "ऑप्स से सिंक", "How the count was worked out": "गिनती कैसे निकली",
   "Real shopping": "असली ख़रीद", "Real shopping =": "असली ख़रीद =", "Total artificial =": "कुल आर्टिफ़िशियल =",
   "Download PDF": "PDF डाउनलोड करें", "Download Actuals as PDF": "असल खर्च PDF में डाउनलोड करें", "One PDF, every department": "एक PDF, सभी विभाग",
