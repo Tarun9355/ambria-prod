@@ -129,14 +129,13 @@ const lineOf = (startsWith) => {
 };
 const realGroupsSrc = lineOf("const realGroupsOf = (arr, resolver, markBeams = false) =>");
 const setGSrc = lineOf("const setG = (i, patch) =>");
-const rftSrc = lineOf("const rftOfG = (gs) =>");
 const countSrc = lineOf("const countOfG = (gs) =>");
 // eslint-disable-next-line no-new-func
 const planningGroups = (matInv) => new Function("matInv", `${realGroupsSrc}\nreturn realGroupsOf;`)(matInv);
 // eslint-disable-next-line no-new-func
 const makeSetG = (saveEd, groups, field = "pillars") => new Function("saveEd", "groups", "field", `${setGSrc}\nreturn setG;`)(saveEd, groups, field);
 // eslint-disable-next-line no-new-func
-const { rftOfG, countOfG } = new Function(`${rftSrc}\n${countSrc}\nreturn { rftOfG, countOfG };`)();
+const { countOfG } = new Function(`${countSrc}\nreturn { countOfG };`)();
 
 describe("IMS Planning truss editor: pillar groups", () => {
   const inv = { pillars: { 10: 20, 12: 20 }, beams: { 12: 20, 3: 20, 2: 20 } };
@@ -173,10 +172,10 @@ describe("IMS Planning truss editor: pillar groups", () => {
     expect(saved.pillars[1]).toEqual({ len: 2, n: 2, beam: true });
   });
 
-  it("pillar RFT and piece count of the groups still include the ground beams (matches the engine's ideal pillar RFT)", () => {
+  // (the tile no longer prints an "= N RFT" total - owner ask 2026-12-02 - so only the piece count is checked)
+  it("piece count of the groups still includes the ground beams", () => {
     const Hs = [14, 14, 16, 12];
     const groups = pillarsOf(Hs);
-    expect(rftOfG(groups)).toBe(Hs.reduce((a, h) => a + h, 0)); // = calcZoneTrussPreview's costs.pillarRft (sum of p.H)
     expect(countOfG(groups)).toBe(4 + 2 + 2); // 4 top pillars + 4 ground beams
   });
 });

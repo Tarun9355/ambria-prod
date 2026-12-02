@@ -8590,10 +8590,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const missingPillars = Array.isArray(ed?.pillars) ? [] : cannotMake(topo.pillars, (p, inv) => resolvePillarHeight(p.H, inv), p => p.H);
                       const missingBeams = Array.isArray(ed?.beams) ? [] : cannotMake(topo.beams, (b, inv) => resolveBeamSegment(b.lengthFt, inv), b => b.lengthFt);
                       const beamGroups = Array.isArray(ed?.beams) ? ed.beams : realGroupsOf(topo.beams, (b, inv) => resolveBeamSegment(b.lengthFt, inv));
-                      const rftOfG = (gs) => Math.round(gs.reduce((a, g) => a + (Number(g.len) || 0) * (Number(g.n) || 0), 0) * 100) / 100;
                       const countOfG = (gs) => gs.reduce((a, g) => a + (Number(g.n) || 0), 0);
-                      const pillarRft = Array.isArray(ed?.pillars) ? rftOfG(pillarGroups) : (costs.pillarRft || 0);
-                      const beamRft = Array.isArray(ed?.beams) ? rftOfG(beamGroups) : (costs.beamRft || 0);
                       const nPillars = Array.isArray(ed?.pillars) ? countOfG(pillarGroups) : topo.pillars.length;
                       const nBeams = Array.isArray(ed?.beams) ? countOfG(beamGroups) : topo.beams.length;
                       // Real piece counts for the group tile headers below — pillarGroups/beamGroups
@@ -8613,7 +8610,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           </div>
                         ));
                       };
-                      const groupTile = (label, field, groups, rft) => {
+                      // no "= N RFT" total under the rows (owner ask 2026-12-02: confusing beside the piece counts)
+                      const groupTile = (label, field, groups) => {
                         const setG = (i, patch) => saveEd({ [field]: groups.map((g, j) => j === i ? { ...g, ...patch } : g) });
                         return tileBox(label, (
                           <div className="mt-1 space-y-1">
@@ -8629,7 +8627,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             ))}
                             <div className="flex items-center gap-2 text-[12px]">
                               <button onClick={() => saveEd({ [field]: [...groups, { n: 1, len: groups[0]?.len || 10 }] })} className="font-semibold text-blue-600 hover:underline">+ add</button>
-                              <span className="font-semibold text-gray-900 tabular-nums">= {rft} RFT</span>
                             </div>
                           </div>
                         ));
@@ -8668,8 +8665,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             );
                           })()}
                           <div className="flex flex-wrap gap-2 mt-2">
-                            {groupTile(`🏛️ Pillars (${pillarPieceCount})`, "pillars", pillarGroups, pillarRft)}
-                            {groupTile(`🔗 Beams (${beamPieceCount})`, "beams", beamGroups, beamRft)}                          </div>
+                            {groupTile(`🏛️ Pillars (${pillarPieceCount})`, "pillars", pillarGroups)}
+                            {groupTile(`🔗 Beams (${beamPieceCount})`, "beams", beamGroups)}
+                          </div>
                           {(missingPillars.length > 0 || missingBeams.length > 0) && (
                             <div className="mt-2 text-[12px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                               ⚠ Not in stock sizes - arrange separately: {[...missingPillars.map(x => `pillar ${x}`), ...missingBeams.map(x => `beam ${x}`)].join(", ")}
