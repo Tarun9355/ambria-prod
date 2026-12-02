@@ -132,5 +132,6 @@ describe("a truss line's zone toggle reads as the sum (owner ask 2026-12-02)", (
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     expect(ops).toMatch(/\{parts\.join\(" \+ "\)\} = \{r2\(parts\.reduce\(\(a, b\) => a \+ b, 0\)\)\}/);
     expect(ops).not.toMatch(/\{grp\.size\} zones · \{types\.slice/);
+    expect(ops).toMatch(/\{"Calculation:"\}<\/span> \{parts\.join/);
   });
 });

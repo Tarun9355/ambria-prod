@@ -6665,7 +6665,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         {(() => {
                                           const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
                                           const parts = [...grp.values()].map((g) => r2(g.qty));
-                                          return <span className="tabular-nums" title={`${grp.size} zones · ${types.join(", ")}`}>{parts.join(" + ")} = {r2(parts.reduce((a, b) => a + b, 0))}</span>;
+                                          return <span className="tabular-nums" title={`${grp.size} zones · ${types.join(", ")}`}><span className="font-normal text-gray-500">{"Calculation:"}</span> {parts.join(" + ")} = {r2(parts.reduce((a, b) => a + b, 0))}</span>;
                                         })()}
                                       </button>
                                     )}
