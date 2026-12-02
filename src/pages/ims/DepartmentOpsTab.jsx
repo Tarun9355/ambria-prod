@@ -1960,6 +1960,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const addDihari = (r, date, curIds) => saveDept(addDihariPatch(crew, r, date, curIds));
   // Every delete on this page asks first (the shared confirm dialog) — a × in a row is easy to hit, on a phone most of all.
   const askDelete = async (title, body) => confirm({ title, body });
+  // the app's own notice in place of the browser's alert ("localhost says") - one OK button
+  const notice = (title, body = "") => confirm({ title, body, confirmLabel: "OK", danger: false, cancelLabel: null });
   const removeDihari = async (type, date, slotId, curIds) => { if (!(await askDelete("Remove this crew slot?", `Removes one ${type} slot on ${date}.`))) return; saveDept(removeDihariPatch(crew, type, date, slotId, curIds)); };
   // ── "THE CREW PLAN CHANGED" ALERT ──
   // What Studio pushed for this department (crew, cost, each day's count/shifts/share) boiled down to
@@ -3007,7 +3009,20 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     if (truckMissingOf(clean).length) return false;
     // the same vehicle as a truck already on this event: one real vehicle is one truck, it makes another trip instead
     const dupIdx = eventTruckList.findIndex(t => String(t.vehicle || "").trim().toLowerCase() === clean.vehicle.toLowerCase());
-    if (dupIdx >= 0) { const no = truckNumById.get(eventTruckList[dupIdx].id); alert(`Truck ${no} already has this vehicle (${clean.vehicle}). Open Truck ${no} and use "+ Add trip" there instead of a new truck.`); return false; }
+    if (dupIdx >= 0) {
+      const dup = eventTruckList[dupIdx], no = truckNumById.get(dup.id);
+      if (!truckStillLoading(dup)) {
+        // every trip of it has gone, so it is off the Going list: its next trip is offered right here (owner ask 2026-12-02)
+        const nextNo = (Array.isArray(dup.trips) ? dup.trips.length : 1) + 1;
+        confirm({ title: `${clean.vehicle} is Truck ${no}`, body: `Truck ${no} has been dispatched. Start Trip ${nextNo} on it for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
+          // eslint-disable-next-line no-use-before-define -- runs on a click, long after addTrip (below) is defined
+          .then(ok => { if (!ok) return; dropDraft(key); addTrip(dup.id); setOpenTruck(dup.id); });
+      } else {
+        confirm({ title: `${clean.vehicle} is already Truck ${no}`, body: `Load it on Truck ${no} - or use "+ Add trip" there for another run.`, confirmLabel: `Open Truck ${no}`, danger: false })
+          .then(ok => { if (!ok) return; dropDraft(key); setOpenTruck(dup.id); });
+      }
+      return false;
+    }
     // unique even when several new trucks are saved in one click
     const id = "trk_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     // New truck goes to the top (owner ask, 2026-11-23) - the one you just added, about to be
@@ -3056,13 +3071,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // vehicle / driver are fixed once the truck is loaded (truckDetailsLocked) - a different vehicle is a new truck
     const cur = eventTruckList.find(t => t.id === id);
     if (cur && truckDetailsLocked(cur) && ((patch.vehicle != null && patch.vehicle !== cur.vehicle) || (patch.driver != null && patch.driver !== cur.driver) || (patch.phone != null && String(cur.phone || "").trim() && patch.phone !== cur.phone))) {
-      alert("This truck is already loaded, so its vehicle, driver and phone can't be changed. A different vehicle? Use \"+ Add truck\".");
+      notice("This truck is already loaded", "Its vehicle, driver and phone can't be changed now. A different vehicle? Use \"+ Add truck\".");
       return;
     }
     if (patch.vehicle != null && String(patch.vehicle).trim()) {
       const plateKey = String(patch.vehicle).trim().toLowerCase();
       const dupIdx = eventTruckList.findIndex(t => t.id !== id && String(t.vehicle || "").trim().toLowerCase() === plateKey);
-      if (dupIdx >= 0) { const no = truckNumById.get(eventTruckList[dupIdx].id); alert(`Truck ${no} already has this vehicle (${patch.vehicle}). Open Truck ${no} and use "+ Add trip" there instead of a new truck.`); return; }
+      if (dupIdx >= 0) { const no = truckNumById.get(eventTruckList[dupIdx].id); notice(`${patch.vehicle} is already Truck ${no}`, `Use "+ Add trip" on Truck ${no} instead of a second truck.`); return; }
     }
     saveEventTrucks(list => list.map(t => t.id === id ? { ...t, ...patch } : t));
   };
@@ -3655,7 +3670,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       pdf.save(`Challan - Combined - Truck ${n} - ${dayPart} - ${safe(sel.clientName || "Event")} - ${safe(selDateStr || "no date")}.pdf`);
     } catch (err) {
       if (isStaleChunk(err)) { reloadForUpdate(); return; }
-      alert(`Could not make the challan PDF.\n\n${err?.message || err}`);
+      notice("Could not make the challan PDF", String(err?.message || err));
     } finally {
       setChallanPdfBusy(null);
     }
@@ -3762,7 +3777,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       pdf.save(`Actuals - ${safe(dept)} - ${safe(sel.clientName || "Event")} - ${safe(selDateStr || "no date")}.pdf`);
     } catch (err) {
       if (isStaleChunk(err)) { reloadForUpdate(); return; }
-      alert(`Could not make the Actuals PDF.\n\n${err?.message || err}`);
+      notice("Could not make the Actuals PDF", String(err?.message || err));
     } finally {
       setActualsPdfBusy(false);
     }

@@ -164,10 +164,11 @@ export function useConfirm() {
           {state.body && <p className="text-sm text-gray-500 mt-2 leading-relaxed whitespace-pre-line">{state.body}</p>}
         </div>
         <div className="flex justify-end gap-2 px-6 pb-5 rounded-b-2xl">
-          <button onClick={() => settle(false)}
+          {/* cancelLabel: null = a plain notice, one button (an in-app stand-in for window.alert) */}
+          {state.cancelLabel !== null && <button onClick={() => settle(false)}
             className="px-4 py-2 text-sm rounded-lg font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 transition">
             {state.cancelLabel || "Cancel"}
-          </button>
+          </button>}
           <button autoFocus onClick={() => settle(true)}
             className={"px-4 py-2 text-sm rounded-lg font-medium text-white transition "
               + (state.danger ? "bg-red-600 hover:bg-red-700" : "bg-indigo-600 hover:bg-indigo-700")}>
