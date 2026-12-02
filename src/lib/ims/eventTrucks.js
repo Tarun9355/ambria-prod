@@ -52,6 +52,46 @@ export function truckOrderOf(id) {
 // only its own trucks arriving.
 export const tripFnOf = (trip) => (trip && trip.fnIdx != null && Number.isFinite(Number(trip.fnIdx)) ? Number(trip.fnIdx) : null);
 export const fnLabelOf = (fd, i) => [fd?.type || `Function ${i + 1}`, fd?.venue, String(fd?.date || "").slice(0, 10)].filter(Boolean).join(" · ");
+// Every trip of THIS truck that belongs to the same calendar day as `referenceTrip` (owner ask,
+// 2026-12-02): a truck loaded for several of a day's functions should produce ONE combined,
+// multi-page challan — Download PDF and Print challan both walk this list, one page per trip,
+// instead of the single trip they used to print alone.
+//
+// A trip set to "all functions" (fnIdx === null — tripFnOf above) has no single day of its own. It
+// already counts for every function on the Site page (trucksForFn never drops it); here it's swept
+// into EVERY day's group the same way, labelled "All functions" on its own page, rather than left
+// out of a combined challan it's genuinely part of. Clicking print/download directly ON a
+// not-set trip has no day to narrow around at all, so it widens all the way out to every trip this
+// truck has — the broadest case naturally produces the broadest output.
+//
+// Order: function-scoped trips first, in the SAME order as the function picker ("Goes to:")
+// lists them, then "all functions" trips last — a predictable page order, not storage order.
+export function sameDayTripGroup(allTrips, referenceTrip, mpFns) {
+  // Same normalisation every other date comparison in this codebase already uses (DepartmentOpsTab.jsx's
+  // own day-wise manpower code, deptCrew.js) — a date saved with a time part ("…T00:00:00Z") must
+  // still match a plain "YYYY-MM-DD" one, or that trip silently drops out of its own day's group
+  // (QA agent catch, 2026-12-02).
+  const dateOf = (fi) => String(mpFns?.[fi]?.date || "").slice(0, 10) || null;
+  const refFi = tripFnOf(referenceTrip);
+  let group;
+  if (refFi == null) {
+    group = allTrips || [];
+  } else {
+    const refDate = dateOf(refFi);
+    group = refDate ? (allTrips || []).filter((tr) => {
+      const fi = tripFnOf(tr);
+      return fi == null || dateOf(fi) === refDate;
+    }) : [referenceTrip].filter(Boolean);
+  }
+  return [...group].sort((a, b) => {
+    const fa = tripFnOf(a), fb = tripFnOf(b);
+    if (fa == null && fb == null) return 0;
+    if (fa == null) return 1;
+    if (fb == null) return -1;
+    return fa - fb;
+  });
+}
+
 // The event's trucks with only the trips that go to function `fi` (or have no destination set); a truck with none left is dropped.
 export function trucksForFn(trucks, fi) {
   if (fi == null || fi === "all") return trucks || [];

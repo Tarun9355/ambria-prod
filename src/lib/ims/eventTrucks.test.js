@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks } from "./eventTrucks";
+import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, sameDayTripGroup } from "./eventTrucks";
 
 describe("labelForLoadKey", () => {
   const inventory = [{ id: "itm1", name: "Buffet Table", img: "buffet.jpg" }];
@@ -110,5 +110,55 @@ describe("incomingTransfersFor", () => {
 
   it("returns an empty array with no id", () => {
     expect(incomingTransfersFor([{ id: "a" }], null)).toEqual([]);
+  });
+});
+
+describe("sameDayTripGroup — combining one truck's same-day trips for one multi-page challan", () => {
+  const mpFns = [
+    { type: "Mehendi", venue: "Grand", date: "2026-12-01" },
+    { type: "Haldi", venue: "Grand", date: "2026-12-02" },
+    { type: "Wedding", venue: "Grand", date: "2026-12-02" },
+  ];
+  const mehendiTrip = { id: "t1", fnIdx: 0 };
+  const haldiTrip = { id: "t2", fnIdx: 1 };
+  const weddingTrip = { id: "t3", fnIdx: 2 };
+  const allFnTrip = { id: "t4", fnIdx: null };
+  const allTrips = [weddingTrip, mehendiTrip, allFnTrip, haldiTrip]; // deliberately out of function order
+
+  it("groups every trip whose function shares the clicked trip's own date, in function order", () => {
+    const group = sameDayTripGroup(allTrips, haldiTrip, mpFns);
+    expect(group.map((t) => t.id)).toEqual(["t2", "t3", "t4"]); // Haldi, Wedding (both Dec 2), then the all-functions trip last
+  });
+
+  it("a trip on a DIFFERENT day never joins the group", () => {
+    const group = sameDayTripGroup(allTrips, mehendiTrip, mpFns);
+    expect(group.map((t) => t.id)).toEqual(["t1", "t4"]); // only Mehendi (Dec 1) + the all-functions trip
+  });
+
+  it("clicking an 'all functions' trip itself widens to every trip on the truck", () => {
+    const group = sameDayTripGroup(allTrips, allFnTrip, mpFns);
+    expect(group.map((t) => t.id)).toEqual(["t1", "t2", "t3", "t4"]);
+  });
+
+  it("a truck with only one trip that day behaves exactly as before — a group of one", () => {
+    const group = sameDayTripGroup([mehendiTrip], mehendiTrip, mpFns);
+    expect(group.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("falls back to just the clicked trip if its function has no date on record", () => {
+    const noDateFns = [{ type: "Mehendi", venue: "Grand" }];
+    const group = sameDayTripGroup([mehendiTrip, haldiTrip], mehendiTrip, noDateFns);
+    expect(group.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("matches dates even when one is saved with a time part (QA agent catch, 2026-12-02)", () => {
+    const messyFns = [
+      { type: "Haldi", venue: "Grand", date: "2026-12-02T00:00:00Z" },
+      { type: "Wedding", venue: "Grand", date: "2026-12-02" },
+    ];
+    const messyHaldiTrip = { id: "m1", fnIdx: 0 };
+    const messyWeddingTrip = { id: "m2", fnIdx: 1 };
+    const group = sameDayTripGroup([messyHaldiTrip, messyWeddingTrip], messyHaldiTrip, messyFns);
+    expect(group.map((t) => t.id)).toEqual(["m1", "m2"]);
   });
 });

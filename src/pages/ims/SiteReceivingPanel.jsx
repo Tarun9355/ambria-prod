@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf } from "../../lib/ims/eventTrucks";
+import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
+import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
+import { LOGO_BOX } from "../../lib/studio/brand.js";
 import { FLAG_REASONS, receivingOf, lineReceipt, setItemReceiptPatch, clearItemReceiptPatch, setTransferReceiptPatch } from "../../lib/ims/receiving";
 import { catToDept as sharedCatToDept, DEPTS } from "../../lib/ims/deptClassify";
 import { thumbUrl } from "../../lib/studio/thumb.js";
@@ -156,6 +158,7 @@ const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", 
 // accident for departments they'd never actually looked at.
 export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eventOrders, authUser, mode, settings, trussInv, blocks = {}, rcItems = [], rateCardCategories = [], onlyFns = null, startFn = null }) {
   const [flaggingKey, setFlaggingKey] = useState(null); // `${truckId}|${dept}|${key}` currently showing its issue panel
+  const [challanPdfBusy, setChallanPdfBusy] = useState(null); // the (truck,trip) id currently building its PDF
   // "all" (default) or one department — a supervisor checking in a truck usually cares about every
   // department on it, but a dept head who only wants to confirm THEIR OWN pieces arrived (owner ask
   // 2026-11-24) needs to cut the noise of every other department's lines on the same shared truck.
@@ -392,28 +395,132 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
 
   // Truck numbers as Planning gives them (sorted by the number in the id, else list order), so "Truck 2" is the same truck on both pages
   const truckNum = (() => { const nOf = truckOrderOf; return new Map([...plan.trucks].sort((x, y) => nOf(x.id) - nOf(y.id)).map((t, i) => [t.id, i + 1])); })();
-  // A trip's combined challan in a new window, as Planning prints it (item, department, qty), with the design Planning chose.
   const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const printChallan = (truck, trip, n, tripN, rows, toLabel = "") => {
+  // One truck can carry several of a day's functions (owner ask, 2026-12-02): every trip of this
+  // truck sharing the clicked trip's own calendar day — via sameDayTripGroup, the SAME decision
+  // Planning's own Dept Ops challan uses, so the two never disagree about what "same day" means.
+  // A restricted site-supervisor login (`allowedFns` — this panel's own existing restriction) never
+  // gets another function's page in the combined challan: a function-scoped trip outside it is
+  // dropped, same as trucksForFn already keeps an "all functions" trip visible regardless of it.
+  const challanGroupOf = (truckId, refTrip) => {
+    const allTrips = tripsOf(plan.trucks.find((x) => x.id === truckId) || { id: truckId });
+    const group = sameDayTripGroup(allTrips, refTrip, fnsOfSel);
+    if (!allowedFns) return group;
+    return group.filter((tr) => { const fi = tripFnOf(tr); return fi == null || allowedFns.includes(fi); });
+  };
+  const when = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || sel?.date || "-";
+  // A trip's combined challan in a new window, as Planning prints it (item, department, qty), with the design Planning chose.
+  const printChallan = (truck, group, n) => {
     const w = window.open("", "_blank");
     if (!w) return;
-    const body = rows.map((it) => {
-      const name = planAll.need.get(it.dept + "|" + it.key)?.label || it.name;
-      return `<tr><td>${esc(name)}${it.added ? ' <span style="font-size:11px;color:#92400e">(added, not in Build)</span>' : ""}</td><td>${esc(it.dept)}</td><td style="text-align:center">${it.qty}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`;
-    }).join("");
-    const when = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || sel?.date || "-";
-    w.document.write(`<html><head><title>Combined Challan — Truck ${n} · Trip ${tripN}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
-      <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${tripN}</h2>
-      <p>Event: ${esc(sel?.clientName || "-")} &nbsp;|&nbsp; ${esc(when)}</p>
-      <p>Vehicle: ${esc(truck.vehicle || "______")} &nbsp;|&nbsp; Driver: ${esc(truck.driver || "______")} &nbsp;|&nbsp; Phone: ${esc(truck.phone || "______")}</p>
-      ${toLabel ? `<p><b>Goes to: ${esc(toLabel)}</b></p>` : ""}
-      <h4>Inventory on this trip — every department</h4>
-      <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${body || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
-      ${(() => { const tl = Object.entries(trip?.tools || {}).flatMap(([d, m]) => Object.entries(m || {}).filter(([, q]) => Number(q) > 0).map(([nm, q]) => `<tr><td>🛠️ ${esc(nm)}</td><td>${esc(d)}</td><td style="text-align:center">${Number(q)}</td></tr>`)).join(""); return tl ? `<h4>Essentials / tools on this trip</h4><table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${tl}</table>` : ""; })()}
-      <br><p>Dispatched by: _______________ &nbsp;&nbsp; Received by: _______________</p>
-      <p>Date: ____________ &nbsp;&nbsp; Time: ____________</p>
+    const allTripsOfTruck = tripsOf(plan.trucks.find((x) => x.id === truck.id) || truck);
+    const pageHtml = (tr, i) => {
+      const rows = tripChallanRows(tr, (d) => plan.flatByDept.get(d) || [], { trussInv });
+      const tripN = allTripsOfTruck.findIndex((x) => x.id === tr.id) + 1;
+      const fnTo = tripFnOf(tr);
+      const toLabel = fnTo != null && fnsOfSel[fnTo] ? fnLabelOf(fnsOfSel[fnTo], fnTo) : (group.length > 1 ? "All functions" : "");
+      const body = rows.map((it) => {
+        const name = planAll.need.get(it.dept + "|" + it.key)?.label || it.name;
+        return `<tr><td>${esc(name)}${it.added ? ' <span style="font-size:11px;color:#92400e">(added, not in Build)</span>' : ""}</td><td>${esc(it.dept)}</td><td style="text-align:center">${it.qty}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`;
+      }).join("");
+      const toolRows = Object.entries(tr?.tools || {}).flatMap(([d, m]) => Object.entries(m || {}).filter(([, q]) => Number(q) > 0).map(([nm, q]) => `<tr><td>🛠️ ${esc(nm)}</td><td>${esc(d)}</td><td style="text-align:center">${Number(q)}</td></tr>`)).join("");
+      return `<div style="${i < group.length - 1 ? "page-break-after: always;" : ""}">
+        <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${tripN}</h2>
+        <p>Event: ${esc(sel?.clientName || "-")} &nbsp;|&nbsp; ${esc(when)}</p>
+        <p>Vehicle: ${esc(truck.vehicle || "______")} &nbsp;|&nbsp; Driver: ${esc(truck.driver || "______")} &nbsp;|&nbsp; Phone: ${esc(truck.phone || "______")}</p>
+        ${toLabel ? `<p><b>Goes to: ${esc(toLabel)}</b></p>` : ""}
+        <h4>Inventory on this trip — every department</h4>
+        <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${body || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
+        ${toolRows ? `<h4>Essentials / tools on this trip</h4><table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${toolRows}</table>` : ""}
+        <br><p>Dispatched by: _______________ &nbsp;&nbsp; Received by: _______________</p>
+        <p>Date: ____________ &nbsp;&nbsp; Time: ____________</p>
+      </div>`;
+    };
+    const titleSuffix = group.length > 1 ? "" : ` · Trip ${allTripsOfTruck.findIndex((x) => x.id === group[0]?.id) + 1}`;
+    w.document.write(`<html><head><title>Combined Challan — Truck ${n}${titleSuffix}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
+      ${group.map(pageHtml).join("")}
       <button onclick="window.print()">🖨️ Print</button></body></html>`);
     w.document.close();
+  };
+  // The same combined, multi-page challan as a downloaded PDF — Planning's own Dept Ops card has had
+  // this for a while; the Site page only ever had Print, so a supervisor without a nearby printer had
+  // no way to save or share one (owner ask, 2026-12-02). Plain jsPDF text, same convention as every
+  // other challan/actuals PDF in this app — its built-in font has no emoji, so icons are left out.
+  const downloadChallanPdf = async (truck, group, n) => {
+    if (!sel || challanPdfBusy || !group.length) return;
+    const busyKey = truck.id + "|" + group[0].id;
+    setChallanPdfBusy(busyKey);
+    try {
+      const [{ jsPDF }] = await loadPdfLibs();
+      const pdf = new jsPDF({ unit: "pt", format: "a4" });
+      const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 40;
+      const cx = { name: M + 6, dept: M + 300, qty: W - M - 6 };
+      const logos = await loadPdfLogosOnce();
+      const allTripsOfTruck = tripsOf(plan.trucks.find((x) => x.id === truck.id) || truck);
+
+      group.forEach((tr, gi) => {
+        if (gi > 0) pdf.addPage();
+        let y = M;
+        const room = (h) => { if (y + h > H - M) { pdf.addPage(); y = M; } };
+        const row = (cells, { bold = false, fill = null, h = 20 } = {}) => {
+          room(h);
+          if (fill) { pdf.setFillColor(...fill); pdf.rect(M, y - 13, W - M * 2, h, "F"); }
+          pdf.setDrawColor(221); pdf.line(M, y - 13 + h, W - M, y - 13 + h);
+          pdf.setFont("helvetica", bold ? "bold" : "normal");
+          cells.forEach(([t, x, align]) => pdf.text(String(t ?? ""), x, y, { align: align || "left", maxWidth: align === "right" ? undefined : 280 }));
+          y += h;
+        };
+        const header = () => row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
+        const tripN = allTripsOfTruck.findIndex((x) => x.id === tr.id) + 1;
+
+        if (logos.dark) {
+          const lh = 34, lw = lh * LOGO_BOX.cw / LOGO_BOX.ch;
+          pdf.addImage(logos.dark, "PNG", M, y - 6, lw, lh);
+          y += lh + 18;
+        }
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(16); pdf.setTextColor(79, 70, 229);
+        pdf.text(`Ambria - Combined Challan - Truck ${n} - Trip ${tripN}`, M, y); y += 22;
+        pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+        pdf.text(`Event: ${sel.clientName || "-"}  |  ${when}`, M, y); y += 16;
+        pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
+        const fi = tripFnOf(tr);
+        if (fi != null && fnsOfSel[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fnsOfSel[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        else if (group.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        y += 10;
+        pdf.setFontSize(9.5);
+        pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;
+        header();
+        const rows = tripChallanRows(tr, (d) => plan.flatByDept.get(d) || [], { trussInv });
+        if (rows.length) rows.forEach((it) => {
+          const name = planAll.need.get(it.dept + "|" + it.key)?.label || it.name;
+          row([[name + (it.added ? " (added, not in Build)" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]);
+        });
+        else row([["No items assigned to this trip", cx.name]]);
+        const toolEntries = Object.entries(tr?.tools || {}).flatMap(([d, m]) => Object.entries(m || {}).filter(([, q]) => Number(q) > 0).map(([nm, q]) => ({ dept: d, name: nm, qty: Number(q) })));
+        if (toolEntries.length) {
+          y += 12; room(36);
+          pdf.setFont("helvetica", "bold"); pdf.text("Essentials / tools on this trip", M, y); y += 16;
+          row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
+          toolEntries.forEach((t) => row([[t.name, cx.name], [t.dept, cx.dept], [t.qty, cx.qty, "right"]]));
+        }
+        y += 30; room(40);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+        pdf.text("Dispatched by: _______________      Received by: _______________", M, y); y += 20;
+        pdf.text("Date: ____________      Time: ____________", M, y);
+        pdf.setFontSize(8); pdf.setTextColor(120);
+        pdf.text(`Generated ${new Date().toLocaleString("en-IN")} - ${authUser?.name || "-"}`, M, H - 20);
+      });
+
+      const safe = (t) => String(t || "").replace(/[\\/:*?"<>|]+/g, "-").trim();
+      const refFi = tripFnOf(group[0]);
+      const dayPart = group.length > 1 ? (refFi == null ? "All trips" : safe(fnsOfSel[refFi]?.date || "Trip")) : `Trip ${allTripsOfTruck.findIndex((x) => x.id === group[0].id) + 1}`;
+      pdf.save(`Challan - Combined - Truck ${n} - ${dayPart} - ${safe(sel?.clientName || "Event")} - ${safe(when)}.pdf`);
+    } catch (err) {
+      if (isStaleChunk(err)) { reloadForUpdate(); return; }
+      alert(`Could not make the challan PDF.\n\n${err?.message || err}`);
+    } finally {
+      setChallanPdfBusy(null);
+    }
   };
 
   if (allowedFns && allowedFns.length === 0) {
@@ -782,6 +889,12 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               const tripN = allTrips.findIndex((x) => x.id === tr.id) + 1;
               const fnTo = tripFnOf(tr);
               const toLabel = fnTo != null && fnsOfSel[fnTo] ? fnLabelOf(fnsOfSel[fnTo], fnTo) : "";
+              // Every same-day trip of this truck (owner ask, 2026-12-02) — what Print/Download
+              // actually produce now: one combined, multi-page challan, not just this one row's trip.
+              const group = challanGroupOf(t.id, tr);
+              const groupHasContent = group.some((g) => tripChallanRows(g, (d) => plan.flatByDept.get(d) || [], { trussInv }).length > 0
+                || Object.values(g?.tools || {}).some((m) => Object.values(m || {}).some((q) => Number(q) > 0)));
+              const busyKey = t.id + "|" + group[0]?.id;
               return (
                 <div key={t.id + "|" + tr.id} className="px-4 py-2.5 flex items-center gap-3 flex-wrap">
                   <div className="min-w-0 flex-1">
@@ -789,13 +902,18 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                       <span>{"Truck"} {truckNum.get(t.id) || ti + 1}</span>{allTrips.length > 1 && <span className="text-gray-500 font-medium"> · <span>{"Trip"}</span> {tripN}</span>}
                       <span className="ml-1.5 text-gray-500 font-medium tabular-nums">{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "—"}</span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px]">
+                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] flex-wrap">
                       <span className={"font-bold px-1.5 py-0.5 rounded-full " + (st === "loading" ? "bg-amber-50 text-amber-700" : st === "returned" ? "bg-gray-100 text-gray-500" : "bg-emerald-50 text-emerald-700")}>{TRIP_LABEL[st] || st}</span>
                       <span className="text-gray-500 tabular-nums">{rows.length} <span>{"items"}</span></span>
                       {toLabel && <span className="text-blue-700 font-semibold truncate">→ {toLabel}</span>}
+                      {group.length > 1 && <span className="text-gray-400">{"· combined with " + (group.length - 1) + " more trip" + (group.length - 1 === 1 ? "" : "s") + (fnTo != null ? " (same day)" : "") + " on the challan"}</span>}
                     </div>
                   </div>
-                  <button type="button" onClick={() => printChallan(t, tr, truckNum.get(t.id) || ti + 1, tripN, rows, toLabel)} disabled={!rows.length && !Object.values(tr?.tools || {}).some((m) => Object.values(m || {}).some((q) => Number(q) > 0))}
+                  <button type="button" onClick={() => downloadChallanPdf(t, group, truckNum.get(t.id) || ti + 1)} disabled={!groupHasContent || !!challanPdfBusy}
+                    className="shrink-0 h-8 px-3 rounded-lg bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 text-[12px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
+                    {challanPdfBusy === busyKey ? "Making PDF…" : "Download PDF"}
+                  </button>
+                  <button type="button" onClick={() => printChallan(t, group, truckNum.get(t.id) || ti + 1)} disabled={!groupHasContent}
                     className="shrink-0 h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[12px] font-semibold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors">
                     {"Print challan"}
                   </button>
