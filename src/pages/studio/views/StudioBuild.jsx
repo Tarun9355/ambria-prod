@@ -319,17 +319,8 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   });
   // Uppercase micro-caption, replacing "Truss Material:" sentence case with a colon.
   const rowCap = { fontSize: 9.5, fontWeight: 800, letterSpacing: 1, textTransform: "uppercase", color: textP, flexShrink: 0, marginRight: 2 };
-  // Compact variant of optPill for the per-wall material override row — one of these sits under
-  // EVERY masked wall, so it has to read as a secondary, in-line control rather than another row
-  // of the same full-size chips the truss-wide default above already uses.
-  const tinyPill = (sel) => ({
-    display: "inline-flex", alignItems: "center", gap: 3, padding: "2px 7px", borderRadius: 999,
-    fontSize: 9.5, fontWeight: sel ? 700 : 500, cursor: "pointer", whiteSpace: "nowrap",
-    lineHeight: 1.3, transition: "all 0.15s",
-    background: sel ? (isDark ? "rgba(201,169,110,0.2)" : "#F6E7C8") : "transparent",
-    color: sel ? (isDark ? "#D9BE86" : "#8A6A2F") : textS,
-    border: `1px solid ${sel ? accent : border}`,
-  });
+  // Per-wall material chips (owner ask 2026-12-02: "iska ui theek kro"): readable size, same selected look as the Default row above.
+  const wallPill = (sel) => ({ ...optPill(sel), padding: "3px 9px", fontSize: 11 });
   return (
               /* Every truss is drawn the same — same border, same fill — so a second structure reads
                  as an equal of the first rather than a lesser sub-item. They stay visually separate
@@ -774,7 +765,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                           custom item, never both (trussRowCost prices whichever one is set). Picking a
                           material here clears any custom item; clicking the ALREADY-selected material
                           turns it off rather than re-picking the same thing. */}
-                      <span style={{fontSize:9,fontWeight:700,color:textS,textTransform:"uppercase",letterSpacing:0.5,marginRight:2}}>Default:</span>
+                      <span style={{fontSize:9,fontWeight:700,color:textS,textTransform:"uppercase",letterSpacing:0.5,marginRight:2}}>Default · all walls:</span>
                       {maskOpts.map(o=>{
                         // The colour only applies to the "fabric" masking material (o.id — see
                         // DEFAULT_MASKING_RATES, lib/studio/taxonomy.js) — that's the one actually
@@ -823,18 +814,24 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                         // vice versa).
                         const setWallMat = (patch) => sZ({mkWallMat:{...(zc.mkWallMat||{}),[w.id]:{...(zc.mkWallMat?.[w.id]||{}),...patch}}});
                         const clearWallMat = () => { const next={...(zc.mkWallMat||{})}; delete next[w.id]; sZ({mkWallMat:next}); };
-                        return <div key={w.id} style={{flex:"1 1 200px",minWidth:170}}>
-                          <button onClick={()=>toggleWall(w.id)} style={{width:"100%",padding:"3px 10px",borderRadius:6,border:`1px solid ${on?textP:border}`,fontSize:11.5,cursor:"pointer",fontWeight:on?600:400,background:on?"rgba(0,0,0,0.06)":"transparent",color:on?textP:textS}}>{on?"✓":""} {w.label} ({w.dim}){showCosts&&w.sqft>0?` = ${w.sqft} sqft`:""}</button>
-                          {on && <div style={{display:"flex",gap:3,flexWrap:"wrap",alignItems:"center",marginTop:5}}>
-                            <span style={tinyPill(!ov)} onClick={clearWallMat}>{!ov&&<IconCheck size={8}/>}Default</span>
-                            {maskOpts.map(o=><span key={o.id} style={tinyPill(ov?.matKey===o.id)} onClick={()=>ov?.matKey===o.id?setWallMat({matKey:undefined}):setWallMat({matKey:o.id})}>{ov?.matKey===o.id&&<IconCheck size={8}/>}{o.l}</span>)}
+                        // What "Default" means for this wall right now, named, so it is plain whether the wall follows the truss-wide pick or its own
+                        const dfMat = zc.customMaskingItemId ? "Custom masking" : (maskOpts.find(o=>o.id===zc.mkT)?.l || "");
+                        return <div key={w.id} style={{flex:"1 1 260px",minWidth:220,padding:"8px 10px",borderRadius:10,border:`1px solid ${on?`${accent}66`:border}`,background:on?(isDark?"rgba(255,255,255,0.03)":"#FFFEF8"):"transparent"}}>
+                          <button type="button" role="checkbox" aria-checked={!!on} onClick={()=>toggleWall(w.id)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,minHeight:32,padding:"5px 10px",borderRadius:8,border:`1px solid ${on?accent:border}`,fontSize:12.5,cursor:"pointer",fontFamily:"inherit",fontWeight:on?700:500,textAlign:"left",background:on?(isDark?"rgba(201,169,110,0.2)":"#F6E7C8"):"transparent",color:on?(isDark?"#D9BE86":"#8A6A2F"):textS}}>
+                            <span style={{display:"inline-flex",alignItems:"center",gap:6}}>{on&&<IconCheck size={11}/>}{w.label} <span style={{fontWeight:500,opacity:0.75}}>({w.dim})</span></span>
+                            {showCosts&&w.sqft>0&&<span style={{fontWeight:600,opacity:on?1:0.7,whiteSpace:"nowrap"}}>{w.sqft} sqft</span>}
+                          </button>
+                          {on && <div style={{display:"flex",gap:5,flexWrap:"wrap",alignItems:"center",marginTop:8}}>
+                            <span style={{fontSize:9,fontWeight:700,color:textS,textTransform:"uppercase",letterSpacing:0.5,marginRight:2}}>Material</span>
+                            <span style={wallPill(!ov)} onClick={clearWallMat} title="Follows the truss-wide Default above">{!ov&&<IconCheck size={9}/>}Default{dfMat?<span style={{fontWeight:500,opacity:0.8}}>· {dfMat}</span>:null}</span>
+                            {maskOpts.map(o=><span key={o.id} style={wallPill(ov?.matKey===o.id)} onClick={()=>ov?.matKey===o.id?setWallMat({matKey:undefined}):setWallMat({matKey:o.id})}>{ov?.matKey===o.id&&<IconCheck size={9}/>}{o.l}</span>)}
                             {customMaskingField(k, zc, true, rowIdx, w.id)}
                             {/* Same colour dropdown as the truss-wide Default row, scoped to just
                                 this wall — e.g. the back wall in a different colour from the sides —
                                 from IMS's full Masking fabric stock, same as the Default picker. */}
                             {maskingColourOptions.length > 0 && (
                               <select value={ov?.colour || ""} onChange={e=>setWallMat({colour:e.target.value||undefined})} title={`Pick ${w.label}'s masking colour — Default follows the truss-wide colour above (${zc.mkColour || "none set"})`}
-                                style={{fontSize:9.5,padding:"1px 4px",borderRadius:5,border:`1px solid ${ov?.colour?textP:border}`,background:isDark?"#1A1A2E":"#fff",color:ov?.colour?textP:textS,fontWeight:ov?.colour?600:400}}>
+                                style={{fontSize:11,padding:"3px 6px",borderRadius:6,border:`1px solid ${ov?.colour?textP:border}`,background:isDark?"#1A1A2E":"#fff",color:ov?.colour?textP:textS,fontWeight:ov?.colour?600:400}}>
                                 {/* It's the other way round from what this picker implies: masking's
                                     fabric colour is billed and stock-reserved entirely off the TRUSS-
                                     wide zc.mkColour (pricing.js's fabricAnchorsForRow) - a wall's OWN
