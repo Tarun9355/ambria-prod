@@ -8676,9 +8676,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             </div>
                           )}
                           {fabRows.length > 0 && (
-                            <div className="mt-2 rounded-lg border border-dashed border-gray-300 p-2">
-                              <div className="text-[11px] font-bold uppercase tracking-wide text-gray-500 mb-1.5">🧵 Fabric allocation</div>
-                              <div className="flex flex-wrap gap-2">
+                            // shut by default (owner ask 2026-12-02) - the closed line still names each fabric and how much it needs
+                            <details className="group mt-2 rounded-lg border border-dashed border-gray-300 p-2">
+                              <summary className="flex items-center gap-1.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                                <span aria-hidden="true" className="text-[10px] text-gray-400 transition-transform group-open:rotate-90">▶</span>
+                                <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">🧵 Fabric allocation</span>
+                                <span className="text-[11.5px] text-gray-400 truncate">· {fabRows.map(f => `${f.label} ${f.need}`).join(" · ")}</span>
+                              </summary>
+                              <div className="flex flex-wrap gap-2 mt-1.5">
                                 {fabRows.map(f => (
                                   <div key={f.label} className="flex-1 min-w-[240px] rounded-lg bg-white border border-gray-200 border-l-2 border-l-emerald-400 px-2.5 py-2">
                                     <div className="flex items-start gap-2">
@@ -8718,7 +8723,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   </div>
                                 ))}
                               </div>
-                            </div>
+                            </details>
                           )}
                           {pv.source === "default-on-forget" && <div className="mt-2 text-[12px] text-amber-700">ℹ️ Truss type not picked — defaulted to Half Box</div>}
                           {(pv.warnings || []).filter(w => !/cost preview|not picked/i.test(w)).map((w, i) => <div key={i} className="mt-1 text-[12px] text-red-600">⚠️ {w}</div>)}
