@@ -22,6 +22,7 @@
 // deliberate two-way reference, not an accident: neither side calls the other at module-evaluation
 // time (only from inside later function bodies), so it resolves fine under ESM's live bindings.
 import { platformPieceLabel } from "./platformLoadRows.js";
+import { isLiveEventOrder } from "./helpers.js";
 
 export const TRUCK_STATUS = ["loading", "dispatched", "at-site", "returned"];
 export const TRUCK_STATUS_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
@@ -64,32 +65,81 @@ export const fnLabelOf = (fd, i) => [fd?.type || `Function ${i + 1}`, fd?.venue,
 // not-set trip has no day to narrow around at all, so it widens all the way out to every trip this
 // truck has — the broadest case naturally produces the broadest output.
 //
+// Same normalisation every other date comparison in this codebase already uses (DepartmentOpsTab.jsx's
+// own day-wise manpower code, deptCrew.js) — a date saved with a time part ("…T00:00:00Z") must still
+// match a plain "YYYY-MM-DD" one, or a trip silently drops out of its own day's group.
+const fnDateOf = (mpFns, fi) => String(mpFns?.[fi]?.date || "").slice(0, 10) || null;
+
+// Trips of ONE truck belonging to `day` (an "all functions" trip — fnIdx === null, no day of its
+// own — always counts too, see sameDayTripGroup's own header), in function order.
+const sortByFn = (trips) => [...trips].sort((a, b) => {
+  const fa = tripFnOf(a), fb = tripFnOf(b);
+  if (fa == null && fb == null) return 0;
+  if (fa == null) return 1;
+  if (fb == null) return -1;
+  return fa - fb;
+});
+function tripsOnDay(allTrips, mpFns, day) {
+  if (!day) return [];
+  return sortByFn((allTrips || []).filter((tr) => {
+    const fi = tripFnOf(tr);
+    return fi == null || fnDateOf(mpFns, fi) === day;
+  }));
+}
+
 // Order: function-scoped trips first, in the SAME order as the function picker ("Goes to:")
 // lists them, then "all functions" trips last — a predictable page order, not storage order.
 export function sameDayTripGroup(allTrips, referenceTrip, mpFns) {
-  // Same normalisation every other date comparison in this codebase already uses (DepartmentOpsTab.jsx's
-  // own day-wise manpower code, deptCrew.js) — a date saved with a time part ("…T00:00:00Z") must
-  // still match a plain "YYYY-MM-DD" one, or that trip silently drops out of its own day's group
-  // (QA agent catch, 2026-12-02).
-  const dateOf = (fi) => String(mpFns?.[fi]?.date || "").slice(0, 10) || null;
   const refFi = tripFnOf(referenceTrip);
-  let group;
-  if (refFi == null) {
-    group = allTrips || [];
-  } else {
-    const refDate = dateOf(refFi);
-    group = refDate ? (allTrips || []).filter((tr) => {
-      const fi = tripFnOf(tr);
-      return fi == null || dateOf(fi) === refDate;
-    }) : [referenceTrip].filter(Boolean);
-  }
-  return [...group].sort((a, b) => {
-    const fa = tripFnOf(a), fb = tripFnOf(b);
-    if (fa == null && fb == null) return 0;
-    if (fa == null) return 1;
-    if (fb == null) return -1;
-    return fa - fb;
+  if (refFi == null) return sortByFn(allTrips || []);
+  const refDate = fnDateOf(mpFns, refFi);
+  return refDate ? tripsOnDay(allTrips, mpFns, refDate) : [referenceTrip].filter(Boolean);
+}
+
+// A vehicle registration, normalised for matching ACROSS events — the same "ignore spaces and
+// punctuation, case-insensitive" rule Challan History's own search already uses (lib/ims/
+// challanHistory.js's `compact`), since a plate gets typed every which way ("DL 1AB 1234",
+// "dl1ab1234", "DL-1AB-1234").
+const compactVehicle = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// Every OTHER sold event's trucks that are physically the SAME truck as `vehicleNumber` (matched by
+// registration alone — owner's call, 2026-12-02: a driver can be a relief/substitute on the same
+// truck, so requiring driver/phone to match too would miss a real match), with that truck's own
+// trips landing on `day` (YYYY-MM-DD). This is what makes "the same truck shared across two
+// completely different booked deals on one day" findable — event_orders.data.trucks is per-event,
+// with no id of its own linking "this truck" across two different bookings', so registration is the
+// one practical signal there is.
+//
+// Sold events only (`isLiveEventOrder`) — a pending/negotiating deal's truck plan could still change
+// or fall through, so it should never get silently combined onto a confirmed booking's challan.
+// Returns one entry per matching event+truck: { eo, truck, trips } — `trips` already day-filtered
+// and sorted the same way sameDayTripGroup sorts a single truck's own trips.
+export function crossEventTripsForVehicle(eventOrders, vehicleNumber, day, excludeEoId) {
+  const norm = compactVehicle(vehicleNumber);
+  if (!norm || !day) return [];
+  const out = [];
+  (eventOrders || []).forEach((eo) => {
+    if (!eo || eo.id === excludeEoId) return;
+    if (!isLiveEventOrder(eo)) return;
+    const mpFns = Array.isArray(eo.functionsDetail) ? eo.functionsDetail : [];
+    // Does this OTHER booking have anything on `day` at all? An "all functions" trip (fnIdx ===
+    // null) only ever meant "every function of ITS OWN booking" — tripsOnDay below treats it as
+    // matching any day unconditionally, which is right WITHIN one event (that's what makes the
+    // already-shipped same-booking combining work) but wrong ACROSS events: without this gate, a
+    // vendor truck's no-fnIdx trip (every single-function booking's only trip has one, since the
+    // "Goes to" picker never even shows with just one function — DepartmentOpsTab.jsx) would match
+    // every day on every one of that truck's past and future bookings (QA agent catch, 2026-12-02).
+    // A booking with no functionsDetail at all (a legacy shape) falls back to its own plain `.date`.
+    const eventHasDay = mpFns.length ? mpFns.some((f) => String(f?.date || "").slice(0, 10) === day) : String(eo?.date || "").slice(0, 10) === day;
+    if (!eventHasDay) return;
+    const trucks = Array.isArray(eo.trucks) ? eo.trucks : [];
+    trucks.forEach((truck) => {
+      if (!truck || compactVehicle(truck.vehicle) !== norm) return;
+      const trips = tripsOnDay(tripsOf(truck), mpFns, day);
+      if (trips.length) out.push({ eo, truck, trips });
+    });
   });
+  return out;
 }
 
 // The event's trucks with only the trips that go to function `fi` (or have no destination set); a truck with none left is dropped.

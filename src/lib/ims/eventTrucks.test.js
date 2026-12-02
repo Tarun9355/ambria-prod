@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, sameDayTripGroup } from "./eventTrucks";
+import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, sameDayTripGroup, crossEventTripsForVehicle } from "./eventTrucks";
 
 describe("labelForLoadKey", () => {
   const inventory = [{ id: "itm1", name: "Buffet Table", img: "buffet.jpg" }];
@@ -160,5 +160,75 @@ describe("sameDayTripGroup — combining one truck's same-day trips for one mult
     const messyWeddingTrip = { id: "m2", fnIdx: 1 };
     const group = sameDayTripGroup([messyHaldiTrip, messyWeddingTrip], messyHaldiTrip, messyFns);
     expect(group.map((t) => t.id)).toEqual(["m1", "m2"]);
+  });
+});
+
+describe("crossEventTripsForVehicle — the same physical truck shared across DIFFERENT booked deals on one day", () => {
+  // Owner's own example (2026-12-02): Booking A has 3 functions (2nd/day, 2nd/night, 3rd/night);
+  // Booking B has 1 function (2nd/night). Truck X (same vehicle) appears in both. Clicking it on
+  // Booking A's 2nd/night function should combine with Booking A's 2nd/day function AND Booking B's
+  // 2nd/night function - never Booking A's 3rd/night function (a different day).
+  const bookingA = {
+    id: "eoA", clientName: "Booking A", status: "sold",
+    functionsDetail: [{ type: "Day event", date: "2026-12-02" }, { type: "Night event", date: "2026-12-02" }, { type: "Night event 2", date: "2026-12-03" }],
+    trucks: [{ id: "truckA", vehicle: "DL 1AB 1234", driver: "Suresh", trips: [{ id: "a_t1", fnIdx: 0 }, { id: "a_t2", fnIdx: 1 }, { id: "a_t3", fnIdx: 2 }] }],
+  };
+  const bookingB = {
+    // A REAL single-function booking's trip has no `fnIdx` at all - the "Goes to" picker only ever
+    // shows with more than one function (DepartmentOpsTab.jsx), so it's never set for a one-function
+    // deal. Deliberately no `fnIdx` key here, not `fnIdx: 0` - that was the gap the first version of
+    // this test missed (QA agent catch, 2026-12-02): a null-fnIdx trip only means "every function of
+    // its OWN booking", and this fixture pins that a single-function booking is exactly that case,
+    // not a stand-in for "any day at all".
+    id: "eoB", clientName: "Booking B", status: "sold",
+    functionsDetail: [{ type: "Night event", date: "2026-12-02" }],
+    trucks: [{ id: "truckB", vehicle: "dl1ab1234", driver: "Ramesh", trips: [{ id: "b_t1" }] }],
+  };
+  const eventOrders = [bookingA, bookingB];
+
+  it("finds the same vehicle (typed differently) in a DIFFERENT sold booking, same day — even when that booking's own trip has no fnIdx set at all (a real single-function booking)", () => {
+    const cross = crossEventTripsForVehicle(eventOrders, bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eoB"]);
+    expect(cross[0].trips.map((t) => t.id)).toEqual(["b_t1"]);
+  });
+
+  it("a no-fnIdx trip on a vendor truck used by a totally unrelated booking on a DIFFERENT date never leaks in (the real bug: 'all functions' only ever meant 'every function of its own booking', not 'any day')", () => {
+    const unrelated = {
+      id: "eoE", clientName: "Unrelated Booking (Dec 20)", status: "sold",
+      functionsDetail: [{ type: "Reception", date: "2026-12-20" }],
+      trucks: [{ id: "truckE", vehicle: "DL1AB1234", driver: "Someone Else", trips: [{ id: "e_t1" }] }],
+    };
+    const cross = crossEventTripsForVehicle([...eventOrders, unrelated], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eoB"]); // NOT eoE — its own day is the 20th, not the 2nd
+  });
+
+  it("a legacy booking with no functionsDetail at all falls back to its own plain `.date` field", () => {
+    const legacy = {
+      id: "eoF", clientName: "Legacy Booking", status: "sold", date: "2026-12-02",
+      trucks: [{ id: "truckF", vehicle: "DL1AB1234", trips: [{ id: "f_t1" }] }],
+    };
+    const legacyOtherDay = {
+      id: "eoG", clientName: "Legacy Booking, Other Day", status: "sold", date: "2026-11-01",
+      trucks: [{ id: "truckG", vehicle: "DL1AB1234", trips: [{ id: "g_t1" }] }],
+    };
+    const cross = crossEventTripsForVehicle([...eventOrders, legacy, legacyOtherDay], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id).sort()).toEqual(["eoB", "eoF"]); // eoG's own date doesn't match
+  });
+
+  it("never includes a pending/unsold booking, even with a matching vehicle and day", () => {
+    const pending = { id: "eoC", clientName: "Booking C", status: "pending", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckC", vehicle: "DL1AB1234", trips: [{ id: "c_t1", fnIdx: 0 }] }] };
+    const cross = crossEventTripsForVehicle([...eventOrders, pending], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eoB"]);
+  });
+
+  it("never matches a different vehicle number", () => {
+    const other = { id: "eoD", clientName: "Booking D", status: "sold", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckD", vehicle: "HR26XY9999", trips: [{ id: "d_t1", fnIdx: 0 }] }] };
+    const cross = crossEventTripsForVehicle([...eventOrders, other], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eoB"]);
+  });
+
+  it("excludes the event passed as excludeEoId, even if it also has a matching truck", () => {
+    const cross = crossEventTripsForVehicle(eventOrders, bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.some((r) => r.eo.id === "eoA")).toBe(false);
   });
 });
