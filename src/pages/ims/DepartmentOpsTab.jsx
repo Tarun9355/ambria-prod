@@ -6703,14 +6703,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             {showDates && dateCols.map((c, i) => { const q = qtyOnDate(c, it); const qs = shownQty(it, q); return (
                               <StatCell key={c.date} label={c.label} w={STAT_W.qty} tint={DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>
                                 {q > 0
-                                  ? <span className="whitespace-nowrap text-base font-bold text-gray-800 tabular-nums" title={`Loaded on ${c.label} (${c.names}) — what is not already standing at the venue from the day before${qs.sqft ? ` (${qs.sqft} sqft)` : ""}`}>×{qs.n}{qs.u ? <span className="ml-0.5 text-xs font-normal text-gray-400">{qs.u}</span> : null}</span>
+                                  // the unit sits UNDER the figure (owner ask 2026-12-02: "×1800 sqft" ran out of the narrow date column)
+                                  ? <span className="inline-flex flex-col items-end leading-tight tabular-nums" title={`Loaded on ${c.label} (${c.names}) — what is not already standing at the venue from the day before${qs.sqft ? ` (${qs.sqft} sqft)` : ""}`}><span className={"whitespace-nowrap font-bold text-gray-800 " + (String(qs.n).length >= 4 ? "text-[13px]" : "text-base")}>×{qs.n}</span>{qs.u ? <span className="text-[10px] font-normal text-gray-400">{qs.u}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums" title={`Nothing new to load on ${c.label}`}>—</span>}
                               </StatCell>
                             ); })}
                             {anyOther && (() => { const o = otherQty(it); const os = shownQty(it, o); return (
                               <StatCell label="Other" w={STAT_W.qty}>
                                 {o > 0
-                                  ? <span className="whitespace-nowrap text-sm font-semibold text-gray-700 tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)">×{os.n}{os.u ? <span className="ml-0.5 text-xs font-normal text-gray-400">{os.u}</span> : null}</span>
+                                  ? <span className="inline-flex flex-col items-end leading-tight tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)"><span className={"whitespace-nowrap font-semibold text-gray-700 " + (String(os.n).length >= 4 ? "text-xs" : "text-sm")}>×{os.n}</span>{os.u ? <span className="text-[10px] font-normal text-gray-400">{os.u}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums">—</span>}
                               </StatCell>
                             ); })()}

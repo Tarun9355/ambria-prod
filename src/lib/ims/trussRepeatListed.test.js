@@ -99,6 +99,9 @@ describe("Platform piece rows read in pieces in every qty column (owner ask 2026
   it("date / Other / Total qty go through shownQty (sqft ÷ the piece's sqft → pc); rate per piece", () => {
     expect(ops).toMatch(/const shownQty = \(it, n\) => \(it\?\.pieceRow && Number\(it\.sqftPerPiece\) > 0\)/);
     expect(ops).toMatch(/const qs = shownQty\(it, q\)/);
+    // the unit under the figure, a smaller figure from 4 digits, so "×1800 sqft" never runs out of the narrow date column
+    expect(ops).toMatch(/inline-flex flex-col items-end leading-tight tabular-nums/);
+    expect(ops).toMatch(/String\(qs\.n\)\.length >= 4 \? "text-\[13px\]" : "text-base"/);
     expect(ops).toMatch(/const os = shownQty\(it, o\)/);
     expect(ops).toMatch(/const rs = shownQty\(it, rentalQty\)/);
     expect(ops).toMatch(/fmt\(avgRate \* Number\(it\.sqftPerPiece\)\)\}<span className="text-xs text-gray-400">\/pc<\/span>/);
