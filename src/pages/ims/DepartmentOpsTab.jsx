@@ -34,6 +34,7 @@ import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngi
 import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
+import ChallanHistoryTab from "./ChallanHistoryTab.jsx"; // 📜 Challan History beside Going / Dismantle (this event's trips)
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { swatchHexFor } from "../../lib/studio/colours";
 import PlanningSyncButton from "./PlanningSyncButton.jsx";
@@ -6047,7 +6048,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   const hasReturn = SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0;
                   const left = hasReturn ? dismantleItems.filter(it => unroutedQty(it) > 0).length : 0;
                   const returnTxt = !hasReturn ? "nothing to route" : left ? n(left, "item") + " left to route" : "all routed";
-                  return { k: "truck", also: ["dism"], icon: "🚚", title: "Trucks & dismantle", sub: (
+                  return { k: "truck", also: ["dism", "challans"], icon: "🚚", title: "Trucks & dismantle", sub: (
                     // a two-column grid: the label column is as wide as its longest word ("DISMANTLE" ran into its text in a fixed 3rem)
                     <span className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5">
                       <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 whitespace-nowrap">{"Going"}</span><span>{goingTxt}</span>
@@ -7571,9 +7572,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 Opens under the Truck planning tile; the dismantle plan has its own tile. */}
             {/* ── TRUCKS & RETURN: GOING | RETURN ── one tile, two blocks (owner ask 2026-11-25): the loading block and the
                 dismantle block each stay exactly as they were; this switch sits above whichever of the two is open */}
-            {(modal === "truck" || modal === "dism") && SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0 && (
-              <div role="tablist" aria-label="Trucks and dismantle" className="inline-flex p-1 rounded-lg bg-gray-100 text-xs font-semibold">
-                {[["truck", "🚚", "Going", "Going · Loading & dispatch"], ["dism", "🔁", "Dismantle", "Dismantle · Routing"]].map(([k, ic, short, label]) => (
+            {/* 📜 Challan History sits beside them (owner ask 2026-12-02): this event's trips, each challan downloadable right here */}
+            {(modal === "truck" || modal === "dism" || modal === "challans") && (
+              <div role="tablist" aria-label="Trucks, dismantle and challans" className="inline-flex max-w-full overflow-x-auto p-1 rounded-lg bg-gray-100 text-xs font-semibold">
+                {[["truck", "🚚", "Going", "Going · Loading & dispatch"], ...(SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0 ? [["dism", "🔁", "Dismantle", "Dismantle · Routing"]] : []), ["challans", "📜", "Challans", "Challan History"]].map(([k, ic, short, label]) => (
                   <button key={k} type="button" role="tab" aria-selected={modal === k} onClick={() => setModal(k)}
                     className={"px-3 py-1.5 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap transition-colors " + (modal === k ? "bg-white shadow-[0_1px_2px_rgba(16,24,40,0.12)] text-gray-900" : "text-gray-500 hover:text-gray-800")}>
                     {/* phone: the short word; from sm the block's full name */}
@@ -8512,6 +8514,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   })()}
                 </div>
               </div>
+            )}
+
+            {/* ── 📜 CHALLAN HISTORY ── this event's trips (lib/ims/challanHistory), each challan downloadable here (lib/ims/challanPdf);
+                "Open truck" switches to Going with that truck and trip open */}
+            {modal === "challans" && sel && (
+              <ChallanHistoryTab eventOrders={eventOrders} eventId={sel.id} inventory={inventory} trussInv={trussInv} authUser={authUser}
+                onOpenChallan={(r) => {
+                  setModal("truck");
+                  setOpenTruck(r.truckId);
+                  if (r.tripId) setActiveTrip((p) => ({ ...p, [r.truckId]: r.tripId }));
+                  setTimeout(() => truckRefs.current[r.truckId]?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+                }} />
             )}
 
             {SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0 && (

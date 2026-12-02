@@ -78,7 +78,7 @@ describe("what the role is NOT shown - each surface is gated on onsiteOnly in th
     const keys = [...tiles.matchAll(/\bk: "([a-z]+)"/g)].map((m) => m[1]);
     expect(keys).toEqual(expect.arrayContaining(["fabreq", "inv", "carpet", "truss", "mp", "actuals", "truck"]));
     // the Dismantle plan is no tile of its own any more - it is the "Return" tab of the Trucks & return tile (owner ask 2026-11-25)
-    expect(tiles).toContain('k: "truck", also: ["dism"]');
+    expect(tiles).toContain('k: "truck", also: ["dism", "challans"]'); // + 📜 Challan History tab (2026-12-02)
   });
   it("RISK guard: the Planning view is mounted for the role only to host the Inventory tile + its panel (both views render in one pass)", () => {
     expect(src).toContain('{(opsView === "planning" || onsiteOnly) && dept !== PAINT && (<>');

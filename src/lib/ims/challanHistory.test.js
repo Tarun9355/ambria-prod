@@ -93,3 +93,20 @@ describe("ChallanHistoryTab renders and wires up", () => {
     expect(ops).toMatch(/setOpenTruck\(focusTruck\.truckId\)/);
   });
 });
+
+describe("Dept Ops' own 📜 Challan History tab (owner ask 2026-12-02: beside Going / Dismantle)", () => {
+  it("scoped to one event, every date by default, 'Open truck' instead of 'Open in Dept Ops'", () => {
+    const other = { ...eo(), id: "eo_other", clientName: "Someone Else" };
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo(), other], eventId: "eo_1", onOpenChallan: () => {} }));
+    expect(html).toContain("Kamal");
+    expect(html).not.toContain("Someone Else");
+    expect(html).toContain("Open truck");
+    expect(html.match(/⬇ Download PDF/g)).toHaveLength(3); // its 3 trips, the other event's left out
+  });
+  it("Dept Ops offers the tab beside Going / Dismantle and mounts it for the open event", () => {
+    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ops).toMatch(/\["challans", "📜", "Challans", "Challan History"\]/);
+    expect(ops).toMatch(/modal === "challans" && sel && \(\s*<ChallanHistoryTab eventOrders=\{eventOrders\} eventId=\{sel\.id\}/);
+    expect(ops).toMatch(/also: \["dism", "challans"\]/);
+  });
+});
