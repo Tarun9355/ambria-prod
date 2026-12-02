@@ -725,7 +725,28 @@ function mandiRealTotalOf(rows) { return (Array.isArray(rows) ? rows : []).reduc
 // ...patch}` for the save (saveMandi, below) makes that structurally impossible — both always use the
 // exact same logic on the exact same shape of input, the saved value IS what the next render would
 // derive, there is no second, divergent code path left to disagree with it.
-function deriveMandiView(deptData, fp) {
+// A Mandi Prices flower set to 🔗 Mapping (its artificial version is one specific inventory item - "Rajnigandha 3ft" -> "Rajni chain
+// 4ft") is never bought at the mandi: it is reserved and loaded as that inventory item (Floral's Inventory blocked). Owner ask
+// 2026-12-02: "Rajni chain actuals mein nahi aayega, hamesha inventory block mein". Deal Check's own plan has skipped it since
+// 2026-11-30 (floralCost), but an older snapshot or a row logged before then still carried it into Actuals - dropped here from the
+// tabs' plans and from every row shown or totalled. mappingKeys: lowercased names of the Mapping flowers.
+const mandiNameKey = (n) => String(n || "").trim().toLowerCase();
+const isMappingRow = (r, mappingKeys) => {
+  if (!r || r.reuse || r.swapFor || !mappingKeys || !mappingKeys.size) return false;
+  const k = mandiNameKey(r.name);
+  if (mappingKeys.has(k)) return true;
+  // "Rajnigandha 3ft (White)" - a colour variant of a Mapping flower
+  for (const m of mappingKeys) if (k.startsWith(m + " (")) return true;
+  return false;
+};
+const dropMappingRows = (rows, mappingKeys) => (Array.isArray(rows) && mappingKeys && mappingKeys.size ? rows.filter((r) => !isMappingRow(r, mappingKeys)) : rows);
+function deriveMandiView(deptData, fpIn, mappingKeys = null) {
+  // the plan without Mapping flowers (see isMappingRow above)
+  const fp = mappingKeys && mappingKeys.size && fpIn ? {
+    ...fpIn,
+    flowers: dropMappingRows(fpIn.flowers, mappingKeys),
+    byFn: Array.isArray(fpIn.byFn) ? fpIn.byFn.map((e) => ({ ...e, flowers: dropMappingRows(e.flowers, mappingKeys) })) : fpIn.byFn,
+  } : fpIn;
   const fpByFn = Array.isArray(fp?.byFn) ? fp.byFn : [];
   const legacyMandiLines = Array.isArray(deptData?.mandiLines) ? deptData.mandiLines : null;
   const mandiLinesByFn = (deptData?.mandiLinesByFn && typeof deptData.mandiLinesByFn === "object") ? deptData.mandiLinesByFn : {};
@@ -800,7 +821,7 @@ function deriveMandiView(deptData, fp) {
   // (withLivePlan, lib/ims/mandiLivePlan.js). Archived/orphan tabs have no live plan and stay as stored.
   // the old flat "Already logged" list beside per-function tabs is never appended to (withLivePlan's append note)
   const appendFor = (t) => !(t.key === "legacy" && fpByFn.length > 0);
-  const mandiRowsOfTab = (t) => { const stored = rawStoredFor(t); return Array.isArray(stored) ? withLivePlan(stored, seedRowsFromFlowers(t.flowers), { append: appendFor(t) }) : fallbackRowsFor(t); };
+  const mandiRowsOfTab = (t) => { const stored = rawStoredFor(t); return dropMappingRows(Array.isArray(stored) ? withLivePlan(stored, seedRowsFromFlowers(t.flowers), { append: appendFor(t) }) : fallbackRowsFor(t), mappingKeys); };
   // The ONE figure billing (the Actuals card/PDF, Studio's P&L via realMandi) must ever use — every
   // tab summed, never just whichever one happens to be open on screen.
   const mandiGrandReal = mandiTabs.reduce((s, t) => s + mandiRealTotalOf(mandiRowsOfTab(t)), 0);
@@ -1192,6 +1213,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [showFleet, setShowFleet] = useState(false); // toggle the own-fleet manager
   const [newVeh, setNewVeh] = useState({ vehicle: "", driver: "", phone: "" }); // new fleet entry
   const mandiCatalogue = useMemo(() => (Array.isArray(settings?.mandiCatalogue) ? settings.mandiCatalogue : []), [settings]);
+  // Mapping flowers never appear in Floral's Actuals (deriveMandiView's isMappingRow)
+  const mandiMappingKeys = useMemo(() => new Set(mandiCatalogue.filter((c) => c?.flowerType === "mapping").map((c) => String(c.name || "").trim().toLowerCase()).filter(Boolean)), [mandiCatalogue]);
   // A mandi row's photo: the colour picked in Deal Check first, else the catalogue item's own
   // photo, else its first variant with one, else — when the catalogue item is itself mapped to a
   // real IMS inventory item (artificialMapItemId, set in the Mandi tab for pricing the artificial
@@ -2325,7 +2348,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // an already-bought flower was really for. New shopping goes per function from here on
   // (deptData.mandiLinesByFn[fnIdx]). See deriveMandiView's own header comment (module scope, above
   // this component) for the full design and the three regression-review rounds that shaped it.
-  const { mandiTabs, legacyMandiLines, mandiLinesByFn, mandiLinesByFnMeta, mandiLinesArchived, liveFnByIdx, ownsStoredEntry, rawStoredFor, mandiRowsOfTab, mandiGrandReal, anyUnknownRealSpend } = deriveMandiView(deptData, fp);
+  const { mandiTabs, legacyMandiLines, mandiLinesByFn, mandiLinesByFnMeta, mandiLinesArchived, liveFnByIdx, ownsStoredEntry, rawStoredFor, mandiRowsOfTab, mandiGrandReal, anyUnknownRealSpend } = deriveMandiView(deptData, fp, mandiMappingKeys);
   const realTotalOf = mandiRealTotalOf;
   const activeMandiTabKey = mandiTabs.some(t => t.key === mandiActiveTab) ? mandiActiveTab : (mandiTabs[0]?.key ?? null);
   const activeMandiTab = mandiTabs.find(t => t.key === activeMandiTabKey) || null;
@@ -2352,7 +2375,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // under a "how" box saying 43.07 kg, because the planned side froze when shopping was first logged)
   // — withLivePlan (lib/ims/mandiLivePlan.js) refreshes plan + colour and never touches qty/price/swaps.
   const activeStoredLines = activeMandiTab ? rawStoredFor(activeMandiTab) : undefined;
-  const mandiRows = Array.isArray(activeStoredLines) ? withLivePlan(activeStoredLines, seedMandi, { append: !(activeMandiTab?.key === "legacy" && Array.isArray(fp?.byFn) && fp.byFn.length > 0) }) : seedMandi;
+  const mandiRows = dropMappingRows(Array.isArray(activeStoredLines) ? withLivePlan(activeStoredLines, seedMandi, { append: !(activeMandiTab?.key === "legacy" && Array.isArray(fp?.byFn) && fp.byFn.length > 0) }) : seedMandi, mandiMappingKeys);
   // Real shopping hasn't been logged until someone actually edits a row — until then, mandiRows is
   // just this tab's own seedMandi (the plan's own quantities/prices mirrored in as a starting
   // point), so the "Real shopping" numbers can look fully filled in even though nobody has been to
@@ -2404,7 +2427,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       ...(isLegacy ? { mandiLines: next } : { mandiLinesByFn: nextByFn, ...(nextMeta ? { mandiLinesByFnMeta: nextMeta } : {}) }),
       ...(mustArchive ? { mandiLinesArchived: nextArchived } : {}),
     };
-    const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...deptData, ...patch }, fp);
+    const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...deptData, ...patch }, fp, mandiMappingKeys);
     saveDept({ ...patch, realMandi: nextGrandReal }); // real only - artificial is stock, not spend
   };
   const setMandi = (i, key, val) => saveMandi(mandiRows.map((r, j) => j === i ? { ...r, [key]: val } : r));
@@ -2467,7 +2490,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         nextMeta[fnIdx] = { date: liveFn.fnDate || "", venue: liveFn.fnVenue || "", label: liveFn.fnLabel || "" };
       });
       const patch = { mandiLinesByFn: nextByFn, mandiLinesByFnMeta: nextMeta, ...(nextArchived !== mandiLinesArchived ? { mandiLinesArchived: nextArchived } : {}) };
-      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...deptData, ...patch }, fp);
+      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...deptData, ...patch }, fp, mandiMappingKeys);
       saveDept({ ...patch, realMandi: nextGrandReal });
       return;
     }
@@ -2491,7 +2514,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       // No live Deal Check run for the OTHER event here - its own last-synced floralPlan stands in,
       // same fallback this file already uses for its own event when liveFloral isn't available.
       const fpForTotal = targetEvent.id === sel.id ? fp : (targetEvent.floralPlan || {});
-      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...floral, ...patch }, fpForTotal);
+      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...floral, ...patch }, fpForTotal, mandiMappingKeys);
       return { ...patch, realMandi: nextGrandReal };
     };
     const toPatch = buildSide(sel, toFnIdx, toFn, "in", fromLabel, fromEvent.id);
@@ -2529,7 +2552,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       if (actualsLockState(e, settings, Date.now()).locked) return e;
       const fpForTotal = e.id === sel.id ? fp : (e.floralPlan || {});
       const patch = { mandiLinesByFn: nextByFn };
-      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...floral, ...patch }, fpForTotal);
+      const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...floral, ...patch }, fpForTotal, mandiMappingKeys);
       const fullPatch = { ...patch, realMandi: nextGrandReal };
       const ops = { ...(e.deptOps || {}) };
       ops.Floral = { ...floral, ...fullPatch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(floral.changes, fullPatch, at, by) };
