@@ -365,7 +365,7 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
       // (sectionCost, StudioBuild.jsx) silently never included it while the expanded Fabric card —
       // which calls calcZoneFabricCost(zc, ...) directly, not through this truncated row — always
       // showed the correct number right next to it.
-      useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric,
+      useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric, elLooseFabric: zc.elLooseFabric,
       trussFoc: zc.trussFoc }, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
     ...(zc.extraTrussRows || []),
   ];

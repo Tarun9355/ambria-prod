@@ -4,7 +4,7 @@
 // is just a constructor argument, so the "read on first use" comments below are historical but the
 // lazy-cache behavior itself is kept, since re-deriving a truss/carpet/element plan is not free).
 import { ZONE_META, trussBaseArea } from "../studio/taxonomy";
-import { calcZoneTrussPreview, calcZoneFabric, repeatCatFor, scaleTrussPreview } from "../studio/pricing";
+import { calcZoneTrussPreview, calcZoneFabric, repeatCatFor, scaleTrussPreview, looseFabricRows } from "../studio/pricing";
 import { carpetFloorsOf, planCarpets } from "./carpetPlan";
 import { isTrussFoc } from "../studio/foc.js";
 import { repeatBackedOfEvent } from "../repeatGuard.js";
@@ -65,7 +65,7 @@ export function makeEventPlans({ sel, inventory, blocks, eventOrders, settings, 
       Object.keys(zones).forEach((zk) => {
         const zc = zones[zk];
         if (!en[zk] || !zc || have.has(`${fi}|${zk}|0`) || isTrussFoc(zc)) return;
-        if (!(Array.isArray(zc.looseFabric) && zc.looseFabric.some((lf) => (Number(lf?.qty) || 0) > 0))) return;
+        if (!looseFabricRows(zc).some((lf) => (Number(lf?.qty) || 0) > 0)) return;
         const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\w/g, (c) => c.toUpperCase());
         out.push({ fi, zk, ri: 0, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
           fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss") });

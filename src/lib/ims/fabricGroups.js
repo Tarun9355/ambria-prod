@@ -10,7 +10,7 @@
 // and are the fallback for an event whose layout has not synced.
 
 import { trussBaseArea } from "../studio/taxonomy.js";
-import { anchorsForPaletteByMaterial, resolveFabricAllocation, fabricAnchorsForRow } from "../studio/pricing.js";
+import { anchorsForPaletteByMaterial, resolveFabricAllocation, fabricAnchorsForRow, looseFabricRows } from "../studio/pricing.js";
 
 export const FABRIC_KINDS = [
   { key: "liza", label: "Liza Fabric", lineName: "Liza Fabric", unit: "kg", stockKey: "lizaStock", qtyField: "stockKg", allocField: "lizaAllocation", emoji: "🧣", qtyOf: (f) => f.lizaKg },
@@ -109,7 +109,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       // Build's own "Loose fabric" rows on this truss (row.looseFabric: [{ kind, colour, qty }], the salesperson's colour) - priced
       // with the rest (pricing.js looseFabricQty) and recorded by Deal Check, but left out here, so a zone's loose Liza / masking /
       // curtains never reached the Setup Book or the Fabric block (owner report 2026-11-03).
-      const looseRows = (Array.isArray(e.row?.looseFabric) ? e.row.looseFabric : []).filter((lf) => lf?.kind === kind.key && num(lf.qty) > 0);
+      const looseRows = looseFabricRows(e.row).filter((lf) => lf?.kind === kind.key && num(lf.qty) > 0);
       const looseQ = looseRows.reduce((t, lf) => t + num(lf.qty), 0);
       const looseCols = looseRows.map((lf) => ({ colour: String(lf.colour || "").trim() || "(unassigned)", qty: num(lf.qty) }));
       if (!(q > 0) && !(looseQ > 0)) return;

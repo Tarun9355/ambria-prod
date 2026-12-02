@@ -4,7 +4,7 @@
 // shortfall preview needs this SAME aggregation, not a second slightly-different one that could drift)
 // — this is still exactly what gets pushed to event_orders.fabricPlan for IMS's fabricGroups/fabricNeed
 // to read, byte-for-byte; only where the computation lives changed.
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPaletteByMaterial, repeatCatFor } from "./pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPaletteByMaterial, repeatCatFor, looseFabricRows } from "./pricing";
 import { isTrussFoc } from "./foc.js";
 
 // fns: dcCostRollup.fns (every function's zoneConfig/enabledEls/elSelectedPhoto/fnPalette); trussInv:
@@ -60,7 +60,7 @@ export function buildDealFabricPlan({ fns, trussInv, libItems, paletteCatalogue 
             // the aggregate under THAT colour instead of going through add()'s auto-match
             // (resolveFabricAllocation), which exists only to GUESS a colour for the
             // formula-derived demand above.
-            (Array.isArray(row.looseFabric) ? row.looseFabric : []).forEach((lf) => {
+            looseFabricRows(row).forEach((lf) => {
               const kind = lf?.kind, qty = Number(lf?.qty) || 0;
               if (!kind || qty <= 0 || !agg[kind]) return;
               const colour = String(lf.colour || "").trim() || "(unassigned)";

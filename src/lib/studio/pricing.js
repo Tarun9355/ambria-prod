@@ -1423,8 +1423,14 @@ export const dcFabricMultOf = (row, part) => {
 // own explicit-colour list (zCfg.looseFabric: [{kind,colour,qty}]) rather than folded into calcZoneFabric's
 // own totals, so a caller that needs the colour (DealCheckOverlay's fabricPlan) can bill it to the
 // colour the salesperson actually picked instead of losing it to the Fabric Palette's auto-match.
+// Two independent lists, both billed: looseFabric (the truss card's Fabric group) and elLooseFabric (the Elements panel's own
+// "Loose fabric" editor) - owner ask 2026-12-02: the two editors must NOT mirror each other.
+export const looseFabricRows = (zCfg) => [
+  ...(Array.isArray(zCfg?.looseFabric) ? zCfg.looseFabric : []),
+  ...(Array.isArray(zCfg?.elLooseFabric) ? zCfg.elLooseFabric : []),
+];
 export const looseFabricQty = (zCfg) => {
-  const rows = Array.isArray(zCfg?.looseFabric) ? zCfg.looseFabric : [];
+  const rows = looseFabricRows(zCfg);
   const sum = (kind) => rows.filter((r) => r?.kind === kind).reduce((s, r) => s + (Number(r.qty) || 0), 0);
   return { liza: sum("liza"), masking: sum("masking"), curtain: sum("curtain") };
 };

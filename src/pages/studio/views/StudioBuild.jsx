@@ -24,7 +24,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -140,6 +140,11 @@ const cloneTrussRow = (src = {}) => ({
 // the rest of this row's fabric at (pricing.js's looseFabricQty folds these rows into that same
 // formula, so there's exactly one rate lookup — this can't drift from what's shown above it).
 // LOOSE_FABRIC_KINDS moved to components/studio/LooseFabricEditor.jsx with the editor itself.
+// The Elements panel's "Loose fabric" and the truss card's Fabric group are two separate lists (elLooseFabric / looseFabric), both billed
+// (pricing.js looseFabricRows) - owner ask 2026-12-02: editing one must not change the other. A zone with no truss has no truss card, so
+// its older looseFabric rows (which only this panel could edit) show here until first edited, then move into elLooseFabric.
+const elLooseRowsOf = (zc) => (Array.isArray(zc?.elLooseFabric) ? zc.elLooseFabric : (zc?.trT ? [] : (Array.isArray(zc?.looseFabric) ? zc.looseFabric : [])));
+const setElLoose = (zc, next) => ({ ...(zc || {}), elLooseFabric: next, ...(zc?.trT ? {} : { looseFabric: undefined }) });
 
 // `nested` renders this same card as one of a zone's EXTRA truss structures: identical body, but
 // titled "Truss N", carrying a remove control and no Add button of its own. Reusing the component
@@ -545,7 +550,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                   side in one line (even wrapped) read as visually noisy; a grid of cards gives each
                   one room to breathe and groups its own controls visually, not just by gap spacing. */}
               {(() => {
-                const groupCard = { padding:"8px 10px", borderRadius:8, border:`1px solid ${border}`, background:isDark?"rgba(255,255,255,0.03)":"#FFFEF8" };
+                const groupCard = { padding:"8px 10px", borderRadius:8, border:`1px solid ${border}`, background:isDark?"rgba(255,255,255,0.03)":"#FFFEF8", minWidth:0 };
                 const toggle = (on, onClick) => <div onClick={onClick} style={{width:30,height:16,borderRadius:8,background:on?"#444":"#D1D5DB",position:"relative",cursor:"pointer",flexShrink:0}}><div style={{width:12,height:12,borderRadius:6,background:"#fff",position:"absolute",top:2,left:on?16:2,transition:"left 0.2s"}}/></div>;
                 return <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(150px, 1fr))",gap:8,marginBottom:10}}>
                   {zc.trT && <div style={groupCard}>
@@ -588,7 +593,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                     {/* Liza / velvet-curtain switches: either drape part can be left off this truss,
                         and the Fabric figure (and Deal Check, and the trucks) count only what is on —
                         see calcZoneFabric's fabLiza / fabCurtain. */}
-                    <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:6}}>
+                    <div style={{display:"flex",alignItems:"center",flexWrap:"wrap",gap:6,marginBottom:6}}>
                       <span style={rowCap}>Fabric</span>
                       {!zc.noFabric&&[["fabLiza","fabLizaRep","🧣","Liza","lizaColour","lizaStock","liza"],["fabCurtain","fabCurtainRep","🎀","Velvet curtains","curtainColour","curtainStock","curtain"]].map(([key,repKey,ic,lbl,colKey,stockKey,mat])=>{const on=zc[key]!==false;const rep=on&&fabricPartRepeatOn(zc,repKey,fabricChipRepeat);
                         // The colour this part goes in (owner ask 2026-11-14), like masking's 🎨 Colour: one colour from IMS's own stock of
@@ -602,13 +607,13 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                         const palSet=new Set(paletteCols);
                         const colourOpts=[...new Set(((fabricInv?.[stockKey])||[]).map(x=>String(x?.colour||"").trim()).filter(Boolean))].sort((a,b)=>(palSet.has(b)-palSet.has(a))||a.localeCompare(b));
                         return(
-                        <div key={key} className="relative inline-flex items-center gap-1">
+                        <div key={key} className="relative inline-flex items-center gap-1 min-w-0 max-w-full">
                           <span role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={fabMenu===key} onClick={(e)=>openFabMenu(key,e.currentTarget)} onKeyDown={(e)=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openFabMenu(key,e.currentTarget);}}} title={`${lbl}: ${on?"on":"off"}${colour?` · ${colourText}`:""}${rep?" · repeat":""} — click for options`}
                             style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:22,height:22,borderRadius:6,cursor:"pointer",fontSize:12,
                               border:`1px solid ${on?accent:border}`,background:on?`${accent}18`:"transparent",opacity:on?1:0.4,filter:on?"none":"grayscale(1)"}}>{ic}</span>
                           {rep&&<span className="absolute -top-1.5 left-4 text-[10px] leading-none text-emerald-600 pointer-events-none">♻</span>}
-                          {colour?<span style={{fontSize:10,fontWeight:600,color:accent,whiteSpace:"nowrap"}}>{colourText}</span>
-                            :paletteCols.length>0&&<span title="From the function's Fabric Palette - pick a colour in this icon's menu to change it for this truss" style={{fontSize:10,color:textS,whiteSpace:"nowrap"}}>{paletteCols.join(", ")}</span>}
+                          {colour?<span style={{fontSize:10,fontWeight:600,color:accent,minWidth:0,overflowWrap:"anywhere"}}>{colourText}</span>
+                            :paletteCols.length>0&&<span title="From the function's Fabric Palette - pick a colour in this icon's menu to change it for this truss" style={{fontSize:10,color:textS,minWidth:0,overflowWrap:"anywhere"}}>{paletteCols.join(", ")}</span>}
                           {fabMenu===key&&fabMenuPos&&createPortal(<>
                             <div style={{position:"fixed",inset:0,zIndex:9998}} onClick={()=>setFabMenu(null)} />
                             <div ref={fabMenuRef} role="menu" style={{position:"fixed",zIndex:9999,width:240,left:fabMenuPos.left,top:fabMenuPos.top,bottom:fabMenuPos.bottom,maxHeight:Math.max(160,fabMenuPos.maxHeight),overflowY:"auto"}}
@@ -884,7 +889,7 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
         named with its amount; the old ones can be taken off (✕). */}
     {showCosts && (() => {
       const hasTruss = [zc, ...rows].some((r) => r && !r.trussFoc && r.trussQty !== 0 && (trussBaseArea(r).area || 0) > 0);
-      const looseOn = (Array.isArray(zc.looseFabric) ? zc.looseFabric : []).some((r) => (Number(r?.qty) || 0) > 0);
+      const looseOn = looseFabricRows(zc).some((r) => (Number(r?.qty) || 0) > 0);
       const parts = [
         !hasTruss && looseOn && (st?.fabric || 0) > 0 ? { k: "loose", label: "Loose fabric", v: st.fabric } : null,
         (st?.pillars || 0) > 0 ? { k: "pillars", label: `Pillars ×${zc.pillarQty || 0}`, v: st.pillars, clear: { pillarQty: 0 } } : null,
@@ -5347,8 +5352,8 @@ undefined
                     {/* loose Liza / masking / curtains for this zone, truss or not (billed with Truss & Masking) */}
                     {/* one click adds the first row straight away (owner ask 2026-11-18) - the same blank row as the editor's own
                         "+ Add loose fabric" (LooseFabricEditor.addRow); once a row is there the editor shows and this button hides */}
-                    {!((zoneConfig[k]?.looseFabric||[]).length) && <button type="button"
-                      onClick={()=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...(p[k]||{}),looseFabric:[...((p[k]?.looseFabric)||[]),{kind:"liza",colour:"",qty:0}]}}));setLooseOpenZones(p=>({...p,[k]:true}));}}
+                    {!(elLooseRowsOf(zoneConfig[k]).length) && <button type="button"
+                      onClick={()=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:setElLoose(p[k],[{kind:"liza",colour:"",qty:0}])}));setLooseOpenZones(p=>({...p,[k]:true}));}}
                       title="Add loose Liza, masking or curtains to this zone - billed with Truss & Masking"
                       style={{fontSize:11,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:7,padding:"3px 9px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
                     <input value={zoneElSearch[k]||""}
@@ -5542,9 +5547,9 @@ undefined
                     })()}
                 </div>}
               </div>
-              {isElCardOpen(k)&&(looseOpenZones[k]||(zoneConfig[k]?.looseFabric||[]).length>0)&&<div style={{background:isDark?"#12121F":"#FAFAFA",borderRadius:10,padding:"10px 14px",marginBottom:10}}>
-                <LooseFabricEditor rows={zoneConfig[k]?.looseFabric} caption={`billed with Truss & Masking, ${zoneConfig[k]?.useNewFabric?"New":"Old"} fabric rate`}
-                  onChange={(next)=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...(p[k]||{}),looseFabric:next}}));if(!next.length)setLooseOpenZones(p=>({...p,[k]:false}));}}
+              {isElCardOpen(k)&&(looseOpenZones[k]||elLooseRowsOf(zoneConfig[k]).length>0)&&<div style={{background:isDark?"#12121F":"#FAFAFA",borderRadius:10,padding:"10px 14px",marginBottom:10}}>
+                <LooseFabricEditor rows={elLooseRowsOf(zoneConfig[k])} caption={`billed with Truss & Masking, ${zoneConfig[k]?.useNewFabric?"New":"Old"} fabric rate`}
+                  onChange={(next)=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:setElLoose(p[k],next)}));if(!next.length)setLooseOpenZones(p=>({...p,[k]:false}));}}
                   fabricInv={fabricInvForClean} useNew={!!zoneConfig[k]?.useNewFabric} free={isTrussFoc(zoneConfig[k])}
                   showCosts={showCosts} fmt={fmt} S={S} accent={accent} border={border} textP={textP} textS={textS} isDark={isDark} />
               </div>}
