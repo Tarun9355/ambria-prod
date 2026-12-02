@@ -1590,7 +1590,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
 
   // ── Department income snapshot (pushed from Deal Check → matches Studio exactly) ──
   const deptIncome = (sel?.deptIncome && sel.deptIncome[dept]) || null;
-  const deptInvSnap = (sel?.deptInventory && Array.isArray(sel.deptInventory[dept])) ? sel.deptInventory[dept] : null;
+  // A Flex floor (not a stock carpet, no imsId) has nothing to pull - never listed here, even on a snapshot synced before v33 dropped it
+  const deptInvSnap = (sel?.deptInventory && Array.isArray(sel.deptInventory[dept]))
+    ? sel.deptInventory[dept].filter(r => !(r && !r.imsId && String(r.sub || "").toLowerCase() === "carpet" && /flex/i.test(r.name || "")))
+    : null;
 
   // ── Swap detection: a request row that both adds and removes an item in the same batch is a
   // straight swap (a Deal Check pick replacing another, logged by reconcileSoldInventoryBlocks in
