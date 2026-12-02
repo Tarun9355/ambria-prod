@@ -72,7 +72,8 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-3">
+      {/* Inside one event (Dept Ops) no heading or filters (owner ask 2026-12-02) - just that event's trips, every date, empty trips left out */}
+      {!eventId && <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-3">
         <div>
           <h2 className={(eventId ? "text-base" : "text-xl") + " font-bold text-gray-900"}>📜 Challan History</h2>
           <p className="text-xs text-gray-500 mt-1">{eventId
@@ -102,11 +103,11 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
           {rows.length} trip{rows.length === 1 ? "" : "s"} · {trucksInView} truck{trucksInView === 1 ? "" : "s"}
           {emptyHidden > 0 && <> · {emptyHidden} empty hidden</>}
         </p>
-      </div>
+      </div>}
 
       {byDay.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center">
-          <p className="text-sm text-gray-500">No truck trips match. Try a wider date range or clear the search.</p>
+          <p className="text-sm text-gray-500">{eventId ? "No truck trips on this event yet." : "No truck trips match. Try a wider date range or clear the search."}</p>
         </div>
       ) : byDay.map(([day, list]) => (
         <section key={day} className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
