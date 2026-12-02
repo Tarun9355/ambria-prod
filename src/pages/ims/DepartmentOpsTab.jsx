@@ -8521,8 +8521,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const ed = (deptData.trussPlan && deptData.trussPlan[z.key]) || null;
                       const saveEd = (patch) => saveDept({ trussPlan: { ...(deptData.trussPlan || {}), [z.key]: { ...(ed || {}), ...patch } } });
                       const resetEd = () => { const n2 = { ...(deptData.trussPlan || {}) }; delete n2[z.key]; saveDept({ trussPlan: n2 }); };
-                      const openForm = pv.config === "u_only" || pv.config === "half_box";
-                      const demandBase = openForm ? { W: pv.spanFt || Math.max(dL, dW), H: dH } : { W: dW, D: dL, H: dH };
                       const physBase = pv.config === "u_only" ? { W: phyL, H: dH } : { W: phyW, D: phyL, H: dH };
                       // Real stock pieces, not the ideal pre-stock-rounding topology length — same
                       // reasoning/resolver as DealCheckOverlay.jsx's Tenting rollup and DCTrussTab.jsx's
@@ -8613,7 +8611,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             {ed && <button onClick={resetEd} className="text-[11.5px] font-semibold text-gray-500 hover:text-gray-800">↺ back to Deal Check plan</button>}
                           </div>
                           <div className="flex flex-wrap gap-2 mt-2">
-                            {dimsTile("Customer demand", "demand", demandBase)}
                             {dimsTile("Physical footprint", "physical", physBase)}
                           </div>
                           <div className="flex flex-wrap gap-2 mt-2">
