@@ -78,7 +78,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
     });
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   };
-  const selStyle = { fontSize: 11, padding: "5px 6px", borderRadius: 6, border: `1px solid ${border}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, width: "100%" };
+  const selStyle = { fontSize: 13, padding: "7px 9px", borderRadius: 8, border: `1px solid ${border}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, width: "100%" };
   return (
     <div>
       <div style={{ fontSize: 9, fontWeight: 700, color: textS, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -92,11 +92,18 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
           const rate = Number((rawRate === undefined || rawRate === null || rawRate === "") ? rates[meta.rateKey] : rawRate) || 0;
           const rowCost = (Number(row.qty) || 0) * rate;
           // flex + wrap, not a fixed grid: on a narrow screen the colour button drops to its own line instead of being crushed
-          return <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", padding: "5px 6px", borderRadius: 6, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
-            {/* 96px: iOS Safari's select arrow eats more width than desktop's, and "🎀 Curtain" is the longest label */}
-            <select value={row.kind} onChange={(e) => updRow(i, { kind: e.target.value, colour: "" })} style={{ ...selStyle, width: 96, flex: "0 0 96px" }}>
-              {LOOSE_FABRIC_KINDS.map((x) => <option key={x.key} value={x.key}>{x.emoji} {x.label}</option>)}
-            </select>
+          return <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", padding: "8px", borderRadius: 8, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
+            {/* which fabric: three pills on the row's own line (the app's chips-over-dropdowns rule) - a native <select> showed a tiny, unstyled list */}
+            <div role="radiogroup" aria-label="Fabric" style={{ display: "flex", gap: 5, flex: "1 1 100%", flexWrap: "wrap" }}>
+              {LOOSE_FABRIC_KINDS.map((x) => {
+                const on = x.key === meta.key;
+                return <button key={x.key} type="button" role="radio" aria-checked={on} onClick={() => { if (!on) updRow(i, { kind: x.key, colour: "" }); }}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 32, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: on ? 700 : 500, fontFamily: "inherit",
+                    border: `1px solid ${on ? accent : border}`, background: on ? `${accent}1F` : "transparent", color: on ? accent : textP }}>
+                  <span aria-hidden="true" style={{ fontSize: 14, lineHeight: 1 }}>{x.emoji}</span>{x.label}
+                </button>;
+              })}
+            </div>
             <div style={{ position: "relative", flex: "1 1 110px", minWidth: 110 }}>
               <button type="button" onClick={(e) => { setColourQ(""); setPreview(null); if (colourMenu === i) { setColourMenu(null); return; } setMenuPos(placeMenu(e.currentTarget.getBoundingClientRect())); setColourMenu(i); }}
                 style={{ ...selStyle, display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: row.colour ? accent : textS, borderColor: row.colour ? accent : border }}>
@@ -137,18 +144,18 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               </>, document.body)}
             </div>
             <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit commitOn="blur" placeholder="0"
-              style={{ ...S.input, width: 46, flex: "0 0 46px", padding: "5px 4px", fontSize: 11.5, fontWeight: 600, textAlign: "center" }} />
+              style={{ ...S.input, width: 56, flex: "0 0 56px", padding: "7px 4px", fontSize: 13, fontWeight: 600, textAlign: "center", borderRadius: 8 }} />
             <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto" }}>
-              <span style={{ fontSize: 9.5, color: textS }}>{meta.unit}</span>
+              <span style={{ fontSize: 11.5, color: textS }}>{meta.unit}</span>
               {showCosts && (() => {
                 // qty with no rate behind it is not a free item: say the rate is missing instead of a quiet ₹0 (IMS Admin → Fabric Stock sets it)
                 const noRate = !free && (Number(row.qty) || 0) > 0 && !(rate > 0);
                 return noRate
                   ? <span title={`No ${useNew ? "New" : "Old"}-stock rate for ${meta.label} is set (IMS Admin → Planning → Fabric Stock → ${meta.label} → ${useNew ? "New" : "Old"}-stock rental), so this bills ₹0`}
                       style={{ fontSize: 10, fontWeight: 700, color: "#B45309", background: "#FEF3C7", borderRadius: 5, padding: "1px 5px", whiteSpace: "nowrap" }}>⚠ rate not set</span>
-                  : <span style={{ fontSize: 10.5, fontWeight: 600, color: textP, minWidth: 38, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>;
+                  : <span style={{ fontSize: 13, fontWeight: 600, color: textP, minWidth: 44, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>;
               })()}
-              <span onClick={() => delRow(i)} title="Remove" style={{ cursor: "pointer", color: "#E11D48", fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✕</span>
+              <button type="button" onClick={() => delRow(i)} title="Remove" aria-label="Remove this loose fabric row" style={{ cursor: "pointer", color: "#E11D48", fontSize: 15, fontWeight: 700, lineHeight: 1, background: "transparent", border: "none", padding: "6px" }}>✕</button>
             </div>
           </div>;
         })}
