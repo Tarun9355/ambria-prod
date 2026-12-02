@@ -3155,7 +3155,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const tr = tripsOf(truck).find(x => x.id === tripId);
     return Object.entries(tr?.tools || {}).flatMap(([d, m]) => Object.entries(m || {}).filter(([, q]) => Number(q) > 0).map(([name, q]) => ({ dept: d, name, qty: Number(q) })));
   };
-  const setTripStatus = (id, tripId, status) => { if (!isActiveTrip(id, tripId)) return; setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, status } : tr)); };
+  // A trip leaving (any status past Loading) takes every earlier trip of the truck still at Loading with it, as Dispatched
+  // (owner ask 2026-12-02: "trip 2 dispatch krunga toh trip 1 bhi dispatch ho jayega") - addTrip already does this when a
+  // new trip starts; this covers an older truck saved before that.
+  const setTripStatus = (id, tripId, status) => {
+    if (!isActiveTrip(id, tripId)) return;
+    setTrips(id, trips => {
+      const at = trips.findIndex(tr => tr.id === tripId);
+      return trips.map((tr, i) => tr.id === tripId ? { ...tr, status }
+        : (status !== "loading" && i < at && (tr.status || "loading") === "loading") ? { ...tr, status: "dispatched" } : tr);
+    });
+  };
   // where this trip goes - one function of the booking, or not set (lib/ims/eventTrucks tripFnOf)
   // fnAll: picked "All functions" on purpose (owner ask 2026-12-02) - the whole event's load list, every function at once (one venue, one
   // truck). Distinct from nothing picked yet, which on a multi-function booking shows no list until a destination is chosen.

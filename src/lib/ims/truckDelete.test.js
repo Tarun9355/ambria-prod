@@ -19,3 +19,20 @@ describe("a loaded truck can't be removed", () => {
     expect(truckLoadedOf({ trips: [{ loads: { Furniture: { "inv:a": 2 } } }] })).toBe(true);
   });
 });
+
+describe("a later trip leaving takes earlier Loading trips with it (owner ask 2026-12-02)", () => {
+  const src = ops.slice(ops.indexOf("const setTripStatus = (id, tripId, status) =>"), ops.indexOf("const setTripStatus = (id, tripId, status) =>") + 600);
+  // run the setter's own trip map on a plain list
+  const mapOf = (trips, tripId, status) => {
+    const body = /return trips\.map\(([\s\S]*?)\);\s*\}\);/.exec(src)[1];
+    return new Function("trips", "tripId", "status", `const at = trips.findIndex(tr => tr.id === tripId); return trips.map(${body});`)(trips, tripId, status);
+  };
+  it("Trip 2 dispatched: Trip 1 still at Loading becomes Dispatched", () => {
+    const out = mapOf([{ id: "t1", status: "loading" }, { id: "t2", status: "loading" }], "t2", "dispatched");
+    expect(out.map((t) => t.status)).toEqual(["dispatched", "dispatched"]);
+  });
+  it("an earlier trip already further along is left as it is", () => {
+    const out = mapOf([{ id: "t1", status: "returned" }, { id: "t2", status: "loading" }], "t2", "at-site");
+    expect(out.map((t) => t.status)).toEqual(["returned", "at-site"]);
+  });
+});
