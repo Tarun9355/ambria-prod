@@ -1,0 +1,128 @@
+import { useMemo, useState } from "react";
+import { challanTrips, filterChallanTrips, dayOf } from "../../lib/ims/challanHistory.js";
+import { TRUCK_STATUS, TRUCK_STATUS_LABEL } from "../../lib/ims/eventTrucks.js";
+import { localToday } from "../../lib/studio/pastFunctionLock.js";
+
+// ── 📜 CHALLAN HISTORY ── (owner ask 2026-12-02) every truck trip of every event in one list, by the day the trip was started.
+// Read-only: "Open challan" takes you to that event's Dept Ops with the truck and trip open, where the same Print challan /
+// Download PDF buttons build it - one challan builder, so this list can never show a different challan (lib/ims/challanHistory).
+const STATUS_PILL = {
+  loading: "bg-amber-50 text-amber-800 ring-amber-200",
+  dispatched: "bg-blue-50 text-blue-800 ring-blue-200",
+  "at-site": "bg-violet-50 text-violet-800 ring-violet-200",
+  returned: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+};
+const fmtDay = (d) => {
+  if (!d) return "No date";
+  const dt = new Date(d + "T00:00:00");
+  return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+};
+const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "");
+
+export default function ChallanHistoryTab({ eventOrders, onOpenChallan }) {
+  const today = localToday();
+  const shift = (days) => { const d = new Date(today + "T00:00:00"); d.setDate(d.getDate() + days); return dayOf(d.getTime()); };
+  const RANGES = [
+    { id: "today", label: "Today", from: today, to: today },
+    { id: "yday", label: "Yesterday", from: shift(-1), to: shift(-1) },
+    { id: "7d", label: "Last 7 days", from: shift(-6), to: today },
+    { id: "30d", label: "Last 30 days", from: shift(-29), to: today },
+    { id: "all", label: "All", from: "", to: "" },
+  ];
+  const [range, setRange] = useState("7d");
+  const [from, setFrom] = useState(shift(-6));
+  const [to, setTo] = useState(today);
+  const [q, setQ] = useState("");
+  const [statuses, setStatuses] = useState([]);
+  const [showEmpty, setShowEmpty] = useState(false);
+
+  const pickRange = (r) => { setRange(r.id); setFrom(r.from); setTo(r.to); };
+  const toggleStatus = (s) => setStatuses((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
+
+  const all = useMemo(() => challanTrips(eventOrders), [eventOrders]);
+  const rows = useMemo(() => filterChallanTrips(all, { from, to, q, statuses, hideEmpty: !showEmpty }), [all, from, to, q, statuses, showEmpty]);
+  const emptyHidden = useMemo(() => (showEmpty ? 0 : filterChallanTrips(all, { from, to, q, statuses }).length - rows.length), [all, from, to, q, statuses, showEmpty, rows.length]);
+  const byDay = useMemo(() => {
+    const m = new Map();
+    rows.forEach((r) => { const k = r.day || ""; if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+    return [...m.entries()];
+  }, [rows]);
+  const trucksInView = new Set(rows.map((r) => `${r.eoId}|${r.truckId}`)).size;
+
+  const chip = (active) => "h-8 px-3 rounded-full text-xs font-semibold ring-1 transition-colors whitespace-nowrap " + (active ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50");
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">📜 Challan History</h2>
+          <p className="text-xs text-gray-500 mt-1">Every truck trip, by the day it was started. Open one to print or download its challan from Dept Ops.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {RANGES.map((r) => <button key={r.id} type="button" onClick={() => pickRange(r)} aria-pressed={range === r.id} className={chip(range === r.id)}>{r.label}</button>)}
+          <div className="flex items-center gap-1.5">
+            <label className="sr-only" htmlFor="ch-from">From</label>
+            <input id="ch-from" type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setRange("custom"); }} className="h-8 px-2 border border-gray-300 rounded-lg text-xs" />
+            <span className="text-xs text-gray-400">to</span>
+            <label className="sr-only" htmlFor="ch-to">To</label>
+            <input id="ch-to" type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setRange("custom"); }} className="h-8 px-2 border border-gray-300 rounded-lg text-xs" />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client, vehicle no., driver, phone…" aria-label="Search challans"
+            className="h-9 w-full sm:w-80 px-3 border border-gray-300 rounded-lg text-sm" />
+          {TRUCK_STATUS.map((s) => <button key={s} type="button" onClick={() => toggleStatus(s)} aria-pressed={statuses.includes(s)} className={chip(statuses.includes(s))}>{TRUCK_STATUS_LABEL[s]}</button>)}
+          <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
+            <input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} className="rounded border-gray-300" />
+            Show empty trips
+          </label>
+        </div>
+        <p className="text-xs text-gray-500 tabular-nums">
+          {rows.length} trip{rows.length === 1 ? "" : "s"} · {trucksInView} truck{trucksInView === 1 ? "" : "s"}
+          {emptyHidden > 0 && <> · {emptyHidden} empty hidden</>}
+        </p>
+      </div>
+
+      {byDay.length === 0 ? (
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center">
+          <p className="text-sm text-gray-500">No truck trips match. Try a wider date range or clear the search.</p>
+        </div>
+      ) : byDay.map(([day, list]) => (
+        <section key={day} className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+          <h3 className="px-4 py-2.5 bg-gray-50 border-b border-gray-200 text-sm font-semibold text-gray-900 flex items-center justify-between">
+            <span>{fmtDay(day)}</span>
+            <span className="text-xs font-medium text-gray-500 tabular-nums">{list.length} trip{list.length === 1 ? "" : "s"}</span>
+          </h3>
+          <ul className="divide-y divide-gray-100">
+            {list.map((r) => (
+              <li key={r.key} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-sm font-semibold text-gray-900">{r.client || "Event"}</span>
+                    <span className="text-xs text-gray-500">Truck {r.truckNo}{r.tripsOnTruck > 1 ? ` · Trip ${r.tripNo}` : ""}</span>
+                    <span className={"text-[11px] font-semibold px-2 py-0.5 rounded-full ring-1 " + (STATUS_PILL[r.status] || "bg-gray-50 text-gray-700 ring-gray-200")}>{r.statusLabel}</span>
+                    {r.restored && <span title="Brought back from the audit log after it was wiped by a save clash (2 Dec)" className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">Restored</span>}
+                  </div>
+                  <div className="mt-0.5 text-xs text-gray-600 flex flex-wrap gap-x-3 gap-y-0.5">
+                    <span className="tabular-nums">🚚 {r.vehicle || "No vehicle no."}</span>
+                    <span>{r.driver || "No driver"}{r.phone ? <span className="tabular-nums"> · {r.phone}</span> : null}</span>
+                    {r.goesTo && <span>→ {r.goesTo}</span>}
+                    {r.eventDate && <span>Event {fmtDay(r.eventDate)}</span>}
+                    {r.at && <span className="text-gray-400">started {fmtTime(r.at)}</span>}
+                  </div>
+                  <div className="mt-1 text-[11px] text-gray-500 tabular-nums">
+                    {r.lines ? <>{r.lines} line{r.lines === 1 ? "" : "s"} · {r.pieces} pcs · {r.depts.join(", ")}</> : "Nothing loaded"}
+                  </div>
+                </div>
+                <button type="button" onClick={() => onOpenChallan?.(r)}
+                  className="shrink-0 self-start sm:self-center h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
+                  Open challan →
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}

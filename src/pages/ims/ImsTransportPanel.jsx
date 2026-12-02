@@ -138,9 +138,13 @@ export default function ImsTransportPanel({ rcItems = [], rcCats = [], rateCardC
     <div>
       {err && <p className="text-xs text-red-600 mb-2">{err}</p>}
       {!canEdit && <div className="rounded-lg bg-gray-100 text-gray-500 text-xs font-semibold px-3 py-2 inline-flex items-center gap-1.5 mb-2">👁 View only — your access to Planning doesn't include editing</div>}
-      <fieldset disabled={!canEdit} className="contents">
-        {variant === "truck" ? <TruckCapacityEditor ctx={ctx} /> : <TransportEditor ctx={ctx} />}
-      </fieldset>
+      {/* The Truck editor disables only its own edit controls (canEdit), so a view-only user can still search, filter and open
+          categories; a disabled fieldset would lock those too. */}
+      {variant === "truck" ? <TruckCapacityEditor ctx={{ ...ctx, canEdit }} /> : (
+        <fieldset disabled={!canEdit} className="contents">
+          <TransportEditor ctx={ctx} />
+        </fieldset>
+      )}
     </div>
   );
 }

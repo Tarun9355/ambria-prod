@@ -4,15 +4,27 @@
 // planning-time rules, not master-data config, so they get their own Planning sub-tab. Takes the
 // SAME ctx shape TransportEditor.jsx already takes (both are mounted by ImsTransportPanel.jsx,
 // which builds ctx once) — nothing about the data or save path changed, only where it's shown.
+// Redesigned 2026-12-02 (owner ask) in the IMS look - Tailwind, same data, same writes (upsertSubCap / saveTR) as before.
 import { useState } from "react";
+
+// ₹ in lakh/crore, for the hint under a budget box ("₹3L", "₹1.5Cr")
+const inr = (n) => {
+  const v = Number(n) || 0;
+  if (v >= 10000000) return `₹${+(v / 10000000).toFixed(2)}Cr`;
+  if (v >= 100000) return `₹${+(v / 100000).toFixed(2)}L`;
+  return `₹${v.toLocaleString("en-IN")}`;
+};
 
 export default function TruckCapacityEditor({ ctx }) {
   const [openCats, setOpenCats] = useState({}); // collapsible truck-capacity category groups
+  const [find, setFind] = useState("");
+  const [onlyUnset, setOnlyUnset] = useState(false);
   const {
-    S, isDark, accent, border, textP, textS, showMsg,
+    showMsg,
     truckCap, bufferTiers, saveTR, TC_UNITS,
     rcItems, rcCats, rateCardCategories, inventory,
   } = ctx;
+  const ro = ctx.canEdit === false; // view-only: edit controls are disabled, search/filter/expand still work
 
   // Per-sub-category truck capacity, keyed by sub-category name (truckCap[].item === sub).
   const capForSub = (sub) => (truckCap || []).find((t) => String(t.item || "").toLowerCase().trim() === String(sub || "").toLowerCase().trim());
@@ -129,70 +141,156 @@ export default function TruckCapacityEditor({ ctx }) {
   const addBT = () => { const last = bufferTiers[bufferTiers.length - 1]; saveTR(null, null, undefined, [...bufferTiers, { id: "BT" + Date.now().toString(36).slice(-5).toUpperCase(), label: "New tier", minBudget: last ? last.maxBudget : 0, maxBudget: (last ? last.maxBudget : 0) + 500000, bufferTrucks: 1 }]); };
   const delBT = (id) => { if (bufferTiers.length <= 1) { showMsg && showMsg("Need at least 1 tier", "red"); return; } saveTR(null, null, undefined, bufferTiers.filter((x) => x.id !== id)); };
 
-  const numInput = { padding: "6px 10px", borderRadius: 8, border: `1px solid ${border}`, background: isDark ? "#0F0F1A" : "#fff", color: isDark ? "#fff" : "#000", fontSize: 14, fontWeight: 700, textAlign: "right", outline: "none", fontFamily: "inherit" };
+  // ── view helpers (display only) ──
+  const isSet = (s) => { const tc = capForSub(s); return !!tc && (Number(tc.perTruck) || 0) > 0; };
+  const totalSubs = subsByCat.reduce((n, g) => n + g.subs.length, 0);
+  const totalSet = subsByCat.reduce((n, g) => n + g.subs.filter(isSet).length, 0);
+  const needle = find.trim().toLowerCase();
+  const filtering = !!needle || onlyUnset;
+  const shownGroups = subsByCat
+    .map((g) => ({ ...g, setCount: g.subs.filter(isSet).length, shown: g.subs.filter((s) => (!needle || String(s).toLowerCase().includes(needle)) && (!onlyUnset || !isSet(s))) }))
+    .filter((g) => !filtering || g.shown.length);
+  const allOpen = shownGroups.length > 0 && shownGroups.every((g) => openCats[g.cat.id]);
+  const setAll = (open) => setOpenCats(Object.fromEntries(subsByCat.map((g) => [g.cat.id, open])));
+  const units = TC_UNITS || [{ id: "pc", l: "pc" }, { id: "sqft", l: "sqft" }];
+  const field = "h-8 rounded-lg border border-gray-300 bg-white text-sm text-gray-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 disabled:bg-gray-50 disabled:text-gray-500";
 
-  return (<div style={{ maxWidth: 900 }}>
-    <div style={{ fontSize: 20, fontWeight: 700, color: textP, marginBottom: 4 }}>🚚 Truck Capacity & Buffer</div>
-    <div style={{ fontSize: 12, color: textS, marginBottom: 24 }}>How many of each sub-category fit per truck, plus extra buffer trucks auto-added by project budget.</div>
+  return (
+    <div className="max-w-4xl space-y-5">
+      <header>
+        <h2 className="text-xl font-bold text-gray-900">🚚 Truck Capacity &amp; Buffer</h2>
+        <p className="mt-1 text-sm text-gray-500">How many of each sub-category fit per truck, plus extra buffer trucks auto-added by project budget.</p>
+      </header>
 
-    {/* Truck capacities */}
-    <div style={{ ...S.card, padding: "18px 20px", marginBottom: 20 }}>
-      <div style={{ fontSize: 16, fontWeight: 700, color: accent, marginBottom: 4, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        🚚 Truck Capacity Rules
-      </div>
-      <div style={{ fontSize: 11, color: textS, marginBottom: 12 }}>How many of each <b>sub-category</b> fit in one truck. Trucks = ⌈Σ(qty ÷ capacity)⌉ + buffer. 0 = skip. No separate flower truck — florals count via their sub-category. <b>Tap a category to expand.</b></div>
-      {subsByCat.map(({ cat, subs }) => {
-        const open = !!openCats[cat.id];
-        const setCount = subs.filter((s) => { const tc = capForSub(s); return tc && (Number(tc.perTruck) || 0) > 0; }).length;
-        return (
-          <div key={cat.id} style={{ marginBottom: 8, border: `1px solid ${border}`, borderRadius: 10, overflow: "hidden" }}>
-            <div onClick={() => setOpenCats((p) => ({ ...p, [cat.id]: !p[cat.id] }))} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 12px", cursor: "pointer", background: isDark ? "rgba(255,255,255,0.03)" : "rgba(0,0,0,0.02)" }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: textP }}>{open ? "▾" : "▸"} {cat.icon} {cat.l}</span>
-              <span style={{ fontSize: 10, color: setCount ? "#10B981" : textS }}>{setCount}/{subs.length} set</span>
-            </div>
-            {open && (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: "4px 12px", padding: "8px 12px" }}>
-                {subs.map((sub) => { const tc = capForSub(sub); const pt = tc ? tc.perTruck : 0; const un = tc ? (tc.unit || "pc") : guessUnit(sub); return (
-                  <div key={sub} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <span style={{ fontSize: 12, color: textP, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={sub}>{sub}</span>
-                    <input type="number" value={pt || ""} placeholder="0" onChange={(e) => upsertSubCap(sub, "perTruck", e.target.value)} style={{ ...numInput, width: 52, padding: "3px 6px", fontSize: 13, color: (pt || 0) === 0 ? "#F59E0B" : (isDark ? "#fff" : "#000") }} />
-                    <select value={un} onChange={(e) => upsertSubCap(sub, "unit", e.target.value)} style={{ padding: "3px 4px", borderRadius: 6, border: `1px solid ${border}`, background: isDark ? "#0F0F1A" : "#fff", color: accent, fontSize: 10, fontWeight: 600, outline: "none", fontFamily: "inherit" }}>{(TC_UNITS || [{ id: "pc", l: "pc" }, { id: "sqft", l: "sqft" }]).map((u) => <option key={u.id} value={u.id}>{u.l}</option>)}</select>
-                  </div>
-                ); })}
-              </div>
+      {/* ── Truck capacities ── */}
+      <section className="bg-white rounded-2xl border border-gray-200 shadow-sm" aria-labelledby="tc-rules">
+        <div className="p-4 sm:p-5 border-b border-gray-100 space-y-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="tc-rules" className="text-base font-semibold text-gray-900">Truck Capacity Rules</h3>
+            <span className={"text-xs font-semibold tabular-nums " + (totalSet === totalSubs ? "text-emerald-700" : "text-gray-500")}>{totalSet} of {totalSubs} sub-categories set</span>
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed">
+            How many of each <b className="font-semibold text-gray-700">sub-category</b> fit in one truck. Trucks = ⌈Σ(qty ÷ capacity)⌉ + buffer.
+            {" "}<b className="font-semibold text-amber-700">0 = skip</b> (not counted). No separate flower truck — florals count via their sub-category.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a sub-category…" aria-label="Find a sub-category"
+              className={field + " w-full sm:w-64 px-3"} />
+            <button type="button" onClick={() => setOnlyUnset((v) => !v)} aria-pressed={onlyUnset}
+              className={"h-8 px-3 rounded-full text-xs font-semibold ring-1 transition-colors " + (onlyUnset ? "bg-amber-50 text-amber-800 ring-amber-300" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50")}>
+              Only not set
+            </button>
+            {!filtering && (
+              <button type="button" onClick={() => setAll(!allOpen)} className="h-8 px-2 text-xs font-semibold text-blue-700 hover:text-blue-900 sm:ml-auto">
+                {allOpen ? "Collapse all" : "Expand all"}
+              </button>
             )}
           </div>
-        );
-      })}
-    </div>
-
-    {/* The Florals Truck Rule editor was removed from this screen. The rule itself is untouched —
-        transport still derives floral trucks from `floralPerTruck` in the RC_SK_TR blob; it simply
-        is not editable here any more. Restoring the control means putting this card back, not
-        re-adding the setting. */}
-
-    {/* Buffer tiers */}
-    <div style={{ ...S.card, padding: "18px 20px", marginBottom: 20 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-        <div style={{ fontSize: 16, fontWeight: 700, color: "#3B82F6" }}>🛡️ Buffer Trucks by Budget</div>
-        <button onClick={addBT} style={{ ...S.btn(true), padding: "6px 14px", fontSize: 11 }}>+ Add Tier</button>
-      </div>
-      <div style={{ fontSize: 11, color: textS, marginBottom: 16 }}>Extra trucks auto-added based on project budget — covers last-minute requirements.</div>
-      {bufferTiers.map((bt) => (
-        <div key={bt.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 0", borderBottom: `1px solid ${border}`, flexWrap: "wrap" }}>
-          <input value={bt.label} onChange={(e) => updBT(bt.id, "label", e.target.value)} style={{ width: 130, padding: "6px 10px", borderRadius: 8, border: `1px solid ${border}`, background: "transparent", color: textP, fontSize: 13, fontWeight: 600, outline: "none", fontFamily: "inherit" }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: textS }}>
-            <span>₹</span><input type="number" value={bt.minBudget} onChange={(e) => updBT(bt.id, "minBudget", e.target.value)} style={{ ...numInput, width: 80, fontSize: 12 }} />
-            <span>→</span><span>₹</span><input type="number" value={bt.maxBudget} onChange={(e) => updBT(bt.id, "maxBudget", e.target.value)} style={{ ...numInput, width: 80, fontSize: 12 }} />
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-            <span style={{ fontSize: 11, color: textS }}>Buffer:</span>
-            <input type="number" value={bt.bufferTrucks} onChange={(e) => updBT(bt.id, "bufferTrucks", e.target.value)} style={{ ...numInput, width: 50, fontSize: 18, textAlign: "center", color: bt.bufferTrucks > 0 ? "#3B82F6" : "#F59E0B" }} />
-            <span style={{ fontSize: 11, color: textS }}>truck{bt.bufferTrucks !== 1 ? "s" : ""}</span>
-            <button onClick={() => delBT(bt.id)} style={{ background: "transparent", border: "none", color: "#F87171", cursor: "pointer", fontSize: 14, padding: "2px 6px" }}>✖</button>
-          </div>
         </div>
-      ))}
+
+        {shownGroups.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-gray-500">{onlyUnset && !needle ? "Every sub-category has a capacity set." : "No sub-category matches."}</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {shownGroups.map(({ cat, subs, setCount, shown }) => {
+              // while searching / filtering, every matching group is open so the match is visible at once
+              const open = filtering || !!openCats[cat.id];
+              const complete = setCount === subs.length;
+              const panelId = "tc-cat-" + String(cat.id).replace(/[^a-z0-9]+/gi, "-");
+              return (
+                <li key={cat.id}>
+                  <button type="button" onClick={() => setOpenCats((p) => ({ ...p, [cat.id]: !p[cat.id] }))} disabled={filtering}
+                    aria-expanded={open} aria-controls={panelId}
+                    className="w-full flex items-center gap-3 px-4 sm:px-5 py-3 text-left hover:bg-gray-50 focus-visible:outline-none focus-visible:bg-gray-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/40 disabled:cursor-default disabled:hover:bg-transparent">
+                    <svg aria-hidden="true" viewBox="0 0 20 20" className={"w-4 h-4 shrink-0 text-gray-400 transition-transform duration-150 " + (open ? "rotate-90" : "")}><path fill="currentColor" d="M7.2 4.6a.75.75 0 0 1 1.06 0l4.87 4.87a.75.75 0 0 1 0 1.06l-4.87 4.87a.75.75 0 1 1-1.06-1.06L11.54 10 7.2 5.66a.75.75 0 0 1 0-1.06Z" /></svg>
+                    <span aria-hidden="true" className="text-base leading-none">{cat.icon}</span>
+                    <span className="flex-1 min-w-0 text-sm font-semibold text-gray-900 truncate">{cat.l}</span>
+                    <span className={"shrink-0 text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full " + (complete ? "bg-emerald-50 text-emerald-700" : setCount ? "bg-amber-50 text-amber-800" : "bg-gray-100 text-gray-600")}>
+                      {setCount}/{subs.length} set
+                    </span>
+                  </button>
+                  {open && (
+                    <div id={panelId} className="px-4 sm:px-5 pb-4 pt-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-2">
+                      {shown.map((sub) => {
+                        const tc = capForSub(sub); const pt = tc ? tc.perTruck : 0; const un = tc ? (tc.unit || "pc") : guessUnit(sub);
+                        const zero = (Number(pt) || 0) === 0;
+                        const inputId = `tc-${panelId}-${String(sub).replace(/[^a-z0-9]+/gi, "-")}`;
+                        return (
+                          <div key={sub} className="flex items-center gap-2 min-w-0">
+                            <label htmlFor={inputId} className="flex-1 min-w-0 text-sm text-gray-700 truncate" title={sub}>{sub}</label>
+                            <input id={inputId} type="number" min="0" inputMode="numeric" value={pt || ""} placeholder="0" onChange={(e) => upsertSubCap(sub, "perTruck", e.target.value)} disabled={ro}
+                              aria-describedby={zero ? `${inputId}-skip` : undefined}
+                              className={field + " w-20 px-2 text-right font-semibold " + (zero ? "border-amber-300 bg-amber-50/60 placeholder:text-amber-500" : "")} />
+                            {zero && <span id={`${inputId}-skip`} className="sr-only">Not set — skipped in the truck count</span>}
+                            <select value={un} onChange={(e) => upsertSubCap(sub, "unit", e.target.value)} disabled={ro} aria-label={`Unit for ${sub}`}
+                              className={field + " w-16 px-1.5 text-xs font-medium text-gray-600"}>
+                              {units.map((u) => <option key={u.id} value={u.id}>{u.l}</option>)}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      {/* The Florals Truck Rule editor was removed from this screen. The rule itself is untouched —
+          transport still derives floral trucks from `floralPerTruck` in the RC_SK_TR blob; it simply
+          is not editable here any more. Restoring the control means putting this card back, not
+          re-adding the setting. */}
+
+      {/* ── Buffer tiers ── */}
+      <section className="bg-white rounded-2xl border border-gray-200 shadow-sm" aria-labelledby="tc-buffer">
+        <div className="p-4 sm:p-5 border-b border-gray-100 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 id="tc-buffer" className="text-base font-semibold text-gray-900">🛡️ Buffer Trucks by Budget</h3>
+            <p className="mt-1 text-xs text-gray-500">Extra trucks auto-added based on project budget — covers last-minute requirements.</p>
+          </div>
+          <button type="button" onClick={addBT} disabled={ro} className="shrink-0 h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 disabled:opacity-50">
+            + Add tier
+          </button>
+        </div>
+        <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_auto_auto_2rem] gap-4 px-5 pt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+          <span>Tier</span><span>Project budget</span><span className="w-36 text-right">Buffer</span><span />
+        </div>
+        <ul className="divide-y divide-gray-100">
+          {bufferTiers.map((bt) => (
+            <li key={bt.id} className="px-4 sm:px-5 py-3 grid grid-cols-[minmax(0,1fr)_2rem] sm:grid-cols-[minmax(0,1fr)_auto_auto_2rem] items-center gap-x-4 gap-y-2">
+              <input value={bt.label} onChange={(e) => updBT(bt.id, "label", e.target.value)} disabled={ro} aria-label="Tier name"
+                className={field + " w-full px-3 font-semibold"} />
+              <button type="button" onClick={() => delBT(bt.id)} disabled={ro} aria-label={`Remove tier ${bt.label}`} title="Remove tier"
+                className="sm:order-last w-8 h-8 rounded-lg inline-flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300 disabled:opacity-40">
+                <svg aria-hidden="true" viewBox="0 0 20 20" className="w-4 h-4"><path fill="currentColor" d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
+              </button>
+              <div className="col-span-2 sm:col-span-1 flex items-start gap-2">
+                {[["minBudget", "From"], ["maxBudget", "To"]].map(([f, lbl], i) => (
+                  <div key={f} className="flex items-start gap-2">
+                    {i === 1 && <span aria-hidden="true" className="h-8 inline-flex items-center text-gray-400">→</span>}
+                    <div>
+                      <div className="relative">
+                        <span aria-hidden="true" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">₹</span>
+                        <input type="number" min="0" inputMode="numeric" value={bt[f]} onChange={(e) => updBT(bt.id, f, e.target.value)} disabled={ro} aria-label={`${bt.label} budget ${lbl.toLowerCase()} (₹)`}
+                          className={field + " w-28 pl-6 pr-2 text-right"} />
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-gray-400 text-right tabular-nums">{inr(bt[f])}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="col-span-2 sm:col-span-1 flex items-center sm:justify-end gap-2 sm:w-36">
+                <span className="sm:hidden text-xs text-gray-500">Buffer</span>
+                <input type="number" min="0" inputMode="numeric" value={bt.bufferTrucks} onChange={(e) => updBT(bt.id, "bufferTrucks", e.target.value)} disabled={ro} aria-label={`${bt.label} buffer trucks`}
+                  className={field + " w-14 px-2 text-center text-base font-bold " + (bt.bufferTrucks > 0 ? "text-blue-700" : "text-amber-700 border-amber-300 bg-amber-50/60")} />
+                <span className="text-xs text-gray-500">truck{bt.bufferTrucks !== 1 ? "s" : ""}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
-  </div>);
+  );
 }

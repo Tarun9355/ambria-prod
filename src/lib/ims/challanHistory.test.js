@@ -1,0 +1,94 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { createElement as h } from "react";
+import { renderToString } from "react-dom/server";
+import { challanTrips, filterChallanTrips, timeFromId, dayOf } from "./challanHistory.js";
+import ChallanHistoryTab from "../../pages/ims/ChallanHistoryTab.jsx";
+
+// ids the app makes: prefix + Date.now() in base 36
+const at = (iso) => new Date(iso).getTime();
+const tid = (p, iso) => p + at(iso).toString(36) + "abc";
+
+const eo = (over = {}) => ({
+  id: "eo_1", clientName: "Kamal", functionsDetail: [{ type: "Wedding", venue: "Exotica", date: "2026-11-30" }],
+  trucks: [
+    { id: tid("trk_", "2026-11-29T10:00:00"), vehicle: "DL1LAR6642", driver: "Mantu", phone: "9999999999",
+      trips: [
+        { id: tid("trip_", "2026-11-29T10:05:00"), status: "dispatched", fnIdx: 0, loads: { Furniture: { "inv:a": 10, "inv:b": 0 } }, extra: { Furniture: { "inv:a": 2 } }, custom: {} },
+        { id: tid("trip_", "2026-11-30T08:00:00"), status: "loading", loads: {}, extra: {}, custom: { Floral: [{ name: "Vase", qty: 4 }] } },
+      ] },
+    { id: tid("trk_", "2026-11-28T09:00:00"), vehicle: "DL 1MB 6474 (restored)", driver: "Ram raj", loads: { Tenting: { "nm:carpet": 3 } }, status: "returned" },
+  ],
+  ...over,
+});
+
+describe("challanTrips — every trip of every event, one row each", () => {
+  const rows = challanTrips([eo(), { id: "eo_2", clientName: "No trucks" }]);
+  it("one row per trip, legacy truck (no trips array) counts as one trip", () => {
+    expect(rows).toHaveLength(3);
+  });
+  it("Truck N is creation order (oldest = 1), same as Dept Ops", () => {
+    const legacy = rows.find((r) => r.vehicle.startsWith("DL 1MB"));
+    const newer = rows.find((r) => r.vehicle === "DL1LAR6642");
+    expect(legacy.truckNo).toBe(1);
+    expect(newer.truckNo).toBe(2);
+  });
+  it("day = the day the trip was started; a legacy trip uses its truck's time", () => {
+    expect(rows.map((r) => r.day).sort()).toEqual(["2026-11-28", "2026-11-29", "2026-11-30"]);
+  });
+  it("counts lines and pieces across loads, spares and items added from inventory; skips zero lines", () => {
+    const t1 = rows.find((r) => r.day === "2026-11-29");
+    expect(t1).toMatchObject({ lines: 2, pieces: 12, depts: ["Furniture"], status: "dispatched", tripNo: 1, tripsOnTruck: 2, goesTo: "Wedding · Exotica" });
+    expect(rows.find((r) => r.day === "2026-11-30")).toMatchObject({ lines: 1, pieces: 4, depts: ["Floral"], tripNo: 2 });
+  });
+  it("flags a truck brought back from the audit log", () => {
+    expect(rows.find((r) => r.day === "2026-11-28").restored).toBe(true);
+  });
+  it("newest day first", () => {
+    expect(rows[0].day).toBe("2026-11-30");
+  });
+});
+
+describe("filterChallanTrips", () => {
+  const rows = challanTrips([eo()]);
+  it("date range is inclusive", () => {
+    expect(filterChallanTrips(rows, { from: "2026-11-29", to: "2026-11-29" })).toHaveLength(1);
+    expect(filterChallanTrips(rows, { from: "2026-11-28" })).toHaveLength(3);
+  });
+  it("finds a vehicle number however it is typed", () => {
+    expect(filterChallanTrips(rows, { q: "dl 1lar 6642" })).toHaveLength(2);
+    expect(filterChallanTrips(rows, { q: "1mb6474" })).toHaveLength(1);
+    expect(filterChallanTrips(rows, { q: "mantu" })).toHaveLength(2);
+  });
+  it("status chips and hiding empty trips", () => {
+    expect(filterChallanTrips(rows, { statuses: ["returned"] })).toHaveLength(1);
+    const empty = challanTrips([eo({ trucks: [{ id: "trk_1", vehicle: "X", trips: [{ id: "trip_x", status: "loading" }] }] })]);
+    expect(filterChallanTrips(empty, { hideEmpty: true })).toHaveLength(0);
+  });
+});
+
+describe("timeFromId / dayOf", () => {
+  it("reads base-36 and old decimal ids, rejects junk", () => {
+    expect(timeFromId(tid("trk_", "2026-11-29T10:00:00"), /^trk_/)).toBe(at("2026-11-29T10:00:00"));
+    expect(timeFromId("trk_1795356042278", /^trk_/)).toBe(1795356042278);
+    expect(timeFromId("trk_1_trip1", /^trk_/)).toBe(null);
+    expect(dayOf(at("2026-11-29T23:30:00"))).toBe("2026-11-29");
+  });
+});
+
+describe("ChallanHistoryTab renders and wires up", () => {
+  it("renders the list with an Open challan button per trip", () => {
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()], onOpenChallan: () => {} }));
+    expect(html).toContain("Challan History");
+    expect(html).toContain("Open challan");
+  });
+  it("Planning has the tab, Tab Access lists it, and Dept Ops opens the focused truck", () => {
+    const planning = readFileSync(new URL("../../pages/ims/PlanningTab.jsx", import.meta.url), "utf8");
+    const access = readFileSync(new URL("./tabAccess.js", import.meta.url), "utf8");
+    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(planning).toMatch(/id: "challans"/);
+    expect(access).toMatch(/id: "challans"/);
+    expect(planning).toMatch(/focusTruck=\{challanFocus\}/);
+    expect(ops).toMatch(/setOpenTruck\(focusTruck\.truckId\)/);
+  });
+});

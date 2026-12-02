@@ -865,7 +865,7 @@ function TruckTextBox({ value, onCommit, clean, ...rest }) {
   );
 }
 
-export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null, prodRequests = [], functions = [], eventOrders, setEventOrders, inventory, setInventory, blocks, applyBlocksRpc = null, settings, setSettings, trussInv, setTrussInv, authUser, amendRequests, focusEventId, focusSearch, focusLeadEntry, onFocusHandled, onGoToCalendar, autoPdfFor, onAutoPdfDone, supervisors = [], rateCardCategories = [], rcItems = [], purchase = [] }) {
+export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null, prodRequests = [], functions = [], eventOrders, setEventOrders, inventory, setInventory, blocks, applyBlocksRpc = null, settings, setSettings, trussInv, setTrussInv, authUser, amendRequests, focusEventId, focusTruck = null, onFocusTruckHandled, focusSearch, focusLeadEntry, onFocusHandled, onGoToCalendar, autoPdfFor, onAutoPdfDone, supervisors = [], rateCardCategories = [], rcItems = [], purchase = [] }) {
   const catDeptCfg = (settings && settings.categoryDepartments && typeof settings.categoryDepartments === "object") ? settings.categoryDepartments : {};
   const catToDept = (cat) => sharedCatToDept(cat, catDeptCfg);
   // A labour usage row belongs to the department Deal Check charged it to (ur.dept — the item's own
@@ -2899,6 +2899,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     setOpenTruck(next);
     if (next) setTimeout(() => truckRefs.current[next]?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 0);
   };
+  // Arriving from Planning → 📜 Challan History ("Open challan"): once that event is the one on screen, open Loading & dispatch
+  // with that truck and trip showing, so its own Print challan / Download PDF are right there. One-shot (onFocusTruckHandled).
+  useEffect(() => {
+    if (!focusTruck || !sel || sel.id !== focusTruck.eoId) return;
+    setModal("truck");
+    setOpenTruck(focusTruck.truckId);
+    if (focusTruck.tripId) setActiveTrip((p) => ({ ...p, [focusTruck.truckId]: focusTruck.tripId }));
+    setTimeout(() => truckRefs.current[focusTruck.truckId]?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+    onFocusTruckHandled?.();
+  }, [focusTruck, sel, onFocusTruckHandled]);
   // ── FILL ONE TRUCK BEFORE STARTING THE NEXT ── (owner ask 2026-11-25: people added truck after truck while the
   // last one was still part-empty.) "+ Add truck" first looks for a truck whose current (newest) trip is still LOADING
   // with room left; if there is one it does not add - it opens that truck, scrolls to it and lights it, and says how much
