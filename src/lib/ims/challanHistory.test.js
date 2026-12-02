@@ -83,14 +83,11 @@ describe("ChallanHistoryTab renders and wires up", () => {
     expect(html).toContain("Download PDF");
     expect(html).toContain("Open in Dept Ops");
   });
-  it("Planning has the tab, Tab Access lists it, and Dept Ops opens the focused truck", () => {
+  it("lives in Dept Ops' truck section only - no Planning tab of its own (owner ask 2026-12-02: 'upar se hata do')", () => {
     const planning = readFileSync(new URL("../../pages/ims/PlanningTab.jsx", import.meta.url), "utf8");
     const access = readFileSync(new URL("./tabAccess.js", import.meta.url), "utf8");
-    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
-    expect(planning).toMatch(/id: "challans"/);
-    expect(access).toMatch(/id: "challans"/);
-    expect(planning).toMatch(/focusTruck=\{challanFocus\}/);
-    expect(ops).toMatch(/setOpenTruck\(focusTruck\.truckId\)/);
+    expect(planning).not.toMatch(/id: "challans"/);
+    expect(access).not.toMatch(/id: "challans"/);
   });
 });
 

@@ -42,7 +42,6 @@ export const IMS_SUBTABS = {
     { id: "artflowerblocks", label: "🌸 Artificial Flowers" },
     { id: "custmaskblocks", label: "🎨 Custom Masking & Ceiling" },
     { id: "truck", label: "🚚 Truck" },
-    { id: "challans", label: "📜 Challan History" },
   ],
   supply: [
     { id: "purchase", label: "🛒 Purchase" },

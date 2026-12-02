@@ -6,7 +6,6 @@ import StructurePlanningTab from "./StructurePlanningTab.jsx";
 import ArtFlowerBlocksTab from "./ArtFlowerBlocksTab.jsx";
 import CustomMaskingBlocksTab from "./CustomMaskingBlocksTab.jsx";
 import DepartmentOpsTab from "./DepartmentOpsTab.jsx";
-import ChallanHistoryTab from "./ChallanHistoryTab.jsx";
 import { hasTabPerm, userSubTabs } from "../../lib/ims/tabAccess";
 
 // Faithful to the reference PlanningTab wrapper (sub-tabs: Truss / Paint / Truss&Batta /
@@ -34,7 +33,6 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
     { id: "artflowerblocks", label: "🌸 Artificial Flowers" },
     { id: "custmaskblocks", label: "🎨 Custom Masking & Ceiling" },
     { id: "truck", label: "🚚 Truck" },
-    { id: "challans", label: "📜 Challan History" },
   ];
   const isAdmin = authUser?.role === "Admin" || authUser?.id === "u_admin";
   // the user's own Tab Access override (Admin → Users → Edit) on top of the role - userSubTabs (lib/ims/tabAccess); it read the role only
@@ -63,9 +61,6 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
   const tabs = autoPdfFor && !tabs0.some((t) => t.id === "deptops") ? [...tabs0, allTabs.find((t) => t.id === "deptops")] : tabs0;
   const [sub, setSub] = useState(() => { if (autoPdfFor) return "deptops"; const saved = sessionStorage.getItem("ambria-ims-planning-sub"); return tabs.some((t) => t.id === saved) ? saved : (tabs[0]?.id || "deptops"); });
   useEffect(() => { sessionStorage.setItem("ambria-ims-planning-sub", sub); }, [sub]);
-  // Challan History → "Open challan": Dept Ops opens on that event with the truck and trip open (one-shot, cleared once handled)
-  const [challanFocus, setChallanFocus] = useState(null); // { eoId, truckId, tripId }
-  const openChallan = (r) => { setChallanFocus({ eoId: r.eoId, truckId: r.truckId, tripId: r.tripId }); setSub("deptops"); };
   // ── ONE ROW FOR BOTH PICKERS ON A PHONE ──
   // Dept Ops portals its department dropdown into this slot, so the section picker and the
   // department picker are real siblings in one flex row and centre on the same line. They used
@@ -97,7 +92,7 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
         <div className="min-w-0 flex-1"><Tabs tabs={tabs} active={sub} onChange={setSub} /></div>
         <div ref={setPickerSlot} className="sm:hidden shrink-0 empty:hidden" />
       </div>
-      {sub === "deptops" && <DepartmentOpsTab onsiteOnly={onsiteOnly} pickerSlot={pickerSlot} prodRequests={prodRequests} functions={functions} eventOrders={eventOrders} setEventOrders={setEventOrders} inventory={inventory} setInventory={setInventory} blocks={blocks} applyBlocksRpc={applyBlocksRpc} settings={settings} setSettings={setSettings} trussInv={trussInv} setTrussInv={setTrussInv} authUser={authUser} amendRequests={amendRequests} focusEventId={challanFocus?.eoId || focusEventId} focusTruck={challanFocus} onFocusTruckHandled={() => setChallanFocus(null)} focusSearch={focusSearch} focusLeadEntry={focusLeadEntry} onFocusHandled={onFocusHandled} onGoToCalendar={onGoToCalendar} autoPdfFor={autoPdfFor} onAutoPdfDone={onAutoPdfDone} supervisors={supervisors} rateCardCategories={rateCardCategories} rcItems={rcItems} purchase={purchase} />}
+      {sub === "deptops" && <DepartmentOpsTab onsiteOnly={onsiteOnly} pickerSlot={pickerSlot} prodRequests={prodRequests} functions={functions} eventOrders={eventOrders} setEventOrders={setEventOrders} inventory={inventory} setInventory={setInventory} blocks={blocks} applyBlocksRpc={applyBlocksRpc} settings={settings} setSettings={setSettings} trussInv={trussInv} setTrussInv={setTrussInv} authUser={authUser} amendRequests={amendRequests} focusEventId={focusEventId} focusSearch={focusSearch} focusLeadEntry={focusLeadEntry} onFocusHandled={onFocusHandled} onGoToCalendar={onGoToCalendar} autoPdfFor={autoPdfFor} onAutoPdfDone={onAutoPdfDone} supervisors={supervisors} rateCardCategories={rateCardCategories} rcItems={rcItems} purchase={purchase} />}
       {sub === "structure" && <StructurePlanningTab trussAlloc={trussAlloc} setTrussAlloc={setTrussAlloc} platformAlloc={platformAlloc} setPlatformAlloc={setPlatformAlloc} battaAlloc={battaAlloc} setBattaAlloc={setBattaAlloc} trussInv={trussInv} eventOrders={eventOrders} authUser={authUser} canEditPlanning={canEditPlanning} />}
       {sub === "paint" && <PaintPlanningTab projects={projects} functions={functions} inventory={inventory} settings={settings} />}
       {sub === "trussbatta" && <AdminSettingsTab mode="trussbatta" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} saveTrussRate={saveTrussRate} authUser={authUser} canEdit={canEditPlanning} />}
@@ -105,7 +100,6 @@ export default function PlanningTab({ prodRequests, projects, functions, setFunc
       {sub === "fabricstock" && <AdminSettingsTab mode="fabricstock" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} saveTrussRate={saveTrussRate} authUser={authUser} canEdit={canEditPlanning} />}
       {sub === "artflowerblocks" && <ArtFlowerBlocksTab eventOrders={eventOrders} inventory={inventory} purchase={purchase} />}
       {sub === "custmaskblocks" && <CustomMaskingBlocksTab eventOrders={eventOrders} inventory={inventory} blocks={blocks} />}
-      {sub === "challans" && <ChallanHistoryTab eventOrders={eventOrders} onOpenChallan={openChallan} inventory={inventory} trussInv={trussInv} authUser={authUser} />}
       {sub === "truck" && <AdminSettingsTab mode="truck" settings={settings} setSettings={setSettings} studio={studio} trussInv={trussInv} setTrussInv={setTrussInv} rateCardCategories={rateCardCategories} rcItems={rcItems} rcCats={rcCats} inventory={inventory} canEdit={canEditPlanning} />}
     </div>
   );
