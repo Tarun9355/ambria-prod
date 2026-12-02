@@ -53,7 +53,7 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
 import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a site" search
@@ -3450,24 +3450,45 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     });
     return out;
   };
+  // One truck can carry several of the same day's functions (owner ask, 2026-12-02): combine every
+  // trip of this truck that shares the clicked trip's own calendar day into ONE challan, one page per
+  // trip, instead of printing just the trip that was clicked. sameDayTripGroup (lib/ims/eventTrucks)
+  // is the one place that decides what "same day" means (including where an "all functions" trip,
+  // which has no day of its own, fits in) — both this and the PDF version below read it the same way.
   const printTruckChallan = (truck, tripId, n, tripN) => {
     const w = window.open("", "_blank");
     if (!w) return;
-    // Combined across every department sharing this trip (owner ask, 2026-11-23) - same source as
-    // the Download PDF (combinedTruckItems), so the two agree; each row keeps its own Dept column.
-    const rows = combinedTruckItems(truck.id, tripId)
-      .map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`).join("");
-    const toolRows = tripToolsOf(truck, tripId).map(t => `<tr><td>🛠️ ${t.name}</td><td>${t.dept}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
-    w.document.write(`<html><head><title>Combined Challan — Truck ${n} · Trip ${tripN}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
-      <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${tripN}</h2>
-      <p>Event: ${sel?.clientName || "-"} &nbsp;|&nbsp; ${dateVenueLineOf(sel) || "-"}</p>
-      <p>Vehicle: ${truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${truck.driver || "______"} &nbsp;|&nbsp; Phone: ${truck.phone || "______"}</p>
-      ${(() => { const tr = tripsOf(truck).find(x => x.id === tripId); const fi = tripFnOf(tr); return fi != null && mpFns[fi] ? `<p><b>Goes to: ${fnLabelOf(mpFns[fi], fi)}</b></p>` : ""; })()}
-      <h4>Inventory on this trip — every department</h4>
-      <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${rows || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
-      ${toolRows ? `<h4>Essentials / tools on this trip</h4><table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${toolRows}</table>` : ""}
-      <br><p>Dispatched by: _______________ &nbsp;&nbsp; Received by: _______________</p>
-      <p>Date: ____________ &nbsp;&nbsp; Time: ____________</p>
+    const allTrips = tripsOf(truck);
+    const refTrip = allTrips.find(x => x.id === tripId);
+    const group = refTrip ? sameDayTripGroup(allTrips, refTrip, mpFns) : [];
+    const refFi = tripFnOf(refTrip);
+    const dayLabel = refFi == null ? "Every trip" : (mpFns[refFi]?.date || `Trip ${tripN}`);
+    const titleSuffix = group.length > 1 ? ` · ${dayLabel}` : ` · Trip ${tripN}`;
+    // Combined across every department sharing a trip (owner ask, 2026-11-23) - same source as the
+    // Download PDF (combinedTruckItems), so the two always agree; each row keeps its own Dept column.
+    const pageHtml = (tr, i) => {
+      const thisTripN = allTrips.findIndex(x => x.id === tr.id) + 1;
+      const rows = combinedTruckItems(truck.id, tr.id)
+        .map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`).join("");
+      const toolRows = tripToolsOf(truck, tr.id).map(t => `<tr><td>🛠️ ${t.name}</td><td>${t.dept}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
+      const fi = tripFnOf(tr);
+      const goesTo = fi != null && mpFns[fi] ? `<p><b>Goes to: ${fnLabelOf(mpFns[fi], fi)}</b></p>` : (group.length > 1 ? `<p><b>Goes to: All functions</b></p>` : "");
+      // page-break-after on every page but the last — one <div> per trip, so window.print() paginates
+      // at exactly these boundaries instead of wherever the content happens to overflow.
+      return `<div style="${i < group.length - 1 ? "page-break-after: always;" : ""}">
+        <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${thisTripN}</h2>
+        <p>Event: ${sel?.clientName || "-"} &nbsp;|&nbsp; ${dateVenueLineOf(sel) || "-"}</p>
+        <p>Vehicle: ${truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${truck.driver || "______"} &nbsp;|&nbsp; Phone: ${truck.phone || "______"}</p>
+        ${goesTo}
+        <h4>Inventory on this trip — every department</h4>
+        <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${rows || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
+        ${toolRows ? `<h4>Essentials / tools on this trip</h4><table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${toolRows}</table>` : ""}
+        <br><p>Dispatched by: _______________ &nbsp;&nbsp; Received by: _______________</p>
+        <p>Date: ____________ &nbsp;&nbsp; Time: ____________</p>
+      </div>`;
+    };
+    w.document.write(`<html><head><title>Combined Challan — Truck ${n}${titleSuffix}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
+      ${group.map(pageHtml).join("")}
       <button onclick="window.print()">🖨️ Print</button></body></html>`);
     w.document.close();
   };
@@ -3482,59 +3503,79 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const pdf = new jsPDF({ unit: "pt", format: "a4" });
       const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight(), M = 40;
       const cx = { name: M + 6, dept: M + 300, qty: W - M - 6 };
-      let y = M;
-      const room = (h) => { if (y + h > H - M) { pdf.addPage(); y = M; } };
-      const row = (cells, { bold = false, fill = null, h = 20 } = {}) => {
-        room(h);
-        if (fill) { pdf.setFillColor(...fill); pdf.rect(M, y - 13, W - M * 2, h, "F"); }
-        pdf.setDrawColor(221); pdf.line(M, y - 13 + h, W - M, y - 13 + h);
-        pdf.setFont("helvetica", bold ? "bold" : "normal");
-        cells.forEach(([t, x, align]) => pdf.text(String(t ?? ""), x, y, { align: align || "left", maxWidth: align === "right" ? undefined : 280 }));
-        y += h;
-      };
-      // Item, Dept, Qty — same 3 columns as the printed (window.print) version, which this PDF is
-      // meant to agree with (combinedTruckItems is the one shared source for both). A "Type" column
-      // briefly stood here showing the row's raw internal `sub` tag verbatim ("truss structure" for
-      // every pillar/beam/Batta row alike, a dispatch-engine classification, not a driver-readable
-      // type) — dropped rather than fixed, since the print version never had one to begin with.
-      const header = () => row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
-      // The Ambria Design & Decor mark at the head of the challan — the dark version (black wordmark,
-      // gold "DESIGN & DECOR"), since the page is white. Sized off the crop's own proportions; a
-      // logo that fails to load just leaves the title where it was.
+      // The Ambria Design & Decor mark at the head of each page (dark version — black wordmark, gold
+      // "DESIGN & DECOR"), fetched once and reused on every trip's own page. A logo that fails to
+      // load just leaves that page's title where it was.
       const logos = await loadPdfLogosOnce();
-      if (logos.dark) {
-        const lh = 34, lw = lh * LOGO_BOX.cw / LOGO_BOX.ch;
-        pdf.addImage(logos.dark, "PNG", M, y - 6, lw, lh);
-        y += lh + 18;
-      }
-      pdf.setFont("helvetica", "bold"); pdf.setFontSize(16); pdf.setTextColor(79, 70, 229);
-      pdf.text(`Ambria - Combined Challan - Truck ${n} - Trip ${tripN}`, M, y); y += 22;
-      pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-      pdf.text(`Event: ${sel.clientName || "-"}  |  ${dateVenueLineOf(sel) || "-"}`, M, y); y += 16;
-      pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
-      { const tr = tripsOf(truck).find(x => x.id === tripId); const fi = tripFnOf(tr); if (fi != null && mpFns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(mpFns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; } }
-      y += 10;
-      pdf.setFontSize(9.5);
-      pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;
-      header();
-      const items = combinedTruckItems(truck.id, tripId);
-      if (items.length) items.forEach(it => row([[it.name + (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
-      else row([["No items assigned to this trip", cx.name]]);
-      const tripTools = tripToolsOf(truck, tripId);
-      if (tripTools.length) {
-        y += 12; room(36);
-        pdf.setFont("helvetica", "bold"); pdf.text("Essentials / tools on this trip", M, y); y += 16;
-        row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
-        tripTools.forEach(t => row([[t.name, cx.name], [t.dept, cx.dept], [t.qty, cx.qty, "right"]]));
-      }
-      y += 30; room(40);
-      pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-      pdf.text("Dispatched by: _______________      Received by: _______________", M, y); y += 20;
-      pdf.text("Date: ____________      Time: ____________", M, y);
-      pdf.setFontSize(8); pdf.setTextColor(120);
-      pdf.text(`Generated ${new Date().toLocaleString("en-IN")} - ${authUser?.name || "-"}`, M, H - 20);
       const safe = (t) => String(t || "").replace(/[\\/:*?"<>|]+/g, "-").trim();
-      pdf.save(`Challan - Combined - Truck ${n} - Trip ${tripN} - ${safe(sel.clientName || "Event")} - ${safe(selDateStr || "no date")}.pdf`);
+
+      const allTrips = tripsOf(truck);
+      const refTrip = allTrips.find(x => x.id === tripId);
+      // One truck can carry several of the same day's functions (owner ask, 2026-12-02) — every trip
+      // sharing the clicked trip's own day becomes its own page here, via `sameDayTripGroup`
+      // (lib/ims/eventTrucks), the one place "same day" is decided so this and the printed version
+      // above can never disagree about which trips belong together.
+      const group = refTrip ? sameDayTripGroup(allTrips, refTrip, mpFns) : [];
+      if (!group.length) return; // finally below clears challanPdfBusy regardless
+
+      group.forEach((tr, gi) => {
+        if (gi > 0) pdf.addPage();
+        let y = M;
+        const room = (h) => { if (y + h > H - M) { pdf.addPage(); y = M; } };
+        const row = (cells, { bold = false, fill = null, h = 20 } = {}) => {
+          room(h);
+          if (fill) { pdf.setFillColor(...fill); pdf.rect(M, y - 13, W - M * 2, h, "F"); }
+          pdf.setDrawColor(221); pdf.line(M, y - 13 + h, W - M, y - 13 + h);
+          pdf.setFont("helvetica", bold ? "bold" : "normal");
+          cells.forEach(([t, x, align]) => pdf.text(String(t ?? ""), x, y, { align: align || "left", maxWidth: align === "right" ? undefined : 280 }));
+          y += h;
+        };
+        // Item, Dept, Qty — same 3 columns as the printed (window.print) version, which this PDF is
+        // meant to agree with (combinedTruckItems is the one shared source for both). A "Type" column
+        // briefly stood here showing the row's raw internal `sub` tag verbatim ("truss structure" for
+        // every pillar/beam/Batta row alike, a dispatch-engine classification, not a driver-readable
+        // type) — dropped rather than fixed, since the print version never had one to begin with.
+        const header = () => row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
+        const thisTripN = allTrips.findIndex(x => x.id === tr.id) + 1;
+
+        if (logos.dark) {
+          const lh = 34, lw = lh * LOGO_BOX.cw / LOGO_BOX.ch;
+          pdf.addImage(logos.dark, "PNG", M, y - 6, lw, lh);
+          y += lh + 18;
+        }
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(16); pdf.setTextColor(79, 70, 229);
+        pdf.text(`Ambria - Combined Challan - Truck ${n} - Trip ${thisTripN}`, M, y); y += 22;
+        pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+        pdf.text(`Event: ${sel.clientName || "-"}  |  ${dateVenueLineOf(sel) || "-"}`, M, y); y += 16;
+        pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
+        const fi = tripFnOf(tr);
+        if (fi != null && mpFns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(mpFns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        else if (group.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        y += 10;
+        pdf.setFontSize(9.5);
+        pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;
+        header();
+        const items = combinedTruckItems(truck.id, tr.id);
+        if (items.length) items.forEach(it => row([[it.name + (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
+        else row([["No items assigned to this trip", cx.name]]);
+        const tripTools = tripToolsOf(truck, tr.id);
+        if (tripTools.length) {
+          y += 12; room(36);
+          pdf.setFont("helvetica", "bold"); pdf.text("Essentials / tools on this trip", M, y); y += 16;
+          row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
+          tripTools.forEach(t => row([[t.name, cx.name], [t.dept, cx.dept], [t.qty, cx.qty, "right"]]));
+        }
+        y += 30; room(40);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+        pdf.text("Dispatched by: _______________      Received by: _______________", M, y); y += 20;
+        pdf.text("Date: ____________      Time: ____________", M, y);
+        pdf.setFontSize(8); pdf.setTextColor(120);
+        pdf.text(`Generated ${new Date().toLocaleString("en-IN")} - ${authUser?.name || "-"}`, M, H - 20);
+      });
+
+      const refFi = tripFnOf(refTrip);
+      const dayPart = group.length > 1 ? (refFi == null ? "All trips" : safe(mpFns[refFi]?.date || `Trip ${tripN}`)) : `Trip ${tripN}`;
+      pdf.save(`Challan - Combined - Truck ${n} - ${dayPart} - ${safe(sel.clientName || "Event")} - ${safe(selDateStr || "no date")}.pdf`);
     } catch (err) {
       if (isStaleChunk(err)) { reloadForUpdate(); return; }
       alert(`Could not make the challan PDF.\n\n${err?.message || err}`);
