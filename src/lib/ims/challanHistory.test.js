@@ -112,7 +112,10 @@ describe("Dept Ops' own 📜 Challan History tab (owner ask 2026-12-02: beside G
 describe("a trip's Goes to has an All functions chip (owner ask 2026-12-02)", () => {
   it("All functions sets the trip back to every function (fnIdx null) and is lit when none is picked", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
-    expect(ops).toMatch(/const allOn = tripFnOf\(trip\) == null;/);
-    expect(ops).toMatch(/setTripFn\(t\.id, trip\.id, null\);[\s\S]{0,600}\{"All functions"\}/);
+    // "All" is its own state (fnAll), not "nothing picked" - which shows no load list on a multi-function booking
+    expect(ops).toMatch(/const allOn = tripFnOf\(trip\) == null && !!trip\.fnAll;/);
+    expect(ops).toMatch(/setTripFn\(t\.id, trip\.id, null, true\);/);
+    expect(ops).toMatch(/const needsFn = multiFnTrucks && tripFi == null && !tripHasLoads && !trip\.fnAll;/);
+    expect(ops).toMatch(/fnAll: fi == null && all \? true : undefined/);
   });
 });

@@ -3101,7 +3101,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   };
   const setTripStatus = (id, tripId, status) => { if (!isActiveTrip(id, tripId)) return; setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, status } : tr)); };
   // where this trip goes - one function of the booking, or not set (lib/ims/eventTrucks tripFnOf)
-  const setTripFn = (id, tripId, fi) => { if (!isActiveTrip(id, tripId)) return; setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, fnIdx: fi } : tr)); };
+  // fnAll: picked "All functions" on purpose (owner ask 2026-12-02) - the whole event's load list, every function at once (one venue, one
+  // truck). Distinct from nothing picked yet, which on a multi-function booking shows no list until a destination is chosen.
+  const setTripFn = (id, tripId, fi, all = false) => { if (!isActiveTrip(id, tripId)) return; setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, fnIdx: fi, fnAll: fi == null && all ? true : undefined } : tr)); };
   const setTripItem = (id, tripId, key, qty) => {
     if (!isActiveTrip(id, tripId)) return;
     const k = keyByListId.get(key);
@@ -7901,7 +7903,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         const tripHasLoads = Object.values(trip.loads || {}).some(d => Object.values(d || {}).some(q => Number(q) > 0))
                           || Object.values(trip.extra || {}).some(d => Object.values(d || {}).some(q => Number(q) > 0))
                           || Object.values(trip.custom || {}).some(arr => Array.isArray(arr) && arr.length > 0);
-                        const needsFn = multiFnTrucks && tripFi == null && !tripHasLoads;
+                        const needsFn = multiFnTrucks && tripFi == null && !tripHasLoads && !trip.fnAll;
                         // the function's items, plus anything already on this trip that is not one of them (loaded before the destination
                         // changed) - never hidden, tagged as another function's
                         const fnBase = multiFnTrucks && tripFi != null ? (fnLoadItemsByFn[tripFi] || []) : null;
@@ -7978,13 +7980,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <span className="text-[11px] font-semibold text-gray-500">{"Goes to:"}</span>
                                 {/* All functions (owner ask 2026-12-02): no one destination - the trip serves every function (fnIdx null, the default) */}
                                 {(() => {
-                                  const allOn = tripFnOf(trip) == null;
+                                  const allOn = tripFnOf(trip) == null && !!trip.fnAll;
                                   return (
                                     <button type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={allOn}
                                       onClick={async () => {
-                                        if (allOn) return;
-                                        if (tripHasLoads && !(await confirm({ title: "Remove where this trip goes?", body: "Items are already loaded on this trip. They stay on it and will count for every function on the Site page.", confirmLabel: "Remove", danger: false }))) return;
-                                        setTripFn(t.id, trip.id, null);
+                                        if (allOn) { setTripFn(t.id, trip.id, null); return; } // tap again: back to not picked
+                                        if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Remove where this trip goes?", body: "Items are already loaded on this trip. They stay on it and will count for every function on the Site page.", confirmLabel: "Remove", danger: false }))) return;
+                                        setTripFn(t.id, trip.id, null, true);
                                       }}
                                       className={"text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed " + (allOn ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
                                       {"All functions"}
@@ -8009,7 +8011,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     </button>
                                   );
                                 })}
-                                {tripFnOf(trip) == null && <span className="text-[10.5px] text-amber-700">{"not set - counts for every function on the Site page"}</span>}
+                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - counts for every function on the Site page"}</span>}
                               </div>
                             )}
                             <div className="flex items-center gap-2 flex-wrap">
