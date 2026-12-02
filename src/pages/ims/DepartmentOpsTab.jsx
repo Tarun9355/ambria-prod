@@ -8550,7 +8550,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     );
                     const allocChips = (allocs, unit) => (Array.isArray(allocs) && allocs.length) ? allocs.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-[12px]"><b className="text-gray-800">{a.colour}</b><span className="text-gray-500">×{a.qty}{unit}</span></span>) : <span className="text-[12px] text-gray-400">not allocated in Deal Check</span>;
                     return trussPlanOf().map(z => {
-                      const { pv, row, fab } = z; const topo = pv.topology, costs = pv.costs || {}, batta = pv.batta;
+                      const { pv, row, fab } = z; const topo = pv.topology, costs = pv.costs || {};
                       const dL = parseFloat(row.dims?.L) || 0, dW = parseFloat(row.dims?.W) || 0, dH = parseFloat(row.dims?.H) || 0;
                       const phyL = topo.physicalL ? Math.round(topo.physicalL * 100) / 100 : 0, phyW = topo.physicalW ? Math.round(topo.physicalW * 100) / 100 : 0;
                       const fabRows = fab ? [
@@ -8603,9 +8603,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       // summary line, same distinction DCTrussTab.jsx's own tile vs. summary line draws.
                       const pillarPieceCount = countOfG(pillarGroups);
                       const beamPieceCount = countOfG(beamGroups);
-                      const bRft = ed?.batta?.rft ?? batta?.rftRequired ?? 0;
-                      const bBuf = ed?.batta?.buf ?? batta?.bufferPct ?? 10;
-                      const bTotal = ed?.batta ? Math.round((Number(bRft) || 0) * (1 + (Number(bBuf) || 0) / 100)) : (batta?.rftWithBuffer ?? 0);
                       const dimsTile = (label, key, base) => {
                         const v = { ...base, ...(ed?.[key] || {}) };
                         const set = (f, val) => saveEd({ [key]: { ...(ed?.[key] || {}), [f]: val } });
@@ -8637,17 +8634,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           </div>
                         ));
                       };
-                      const battaTile = () => {
-                        const setB = (patch) => saveEd({ batta: { rft: bRft, buf: bBuf, ...(ed?.batta || {}), ...patch } });
-                        return tileBox(`🎗️ Batta (+${bBuf}% buffer)`, (
-                          <div className="mt-1 flex items-center gap-1 flex-wrap text-[12.5px] text-gray-500">
-                            <input type="number" min="0" step="1" value={bRft ?? ""} onChange={e => setB({ rft: e.target.value === "" ? "" : Number(e.target.value) })} className={numCls + " w-16"} />
-                            <span>RFT +</span>
-                            <input type="number" min="0" step="1" value={bBuf ?? ""} onChange={e => setB({ buf: e.target.value === "" ? "" : Number(e.target.value) })} className={numCls + " w-12"} />
-                            <span>% =</span><span className="font-semibold text-gray-900 tabular-nums">{bTotal} RFT</span>
-                          </div>
-                        ));
-                      };
+                      // No Batta tile here (owner ask 2026-12-02): Batta has its own line in the inventory list above.
                       return (
                         <div key={z.key} className="rounded-xl border border-gray-200 border-l-4 border-l-amber-400 p-3">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -8682,9 +8669,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           })()}
                           <div className="flex flex-wrap gap-2 mt-2">
                             {groupTile(`🏛️ Pillars (${pillarPieceCount})`, "pillars", pillarGroups, pillarRft)}
-                            {groupTile(`🔗 Beams (${beamPieceCount})`, "beams", beamGroups, beamRft)}
-                            {(batta || ed?.batta) && battaTile()}
-                          </div>
+                            {groupTile(`🔗 Beams (${beamPieceCount})`, "beams", beamGroups, beamRft)}                          </div>
                           {(missingPillars.length > 0 || missingBeams.length > 0) && (
                             <div className="mt-2 text-[12px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                               ⚠ Not in stock sizes - arrange separately: {[...missingPillars.map(x => `pillar ${x}`), ...missingBeams.map(x => `beam ${x}`)].join(", ")}
