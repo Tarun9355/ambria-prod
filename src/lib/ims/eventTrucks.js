@@ -147,6 +147,43 @@ export function crossEventTripsForVehicle(eventOrders, vehicleNumber, day, exclu
   return out;
 }
 
+// Day(s) to search OTHER bookings against for a given trip (owner's call, 2026-12-03): a trip scoped
+// to one specific function narrows to exactly that function's day. A trip with no function picked
+// ("all functions") has no day of its own, but its OWN booking still does — the "Goes to" picker
+// never even shows with just one function, so a single-function booking's trip always has no fnIdx
+// set despite having an entirely unambiguous day. Resolves every DISTINCT day the booking's own
+// functions touch: one (the common case) behaves exactly as if that one day had been picked; more
+// than one (the booking's own functions genuinely span different days, still no function chosen for
+// this truck) searches EVERY one of them — the truck could plausibly be this booking's truck for any
+// of its days, and each day search stays gated by both the shared vehicle and that day's own
+// eventHasDay check above.
+function candidateCrossSearchDates(trip, ownFns) {
+  const fi = tripFnOf(trip);
+  if (fi != null) { const d = String(ownFns?.[fi]?.date || "").slice(0, 10); return d ? [d] : []; }
+  return [...new Set((ownFns || []).map((f) => String(f?.date || "").slice(0, 10)).filter(Boolean))];
+}
+
+// Every cross-booking page for `refTrip`, across every candidate day above — wraps the per-day
+// search and its de-duplication (the same other-booking trip can match more than one of this trip's
+// own candidate days, e.g. an "all functions" trip in that OTHER booking too) in one place, so Dept
+// Ops and the Site tab can never diverge on how several candidate days get combined. Returns
+// `{ eo, truck, trip }` tuples, ready for a caller to tag with its own `own: false`.
+export function crossEventPagesFor(eventOrders, vehicleNumber, refTrip, ownFns, excludeEoId) {
+  const pages = [];
+  const seen = new Set();
+  candidateCrossSearchDates(refTrip, ownFns).forEach((day) => {
+    crossEventTripsForVehicle(eventOrders, vehicleNumber, day, excludeEoId).forEach(({ eo, truck, trips }) => {
+      trips.forEach((trip) => {
+        const key = eo.id + "|" + truck.id + "|" + trip.id;
+        if (seen.has(key)) return;
+        seen.add(key);
+        pages.push({ eo, truck, trip });
+      });
+    });
+  });
+  return pages;
+}
+
 // The event's trucks with only the trips that go to function `fi` (or have no destination set); a truck with none left is dropped.
 export function trucksForFn(trucks, fi) {
   if (fi == null || fi === "all") return trucks || [];

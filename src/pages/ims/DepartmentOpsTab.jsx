@@ -55,7 +55,7 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventTripsForVehicle } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventPagesFor } from "../../lib/ims/eventTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -3467,21 +3467,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   };
   // Every page a combined challan should show for the trip that was clicked (owner ask, 2026-12-02):
   // this event's own same-day trips (sameDayTripGroup) PLUS any OTHER sold booking sharing the same
-  // physical truck (by registration — crossEventTripsForVehicle) on that same day — "the same truck
-  // shared across two completely different deals" must land on one challan, not just one deal's own
-  // functions. An "all functions" trip (fnIdx === null) has no day of its own, so it only ever widens
-  // within THIS event (crossPages stays empty for it) — there is nothing to anchor a cross-event
-  // search on.
+  // physical truck (by registration) on every candidate day crossEventPagesFor resolves for this
+  // trip (lib/ims/eventTrucks — the one place that decides which day(s) to search, including when no
+  // function is picked for this truck) — "the same truck shared across two completely different
+  // deals" must land on one challan, not just one deal's own functions.
   const combinedChallanPages = (truck, tripId) => {
     const allTrips = tripsOf(truck);
     const refTrip = allTrips.find(x => x.id === tripId);
     if (!refTrip) return [];
     const ownGroup = sameDayTripGroup(allTrips, refTrip, mpFns);
     const ownPages = ownGroup.map(tr => ({ eo: sel, truck, trip: tr, own: true }));
-    const refFi = tripFnOf(refTrip);
-    const refDate = refFi != null ? String(mpFns[refFi]?.date || "").slice(0, 10) : null;
-    const crossPages = refDate ? crossEventTripsForVehicle(eventOrders, truck.vehicle, refDate, sel?.id)
-      .flatMap(({ eo, truck: otherTruck, trips }) => trips.map(tr => ({ eo, truck: otherTruck, trip: tr, own: false }))) : [];
+    const crossPages = crossEventPagesFor(eventOrders, truck.vehicle, refTrip, mpFns, sel?.id).map(p => ({ ...p, own: false }));
     return [...ownPages, ...crossPages];
   };
   // Combined across every department sharing a trip (owner ask, 2026-11-23). A page from THIS event
@@ -3514,7 +3510,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   };
   // One truck can carry several of the same day's functions, within one booking or across different
   // ones (owner ask, 2026-12-02): combine every matching trip into ONE challan, one page per trip,
-  // instead of printing just the trip that was clicked. sameDayTripGroup/crossEventTripsForVehicle
+  // instead of printing just the trip that was clicked. sameDayTripGroup/crossEventPagesFor
   // (lib/ims/eventTrucks) are the one place that decide what "same day"/"same truck" mean — both this
   // and the PDF version below read them the same way.
   const printTruckChallan = (truck, tripId, n, tripN) => {

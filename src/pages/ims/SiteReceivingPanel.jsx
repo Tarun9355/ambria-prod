@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventTripsForVehicle } from "../../lib/ims/eventTrucks";
+import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventPagesFor } from "../../lib/ims/eventTrucks";
 import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
@@ -419,9 +419,9 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     return idx >= 0 ? idx + 1 : 0;
   };
   // Every page a combined challan should show: this event's own same-day trips (challanGroupOf)
-  // PLUS any OTHER sold booking sharing the same physical truck (by registration) on the same day
-  // (owner ask, 2026-12-02) — the same cross-event matching Dept Ops' own buttons use
-  // (crossEventTripsForVehicle, lib/ims/eventTrucks), so the two can never disagree. Skipped
+  // PLUS any OTHER sold booking sharing the same physical truck (by registration) on every candidate
+  // day for this trip (owner ask, 2026-12-02/03) — the same cross-event matching Dept Ops' own
+  // buttons use (crossEventPagesFor, lib/ims/eventTrucks), so the two can never disagree. Skipped
   // entirely for a function-restricted site-supervisor login (`allowedFns` set) — their own access
   // is scoped to specific functions of THIS event; another booking's details are out of scope for
   // that restriction to begin with, so this stays conservative rather than guessing at a wider rule.
@@ -435,11 +435,10 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     const ownGroup = challanGroupOf(fullTruck.id, refTrip);
     const ownPages = ownGroup.map((tr) => ({ eo: sel, truck: fullTruck, trip: tr, own: true }));
     if (allowedFns) return ownPages;
-    const refFi = tripFnOf(refTrip);
-    const refDate = refFi != null ? String(fnsOfSel[refFi]?.date || "").slice(0, 10) : null;
-    if (!refDate) return ownPages;
-    const crossPages = crossEventTripsForVehicle(eventOrders, fullTruck.vehicle, refDate, sel?.id)
-      .flatMap(({ eo, truck: otherTruck, trips }) => trips.map((tr) => ({ eo, truck: otherTruck, trip: tr, own: false })));
+    // Every candidate day for this trip (lib/ims/eventTrucks' crossEventPagesFor — the one place
+    // that decides which day(s) to search, including when no function is picked for this truck),
+    // same rule DepartmentOpsTab.jsx's own combinedChallanPages uses, so the two can never disagree.
+    const crossPages = crossEventPagesFor(eventOrders, fullTruck.vehicle, refTrip, fnsOfSel, sel?.id).map((p) => ({ ...p, own: false }));
     return [...ownPages, ...crossPages];
   };
   const when = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || sel?.date || "-";
