@@ -127,3 +127,28 @@ describe("a trip's Goes to has an All functions chip (owner ask 2026-12-02)", ()
     expect(ops).toMatch(/fnAll: fi == null && all \? true : undefined/);
   });
 });
+
+describe("👁 View: one dispatched trip, read-only (owner ask 2026-12-02)", () => {
+  it("Challan History offers View beside Download PDF", () => {
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()], eventId: "eo_1" }));
+    expect(html).toContain("👁 View");
+    expect(html.match(/👁 View/g)).toHaveLength(html.match(/⬇ Download PDF/g).length);
+  });
+  it("the View shows the truck, where it went and every line with its extra - and nothing to edit", async () => {
+    const { default: ChallanTripView } = await import("../../pages/ims/ChallanTripView.jsx");
+    const row = challanTrips([eo()]).find((r) => r.vehicle === "DL1LAR6642" && r.status === "dispatched");
+    const inventory = [{ id: "a", name: "Gold Chair" }];
+    const html = renderToString(h(ChallanTripView, { row, eventOrders: [eo()], inventory, onClose: () => {}, onDownload: () => {} })).replace(/<!-- -->/g, "");
+    expect(html).toContain("DL1LAR6642");
+    expect(html).toContain("Goes to: Wedding · Exotica · 2026-11-30");
+    expect(html).toContain("Gold Chair");
+    expect(html).toContain("+2 extra");
+    expect(html).toContain("View only");
+    expect(html).not.toMatch(/<input|<select|<textarea/);
+  });
+  it("a trip no longer on the event says so", async () => {
+    const { default: ChallanTripView } = await import("../../pages/ims/ChallanTripView.jsx");
+    const html = renderToString(h(ChallanTripView, { row: { eoId: "eo_1", truckId: "gone", tripId: "x", truckNo: 9 }, eventOrders: [eo()], onClose: () => {} }));
+    expect(html).toContain("no longer on the event");
+  });
+});

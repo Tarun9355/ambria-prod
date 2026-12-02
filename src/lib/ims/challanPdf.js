@@ -41,6 +41,15 @@ const dateVenueLine = (eo) => {
 const fnLabel = (fd, i) => [fd?.type || `Function ${i + 1}`, fd?.venue, String(fd?.date || "").slice(0, 10)].filter(Boolean).join(" · ");
 const qtyText = (l) => `${l.qty}${l.unit ? ` ${l.unit}` : ""}${l.extra ? ` + ${l.extra} extra` : ""}`;
 
+/** The trip's event line and destination, as the challan prints them: { event: "date · venue", goesTo: "Wedding · Exotica · date" | "" }.
+ *  Shared with Challan History's read-only View, so the screen and the PDF can never say different things. */
+export function challanHeadOfTrip(eo, trip) {
+  const fi = tripFnOf(trip);
+  const fns = Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : [];
+  const event = (fi != null && fns[fi]) ? [String(fns[fi].date || "").slice(0, 10), fns[fi].venue].filter(Boolean).join(" · ") : (dateVenueLine(eo) || "-");
+  return { event, goesTo: fi != null && fns[fi] ? fnLabel(fns[fi], fi) : "" };
+}
+
 /** Build and save the challan PDF for one trip. truckNo / tripNo: the numbers Dept Ops shows (creation order). */
 export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripNo, inventory, trussInv, userName = "" }) {
   const trip = tripsOf(truck).find((t) => t.id === tripId);
@@ -72,9 +81,7 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   // THIS trip's own function's date/venue only, not every function the event has (QA report,
   // 2026-12-02: a multi-function event showed its OTHER, unrelated dates next to a trip that only
   // ever went to one of them). No single function on the trip keeps the full summary.
-  const fi = tripFnOf(trip);
-  const fns = Array.isArray(eo.functionsDetail) ? eo.functionsDetail : [];
-  const eventWhen = (fi != null && fns[fi]) ? [String(fns[fi].date || "").slice(0, 10), fns[fi].venue].filter(Boolean).join(" · ") : (dateVenueLine(eo) || "-");
+  const { event: eventWhen, goesTo } = challanHeadOfTrip(eo, trip);
   // Event line gets its own highlighted band — the single most important thing to confirm before
   // loading/unloading, same treatment Dept Ops' and the Site page's own combined challans use
   // (owner ask, 2026-12-02).
@@ -86,8 +93,7 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   y += 26;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
-  const fd = fi != null && Array.isArray(eo.functionsDetail) ? eo.functionsDetail[fi] : null;
-  if (fd) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabel(fd, fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+  if (goesTo) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${goesTo}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
   y += 10;
   pdf.setFontSize(9.5);
   pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;

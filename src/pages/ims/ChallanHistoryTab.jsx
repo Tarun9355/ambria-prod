@@ -3,6 +3,7 @@ import { challanTrips, filterChallanTrips, dayOf } from "../../lib/ims/challanHi
 import { TRUCK_STATUS, TRUCK_STATUS_LABEL } from "../../lib/ims/eventTrucks.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { downloadTripChallanPdf } from "../../lib/ims/challanPdf.js";
+import ChallanTripView from "./ChallanTripView.jsx";
 
 // ── 📜 CHALLAN HISTORY ── (owner ask 2026-12-02) every truck trip of every event in one list, by the day the trip was started.
 // Read-only: "Open challan" takes you to that event's Dept Ops with the truck and trip open, where the same Print challan /
@@ -42,6 +43,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
   const [showEmpty, setShowEmpty] = useState(!!eventId);
   const [busy, setBusy] = useState(null); // row key whose PDF is being made
   const [pdfErr, setPdfErr] = useState(null); // { key, msg }
+  const [viewRow, setViewRow] = useState(null); // the trip open in the read-only View
   // "Download PDF" right here (owner ask 2026-12-02) - built from what is saved on the trip (lib/ims/challanPdf)
   const download = async (r) => {
     if (busy) return;
@@ -140,6 +142,10 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
                 </div>
                 <div className="shrink-0 self-start sm:self-center flex flex-col items-start sm:items-end gap-1">
                   <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setViewRow(r)}
+                      className="h-9 px-3.5 rounded-lg bg-white ring-1 ring-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
+                      👁 View
+                    </button>
                     <button type="button" onClick={() => download(r)} disabled={!!busy} aria-busy={busy === r.key}
                       className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
                       {busy === r.key ? "Making PDF…" : "⬇ Download PDF"}
@@ -152,6 +158,10 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
           </ul>
         </section>
       ))}
+      {viewRow && (
+        <ChallanTripView row={viewRow} eventOrders={eventOrders} inventory={inventory} trussInv={trussInv}
+          onClose={() => setViewRow(null)} onDownload={() => download(viewRow)} busy={busy === viewRow.key} err={pdfErr?.key === viewRow.key ? pdfErr.msg : ""} />
+      )}
     </div>
   );
 }
