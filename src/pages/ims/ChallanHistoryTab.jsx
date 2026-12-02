@@ -38,7 +38,8 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
   const [q, setQ] = useState("");
   // inside one event (Dept Ops): only the trips that have left - dispatched, at site or back (owner ask 2026-12-02); a trip still loading is not listed
   const [statuses, setStatuses] = useState(eventId ? ["dispatched", "at-site", "returned"] : []);
-  const [showEmpty, setShowEmpty] = useState(false);
+  // inside one event every dispatched trip shows, an empty one too (owner report 2026-12-02: "2 truck dispatch kre, dikha ek hi")
+  const [showEmpty, setShowEmpty] = useState(!!eventId);
   const [busy, setBusy] = useState(null); // row key whose PDF is being made
   const [pdfErr, setPdfErr] = useState(null); // { key, msg }
   // "Download PDF" right here (owner ask 2026-12-02) - built from what is saved on the trip (lib/ims/challanPdf)
@@ -73,7 +74,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
 
   return (
     <div className="space-y-4">
-      {/* Inside one event (Dept Ops) no heading or filters (owner ask 2026-12-02) - just that event's trips, every date, empty trips left out */}
+      {/* Inside one event (Dept Ops) no heading or filters (owner ask 2026-12-02) - just that event's dispatched trips, every date, empty ones too */}
       {!eventId && <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-3">
         <div>
           <h2 className={(eventId ? "text-base" : "text-xl") + " font-bold text-gray-900"}>📜 Challan History</h2>

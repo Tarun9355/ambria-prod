@@ -103,6 +103,12 @@ describe("Dept Ops' own 📜 Challan History tab (owner ask 2026-12-02: beside G
     expect(html.match(/⬇ Download PDF/g)).toHaveLength(2);
     expect(html).not.toContain("Show empty trips"); // no filters inside one event
   });
+  it("inside one event a dispatched trip with nothing loaded still shows (owner report 2026-12-02)", () => {
+    const one = eo({ trucks: [{ id: "trk_9", vehicle: "DL 9", driver: "X", trips: [{ id: "trip_9", status: "dispatched", loads: {}, extra: {}, custom: {} }] }] });
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [one], eventId: one.id }));
+    expect(html).toContain("Nothing loaded");
+    expect(html.match(/⬇ Download PDF/g)).toHaveLength(1);
+  });
   it("Dept Ops offers the tab beside Going / Dismantle and mounts it for the open event", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     expect(ops).toMatch(/\["challans", "📜", "Challans", "Challan History"\]/);
