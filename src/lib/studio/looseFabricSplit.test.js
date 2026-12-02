@@ -23,4 +23,10 @@ describe("loose fabric: Elements panel and truss card are independent lists, bot
     expect(build).toMatch(/<LooseFabricEditor rows=\{elLooseRowsOf\(zoneConfig\[k\]\)\}/);
     expect(build).toMatch(/<LooseFabricEditor rows=\{zc\.looseFabric\} onChange=\{\(next\)=>sZ\(\{looseFabric:next\}\)\}/);
   });
+  it("the quantity box applies as it is typed, so the row's price follows the number on screen", () => {
+    const ed = readFileSync(new URL("../../components/studio/LooseFabricEditor.jsx", import.meta.url), "utf8");
+    const qty = ed.match(/<NumField[^\n]*updRow\(i, \{ qty: n \}\)[^\n]*/)?.[0] || "";
+    expect(qty).toMatch(/blankCommit/);
+    expect(qty).not.toMatch(/commitOn="blur"/);
+  });
 });

@@ -143,7 +143,8 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
                 </div>}
               </>, document.body)}
             </div>
-            <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit commitOn="blur" placeholder="0"
+            {/* applied as it is typed (no commitOn="blur"): the row's ₹ must follow the number on screen - a typed 10 that only counted after leaving the box showed ₹0 (owner report 2026-12-02) */}
+            <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit placeholder="0"
               style={{ ...S.input, width: 56, flex: "0 0 56px", padding: "7px 4px", fontSize: 13, fontWeight: 600, textAlign: "center", borderRadius: 8 }} />
             <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto" }}>
               <span style={{ fontSize: 11.5, color: textS }}>{meta.unit}</span>
