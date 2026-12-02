@@ -231,4 +231,24 @@ describe("crossEventTripsForVehicle — the same physical truck shared across DI
     const cross = crossEventTripsForVehicle(eventOrders, bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
     expect(cross.some((r) => r.eo.id === "eoA")).toBe(false);
   });
+
+  // Owner's own call, 2026-12-02: match on the plate's LAST 4 DIGITS only, not the whole thing -
+  // looser on purpose, the way people actually confirm "same truck" at a glance.
+  it("matches two plates that share only their last 4 digits, even from a completely different state/series", () => {
+    const sameLast4 = { id: "eoH", clientName: "Booking H", status: "sold", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckH", vehicle: "HR 26 XY 1234", trips: [{ id: "h_t1" }] }] };
+    const cross = crossEventTripsForVehicle([...eventOrders, sameLast4], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id).sort()).toEqual(["eoB", "eoH"]);
+  });
+
+  it("does NOT match a plate that is otherwise identical but differs in the last 4 digits", () => {
+    const almostSame = { id: "eoI", clientName: "Booking I", status: "sold", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckI", vehicle: "DL 1AB 5678", trips: [{ id: "i_t1" }] }] };
+    const cross = crossEventTripsForVehicle([...eventOrders, almostSame], bookingA.trucks[0].vehicle, "2026-12-02", "eoA");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eoB"]);
+  });
+
+  it("a plate with fewer than 4 digits on record never matches anything (an empty/unreliable key, not a loose one)", () => {
+    const tooShort = { id: "eoJ", clientName: "Booking J", status: "sold", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckJ", vehicle: "DL 12", trips: [{ id: "j_t1" }] }] };
+    const cross = crossEventTripsForVehicle([tooShort], "DL 12", "2026-12-02", null);
+    expect(cross).toEqual([]);
+  });
 });

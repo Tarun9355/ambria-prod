@@ -96,19 +96,24 @@ export function sameDayTripGroup(allTrips, referenceTrip, mpFns) {
   return refDate ? tripsOnDay(allTrips, mpFns, refDate) : [referenceTrip].filter(Boolean);
 }
 
-// A vehicle registration, normalised for matching ACROSS events — the same "ignore spaces and
-// punctuation, case-insensitive" rule Challan History's own search already uses (lib/ims/
-// challanHistory.js's `compact`), since a plate gets typed every which way ("DL 1AB 1234",
-// "dl1ab1234", "DL-1AB-1234").
-const compactVehicle = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+// A vehicle registration, reduced to just its LAST 4 DIGITS for matching ACROSS events (owner's
+// call, 2026-12-02) — loose on purpose: staff type a plate every which way ("DL 1AB 1234",
+// "dl1ab1234", "DL-1AB-1234", a state code left off entirely), and the last 4 digits are what
+// people actually read off at a glance to confirm "same truck". Fewer than 4 digits on record at
+// all (a blank/garbled entry) returns "" — the empty-string guard in crossEventTripsForVehicle
+// below then treats it as unmatchable, rather than letting a 1-2 digit key loosely match everything.
+const compactVehicle = (v) => {
+  const digits = String(v || "").replace(/\D/g, "");
+  return digits.length >= 4 ? digits.slice(-4) : "";
+};
 
 // Every OTHER sold event's trucks that are physically the SAME truck as `vehicleNumber` (matched by
-// registration alone — owner's call, 2026-12-02: a driver can be a relief/substitute on the same
-// truck, so requiring driver/phone to match too would miss a real match), with that truck's own
-// trips landing on `day` (YYYY-MM-DD). This is what makes "the same truck shared across two
-// completely different booked deals on one day" findable — event_orders.data.trucks is per-event,
-// with no id of its own linking "this truck" across two different bookings', so registration is the
-// one practical signal there is.
+// the registration's last 4 digits alone — owner's call, 2026-12-02: a driver can be a relief/
+// substitute on the same truck, so requiring driver/phone to match too would miss a real match, and
+// a full-plate match is stricter than people actually read a plate off as "the same truck"). This is
+// what makes "the same truck shared across two completely different booked deals on one day"
+// findable — event_orders.data.trucks is per-event, with no id of its own linking "this truck"
+// across two different bookings, so the plate (loosely) is the one practical signal there is.
 //
 // Sold events only (`isLiveEventOrder`) — a pending/negotiating deal's truck plan could still change
 // or fall through, so it should never get silently combined onto a confirmed booking's challan.
