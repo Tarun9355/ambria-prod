@@ -465,7 +465,10 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       return `<div style="${i < pages.length - 1 ? "page-break-after: always;" : ""}">
         <h2>🚚 Ambria — Combined Challan · Truck ${truckN} · Trip ${tripN}</h2>
         ${otherBooking}
-        <p>Event: ${esc(page.eo?.clientName || "-")} &nbsp;|&nbsp; ${esc(eventWhen)}</p>
+        <div style="background:#EEECFD;border-left:4px solid #4f46e5;border-radius:6px;padding:8px 12px;margin:8px 0 10px;">
+          <div style="font-size:9.5px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;color:#4f46e5;">Event</div>
+          <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${esc(page.eo?.clientName || "-")} &nbsp;·&nbsp; ${esc(eventWhen)}</div>
+        </div>
         <p>Vehicle: ${esc(page.truck.vehicle || "______")} &nbsp;|&nbsp; Driver: ${esc(page.truck.driver || "______")} &nbsp;|&nbsp; Phone: ${esc(page.truck.phone || "______")}</p>
         ${toLabel ? `<p><b>Goes to: ${esc(toLabel)}</b></p>` : ""}
         <h4>Inventory on this trip — every department</h4>
@@ -527,7 +530,15 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           pdf.setFontSize(16);
         }
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${eventWhen}`, M, y); y += 16;
+        // Event line gets its own highlighted band — the single most important thing to confirm
+        // before loading/unloading (owner ask, 2026-12-03).
+        room(28);
+        pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
+        pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(13); pdf.setTextColor(30, 27, 75);
+        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${eventWhen}`, M + 8, y + 5);
+        y += 26;
+        pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
         const fi = tripFnOf(page.trip);
         if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }

@@ -3524,7 +3524,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       return `<div style="${i < pages.length - 1 ? "page-break-after: always;" : ""}">
         <h2>🚚 Ambria — Combined Challan · Truck ${thisTruckN} · Trip ${thisTripN}</h2>
         ${otherBooking}
-        <p>Event: ${page.eo?.clientName || "-"} &nbsp;|&nbsp; ${dateVenueLineOf(page.eo) || "-"}</p>
+        <div style="background:#EEECFD;border-left:4px solid #4f46e5;border-radius:6px;padding:8px 12px;margin:8px 0 10px;">
+          <div style="font-size:9.5px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;color:#4f46e5;">Event</div>
+          <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${page.eo?.clientName || "-"} &nbsp;·&nbsp; ${dateVenueLineOf(page.eo) || "-"}</div>
+        </div>
         <p>Vehicle: ${page.truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${page.truck.driver || "______"} &nbsp;|&nbsp; Phone: ${page.truck.phone || "______"}</p>
         ${challanGoesTo(page, pages)}
         <h4>Inventory on this trip — every department</h4>
@@ -3596,8 +3599,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           pdf.setFontSize(10); pdf.text(`Same truck, different booking: ${page.eo?.clientName || "-"}`, M, y); y += 16;
           pdf.setFontSize(16);
         }
+        // Event line gets its own highlighted band — the single most important thing to confirm
+        // before loading/unloading, so it reads as more than just another line of plain text among
+        // vehicle/driver/phone (owner ask, 2026-12-03).
+        room(28);
+        pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
+        pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(13); pdf.setTextColor(30, 27, 75);
+        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${dateVenueLineOf(page.eo) || "-"}`, M + 8, y + 5);
+        y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${dateVenueLineOf(page.eo) || "-"}`, M, y); y += 16;
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
         const fi = tripFnOf(page.trip);
         const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
