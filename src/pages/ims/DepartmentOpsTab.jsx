@@ -29,7 +29,7 @@ import { loadOnDate } from "../../lib/ims/loadByDate";
 import { orderZoneKeys } from "../../lib/ims/zoneOrder";
 import { dcFabricMultOf, trussInvForMaterial, parseFlowerPalette, repeatCatFor } from "../../lib/studio/pricing";
 import { trussBaseArea } from "../../lib/studio/taxonomy";
-import { isTrussFoc } from "../../lib/studio/foc.js";
+import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
 import { RC_SK_TR } from "../../lib/studio/keys";
@@ -41,7 +41,7 @@ import PlanningSyncButton from "./PlanningSyncButton.jsx";
 import FabricBlock from "./FabricBlock.jsx";
 import FixedVenueStockCard from "./FixedVenueStockCard.jsx";
 import PaintDeptView from "./PaintDeptView.jsx";
-import { buildFabricGroups, foldFabricLines } from "../../lib/ims/fabricGroups";
+import { buildFabricGroups, foldFabricLines, trussDimsText } from "../../lib/ims/fabricGroups";
 import { mandiHow } from "../../lib/ims/floralHow";
 import useHindiDom from "../../lib/ims/useHindiDom";
 import PdfLangToggle from "./PdfLangToggle";
@@ -1060,6 +1060,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           if (!row || !pv?.topology || isTrussFoc(row)) return;
           // a Truss Repeat zone is listed too, marked (owner report 2026-12-02) - Deal Check sends its pieces with trussUse[].repeat
           const rep = repeatCatFor(z.fn?.zones?.[z.zk], "truss") ? { repeat: true } : {};
+          // the truss's own size ("38.25 × 14 ft", box "13.5 × 50.25 × 12 ft") - owner ask 2026-12-02: "stage kitne by kitne ka lag raha"
+          const size = trussDimsText(row).replace(/\s*(box|U) truss.*$/i, "");
+          if (size) rep.size = size;
           const mode = trussBaseArea(row).mode;
           const type = [mode === "box" ? "Box" : mode === "singleU" ? "Single U" : (mode || ""), Number(row.trussQty) > 1 ? `×${row.trussQty}` : "", row.trussMaterial ? String(row.trussMaterial) : ""].filter(Boolean).join(" ");
           const zone = z.fn?.zoneNames?.[z.zk] || zoneDefLabels[z.zk] || String(z.zLabel || z.zk).replace(/\s*\(truss #\d+\)$/, "");
@@ -1367,6 +1370,31 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   }, [focusEventId, focusSearch, focusLeadEntry, eventOrders, onFocusHandled]);
 
   const sel = (eventOrders || []).find(e => e.id === selId);
+  // ── PLATFORM FLOORS, LIVE ── each zone's platform floor(s) from the event's own zones (owner ask 2026-12-02: "platform kitne by kitne
+  // ka lag raha hai, height kya hai"): zone, function, L x W, height (4" or raised N ft), copies, Repeat. Read live like liveTrussUseOf,
+  // so it shows without a re-sync. fi: one function's floors, or null for every function.
+  const platformFloorsOf = (fi) => {
+    const out = [];
+    (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).forEach((fn, i) => {
+      if (fi != null && i !== Number(fi)) return;
+      const en = fn?.enabledEls || {}, zones = fn?.zones || {};
+      Object.keys(zones).forEach((zk) => {
+        const zc = zones[zk];
+        if (!zc || en[zk] === false) return;
+        const zone = fn?.zoneNames?.[zk] || (fn?.customZones || []).find((c) => c?.id === zk)?.name || zoneDefLabels[zk] || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        const rows = [zc, ...(Array.isArray(zc.extraPlatformRows) ? zc.extraPlatformRows : [])];
+        rows.forEach((r, ri) => {
+          if (!r?.plH || isPlatformFoc(r)) return;
+          const L = Number(r.floorDims?.L) || 0, W = Number(r.floorDims?.W) || 0;
+          if (!(L > 0 && W > 0)) return;
+          const height = r.plH === "4in" ? '4"' : r.plH === "1ft" ? `${Number(r.plHft) > 0 ? Number(r.plHft) : 1} ft` : String(r.plH);
+          out.push({ fi: i, fnName: fn?.type || "", zone: rows.length > 1 ? `${zone} · floor ${ri + 1}` : zone, L, W, height,
+            copies: Math.max(1, Math.round(Number(r.plQty) || 1)), repeat: !!repeatCatFor(zc, "platform") });
+        });
+      });
+    });
+    return out;
+  };
   // ── Post-event actuals lock (lib/ims/actualsLock.js) ── `lockNow` ticks every 60s so the banner
   // and the write guards in saveDept/setEventLabourTotal flip live, without anyone needing to
   // refresh right as a booking crosses its lock time.
@@ -6556,6 +6584,27 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   if (!(len > 0) || !(n > 0)) return null;
                                   return <div className="text-gray-700 mt-0.5 tabular-nums">{/pillar/i.test(it.name) ? "Height" : "Length"} <b>{len} ft</b> each · {n} × {len} = <b>{Math.round(n * len * 100) / 100} ft</b> in all</div>;
                                 })()}
+                                {/* Which floors a Platform line builds: zone, size, height (owner ask 2026-12-02) - live from the event's zones */}
+                                {(() => {
+                                  const b = it.src || it;
+                                  if (!/^platform (piece|structure)/i.test(String(b.sub || "").trim())) return null;
+                                  const fi = invFn !== "all" ? invFn : (b.fnIdx != null ? b.fnIdx : null);
+                                  const floors = platformFloorsOf(fi);
+                                  if (!floors.length) return null;
+                                  return (
+                                    <ul className="mt-1 space-y-0.5">
+                                      {floors.map((f, i) => (
+                                        <li key={i} className="flex flex-wrap items-center gap-1.5 text-gray-600">
+                                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-[11px] tabular-nums" title="Platform height">↑ {f.height}</span>
+                                          <span className="truncate">{f.zone}{invFn === "all" && f.fnName ? ` (${f.fnName})` : ""}</span>
+                                          <span className="tabular-nums text-gray-800 font-semibold">{f.L} × {f.W} ft</span>
+                                          {f.copies > 1 && <span className="tabular-nums text-gray-800 font-semibold">× {f.copies}</span>}
+                                          {f.repeat && <span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  );
+                                })()}
                                 {/* Which truss these pieces are for (Single U ×2 pole · Side Lounge) - Deal Check sends it per zone, like the setup book's Truss chip */}
                                 {(() => {
                                   // live from the event's zones (no Deal Check needed); what Deal Check last sent only when the live plan has nothing
@@ -6566,8 +6615,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   const grp = new Map();
                                   scoped.forEach(u => {
                                     const fnName = invFn === "all" ? (mpFns[u.fnIdx]?.type || "") : "";
-                                    const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName + "|" + (u.repeat ? "r" : "");
-                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat };
+                                    const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName + "|" + (u.repeat ? "r" : "") + "|" + (u.size || "");
+                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat, size: u.size || "" };
                                     g.qty += Number(u.qty) || 0; grp.set(k, g);
                                   });
                                   if (!grp.size) return null;
@@ -6590,6 +6639,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         <li key={i} className="flex flex-wrap items-center gap-1.5 text-gray-600">
                                           {g.type && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px]">{g.type}</span>}
                                           <span className="truncate">{g.zone}{g.fnName ? ` (${g.fnName})` : ""}</span>
+                                          {g.size && <span className="tabular-nums text-gray-500" title="Truss size">{g.size}</span>}
                                           <span className="tabular-nums text-gray-800 font-semibold">× {Math.round(g.qty * 100) / 100}</span>
                                           {/* Truss & Masking on Repeat in Build: standing from before when something was set up there just before, else loaded (lib/repeatGuard) */}
                                           {g.repeat && <span title="Truss & Masking set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}

@@ -78,3 +78,18 @@ describe("a row still SAYS Repeat when it is loaded (owner ask 2026-12-02, flora
     expect(ops).toMatch(/const invAtVenueRow = \(it\) => \{ const b = it\?\.src \|\| it; return standingPartsAtVenue\(b, atVenueOf\.repeatBacked\)/);
   });
 });
+
+describe("Platform floors and truss size shown on the line (owner ask 2026-12-02)", () => {
+  const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("a Platform line lists each floor: height, zone, L × W, copies, Repeat - live from the zones", () => {
+    expect(ops).toMatch(/const platformFloorsOf = \(fi\) =>/);
+    expect(ops).toMatch(/r\.plH === "4in" \? '4"' : r\.plH === "1ft" \? `\$\{Number\(r\.plHft\) > 0 \? Number\(r\.plHft\) : 1\} ft`/);
+    expect(ops).toMatch(/↑ \{f\.height\}/);
+    expect(ops).toMatch(/\{f\.L\} × \{f\.W\} ft/);
+    expect(ops).toMatch(/\/\^platform \(piece\|structure\)\/i/);
+  });
+  it("a truss line's zones carry the truss size", () => {
+    expect(ops).toMatch(/const size = trussDimsText\(row\)\.replace/);
+    expect(ops).toMatch(/\{g\.size && <span[^>]*>\{g\.size\}<\/span>\}/);
+  });
+});
