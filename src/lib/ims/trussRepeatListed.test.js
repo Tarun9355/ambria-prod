@@ -126,3 +126,11 @@ describe("truss is always new - only the Repeat chip makes it a Repeat (owner ru
     expect(tab).not.toMatch(/crossFnPrevFn/);
   });
 });
+
+describe("a truss line's zone toggle reads as the sum (owner ask 2026-12-02)", () => {
+  it("shows each zone's figure added up - '2 + 4 + 2 + 4 = 12' - instead of 'N zones · types'", () => {
+    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ops).toMatch(/\{parts\.join\(" \+ "\)\} = \{r2\(parts\.reduce\(\(a, b\) => a \+ b, 0\)\)\}/);
+    expect(ops).not.toMatch(/\{grp\.size\} zones · \{types\.slice/);
+  });
+});
