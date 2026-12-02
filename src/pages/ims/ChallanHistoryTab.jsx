@@ -36,7 +36,8 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
   const [from, setFrom] = useState(eventId ? "" : shift(-6));
   const [to, setTo] = useState(eventId ? "" : today);
   const [q, setQ] = useState("");
-  const [statuses, setStatuses] = useState([]);
+  // inside one event (Dept Ops): only the trips that have left - dispatched, at site or back (owner ask 2026-12-02); a trip still loading is not listed
+  const [statuses, setStatuses] = useState(eventId ? ["dispatched", "at-site", "returned"] : []);
   const [showEmpty, setShowEmpty] = useState(false);
   const [busy, setBusy] = useState(null); // row key whose PDF is being made
   const [pdfErr, setPdfErr] = useState(null); // { key, msg }
@@ -107,7 +108,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
 
       {byDay.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center">
-          <p className="text-sm text-gray-500">{eventId ? "No truck trips on this event yet." : "No truck trips match. Try a wider date range or clear the search."}</p>
+          <p className="text-sm text-gray-500">{eventId ? "No truck has been dispatched for this event yet." : "No truck trips match. Try a wider date range or clear the search."}</p>
         </div>
       ) : byDay.map(([day, list]) => (
         <section key={day} className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
