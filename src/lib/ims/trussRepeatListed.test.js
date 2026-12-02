@@ -1,0 +1,58 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { standingPartsAtVenue } from "./deptLoadList.js";
+import { atVenueOfEvent } from "./atVenue.js";
+
+// Owner report 2026-12-02 ("pratik test"): a zone's Truss & Masking chip on Repeat dropped its pillars / beams / batta from
+// Inventory blocked entirely, even with nothing set up at the venue before. They are listed now, marked repeat, and IMS decides.
+describe("a truss line's Repeat pieces (trussUse[].repeat)", () => {
+  // "Truss pillar 12ft" ×13: 7 from fresh zones, 6 from the Repeat Entry zone of function 0
+  const line = { id: "p12", name: "Truss pillar 12ft", qty: 13, sub: "truss structure", trussUse: [
+    { zone: "Stage", fnIdx: 0, qty: 3 }, { zone: "Photo Op", fnIdx: 0, qty: 4 }, { zone: "Entry & Passage", fnIdx: 0, qty: 6, repeat: true },
+  ] };
+  it("a backed Repeat (a setup there just before) is standing: only the fresh pieces load", () => {
+    expect(standingPartsAtVenue(line, new Set([0]))).toMatchObject({ repeatPart: 6, load: 7 });
+  });
+  it("an unbacked Repeat (nothing set up there before) loads everything", () => {
+    expect(standingPartsAtVenue(line, new Set())).toBe(null);
+  });
+  it("a line with no Repeat zone is untouched", () => {
+    expect(standingPartsAtVenue({ ...line, trussUse: line.trussUse.slice(0, 2) }, new Set([0]))).toBe(null);
+  });
+  it("all of a line on a backed Repeat: nothing to load", () => {
+    expect(standingPartsAtVenue({ ...line, qty: 6, trussUse: [line.trussUse[2]] }, new Set([0]))).toMatchObject({ repeat: true, load: 0 });
+  });
+});
+
+describe("the 'Repeat with nothing set up here before' banner covers a truss / platform Repeat", () => {
+  const sel = (zone) => ({ id: "eo1", clientId: "c1", functionsDetail: [{ type: "Wedding", venue: "Pushpanjali", date: "2026-08-29", shift: "Dinner", zones: { entry: zone }, enabledEls: { entry: true }, elements: {} }] });
+  it("a one-function event with its Entry truss on Repeat is flagged", () => {
+    const a = atVenueOfEvent(sel({ trT: "box", repeatCats: { truss: true } }), {}, [], []);
+    expect(a.repeatWithoutSetup).toEqual([{ fi: 0, venue: "Pushpanjali", date: "2026-08-29" }]);
+  });
+  it("a zone with no truss / platform at all, set to Repeat, is not flagged for a truss it never had", () => {
+    const a = atVenueOfEvent(sel({ repeat: true }), {}, [], []);
+    expect(a.repeatWithoutSetup).toEqual([]);
+  });
+  it("another event at the same venue the day before backs it: no banner", () => {
+    const other = [{ id: "eo2", clientId: "c2", status: "confirmed", functionsDetail: [{ venue: "Pushpanjali", date: "2026-08-28" }] }];
+    const a = atVenueOfEvent(sel({ trT: "box", repeatCats: { truss: true } }), {}, [], other);
+    expect(a.repeatWithoutSetup).toEqual([]);
+  });
+});
+
+describe("wiring", () => {
+  const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+  const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  const book = readFileSync(new URL("./deptBookHtml.js", import.meta.url), "utf8");
+  it("Deal Check lists a manual Repeat's truss pieces at ₹0, marked repeat; billing still at the Repeat rate", () => {
+    expect(dc).toMatch(/if \(\(!skipTrussPull \|\| listRepeatTruss\) && row\.trussQty !== 0/);
+    expect(dc).toMatch(/listRepeatTruss \? \{ unit: 0, total: 0 \} : \{\}/);
+    expect(dc).toMatch(/listRepeatTruss \? \{ repeat: true \} : \{\}/);
+    expect(dc).toMatch(/trussDiscountedCosts\(pv\.costs, _detail, isRepeat\)/);
+  });
+  it("Dept Ops tags the Repeat zone in a truss line's chips; the setup book prints ♻ Repeat beside the truss", () => {
+    expect(ops).toMatch(/g\.repeat && <span[^>]*>♻ Repeat<\/span>/);
+    expect(book).toMatch(/repeatCatFor\(z, "truss"\)\) out\.push\(\{ k: t\("Truss"\), v: "♻ " \+ t\("Repeat"\) \}\)/);
+  });
+});

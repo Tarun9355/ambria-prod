@@ -1264,6 +1264,12 @@ export default function DealCheckOverlay({ ctx }) {
                   // truss blocking went missing while the Planning PDF was right (owner report 2026-12-02). A manual Repeat chip
                   // is the salesperson's own confirmation and still skips.
                   const skipTrussPull = isRepeatManual || (!!crossFnZc && sameTrussStructure(zc[zk], crossFnZc));
+                  // A manual Repeat's pillars/beams/batta are still LISTED (owner report 2026-12-02, "pratik test": the Repeat zone's
+                  // truss was in Build and the setup book but nowhere in Inventory blocked). Each line is marked repeat (trussUse[].repeat)
+                  // and costs ₹0 here - the zone's truss is billed once, above, at the Repeat rate. IMS then decides (lib/repeatGuard):
+                  // a setup standing at the venue just before -> shown as standing, not loaded; nothing standing -> loaded like a new
+                  // truss and flagged, the same rule elements already follow (venue audit 2026-11-27).
+                  const listRepeatTruss = isRepeatManual && !(!!crossFnZc && sameTrussStructure(zc[zk], crossFnZc));
                   const repeatFabMult = isRepeat ? 0.75 : 1;
                   const photoUrl = (fn.elSelectedPhoto || {})[zk];
                   let density = "moderate";
@@ -1297,7 +1303,7 @@ export default function DealCheckOverlay({ ctx }) {
                     // and skipped for an explicit 0 Truss Qty the same way: no physical truss is being
                     // built, so there is nothing for Tenting to load/haul even though the dims still
                     // drive the Liza/Curtain fabric lines pushed further below.
-                    if (!skipTrussPull && row.trussQty !== 0 && pv?.topology && deptInv["Tenting"]) {
+                    if ((!skipTrussPull || listRepeatTruss) && row.trussQty !== 0 && pv?.topology && deptInv["Tenting"]) {
                       // Real stock pieces, not the ideal pre-stock-rounding topology length — a
                       // pillar/beam named by a length no stock size can make in one piece (e.g. a
                       // 23ft beam segment when the longest in stock is 15ft) used to go straight onto
@@ -1335,10 +1341,10 @@ export default function DealCheckOverlay({ ctx }) {
                         // trussUse: which zone's truss these pieces are for and what kind it is ("Single U ×2 pole") - the merged
                         // line only said "truss structure", while the setup book names the type (owner report 2026-11-21:
                         // "inventory block mai single u double u nahi dikhara jabki pdf mai hai")
-                        .forEach((l) => deptInv["Tenting"].push({ ...l, photo: "", sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(l.qty), fnIdx: fi }] }));
+                        .forEach((l) => deptInv["Tenting"].push({ ...l, ...(listRepeatTruss ? { unit: 0, total: 0 } : {}), photo: "", sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(l.qty), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] }));
                       if (pv.batta?.rftWithBuffer > 0 && pv.costs.battaCost > 0) {
-                        const battaUnit = Math.round(pv.costs.battaCost / pv.batta.rftWithBuffer);
-                        deptInv["Tenting"].push({ name: "Batta", photo: "", qtyUnit: "rft", qty: pv.batta.rftWithBuffer, unit: battaUnit, total: Math.round(pv.costs.battaCost), sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(pv.batta.rftWithBuffer), fnIdx: fi }] });
+                        const battaUnit = listRepeatTruss ? 0 : Math.round(pv.costs.battaCost / pv.batta.rftWithBuffer);
+                        deptInv["Tenting"].push({ name: "Batta", photo: "", qtyUnit: "rft", qty: pv.batta.rftWithBuffer, unit: battaUnit, total: listRepeatTruss ? 0 : Math.round(pv.costs.battaCost), sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(pv.batta.rftWithBuffer), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] });
                       }
                     }
                     const fabCost = calcZoneFabricCost(row, tInv, anchors, row.drapeDensity || density, row.dcFabricMult) * repeatFabMult;
@@ -1601,6 +1607,8 @@ export default function DealCheckOverlay({ ctx }) {
               const rq = it.rentalQty != null ? it.rentalQty : (it.qty || 0);
               if (seen[key]) {
                 seen[key].qty += (it.qty || 0); seen[key].rentalQty += rq; seen[key].total += (it.total || 0);
+                // a Repeat zone's truss pieces come in at ₹0 (listed, billed once at the Repeat rate): a fresh zone's rate wins the line's rate
+                if (!(Number(seen[key].unit) > 0) && Number(it.unit) > 0) seen[key].unit = it.unit;
                 if (it.shortQty) { seen[key].shortQty = (seen[key].shortQty || 0) + it.shortQty; seen[key].shortCost = (seen[key].shortCost || 0) + (it.shortCost || 0); }
                 if (it.calc) seen[key].calc = addCalc(seen[key].calc, it.calc);
                 if (Array.isArray(it.parts)) seen[key].parts = [...(seen[key].parts || []), ...it.parts];

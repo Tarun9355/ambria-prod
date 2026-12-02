@@ -1056,7 +1056,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       try {
         trussPlanOf().forEach(z => {
           const { row, pv } = z;
-          if (!row || !pv?.topology || isTrussFoc(row) || repeatCatFor(z.fn?.zones?.[z.zk], "truss")) return;
+          if (!row || !pv?.topology || isTrussFoc(row)) return;
+          // a Truss Repeat zone is listed too, marked (owner report 2026-12-02) - Deal Check sends its pieces with trussUse[].repeat
+          const rep = repeatCatFor(z.fn?.zones?.[z.zk], "truss") ? { repeat: true } : {};
           const mode = trussBaseArea(row).mode;
           const type = [mode === "box" ? "Box" : mode === "singleU" ? "Single U" : (mode || ""), Number(row.trussQty) > 1 ? `×${row.trussQty}` : "", row.trussMaterial ? String(row.trussMaterial) : ""].filter(Boolean).join(" ");
           const zone = z.fn?.zoneNames?.[z.zk] || zoneDefLabels[z.zk] || String(z.zLabel || z.zk).replace(/\s*\(truss #\d+\)$/, "");
@@ -1064,9 +1066,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           const pm = {}, bm = {};
           (pv.topology.pillars || []).forEach(p => (resolvePillarHeight(p.H, matInv).pieces || []).forEach(pc => { const m = pc.type === "beam" ? bm : pm; m[pc.size] = (m[pc.size] || 0) + pc.qty; }));
           (pv.topology.beams || []).forEach(b => (resolveBeamSegment(b.lengthFt, matInv).pieces || []).forEach(pc => { bm[pc.size] = (bm[pc.size] || 0) + pc.qty; }));
-          Object.entries(pm).forEach(([ft, n]) => add(`Truss pillar ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n }));
-          Object.entries(bm).forEach(([ft, n]) => add(`Truss beam ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n }));
-          if (pv.batta?.rftWithBuffer > 0) add("Batta", { fnIdx: z.fi, zone, type, qty: pv.batta.rftWithBuffer });
+          Object.entries(pm).forEach(([ft, n]) => add(`Truss pillar ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n, ...rep }));
+          Object.entries(bm).forEach(([ft, n]) => add(`Truss beam ${ft}ft`, { fnIdx: z.fi, zone, type, qty: n, ...rep }));
+          if (pv.batta?.rftWithBuffer > 0) add("Batta", { fnIdx: z.fi, zone, type, qty: pv.batta.rftWithBuffer, ...rep });
         });
       } catch (e) { console.warn("[deptOps] live truss use failed", e); }
     }
@@ -6566,8 +6568,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   const grp = new Map();
                                   scoped.forEach(u => {
                                     const fnName = invFn === "all" ? (mpFns[u.fnIdx]?.type || "") : "";
-                                    const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName;
-                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0 };
+                                    const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName + "|" + (u.repeat ? "r" : "");
+                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat };
                                     g.qty += Number(u.qty) || 0; grp.set(k, g);
                                   });
                                   if (!grp.size) return null;
@@ -6590,6 +6592,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                           {g.type && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px]">{g.type}</span>}
                                           <span className="truncate">{g.zone}{g.fnName ? ` (${g.fnName})` : ""}</span>
                                           <span className="tabular-nums text-gray-800 font-semibold">× {Math.round(g.qty * 100) / 100}</span>
+                                          {/* Truss & Masking on Repeat in Build: standing from before when something was set up there just before, else loaded (lib/repeatGuard) */}
+                                          {g.repeat && <span title="Truss & Masking set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
                                         </li>
                                       ))}
                                     </ul>}

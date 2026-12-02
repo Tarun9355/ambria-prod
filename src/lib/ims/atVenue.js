@@ -87,6 +87,21 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
       addNeed(p.itemId, v, fi, elQty * (Number(p.qty) || 1));
     });
   })));
+  // A zone's Truss & Masking or Platform chip on Repeat with nothing standing there just before is loaded too (its pieces are listed with
+  // trussUse[].repeat / parts[].repeat and isStandingPart decides) - say so in the same banner (owner report 2026-12-02, "pratik test":
+  // a one-function event whose Entry truss was set to Repeat). Elements were the only chip this used to check.
+  fnsV.forEach((f, fi) => {
+    if (unbacked.has(fi) || !backed || backed.has(fi)) return;
+    const en = f?.enabledEls || {};
+    const zones = f?.zones || {};
+    // only a zone that actually has a truss / a platform floor (a whole-zone Repeat toggle also "repeats" categories the zone never had)
+    const anyStructRepeat = Object.keys(zones).some((zk) => {
+      const z = zones[zk];
+      if (!z || en[zk] === false) return false;
+      return (!!z.trT && repeatCatFor(z, "truss")) || (!!z.plH && repeatCatFor(z, "platform"));
+    });
+    if (anyStructRepeat) unbacked.set(fi, { fi, venue: f?.venue || sel?.venue || "", date: String(f?.date || "").slice(0, 10) });
+  });
   const memo = new Map();
   const fn = (it) => {
     if (!it) return { fixed: 0, repeat: false, load: 0 };

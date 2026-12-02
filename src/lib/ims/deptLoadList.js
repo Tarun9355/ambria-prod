@@ -214,9 +214,12 @@ export function blockedFlatFor(grouped, d, { sel, trussInv, fabricEntriesOf, fab
 export function standingPartsAtVenue(it, repeatBacked = null) {
   // a floor's Repeat counts only when its function's Repeat has a setup standing at the venue (lib/repeatGuard)
   const isStanding = (p) => isStandingPart(p, repeatBacked);
-  if (!it || !Array.isArray(it.parts) || !it.parts.some(isStanding)) return null;
+  // A truss line's pieces per zone (trussUse) carry repeat the same way: a manual Truss Repeat zone's pillars/beams/batta are listed
+  // since 2026-12-02 and are standing only when that function's Repeat is backed (owner report, "pratik test").
+  const parts = [...(Array.isArray(it?.parts) ? it.parts : []), ...(Array.isArray(it?.trussUse) ? it.trussUse : [])];
+  if (!it || !parts.some(isStanding)) return null;
   const qty = Number(it.qty) || 0;
-  const standing = Math.min(qty, Math.round(it.parts.filter(isStanding).reduce((s, p) => s + (Number(p.qty) || 0), 0) * 100) / 100);
+  const standing = Math.min(qty, Math.round(parts.filter(isStanding).reduce((s, p) => s + (Number(p.qty) || 0), 0) * 100) / 100);
   if (!(standing > 0)) return null;
   return standing >= qty ? { repeat: true, fixed: 0, foc: false, load: 0 } : { repeat: false, repeatPart: standing, fixed: 0, foc: false, load: Math.round((qty - standing) * 100) / 100 };
 }

@@ -614,6 +614,9 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
       if (truss) out.push({ k: t("Truss"), v: truss + (sizedExtra.length ? " " + t("+{n} more", { n: sizedExtra.length }) : "") });
       else if (sizedExtra.length) out.push({ k: t("Truss"), v: t("{n} truss|{n} trusses", { n: sizedExtra.length }) });
       if (focN) out.push({ k: t("Truss"), v: t("FOC — already at the venue") + (focN > 1 ? ` ×${focN}` : "") });
+      // Truss & Masking on ♻ Repeat in Build (owner report 2026-12-02): the setup book says so beside the truss; the Loading list decides
+      // whether it is standing (a setup there just before) or still loaded (lib/repeatGuard)
+      if ((hasTruss || sizedExtra.length) && repeatCatFor(z, "truss")) out.push({ k: t("Truss"), v: "♻ " + t("Repeat") });
       // FOC floor (lib/studio/foc.js isPlatformFoc): platform and carpet already laid - nothing to carry, the crew is told so
       const plats = [
         z.plH && !isPlatformFoc(z) ? [platLbl(z.plH, z.plHft), floor].filter(Boolean).join(" · ") : "",

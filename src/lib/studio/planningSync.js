@@ -99,8 +99,11 @@ export function planningUpcoming(eo, now = Date.now()) {
 // so the Dept Ops PDF's card for an element doesn't print the same physical piece twice under two different flower names.
 // v30 (2026-11-27): each Platform / carpet floor (the line's parts) says when its zone's Platform chip is on ♻ Repeat, so IMS lists that floor
 // as already at the venue instead of to load (site audit).
-export const PLANNING_SNAPSHOT_VERSION = 30;
-const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-11-27T00:00:00Z");
+// v31 (2026-12-02): a zone's Truss & Masking chip on ♻ Repeat no longer drops its pillars / beams / batta from Tenting's list - they are
+// listed at ₹0, each piece's trussUse marked repeat, so IMS shows them as standing (a setup there just before) or loads them (nothing
+// standing - lib/repeatGuard). Owner report, "pratik test".
+export const PLANNING_SNAPSHOT_VERSION = 31;
+const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-12-02T00:00:00Z");
 export const planningSnapshotOutdated = (eo) => (Number(eo?.deptSnapVer) || 1) < PLANNING_SNAPSHOT_VERSION;
 
 // A booked deal whose Deal Check never reached IMS at all (no deptSyncedAt): Planning shows 0 crew and no income for it.
