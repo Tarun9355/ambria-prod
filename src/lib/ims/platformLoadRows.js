@@ -30,7 +30,9 @@ export const isPooledPlatformRow = (it) => /^platform structure/i.test(String(it
 
 // One Platform Config size's display name — the same text splitPlatformRows builds, so a piece row
 // here and Inventory Blocked's own split row read identically.
-export const platformPieceName = ({ label, material, thicknessIn }) => `${label} · ${PLATFORM_MATERIAL_LABEL[material] || material}${thicknessIn ? ` · ${thicknessIn}″` : ""}`;
+// Just the Platform Config row's own label (owner ask 2026-12-02: " · Wood · 4″" after it was confusing - the label already says the size,
+// and the 4″ board thickness read like the platform's height). material / thicknessIn are kept on the row itself for anything that needs them.
+export const platformPieceName = ({ label }) => String(label || "").trim();
 
 // Every Platform Config size as a real, addressable truck-loading row (qty 0 — a catalog entry, not
 // a plan) — only rows with a real id and positive dims get one; an id-less legacy row can never get a

@@ -186,3 +186,11 @@ describe("platformPieceLabel", () => {
     expect(platformPieceLabel("nm:platform", trussInv)).toBeNull();
   });
 });
+
+// Owner ask 2026-12-02: the piece's name is just its Platform Config label - " · Wood · 4″" after it read like the platform's height.
+import { platformPieceName } from "./platformLoadRows.js";
+describe("platformPieceName", () => {
+  it("is the label alone", () => {
+    expect(platformPieceName({ label: "Platform 8*4*4''", material: "wood", thicknessIn: 4 })).toBe("Platform 8*4*4''");
+  });
+});
