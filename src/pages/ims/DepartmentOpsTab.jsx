@@ -8219,7 +8219,22 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               </div>
                             )}
                             <div className="flex items-center gap-2 flex-wrap">
-                              <select value={trip.status || "loading"} onChange={e => setTripStatus(t.id, trip.id, e.target.value)} disabled={locked} className="h-8 rounded-lg bg-white ring-1 ring-gray-200 px-2 text-xs font-medium capitalize focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60 disabled:cursor-not-allowed">{TRUCK_STATUS.map(s => <option key={s} value={s}>{s}</option>)}</select>
+                              {/* One Dispatch button in place of the status dropdown (owner ask 2026-12-02). Dispatching sends the trip off -
+                                  the truck leaves this list for Challan History - so it asks once first. A trip already past Loading just says so. */}
+                              {(trip.status || "loading") === "loading" ? (
+                                <button type="button" disabled={locked || !canEditPlanning}
+                                  title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : undefined}
+                                  onClick={async () => {
+                                    const n = truckNumById.get(t.id), tripTxt = t.trips.length > 1 ? ` · Trip ${tripI + 1}` : "";
+                                    if (!(await confirm({ title: `Dispatch Truck ${n}${tripTxt}?`, body: tripHasLoads ? "It leaves the loading list - its challan stays in 📜 Challan History." : "Nothing is loaded on it. It leaves the loading list - its challan stays in 📜 Challan History.", confirmLabel: "Dispatch", danger: false }))) return;
+                                    setTripStatus(t.id, trip.id, "dispatched");
+                                  }}
+                                  className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors">
+                                  🚚 Dispatch
+                                </button>
+                              ) : (
+                                <span className={"h-8 inline-flex items-center text-xs font-bold px-2.5 rounded-lg ring-1 " + (TRUCK_STATUS_CLS[trip.status] || TRUCK_STATUS_CLS.loading)}>{TRUCK_STATUS_LABEL[trip.status] || trip.status}</span>
+                              )}
                               {tripI !== t.trips.length - 1 && <span className="text-[10px] text-gray-400">🔒 already dispatched - a later trip exists</span>}
                               {t.phone && <a href={"tel:" + t.phone} className="h-8 inline-flex items-center text-xs font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-2.5 hover:bg-emerald-100" title={"Call " + (t.driver || "driver") + " · " + t.phone}>Call {t.phone}</a>}
                               <button onClick={() => downloadTruckChallanPdf(t, trip.id, truckNumById.get(t.id), tripI + 1)} disabled={!!challanPdfBusy} className="h-8 ml-auto text-xs font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 px-3 rounded-lg transition-colors">{challanPdfBusy === trip.id ? "Making PDF…" : "Download PDF"}</button>

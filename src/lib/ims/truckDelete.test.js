@@ -36,3 +36,14 @@ describe("a later trip leaving takes earlier Loading trips with it (owner ask 20
     expect(out.map((t) => t.status)).toEqual(["returned", "at-site"]);
   });
 });
+
+describe("one Dispatch button instead of the status dropdown (owner ask 2026-12-02)", () => {
+  it("no status <select> on a trip; a Loading trip gets 🚚 Dispatch, asked once, setting it Dispatched", () => {
+    expect(ops).not.toMatch(/onChange=\{e => setTripStatus\(/);
+    expect(ops).toContain("🚚 Dispatch");
+    const at = ops.indexOf("🚚 Dispatch");
+    const btn = ops.slice(ops.lastIndexOf("<button", at), at);
+    expect(btn).toMatch(/await confirm\(\{ title: `Dispatch Truck/);
+    expect(btn).toContain('setTripStatus(t.id, trip.id, "dispatched")');
+  });
+});
