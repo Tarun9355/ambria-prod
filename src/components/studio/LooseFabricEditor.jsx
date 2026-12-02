@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import NumField from "../ui/NumField.jsx";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { paletteSearch } from "./filterUI.jsx";
@@ -42,8 +43,22 @@ export const LOOSE_FABRIC_KINDS = [
 
 // rows / onChange(nextRows): the zone's looseFabric list. useNew: billed at the New fabric rate. free: a FOC truss - shown ₹0.
 // caption: the small text after the "Loose fabric" heading.
+// Where the colour picker opens, from its button's rect: as wide as is comfortable (300px, less on a phone), kept inside the screen, and
+// flipped above the button when there is more room there. previewLeft: where the enlarged swatch fits beside the list (null = no room, none shown).
+function placeMenu(r) {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const width = Math.min(300, vw - 16);
+  const left = Math.max(8, Math.min(r.left, vw - width - 8));
+  const below = vh - r.bottom - 10, above = r.top - 10;
+  const flip = below < 240 && above > below;
+  const maxHeight = Math.max(160, Math.min(380, flip ? above : below));
+  const previewLeft = left + width + 8 + 140 <= vw ? left + width + 8 : (left - 8 - 140 >= 0 ? left - 8 - 140 : null);
+  return flip ? { left, bottom: vh - r.top + 4, width, maxHeight, previewLeft } : { left, top: r.bottom + 4, width, maxHeight, previewLeft };
+}
+
 export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, useNew = false, free = false, caption, showCosts, fmt, S, accent, border, textP, textS, isDark }) {
   const [colourMenu, setColourMenu] = useState(null); // which row's colour picker is open (its index)
+  const [menuPos, setMenuPos] = useState(null); // where the open picker sits (fixed, from the button): { left, top|bottom, width, maxHeight }
   const [colourQ, setColourQ] = useState(""); // the search box in the open colour picker
   const [preview, setPreview] = useState(null); // { src, name } of the colour swatch hovered - the enlarge-on-hover
   const rows = Array.isArray(rowsIn) ? rowsIn : [];
@@ -83,43 +98,43 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               {LOOSE_FABRIC_KINDS.map((x) => <option key={x.key} value={x.key}>{x.emoji} {x.label}</option>)}
             </select>
             <div style={{ position: "relative", flex: "1 1 110px", minWidth: 110 }}>
-              <button type="button" onClick={() => { setColourQ(""); setColourMenu((m) => (m === i ? null : i)); }}
+              <button type="button" onClick={(e) => { setColourQ(""); setPreview(null); if (colourMenu === i) { setColourMenu(null); return; } setMenuPos(placeMenu(e.currentTarget.getBoundingClientRect())); setColourMenu(i); }}
                 style={{ ...selStyle, display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: row.colour ? accent : textS, borderColor: row.colour ? accent : border }}>
                 {(() => { const sel = opts.find((c) => c.name === row.colour); return sel?.photo
                   ? <img src={thumbUrl(sel.photo, 14)} loading="lazy" decoding="async" alt="" style={{ width: 14, height: 14, borderRadius: 3, objectFit: "cover", flexShrink: 0, border: `1px solid ${border}` }} /> : null; })()}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, textAlign: "left" }}>{row.colour || "— Colour —"}</span>
                 <span style={{ fontSize: 9, opacity: 0.6, flexShrink: 0 }}>▾</span>
               </button>
-              {colourMenu === i && <>
-                <div className="fixed inset-0 z-40" onClick={() => { setColourMenu(null); setPreview(null); }} />
-                <div style={{ position: "absolute", top: "100%", left: 0, marginTop: 2, zIndex: 50, width: 180, maxHeight: 230, overflowY: "auto", background: isDark ? "#1A1A2E" : "#fff", border: `1px solid ${border}`, borderRadius: 8, boxShadow: "0 8px 24px rgba(0,0,0,0.2)", padding: 4 }}>
-                  <div style={{ position: "sticky", top: -4, zIndex: 1, margin: "-4px -4px 4px", padding: 4, background: isDark ? "#1A1A2E" : "#fff", borderBottom: `1px solid ${border}` }}>
+              {colourMenu === i && menuPos && createPortal(<>
+                <div style={{ position: "fixed", inset: 0, zIndex: 9998 }} onClick={() => { setColourMenu(null); setPreview(null); }} />
+                <div role="listbox" style={{ position: "fixed", zIndex: 9999, left: menuPos.left, top: menuPos.top, bottom: menuPos.bottom, width: menuPos.width, maxHeight: menuPos.maxHeight, overflowY: "auto", background: isDark ? "#1A1A2E" : "#fff", border: `1px solid ${border}`, borderRadius: 12, boxShadow: "0 12px 32px rgba(0,0,0,0.22)", padding: 6 }}>
+                  <div style={{ position: "sticky", top: -6, zIndex: 1, margin: "-6px -6px 6px", padding: 8, background: isDark ? "#1A1A2E" : "#fff", borderBottom: `1px solid ${border}` }}>
                     <input autoFocus value={colourQ} onChange={(e) => { setColourQ(e.target.value); setPreview(null); }} placeholder="Search colour…" aria-label="Search colour"
                       onKeyDown={(e) => {
                         if (e.key === "Escape") { setColourMenu(null); setPreview(null); }
                         else if (e.key === "Enter") { e.preventDefault(); const first = searchColours(opts, colourQ)[0]; if (first) { updRow(i, { colour: first.name }); setColourMenu(null); setPreview(null); } }
                       }}
-                      style={{ ...selStyle, padding: "4px 7px", outline: "none" }} />
+                      style={{ ...selStyle, height: 38, padding: "0 10px", fontSize: 16, borderRadius: 8, outline: "none" }} />
                   </div>
                   {!colourQ.trim() && <div onClick={() => { updRow(i, { colour: "" }); setColourMenu(null); setPreview(null); }}
-                    style={{ padding: "5px 7px", borderRadius: 5, cursor: "pointer", fontSize: 11, color: textS }}>— Colour —</div>}
-                  {colourQ.trim() && searchColours(opts, colourQ).length === 0 && <div style={{ padding: "6px 7px", fontSize: 11, color: textS }}>No colour matches “{colourQ.trim()}”</div>}
+                    style={{ padding: "9px 10px", borderRadius: 8, cursor: "pointer", fontSize: 13.5, color: textS }}>— Colour —</div>}
+                  {colourQ.trim() && searchColours(opts, colourQ).length === 0 && <div style={{ padding: "12px 10px", fontSize: 13.5, color: textS }}>No colour matches “{colourQ.trim()}”</div>}
                   {searchColours(opts, colourQ).map((c) => (
-                    <div key={c.name} onClick={() => { updRow(i, { colour: c.name }); setColourMenu(null); setPreview(null); }}
-                      onMouseEnter={() => c.photo && setPreview({ src: c.photo, name: c.name })} onMouseLeave={() => setPreview(null)}
-                      style={{ display: "flex", alignItems: "center", gap: 6, padding: "5px 7px", borderRadius: 5, cursor: "pointer", fontSize: 11,
-                        background: row.colour === c.name ? `${accent}18` : "transparent", color: row.colour === c.name ? accent : textP, fontWeight: row.colour === c.name ? 700 : 400 }}>
-                      {c.photo ? <img src={thumbUrl(c.photo, 16)} loading="lazy" decoding="async" alt="" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover", flexShrink: 0, border: `1px solid ${border}` }} />
-                        : <span style={{ width: 16, height: 16, borderRadius: 3, flexShrink: 0, border: `1px dashed ${border}` }} />}
+                    <div key={c.name} role="option" aria-selected={row.colour === c.name} onClick={() => { updRow(i, { colour: c.name }); setColourMenu(null); setPreview(null); }}
+                      onMouseEnter={() => c.photo && menuPos.previewLeft != null && setPreview({ src: c.photo, name: c.name })} onMouseLeave={() => setPreview(null)}
+                      style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", minHeight: 40, borderRadius: 8, cursor: "pointer", fontSize: 14,
+                        background: row.colour === c.name ? `${accent}18` : "transparent", color: row.colour === c.name ? accent : textP, fontWeight: row.colour === c.name ? 700 : 500 }}>
+                      {c.photo ? <img src={thumbUrl(c.photo, 28)} loading="lazy" decoding="async" alt="" style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover", flexShrink: 0, border: `1px solid ${border}` }} />
+                        : <span style={{ width: 28, height: 28, borderRadius: 6, flexShrink: 0, border: `1px dashed ${border}` }} />}
                       <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name}</span>
                     </div>
                   ))}
                 </div>
-                {/* the hovered colour, bigger - a sibling of the scrolling list, or that list's overflow would clip it */}
-                {preview && <div style={{ position: "absolute", top: "100%", left: 186, marginTop: 2, zIndex: 50, width: 120, height: 120, borderRadius: 8, overflow: "hidden", border: `1px solid ${border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.25)", background: isDark ? "#111" : "#fff" }}>
-                  <img src={fitUrl(preview.src, 240)} alt={preview.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                {/* the hovered colour, bigger - beside the list when the screen has room (a sibling of the scrolling list, or its overflow would clip it) */}
+                {preview && menuPos.previewLeft != null && <div style={{ position: "fixed", top: menuPos.top ?? undefined, bottom: menuPos.bottom ?? undefined, left: menuPos.previewLeft, zIndex: 9999, width: 140, height: 140, borderRadius: 10, overflow: "hidden", border: `1px solid ${border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.25)", background: isDark ? "#111" : "#fff" }}>
+                  <img src={fitUrl(preview.src, 280)} alt={preview.name} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                 </div>}
-              </>}
+              </>, document.body)}
             </div>
             <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit commitOn="blur" placeholder="0"
               style={{ ...S.input, width: 46, flex: "0 0 46px", padding: "5px 4px", fontSize: 11.5, fontWeight: 600, textAlign: "center" }} />
