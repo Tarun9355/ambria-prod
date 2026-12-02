@@ -1199,6 +1199,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Set while the Actuals PDF is being written (the first one also loads the jsPDF chunk).
   const [actualsPdfBusy, setActualsPdfBusy] = useState(false);
   const [laboursHow, setLaboursHow] = useState({});
+  const [trussPlanFn, setTrussPlanFn] = useState(null); // the Truss plan's function tab (z.fi), null = every function
   const [trussFabEdit, setTrussFabEdit] = useState(null); // "zoneKey|part" whose fabric colours are being edited in the Truss plan // "type|date" → the carry-over breakdown is open
   const [challanPdfBusy, setChallanPdfBusy] = useState(null); // id of the trip whose challan PDF is being made
   // Fetch the PDF libraries a few seconds after the tab opens, while the page's own files are
@@ -8549,7 +8550,26 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       </div>
                     );
                     const allocChips = (allocs, unit) => (Array.isArray(allocs) && allocs.length) ? allocs.map((a, i) => <span key={i} className="inline-flex items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5 text-[12px]"><b className="text-gray-800">{a.colour}</b><span className="text-gray-500">×{a.qty}{unit}</span></span>) : <span className="text-[12px] text-gray-400">not allocated in Deal Check</span>;
-                    return trussPlanOf().map(z => {
+                    // Function tabs on top (owner ask 2026-12-02): "All" + one per function that has a truss, in date order
+                    const planFns = [];
+                    trussPlanOf().forEach(z => { if (!planFns.some(f => f.fi === z.fi)) planFns.push({ fi: z.fi, name: z.fn?.type || `Function ${z.fi + 1}`, date: z.fn?.date || "", n: 0 }); });
+                    trussPlanOf().forEach(z => { const f = planFns.find(x => x.fi === z.fi); if (f) f.n += 1; });
+                    planFns.sort((a, b) => String(a.date).localeCompare(String(b.date)) || a.fi - b.fi);
+                    const fnSel = planFns.some(f => f.fi === trussPlanFn) ? trussPlanFn : null;
+                    const fnTab = (key, label, sub, n, on, onClick) => (
+                      <button key={key} type="button" onClick={onClick} aria-pressed={on}
+                        className={"shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold ring-1 transition-colors " + (on ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50")}>
+                        {label}{sub && <span className={"text-[11px] font-medium tabular-nums " + (on ? "text-gray-300" : "text-gray-400")}>{sub}</span>}
+                        <span className={"text-[11px] tabular-nums " + (on ? "text-gray-300" : "text-gray-400")}>· {n}</span>
+                      </button>
+                    );
+                    const fnTabs = planFns.length > 1 ? (
+                      <div key="fn-tabs" className="flex gap-1.5 overflow-x-auto pb-0.5">
+                        {fnTab("all", "All", "", trussPlanOf().length, fnSel === null, () => setTrussPlanFn(null))}
+                        {planFns.map(f => fnTab(f.fi, f.name, f.date ? shortDate(f.date) : "", f.n, fnSel === f.fi, () => setTrussPlanFn(f.fi)))}
+                      </div>
+                    ) : null;
+                    return [fnTabs, ...trussPlanOf().filter(z => fnSel === null || z.fi === fnSel).map(z => {
                       const { pv, row, fab } = z; const topo = pv.topology, costs = pv.costs || {};
                       const dL = parseFloat(row.dims?.L) || 0, dW = parseFloat(row.dims?.W) || 0, dH = parseFloat(row.dims?.H) || 0;
                       const phyL = topo.physicalL ? Math.round(topo.physicalL * 100) / 100 : 0, phyW = topo.physicalW ? Math.round(topo.physicalW * 100) / 100 : 0;
@@ -8727,7 +8747,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           {(pv.warnings || []).filter(w => !/cost preview|not picked/i.test(w)).map((w, i) => <div key={i} className="mt-1 text-[12px] text-red-600">⚠️ {w}</div>)}
                         </div>
                       );
-                    });
+                    })];
                   })()}
                 </div>
               </div>
