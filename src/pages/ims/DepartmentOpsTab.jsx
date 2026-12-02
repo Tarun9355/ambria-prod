@@ -6467,7 +6467,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
                       {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>Other</div>}
                       {!showDates && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>{qtyHeaderLabel}</div>}
-                      {anyRentalQty && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rentalQty}>Rental qty</div>}
+                      {anyRentalQty && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rentalQty}>Total qty</div>}
                       <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rate}>Rate</div>
                       <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.total}>Total</div>
                     </div>
@@ -6724,7 +6724,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 same header column instead of shifting left on rows with nothing to
                                 net, which is what a per-row-only column would do under a shared header. */}
                             {anyRentalQty && (
-                              <StatCell label="Rental qty" w={STAT_W.rentalQty}>
+                              <StatCell label="Total qty" w={STAT_W.rentalQty}>
                                 {showRentalQty
                                   ? <span className="text-sm text-gray-600 tabular-nums" title="Raw qty billed per function, summed with no cross-function reuse credit — this is the billing basis the averaged rate is derived from.">×{rentalQty}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums" title="Same as qty — nothing to net for this item.">—</span>}
