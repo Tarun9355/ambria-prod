@@ -93,7 +93,8 @@ describe("Platform floors and truss size shown on the line (owner ask 2026-12-02
     // the size has its own column in the zone grid (2026-12-02 cleanup)
     expect(ops).toMatch(/<span className="tabular-nums text-gray-400 text-right whitespace-nowrap" title="Truss size">\{g\.size \|\| ""\}<\/span>/);
     expect(ops).toMatch(/grid grid-cols-\[auto_minmax\(0,1fr\)_auto_auto\]/);
-    expect(ops).toMatch(/col-span-4 text-\[10\.5px\] font-semibold uppercase tracking-wide text-gray-400/);
+    expect(ops).toMatch(/<span className="text-\[12px\] font-bold text-gray-900">\{b\.fnType\}<\/span>/);
+    expect(ops).toMatch(/bg-blue-50 text-blue-700 ring-1 ring-blue-200 text-\[11px\] font-semibold tabular-nums">\{b\.fnDay\}/);
   });
 });
 

@@ -6652,7 +6652,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     // the function with its date ("Mehendi · 5 Dec"), and the list in date order (owner ask 2026-12-02)
                                     const fnName = invFn === "all" ? [mpFns[u.fnIdx]?.type || "", shortDate(mpFns[u.fnIdx]?.date)].filter(Boolean).join(" · ") : "";
                                     const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName + "|" + (u.repeat ? "r" : "") + "|" + (u.size || "");
-                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat, size: u.size || "", sortKey: `${String(mpFns[u.fnIdx]?.date || "9999").slice(0, 10)}|${String(Number(u.fnIdx) || 0).padStart(3, "0")}` };
+                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, fnType: invFn === "all" ? (mpFns[u.fnIdx]?.type || "") : "", fnDay: invFn === "all" ? shortDate(mpFns[u.fnIdx]?.date) : "", qty: 0, repeat: !!u.repeat, size: u.size || "", sortKey: `${String(mpFns[u.fnIdx]?.date || "9999").slice(0, 10)}|${String(Number(u.fnIdx) || 0).padStart(3, "0")}` };
                                     g.qty += Number(u.qty) || 0; grp.set(k, g);
                                   });
                                   if (!grp.size) return null;
@@ -6677,13 +6677,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     {open && (() => {
                                       const rows = [...grp.values()].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey)));
                                       const blocks = [];
-                                      rows.forEach((g) => { const last = blocks[blocks.length - 1]; if (last && last.fnName === g.fnName) last.rows.push(g); else blocks.push({ fnName: g.fnName, rows: [g] }); });
+                                      rows.forEach((g) => { const last = blocks[blocks.length - 1]; if (last && last.fnName === g.fnName) last.rows.push(g); else blocks.push({ fnName: g.fnName, fnType: g.fnType, fnDay: g.fnDay, rows: [g] }); });
                                       return (
                                         // ONE grid for every block, so the type / zone / size / qty columns line up across functions too
                                         <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1">
                                           {blocks.map((b, bi) => (
                                             <Fragment key={bi}>
-                                              {b.fnName && <div className={"col-span-4 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400" + (bi > 0 ? " pt-1" : "")}>{b.fnName}</div>}
+                                              {/* the function and its date stand out (owner ask 2026-12-02: "noticeable karo"): name dark and bold, date a pill */}
+                                              {b.fnName && (
+                                                <div className={"col-span-4 flex items-center gap-2" + (bi > 0 ? " mt-1 pt-1.5 border-t border-gray-100" : "")}>
+                                                  {b.fnType && <span className="text-[12px] font-bold text-gray-900">{b.fnType}</span>}
+                                                  {b.fnDay && <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 ring-1 ring-blue-200 text-[11px] font-semibold tabular-nums">{b.fnDay}</span>}
+                                                </div>
+                                              )}
                                                 {b.rows.map((g, i) => (
                                                   <Fragment key={i}>
                                                     <span className="justify-self-start px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px] whitespace-nowrap">{g.type || "Truss"}</span>
