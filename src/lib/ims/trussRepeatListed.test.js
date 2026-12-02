@@ -93,3 +93,18 @@ describe("Platform floors and truss size shown on the line (owner ask 2026-12-02
     expect(ops).toMatch(/\{g\.size && <span[^>]*>\{g\.size\}<\/span>\}/);
   });
 });
+
+describe("Platform piece rows read in pieces in every qty column (owner ask 2026-12-02)", () => {
+  const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("date / Other / Total qty go through shownQty (sqft ÷ the piece's sqft → pc); rate per piece", () => {
+    expect(ops).toMatch(/const shownQty = \(it, n\) => \(it\?\.pieceRow && Number\(it\.sqftPerPiece\) > 0\)/);
+    expect(ops).toMatch(/const qs = shownQty\(it, q\)/);
+    expect(ops).toMatch(/const os = shownQty\(it, o\)/);
+    expect(ops).toMatch(/const rs = shownQty\(it, rentalQty\)/);
+    expect(ops).toMatch(/fmt\(avgRate \* Number\(it\.sqftPerPiece\)\)\}<span className="text-xs text-gray-400">\/pc<\/span>/);
+  });
+  it("a piece row is named by its Platform Config label only", () => {
+    expect(ops).toMatch(/name: platformPieceName\(p\),/);
+    expect(ops).not.toMatch(/name: `\$\{p\.label\} · \$\{PLATFORM_MATERIAL_LABEL/);
+  });
+});

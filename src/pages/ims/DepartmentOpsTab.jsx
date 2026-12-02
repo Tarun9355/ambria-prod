@@ -65,7 +65,7 @@ import { fabricPOStatusFor, fabricPOsOfEvent, fabricEffectiveStockIndex } from "
 import { lateChangesOf } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope"; // one function's share of a load line (a trip that goes to one function)
 import { truckKeyOf, mappedStockRowsOf, kitPartOfDeptOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks, standingPartsAtVenue } from "../../lib/ims/deptLoadList"; // what a department loads (shared with Site) // fixed / repeat / FOC: at the venue, not loaded // vehicle / driver fixed once a truck is loaded
-import { PLATFORM_PIECE_PREFIX, platformPieceCatalog, expandPlatformLoadList, platformLoadMode, platformPieceShares, platformPieceLabel, isPooledPlatformRow } from "../../lib/ims/platformLoadRows"; // Platform loaded by piece size, not pooled sqft - real load keys, never a display-only split
+import { PLATFORM_PIECE_PREFIX, platformPieceCatalog, expandPlatformLoadList, platformLoadMode, platformPieceShares, platformPieceLabel, isPooledPlatformRow, platformPieceName } from "../../lib/ims/platformLoadRows"; // Platform loaded by piece size, not pooled sqft - real load keys, never a display-only split
 import { logWrite } from "../../lib/studio/userActions";
 
 import { qtyShown, roundKg } from "../../lib/ims/qtyShown";
@@ -1677,7 +1677,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           ...row,
           id: row.id + "__p" + (p.id ?? pi),
           invId: null,
-          name: `${p.label} · ${PLATFORM_MATERIAL_LABEL[p.material] || p.material}${p.thicknessIn ? ` · ${p.thicknessIn}″` : ""}`,
+          name: platformPieceName(p), // just the Platform Config label (owner ask 2026-12-02: " · Wood · 4″" was confusing)
           photo: "",
           qty: sqft,
           rentalQty: sqft,
@@ -2106,6 +2106,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   };
   const needOfFn = (it) => { const needs = rowNeeds(it); return (m) => needs.get(m.key) || 0; };
   const qtyOnDate = (col, it) => loadOnDate(col.venueChains, col.date, needOfFn(it));
+  // A Platform piece row's figures are worked in sqft underneath (rate, truck fill) - shown as pieces (owner ask 2026-12-02: "sqft ki jagah
+  // qty", and "384 sqft" broke the date column): sqft ÷ the piece's own sqft. Every other row: as it is, in its own unit.
+  const shownQty = (it, n) => (it?.pieceRow && Number(it.sqftPerPiece) > 0)
+    ? { n: Math.round((Number(n) || 0) / Number(it.sqftPerPiece)), u: "pc", sqft: Number(n) || 0 }
+    : { n, u: it?.qtyUnit || "", sqft: 0 };
   // The part of a row no function claims (truss, platform, carpet, print, or a line the zone lists do not mention): what is billed less what the
   // functions need. Pieces a date does not load because they are already standing from the day before are NOT "other" - they are reuse - so this
   // is read from the needs, not from the loads.
@@ -6695,17 +6700,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               grid instead, two short rows; from sm up the same divided columns as before. */}
                           <div className="w-full grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-lg bg-gray-50 px-3 py-2.5 sm:w-auto sm:flex sm:items-stretch sm:gap-0 sm:rounded-none sm:bg-transparent sm:p-0 sm:pl-1">
                             {/* one column per event date (see dateCols): what loads on that day */}
-                            {showDates && dateCols.map((c, i) => { const q = qtyOnDate(c, it); return (
+                            {showDates && dateCols.map((c, i) => { const q = qtyOnDate(c, it); const qs = shownQty(it, q); return (
                               <StatCell key={c.date} label={c.label} w={STAT_W.qty} tint={DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>
                                 {q > 0
-                                  ? <span className="text-base font-bold text-gray-800 tabular-nums" title={`Loaded on ${c.label} (${c.names}) — what is not already standing at the venue from the day before`}>×{q}{it.qtyUnit ? <span className="ml-0.5 text-xs font-normal text-gray-400">{it.qtyUnit}</span> : null}</span>
+                                  ? <span className="whitespace-nowrap text-base font-bold text-gray-800 tabular-nums" title={`Loaded on ${c.label} (${c.names}) — what is not already standing at the venue from the day before${qs.sqft ? ` (${qs.sqft} sqft)` : ""}`}>×{qs.n}{qs.u ? <span className="ml-0.5 text-xs font-normal text-gray-400">{qs.u}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums" title={`Nothing new to load on ${c.label}`}>—</span>}
                               </StatCell>
                             ); })}
-                            {anyOther && (() => { const o = otherQty(it); return (
+                            {anyOther && (() => { const o = otherQty(it); const os = shownQty(it, o); return (
                               <StatCell label="Other" w={STAT_W.qty}>
                                 {o > 0
-                                  ? <span className="text-sm font-semibold text-gray-700 tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)">×{o}{it.qtyUnit ? <span className="ml-0.5 text-xs font-normal text-gray-400">{it.qtyUnit}</span> : null}</span>
+                                  ? <span className="whitespace-nowrap text-sm font-semibold text-gray-700 tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)">×{os.n}{os.u ? <span className="ml-0.5 text-xs font-normal text-gray-400">{os.u}</span> : null}</span>
                                   : <span className="text-sm text-gray-300 tabular-nums">—</span>}
                               </StatCell>
                             ); })()}
@@ -6726,7 +6731,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             {anyRentalQty && (
                               <StatCell label="Total qty" w={STAT_W.rentalQty}>
                                 {showRentalQty
-                                  ? <span className="text-sm text-gray-600 tabular-nums" title="Raw qty billed per function, summed with no cross-function reuse credit — this is the billing basis the averaged rate is derived from.">×{rentalQty}</span>
+                                  ? (() => { const rs = shownQty(it, rentalQty); return <span className="whitespace-nowrap text-sm text-gray-600 tabular-nums" title={`Every function's qty added up (what is billed)${rs.sqft ? ` - ${rs.sqft} sqft` : ""}`}>×{rs.n}{rs.u === "pc" ? <span className="ml-0.5 text-xs font-normal text-gray-400">pc</span> : null}</span>; })()
                                   : <span className="text-sm text-gray-300 tabular-nums" title="Same as qty — nothing to net for this item.">—</span>}
                               </StatCell>
                             )}
@@ -6735,6 +6740,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 ? <span className="text-sm text-gray-500 tabular-nums" title="The mapped item's cost per piece, as Deal Check costs it (saved when it was mapped)">{fmt(it.infoRate)}</span>
                                 : it.stockOnly
                                 ? <span className="text-sm text-gray-300 tabular-nums" title="Stock/quantity only — this line has no rate of its own.">—</span>
+                                : (it.pieceRow && Number(it.sqftPerPiece) > 0)
+                                ? <span className="text-sm text-gray-600 tabular-nums" title={`${fmt(avgRate)}/sqft × ${it.sqftPerPiece} sqft a piece`}>{fmt(avgRate * Number(it.sqftPerPiece))}<span className="text-xs text-gray-400">/pc</span></span>
                                 : <span className="text-sm text-gray-600 tabular-nums" title={showRentalQty ? "Averaged across functions — a reused unit's repeat-discounted rate blends with a fresh unit's full rate." : undefined}>{fmt(avgRate)}{it.qtyUnit ? <span className="text-xs text-gray-400">/{it.qtyUnit}</span> : null}</span>}
                             </StatCell>
                             <StatCell label="Total" w={STAT_W.total}>
@@ -6869,7 +6876,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     <div className="text-gray-500 font-semibold">To pull from stock</div>
                                     {b.plan.pieces.map((p, pi) => (
                                       <div key={p.id ?? pi} className="flex items-center justify-between gap-2 text-gray-700">
-                                        <span>{p.label} · {PLATFORM_MATERIAL_LABEL[p.material] || p.material}{p.thicknessIn ? ` · ${p.thicknessIn}″` : ""}</span>
+                                        <span>{p.label}</span>
                                         <span className="tabular-nums font-medium">
                                           ×{p.qty}
                                           {p.overStock > 0 && <span className="text-amber-600 font-semibold"> ({p.overStock} beyond Config's stock)</span>}
