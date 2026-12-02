@@ -3082,12 +3082,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     saveEventTrucks(list => list.map(t => t.id === id ? { ...t, ...patch } : t));
   };
   const delTruck = async (id, n) => {
-    // a loaded truck can be removed too (owner ask 2026-11-29, it used to be held back) - the confirm says plainly that its trips,
-    // everything loaded on them and its challan go with it, for every department
-    const loaded = truckLoadedOf(eventTruckList.find(t => t.id === id));
-    if (!(await askDelete(`Remove Truck ${n}?`, loaded
-      ? "This truck is loaded. Removing it removes all its trips and everything loaded on them, for every department sharing this event's trucks. Its challan goes too. This can't be undone."
-      : "Removes it for every department sharing this event's trucks - anything loaded on any of its trips goes with it."))) return;
+    // A loaded truck can't be removed any more (owner ask 2026-12-02, reversing 2026-11-29): once its details are in and
+    // something is on it, it stays - its challan is a record. Only an empty truck goes.
+    if (truckLoadedOf(eventTruckList.find(t => t.id === id))) {
+      notice(`Truck ${n} is loaded`, "A loaded truck can't be removed. Take its items off first if it really isn't going.");
+      return;
+    }
+    if (!(await askDelete(`Remove Truck ${n}?`, "Removes it for every department sharing this event's trucks."))) return;
     saveEventTrucks(list => list.filter(t => t.id !== id));
   };
   // Replaces a truck's whole `trips` array with the result of `fn(tripsOf(t))` - migrates the legacy
@@ -8004,11 +8005,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             })}
                           </div>
                         </button>
-                        {/* Removing a truck removes it for every department, and everything on it. A loaded truck can be removed too
-                            (owner ask 2026-11-29) - delTruck's confirm says what goes with it. */}
+                        {/* Removing a truck removes it for every department. A loaded truck can't be removed (owner ask 2026-12-02) -
+                            the button is shut on it, and delTruck refuses it too. */}
                         {(() => { const loaded = truckLoadedOf(t); return (
-                        <button onClick={() => delTruck(t.id, truckNumById.get(t.id))} disabled={!canEditPlanning}
-                          aria-label={`Remove truck ${truckNumById.get(t.id)}`} title={loaded ? "Remove truck (loaded - its trips and items go with it)" : "Remove truck"}
+                        <button onClick={() => delTruck(t.id, truckNumById.get(t.id))} disabled={!canEditPlanning || loaded}
+                          aria-label={`Remove truck ${truckNumById.get(t.id)}`} title={loaded ? "Loaded - can't be removed" : "Remove truck"}
                           className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-red-600 hover:bg-red-50 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-gray-300 disabled:cursor-not-allowed transition-colors">
                           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
                         </button>
