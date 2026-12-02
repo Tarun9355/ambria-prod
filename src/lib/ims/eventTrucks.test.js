@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, sameDayTripGroup, crossEventTripsForVehicle } from "./eventTrucks";
+import { labelForLoadKey, truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, sameDayTripGroup, crossEventTripsForVehicle, crossEventPagesFor } from "./eventTrucks";
 
 describe("labelForLoadKey", () => {
   const inventory = [{ id: "itm1", name: "Buffet Table", img: "buffet.jpg" }];
@@ -250,5 +250,64 @@ describe("crossEventTripsForVehicle — the same physical truck shared across DI
     const tooShort = { id: "eoJ", clientName: "Booking J", status: "sold", functionsDetail: [{ type: "X", date: "2026-12-02" }], trucks: [{ id: "truckJ", vehicle: "DL 12", trips: [{ id: "j_t1" }] }] };
     const cross = crossEventTripsForVehicle([tooShort], "DL 12", "2026-12-02", null);
     expect(cross).toEqual([]);
+  });
+});
+
+describe("crossEventPagesFor — same truck, no function picked, found by the clicked booking's own day(s)", () => {
+  // Owner's own example (2026-12-02): Deal 1 has 1 function (2027-06-02). Deal 2 has 2 functions,
+  // BOTH on 2027-06-02, with no "Goes to" picked for the shared truck ("All functions" selected).
+  // A single-function booking's trip never has fnIdx set at all (the "Goes to" picker never shows
+  // with just one function) - this must still find Deal 2 by Deal 1's own, unambiguous day.
+  const deal1 = {
+    id: "eo1", clientName: "Deal 1", status: "sold",
+    functionsDetail: [{ type: "Reception", date: "2027-06-02", venue: "Some Venue" }],
+    trucks: [{ id: "truckA", vehicle: "DL1LAJ1250", trips: [{ id: "d1_t1" }] }],
+  };
+  const deal2 = {
+    id: "eo2", clientName: "Deal 2", status: "sold",
+    functionsDetail: [{ type: "Wedding", date: "2027-06-02", venue: "Aura" }, { type: "Reception", date: "2027-06-02", venue: "ITC Grand Bharat" }],
+    trucks: [{ id: "truckB", vehicle: "DL1LAJ1250", trips: [{ id: "d2_t6" }] }],
+  };
+  const eventOrders1 = [deal1, deal2];
+
+  it("clicking Deal 1 (1 function, no fnIdx) finds Deal 2 (shared truck, same day)", () => {
+    const cross = crossEventPagesFor(eventOrders1, deal1.trucks[0].vehicle, deal1.trucks[0].trips[0], deal1.functionsDetail, "eo1");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eo2"]);
+    expect(cross[0]?.trip?.id).toBe("d2_t6");
+  });
+
+  it("clicking Deal 2 (2 functions, same day, no fnIdx) also finds Deal 1", () => {
+    const cross = crossEventPagesFor(eventOrders1, deal2.trucks[0].vehicle, deal2.trucks[0].trips[0], deal2.functionsDetail, "eo2");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eo1"]);
+  });
+
+  it("a booking whose own functions span DIFFERENT days, with no fnIdx set, searches EVERY one of them", () => {
+    const deal3 = {
+      id: "eo3", clientName: "Deal 3", status: "sold",
+      functionsDetail: [{ type: "Mehendi", date: "2026-12-01", venue: "V1" }, { type: "Wedding", date: "2026-12-02", venue: "V2" }],
+      trucks: [{ id: "truckC", vehicle: "HR26AB9999", trips: [{ id: "d3_t1" }] }],
+    };
+    const deal4 = {
+      id: "eo4", clientName: "Deal 4 (matches only the 2nd day)", status: "sold",
+      functionsDetail: [{ type: "Reception", date: "2026-12-02", venue: "V3" }],
+      trucks: [{ id: "truckD", vehicle: "HR26AB9999", trips: [{ id: "d4_t1" }] }],
+    };
+    const cross = crossEventPagesFor([deal3, deal4], deal3.trucks[0].vehicle, deal3.trucks[0].trips[0], deal3.functionsDetail, "eo3");
+    expect(cross.map((r) => r.eo.id)).toEqual(["eo4"]);
+  });
+
+  it("the same other-booking trip is never duplicated even when it matches more than one of our own candidate days", () => {
+    const deal3 = {
+      id: "eo3", clientName: "Deal 3", status: "sold",
+      functionsDetail: [{ type: "Mehendi", date: "2026-12-01", venue: "V1" }, { type: "Wedding", date: "2026-12-02", venue: "V2" }],
+      trucks: [{ id: "truckC", vehicle: "HR26AB9999", trips: [{ id: "d3_t1" }] }],
+    };
+    const deal5 = {
+      id: "eo5", clientName: "Deal 5 (2 days, both match, no fnIdx)", status: "sold",
+      functionsDetail: [{ type: "A", date: "2026-12-01", venue: "VX" }, { type: "B", date: "2026-12-02", venue: "VY" }],
+      trucks: [{ id: "truckE", vehicle: "HR26AB9999", trips: [{ id: "d5_t1" }] }],
+    };
+    const cross = crossEventPagesFor([deal3, deal5], deal3.trucks[0].vehicle, deal3.trucks[0].trips[0], deal3.functionsDetail, "eo3");
+    expect(cross.map((r) => r.eo.id + "|" + r.trip.id)).toEqual(["eo5|d5_t1"]);
   });
 });
