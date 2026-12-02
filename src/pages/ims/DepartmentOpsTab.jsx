@@ -53,7 +53,8 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventTripsForVehicle } from "../../lib/ims/eventTrucks";
+import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
 import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a site" search
@@ -3450,36 +3451,77 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     });
     return out;
   };
-  // One truck can carry several of the same day's functions (owner ask, 2026-12-02): combine every
-  // trip of this truck that shares the clicked trip's own calendar day into ONE challan, one page per
-  // trip, instead of printing just the trip that was clicked. sameDayTripGroup (lib/ims/eventTrucks)
-  // is the one place that decides what "same day" means (including where an "all functions" trip,
-  // which has no day of its own, fits in) — both this and the PDF version below read it the same way.
+  // A truck's creation order WITHIN one event (own or another booking's) — the same numbering
+  // Dept Ops always shows, just resolved for whichever event a given page belongs to.
+  const truckNumberIn = (eo, truckId) => {
+    const trucks = Array.isArray(eo?.trucks) ? eo.trucks : [];
+    const sorted = [...trucks].sort((a, b) => truckOrderOf(a?.id) - truckOrderOf(b?.id));
+    const idx = sorted.findIndex(t => t?.id === truckId);
+    return idx >= 0 ? idx + 1 : 0;
+  };
+  // Every page a combined challan should show for the trip that was clicked (owner ask, 2026-12-02):
+  // this event's own same-day trips (sameDayTripGroup) PLUS any OTHER sold booking sharing the same
+  // physical truck (by registration — crossEventTripsForVehicle) on that same day — "the same truck
+  // shared across two completely different deals" must land on one challan, not just one deal's own
+  // functions. An "all functions" trip (fnIdx === null) has no day of its own, so it only ever widens
+  // within THIS event (crossPages stays empty for it) — there is nothing to anchor a cross-event
+  // search on.
+  const combinedChallanPages = (truck, tripId) => {
+    const allTrips = tripsOf(truck);
+    const refTrip = allTrips.find(x => x.id === tripId);
+    if (!refTrip) return [];
+    const ownGroup = sameDayTripGroup(allTrips, refTrip, mpFns);
+    const ownPages = ownGroup.map(tr => ({ eo: sel, truck, trip: tr, own: true }));
+    const refFi = tripFnOf(refTrip);
+    const refDate = refFi != null ? String(mpFns[refFi]?.date || "").slice(0, 10) : null;
+    const crossPages = refDate ? crossEventTripsForVehicle(eventOrders, truck.vehicle, refDate, sel?.id)
+      .flatMap(({ eo, truck: otherTruck, trips }) => trips.map(tr => ({ eo, truck: otherTruck, trip: tr, own: false }))) : [];
+    return [...ownPages, ...crossPages];
+  };
+  // Combined across every department sharing a trip (owner ask, 2026-11-23). A page from THIS event
+  // reads the rich, Deal-Check-aware item list (combinedTruckItems — Fabric/carpet design choices,
+  // "no truck capacity set" warnings); a page from ANOTHER booking reads the trip's own saved load
+  // keys directly (challanLinesOfTrip, lib/ims/challanPdf — the same function Challan History's own
+  // download uses), since this component has no Deal Check snapshot for a booking that isn't open.
+  const challanRowsHtml = (page) => (page.own
+    ? combinedTruckItems(page.truck.id, page.trip.id).map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`)
+    : challanLinesOfTrip(page.trip, inventory, trussInv).map(l => `<tr><td>${l.name}${l.added ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : ""}</td><td>${l.dept}</td><td style="text-align:center">${l.qty}${l.unit ? ` ${l.unit}` : ""}${l.extra ? ` + ${l.extra} extra` : ""}</td></tr>`)
+  ).join("");
+  const challanToolsHtml = (page) => (page.own ? tripToolsOf(page.truck, page.trip.id) : challanToolsOfTrip(page.trip))
+    .map(t => `<tr><td>🛠️ ${t.name}</td><td>${t.dept}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
+  const challanGoesTo = (page, pages) => {
+    const fi = tripFnOf(page.trip);
+    const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
+    if (fi != null && fns[fi]) return `<p><b>Goes to: ${fnLabelOf(fns[fi], fi)}</b></p>`;
+    return pages.length > 1 ? `<p><b>Goes to: All functions</b></p>` : "";
+  };
+  // One truck can carry several of the same day's functions, within one booking or across different
+  // ones (owner ask, 2026-12-02): combine every matching trip into ONE challan, one page per trip,
+  // instead of printing just the trip that was clicked. sameDayTripGroup/crossEventTripsForVehicle
+  // (lib/ims/eventTrucks) are the one place that decide what "same day"/"same truck" mean — both this
+  // and the PDF version below read them the same way.
   const printTruckChallan = (truck, tripId, n, tripN) => {
     const w = window.open("", "_blank");
     if (!w) return;
-    const allTrips = tripsOf(truck);
-    const refTrip = allTrips.find(x => x.id === tripId);
-    const group = refTrip ? sameDayTripGroup(allTrips, refTrip, mpFns) : [];
-    const refFi = tripFnOf(refTrip);
+    const pages = combinedChallanPages(truck, tripId);
+    const refFi = tripFnOf(tripsOf(truck).find(x => x.id === tripId));
     const dayLabel = refFi == null ? "Every trip" : (mpFns[refFi]?.date || `Trip ${tripN}`);
-    const titleSuffix = group.length > 1 ? ` · ${dayLabel}` : ` · Trip ${tripN}`;
-    // Combined across every department sharing a trip (owner ask, 2026-11-23) - same source as the
-    // Download PDF (combinedTruckItems), so the two always agree; each row keeps its own Dept column.
-    const pageHtml = (tr, i) => {
-      const thisTripN = allTrips.findIndex(x => x.id === tr.id) + 1;
-      const rows = combinedTruckItems(truck.id, tr.id)
-        .map(it => `<tr><td>${it.name}${it.src === null ? ` <span style="font-size:11px;color:#92400e">(added, not in Build)</span>` : challanSrcNote(it.src)}${it.noCap ? `<div style="font-size:11px;color:#b45309">⚠ truck capacity not set for this item - count it manually</div>` : ""}</td><td>${it.dept}</td><td style="text-align:center">${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}</td></tr>`).join("");
-      const toolRows = tripToolsOf(truck, tr.id).map(t => `<tr><td>🛠️ ${t.name}</td><td>${t.dept}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
-      const fi = tripFnOf(tr);
-      const goesTo = fi != null && mpFns[fi] ? `<p><b>Goes to: ${fnLabelOf(mpFns[fi], fi)}</b></p>` : (group.length > 1 ? `<p><b>Goes to: All functions</b></p>` : "");
-      // page-break-after on every page but the last — one <div> per trip, so window.print() paginates
-      // at exactly these boundaries instead of wherever the content happens to overflow.
-      return `<div style="${i < group.length - 1 ? "page-break-after: always;" : ""}">
-        <h2>🚚 Ambria — Combined Challan · Truck ${n} · Trip ${thisTripN}</h2>
-        <p>Event: ${sel?.clientName || "-"} &nbsp;|&nbsp; ${dateVenueLineOf(sel) || "-"}</p>
-        <p>Vehicle: ${truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${truck.driver || "______"} &nbsp;|&nbsp; Phone: ${truck.phone || "______"}</p>
-        ${goesTo}
+    const titleSuffix = pages.length > 1 ? ` · ${dayLabel}` : ` · Trip ${tripN}`;
+    // page-break-after on every page but the last — one <div> per trip, so window.print() paginates
+    // at exactly these boundaries instead of wherever the content happens to overflow.
+    const htmlOf = (page, i) => {
+      const otherTrips = tripsOf(page.truck);
+      const thisTripN = otherTrips.findIndex(x => x.id === page.trip.id) + 1;
+      const thisTruckN = page.own ? n : truckNumberIn(page.eo, page.truck.id);
+      const rows = challanRowsHtml(page);
+      const toolRows = challanToolsHtml(page);
+      const otherBooking = !page.own ? `<p style="color:#4f46e5;font-size:12px;"><b>↔ Same truck, different booking:</b> ${page.eo?.clientName || "-"}</p>` : "";
+      return `<div style="${i < pages.length - 1 ? "page-break-after: always;" : ""}">
+        <h2>🚚 Ambria — Combined Challan · Truck ${thisTruckN} · Trip ${thisTripN}</h2>
+        ${otherBooking}
+        <p>Event: ${page.eo?.clientName || "-"} &nbsp;|&nbsp; ${dateVenueLineOf(page.eo) || "-"}</p>
+        <p>Vehicle: ${page.truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${page.truck.driver || "______"} &nbsp;|&nbsp; Phone: ${page.truck.phone || "______"}</p>
+        ${challanGoesTo(page, pages)}
         <h4>Inventory on this trip — every department</h4>
         <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${rows || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
         ${toolRows ? `<h4>Essentials / tools on this trip</h4><table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${toolRows}</table>` : ""}
@@ -3488,7 +3530,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       </div>`;
     };
     w.document.write(`<html><head><title>Combined Challan — Truck ${n}${titleSuffix}</title><style>body{font-family:Arial;padding:24px;color:#111}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f3f4f6;text-align:left}h2{color:#4f46e5;margin-bottom:2px}h4{margin:14px 0 0}@media print{button{display:none}}</style></head><body>
-      ${group.map(pageHtml).join("")}
+      ${pages.map(htmlOf).join("")}
       <button onclick="window.print()">🖨️ Print</button></body></html>`);
     w.document.close();
   };
@@ -3509,16 +3551,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const logos = await loadPdfLogosOnce();
       const safe = (t) => String(t || "").replace(/[\\/:*?"<>|]+/g, "-").trim();
 
-      const allTrips = tripsOf(truck);
-      const refTrip = allTrips.find(x => x.id === tripId);
-      // One truck can carry several of the same day's functions (owner ask, 2026-12-02) — every trip
-      // sharing the clicked trip's own day becomes its own page here, via `sameDayTripGroup`
-      // (lib/ims/eventTrucks), the one place "same day" is decided so this and the printed version
-      // above can never disagree about which trips belong together.
-      const group = refTrip ? sameDayTripGroup(allTrips, refTrip, mpFns) : [];
-      if (!group.length) return; // finally below clears challanPdfBusy regardless
+      // One truck can carry several of the same day's functions, within one booking or across
+      // different ones (owner ask, 2026-12-02) — every matching trip becomes its own page here, via
+      // `combinedChallanPages` above, so this and the printed version can never disagree about which
+      // trips belong together.
+      const pages = combinedChallanPages(truck, tripId);
+      if (!pages.length) return; // finally below clears challanPdfBusy regardless
 
-      group.forEach((tr, gi) => {
+      pages.forEach((page, gi) => {
         if (gi > 0) pdf.addPage();
         let y = M;
         const room = (h) => { if (y + h > H - M) { pdf.addPage(); y = M; } };
@@ -3531,12 +3571,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           y += h;
         };
         // Item, Dept, Qty — same 3 columns as the printed (window.print) version, which this PDF is
-        // meant to agree with (combinedTruckItems is the one shared source for both). A "Type" column
-        // briefly stood here showing the row's raw internal `sub` tag verbatim ("truss structure" for
-        // every pillar/beam/Batta row alike, a dispatch-engine classification, not a driver-readable
-        // type) — dropped rather than fixed, since the print version never had one to begin with.
+        // meant to agree with. A "Type" column briefly stood here showing the row's raw internal
+        // `sub` tag verbatim ("truss structure" for every pillar/beam/Batta row alike, a dispatch-
+        // engine classification, not a driver-readable type) — dropped rather than fixed, since the
+        // print version never had one to begin with.
         const header = () => row([["Item", cx.name], ["Dept", cx.dept], ["Qty", cx.qty, "right"]], { bold: true, fill: [243, 244, 246] });
-        const thisTripN = allTrips.findIndex(x => x.id === tr.id) + 1;
+        const otherTrips = tripsOf(page.truck);
+        const thisTripN = otherTrips.findIndex(x => x.id === page.trip.id) + 1;
+        const thisTruckN = page.own ? n : truckNumberIn(page.eo, page.truck.id);
 
         if (logos.dark) {
           const lh = 34, lw = lh * LOGO_BOX.cw / LOGO_BOX.ch;
@@ -3544,21 +3586,26 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           y += lh + 18;
         }
         pdf.setFont("helvetica", "bold"); pdf.setFontSize(16); pdf.setTextColor(79, 70, 229);
-        pdf.text(`Ambria - Combined Challan - Truck ${n} - Trip ${thisTripN}`, M, y); y += 22;
+        pdf.text(`Ambria - Combined Challan - Truck ${thisTruckN} - Trip ${thisTripN}`, M, y); y += 22;
+        if (!page.own) {
+          pdf.setFontSize(10); pdf.text(`Same truck, different booking: ${page.eo?.clientName || "-"}`, M, y); y += 16;
+          pdf.setFontSize(16);
+        }
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-        pdf.text(`Event: ${sel.clientName || "-"}  |  ${dateVenueLineOf(sel) || "-"}`, M, y); y += 16;
-        pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
-        const fi = tripFnOf(tr);
-        if (fi != null && mpFns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(mpFns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
-        else if (group.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${dateVenueLineOf(page.eo) || "-"}`, M, y); y += 16;
+        pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
+        const fi = tripFnOf(page.trip);
+        const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
+        if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
+        else if (pages.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
         y += 10;
         pdf.setFontSize(9.5);
         pdf.setFont("helvetica", "bold"); pdf.text("Inventory on this trip — every department", M, y); y += 16;
         header();
-        const items = combinedTruckItems(truck.id, tr.id);
-        if (items.length) items.forEach(it => row([[it.name + (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : ""), cx.name], [it.dept, cx.dept], [`${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
+        const items = page.own ? combinedTruckItems(page.truck.id, page.trip.id) : challanLinesOfTrip(page.trip, inventory, trussInv);
+        if (items.length) items.forEach(it => row([[it.name + (page.own ? (it.src === null ? " (added, not in Build)" : challanSrcText(it.src) ? ` (${challanSrcText(it.src)})` : "") + (it.noCap ? " [truck capacity not set - count manually]" : "") : (it.added ? " (added, not in Build)" : "")), cx.name], [it.dept, cx.dept], [`${it.qty}${it.unit ? ` ${it.unit}` : ""}${it.extra ? ` + ${it.extra} extra` : ""}`, cx.qty, "right"]]));
         else row([["No items assigned to this trip", cx.name]]);
-        const tripTools = tripToolsOf(truck, tr.id);
+        const tripTools = page.own ? tripToolsOf(page.truck, page.trip.id) : challanToolsOfTrip(page.trip);
         if (tripTools.length) {
           y += 12; room(36);
           pdf.setFont("helvetica", "bold"); pdf.text("Essentials / tools on this trip", M, y); y += 16;
@@ -3573,8 +3620,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         pdf.text(`Generated ${new Date().toLocaleString("en-IN")} - ${authUser?.name || "-"}`, M, H - 20);
       });
 
-      const refFi = tripFnOf(refTrip);
-      const dayPart = group.length > 1 ? (refFi == null ? "All trips" : safe(mpFns[refFi]?.date || `Trip ${tripN}`)) : `Trip ${tripN}`;
+      const refFi = tripFnOf(tripsOf(truck).find(x => x.id === tripId));
+      const dayPart = pages.length > 1 ? (refFi == null ? "All trips" : safe(mpFns[refFi]?.date || `Trip ${tripN}`)) : `Trip ${tripN}`;
       pdf.save(`Challan - Combined - Truck ${n} - ${dayPart} - ${safe(sel.clientName || "Event")} - ${safe(selDateStr || "no date")}.pdf`);
     } catch (err) {
       if (isStaleChunk(err)) { reloadForUpdate(); return; }
