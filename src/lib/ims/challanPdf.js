@@ -69,6 +69,12 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   pdf.setFont("helvetica", "bold"); pdf.setFontSize(16); pdf.setTextColor(79, 70, 229);
   pdf.text(`Ambria - Combined Challan - Truck ${truckNo} - Trip ${tripNo}`, M, y); y += 22;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+  // THIS trip's own function's date/venue only, not every function the event has (QA report,
+  // 2026-12-02: a multi-function event showed its OTHER, unrelated dates next to a trip that only
+  // ever went to one of them). No single function on the trip keeps the full summary.
+  const fi = tripFnOf(trip);
+  const fns = Array.isArray(eo.functionsDetail) ? eo.functionsDetail : [];
+  const eventWhen = (fi != null && fns[fi]) ? [String(fns[fi].date || "").slice(0, 10), fns[fi].venue].filter(Boolean).join(" · ") : (dateVenueLine(eo) || "-");
   // Event line gets its own highlighted band — the single most important thing to confirm before
   // loading/unloading, same treatment Dept Ops' and the Site page's own combined challans use
   // (owner ask, 2026-12-02).
@@ -76,11 +82,10 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
   pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
   pdf.setFont("helvetica", "bold"); pdf.setFontSize(13); pdf.setTextColor(30, 27, 75);
-  pdf.text(`Event: ${eo.clientName || "-"}  |  ${dateVenueLine(eo) || "-"}`, M + 8, y + 5);
+  pdf.text(`Event: ${eo.clientName || "-"}  |  ${eventWhen}`, M + 8, y + 5);
   y += 26;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
-  const fi = tripFnOf(trip);
   const fd = fi != null && Array.isArray(eo.functionsDetail) ? eo.functionsDetail[fi] : null;
   if (fd) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabel(fd, fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
   y += 10;
