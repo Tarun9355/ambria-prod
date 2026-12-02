@@ -90,7 +90,10 @@ describe("Platform floors and truss size shown on the line (owner ask 2026-12-02
   });
   it("a truss line's zones carry the truss size", () => {
     expect(ops).toMatch(/const size = trussDimsText\(row\)\.replace/);
-    expect(ops).toMatch(/\{g\.size && <span[^>]*>\{g\.size\}<\/span>\}/);
+    // the size has its own column in the zone grid (2026-12-02 cleanup)
+    expect(ops).toMatch(/<span className="tabular-nums text-gray-400 text-right whitespace-nowrap" title="Truss size">\{g\.size \|\| ""\}<\/span>/);
+    expect(ops).toMatch(/grid grid-cols-\[auto_minmax\(0,1fr\)_auto_auto\]/);
+    expect(ops).toMatch(/col-span-4 text-\[10\.5px\] font-semibold uppercase tracking-wide text-gray-400/);
   });
 });
 

@@ -6671,18 +6671,36 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         <span title={`${grp.size} zones · ${types.join(", ")}`}>{"Calculation"}</span>
                                       </button>
                                     )}
-                                    {open && <ul className="mt-1 space-y-0.5">
-                                      {[...grp.values()].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey))).map((g, i) => (
-                                        <li key={i} className="flex flex-wrap items-center gap-1.5 text-gray-600">
-                                          {g.type && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px]">{g.type}</span>}
-                                          <span className="truncate">{g.zone}{g.fnName ? ` (${g.fnName})` : ""}</span>
-                                          {g.size && <span className="tabular-nums text-gray-500" title="Truss size">{g.size}</span>}
-                                          <span className="tabular-nums text-gray-800 font-semibold">× {Math.round(g.qty * 100) / 100}</span>
-                                          {/* Truss & Masking on Repeat in Build: standing from before when something was set up there just before, else loaded (lib/repeatGuard) */}
-                                          {g.repeat && <span title="Truss & Masking set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
-                                        </li>
-                                      ))}
-                                    </ul>}
+                                    {/* One block per function (its name and date as a small heading, in date order), each zone a row of one aligned
+                                        grid - type | zone (+ Repeat) | size | qty - so the list reads as a table, not a run of chips (owner ask
+                                        2026-12-02: "bahut cluttered"). */}
+                                    {open && (() => {
+                                      const rows = [...grp.values()].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey)));
+                                      const blocks = [];
+                                      rows.forEach((g) => { const last = blocks[blocks.length - 1]; if (last && last.fnName === g.fnName) last.rows.push(g); else blocks.push({ fnName: g.fnName, rows: [g] }); });
+                                      return (
+                                        // ONE grid for every block, so the type / zone / size / qty columns line up across functions too
+                                        <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1">
+                                          {blocks.map((b, bi) => (
+                                            <Fragment key={bi}>
+                                              {b.fnName && <div className={"col-span-4 text-[10.5px] font-semibold uppercase tracking-wide text-gray-400" + (bi > 0 ? " pt-1" : "")}>{b.fnName}</div>}
+                                                {b.rows.map((g, i) => (
+                                                  <Fragment key={i}>
+                                                    <span className="justify-self-start px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px] whitespace-nowrap">{g.type || "Truss"}</span>
+                                                    <span className="min-w-0 flex items-center gap-1.5 text-gray-700">
+                                                      <span className="truncate">{g.zone}</span>
+                                                      {/* Truss & Masking on Repeat in Build: standing from before when something was set up there just before, else loaded (lib/repeatGuard) */}
+                                                      {g.repeat && <span title="Truss & Masking set to Repeat in Build" className="shrink-0 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[10.5px]">♻ Repeat</span>}
+                                                    </span>
+                                                    <span className="tabular-nums text-gray-400 text-right whitespace-nowrap" title="Truss size">{g.size || ""}</span>
+                                                    <span className="tabular-nums text-gray-900 font-semibold text-right whitespace-nowrap">× {Math.round(g.qty * 100) / 100}</span>
+                                                  </Fragment>
+                                                ))}
+                                            </Fragment>
+                                          ))}
+                                        </div>
+                                      );
+                                    })()}
                                     </>
                                   );
                                 })()}
