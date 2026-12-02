@@ -7976,6 +7976,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             {mpFns.length > 1 && (
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-[11px] font-semibold text-gray-500">{"Goes to:"}</span>
+                                {/* All functions (owner ask 2026-12-02): no one destination - the trip serves every function (fnIdx null, the default) */}
+                                {(() => {
+                                  const allOn = tripFnOf(trip) == null;
+                                  return (
+                                    <button type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={allOn}
+                                      onClick={async () => {
+                                        if (allOn) return;
+                                        if (tripHasLoads && !(await confirm({ title: "Remove where this trip goes?", body: "Items are already loaded on this trip. They stay on it and will count for every function on the Site page.", confirmLabel: "Remove", danger: false }))) return;
+                                        setTripFn(t.id, trip.id, null);
+                                      }}
+                                      className={"text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed " + (allOn ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
+                                      {"All functions"}
+                                    </button>
+                                  );
+                                })()}
                                 {mpFns.map((f, fi) => {
                                   const on = tripFnOf(trip) === fi;
                                   return (
