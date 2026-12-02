@@ -140,7 +140,14 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               style={{ ...S.input, width: 46, flex: "0 0 46px", padding: "5px 4px", fontSize: 11.5, fontWeight: 600, textAlign: "center" }} />
             <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto" }}>
               <span style={{ fontSize: 9.5, color: textS }}>{meta.unit}</span>
-              {showCosts && <span style={{ fontSize: 10.5, fontWeight: 600, color: textP, minWidth: 38, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>}
+              {showCosts && (() => {
+                // qty with no rate behind it is not a free item: say the rate is missing instead of a quiet ₹0 (IMS Admin → Fabric Stock sets it)
+                const noRate = !free && (Number(row.qty) || 0) > 0 && !(rate > 0);
+                return noRate
+                  ? <span title={`No ${useNew ? "New" : "Old"}-stock rate for ${meta.label} is set (IMS Admin → Planning → Fabric Stock → ${meta.label} → ${useNew ? "New" : "Old"}-stock rental), so this bills ₹0`}
+                      style={{ fontSize: 10, fontWeight: 700, color: "#B45309", background: "#FEF3C7", borderRadius: 5, padding: "1px 5px", whiteSpace: "nowrap" }}>⚠ rate not set</span>
+                  : <span style={{ fontSize: 10.5, fontWeight: 600, color: textP, minWidth: 38, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>;
+              })()}
               <span onClick={() => delRow(i)} title="Remove" style={{ cursor: "pointer", color: "#E11D48", fontSize: 13, fontWeight: 700, lineHeight: 1 }}>✕</span>
             </div>
           </div>;
