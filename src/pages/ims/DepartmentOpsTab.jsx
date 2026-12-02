@@ -200,6 +200,11 @@ const StatCell = ({ label, w, tint, children }) => (
     <div className="mt-1 sm:mt-0">{children}</div>
   </div>
 );
+// "2026-12-05" -> "5 Dec" (a zone's function date beside its name, owner ask 2026-12-02)
+const shortDate = (d) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || ""));
+  return m ? `${Number(m[3])} ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1]}` : "";
+};
 const STAT_W = { qty: "sm:w-16", rentalQty: "sm:w-20", rate: "sm:w-20", total: "sm:w-24" };
 // One fill colour per event-date column, cycling if there are more dates than colours — stable by
 // position (dateCols is date-sorted, so the same date keeps the same colour across every item in the
@@ -6626,7 +6631,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       {floors.map((f, i) => (
                                         <li key={i} className="flex flex-wrap items-center gap-1.5 text-gray-600">
                                           <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold text-[11px] tabular-nums" title="Platform height">↑ {f.height}</span>
-                                          <span className="truncate">{f.zone}{invFn === "all" && f.fnName ? ` (${f.fnName})` : ""}</span>
+                                          <span className="truncate">{f.zone}{invFn === "all" && f.fnName ? ` (${[f.fnName, shortDate(mpFns[f.fi]?.date)].filter(Boolean).join(" · ")})` : ""}</span>
                                           <span className="tabular-nums text-gray-800 font-semibold">{f.L} × {f.W} ft</span>
                                           {f.copies > 1 && <span className="tabular-nums text-gray-800 font-semibold">× {f.copies}</span>}
                                           {f.repeat && <span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
@@ -6644,9 +6649,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   const scoped = invFn === "all" ? uses : uses.filter(u => String(u.fnIdx) === String(invFn));
                                   const grp = new Map();
                                   scoped.forEach(u => {
-                                    const fnName = invFn === "all" ? (mpFns[u.fnIdx]?.type || "") : "";
+                                    // the function with its date ("Mehendi · 5 Dec"), and the list in date order (owner ask 2026-12-02)
+                                    const fnName = invFn === "all" ? [mpFns[u.fnIdx]?.type || "", shortDate(mpFns[u.fnIdx]?.date)].filter(Boolean).join(" · ") : "";
                                     const k = (u.type || "") + "|" + (u.zone || "") + "|" + fnName + "|" + (u.repeat ? "r" : "") + "|" + (u.size || "");
-                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat, size: u.size || "" };
+                                    const g = grp.get(k) || { type: u.type, zone: u.zone, fnName, qty: 0, repeat: !!u.repeat, size: u.size || "", sortKey: `${String(mpFns[u.fnIdx]?.date || "9999").slice(0, 10)}|${String(Number(u.fnIdx) || 0).padStart(3, "0")}` };
                                     g.qty += Number(u.qty) || 0; grp.set(k, g);
                                   });
                                   if (!grp.size) return null;
@@ -6666,7 +6672,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       </button>
                                     )}
                                     {open && <ul className="mt-1 space-y-0.5">
-                                      {[...grp.values()].map((g, i) => (
+                                      {[...grp.values()].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey))).map((g, i) => (
                                         <li key={i} className="flex flex-wrap items-center gap-1.5 text-gray-600">
                                           {g.type && <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold text-[11px]">{g.type}</span>}
                                           <span className="truncate">{g.zone}{g.fnName ? ` (${g.fnName})` : ""}</span>

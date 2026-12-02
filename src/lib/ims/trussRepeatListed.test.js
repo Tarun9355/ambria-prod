@@ -135,3 +135,12 @@ describe("a truss line's zone toggle just says Calculation (owner ask 2026-12-02
     expect(ops).not.toMatch(/\{parts\.join\(" \+ "\)\}/);
   });
 });
+
+describe("truss zones / platform floors name their function with its date, in date order (owner ask 2026-12-02)", () => {
+  const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("'Mehendi · 5 Dec', sorted by the function's date", () => {
+    expect(ops).toMatch(/const fnName = invFn === "all" \? \[mpFns\[u\.fnIdx\]\?\.type \|\| "", shortDate\(mpFns\[u\.fnIdx\]\?\.date\)\]/);
+    expect(ops).toMatch(/\[\.\.\.grp\.values\(\)\]\.sort\(\(a, b\) => String\(a\.sortKey\)\.localeCompare\(String\(b\.sortKey\)\)\)/);
+    expect(ops).toMatch(/shortDate\(mpFns\[f\.fi\]\?\.date\)/);
+  });
+});
