@@ -1,4 +1,5 @@
 import { Modal } from "../../components/ui";
+import ClickablePhoto from "../../components/shared/ClickablePhoto.jsx";
 import { tripsOf } from "../../lib/ims/eventTrucks.js";
 import { challanLinesOfTrip, challanToolsOfTrip, challanHeadOfTrip } from "../../lib/ims/challanPdf.js";
 
@@ -52,6 +53,10 @@ export default function ChallanTripView({ row, eventOrders, inventory, trussInv,
             <ul className="divide-y divide-gray-100">
               {lines.filter((l) => l.dept === d).map((l, i) => (
                 <li key={i} className="px-3 py-2 flex items-center gap-3 text-sm">
+                  {/* the item's photo (owner ask 2026-12-02) - tap for the full one */}
+                  {l.photo
+                    ? <ClickablePhoto src={l.photo} thumbSize={80} alt={l.name} name={l.name} className="shrink-0 w-10 h-10 rounded-lg object-cover ring-1 ring-gray-200" />
+                    : <span aria-hidden="true" className="shrink-0 w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center text-base">📦</span>}
                   <span className="min-w-0 flex-1 text-gray-900">{l.name}{l.added && <span className="ml-1.5 text-[11px] font-semibold text-amber-700">added, not in Build</span>}</span>
                   <span className="shrink-0 font-semibold text-gray-900 tabular-nums">{qtyOf(l)}</span>
                   {l.extra > 0 && <span className="shrink-0 text-xs font-semibold text-gray-500 tabular-nums">+{l.extra} extra</span>}

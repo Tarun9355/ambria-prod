@@ -137,13 +137,14 @@ describe("👁 View: one dispatched trip, read-only (owner ask 2026-12-02)", () 
   it("the View shows the truck, where it went and every line with its extra - and nothing to edit", async () => {
     const { default: ChallanTripView } = await import("../../pages/ims/ChallanTripView.jsx");
     const row = challanTrips([eo()]).find((r) => r.vehicle === "DL1LAR6642" && r.status === "dispatched");
-    const inventory = [{ id: "a", name: "Gold Chair" }];
+    const inventory = [{ id: "a", name: "Gold Chair", img: "https://res.cloudinary.com/dy9wfqhry/image/upload/v1/chair.jpg" }];
     const html = renderToString(h(ChallanTripView, { row, eventOrders: [eo()], inventory, onClose: () => {}, onDownload: () => {} })).replace(/<!-- -->/g, "");
     expect(html).toContain("DL1LAR6642");
     expect(html).toContain("Goes to: Wedding · Exotica · 2026-11-30");
     expect(html).toContain("Gold Chair");
     expect(html).toContain("+2 extra");
     expect(html).toContain("View only");
+    expect(html).toContain("chair.jpg"); // the item's photo (owner ask 2026-12-02)
     expect(html).not.toMatch(/<input|<select|<textarea/);
   });
   it("a trip no longer on the event says so", async () => {

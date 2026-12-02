@@ -18,14 +18,18 @@ export function challanLinesOfTrip(trip, inventory, trussInv) {
     const cur = byKey.get(k);
     if (cur) { cur.qty += n; cur.extra += e; return; }
     const lbl = labelForLoadKey(key, inventory, trussInv);
-    byKey.set(k, { dept, name: lbl.label, qty: n, extra: e, unit: String(key).startsWith("plat:") ? "pc" : "" });
+    // photo: Challan History's View shows each item's photo (owner ask 2026-12-02); the PDF itself prints none
+    byKey.set(k, { dept, name: lbl.label, qty: n, extra: e, unit: String(key).startsWith("plat:") ? "pc" : "", photo: lbl.photo || "" });
   };
   Object.entries(trip?.loads || {}).forEach(([d, m]) => Object.entries(m || {}).forEach(([k, q]) => add(d, k, q, 0)));
   Object.entries(trip?.extra || {}).forEach(([d, m]) => Object.entries(m || {}).forEach(([k, x]) => add(d, k, 0, x)));
   const out = [...byKey.values()];
   // items added straight from a department's own inventory (not in the deal)
   Object.entries(trip?.custom || {}).forEach(([d, list]) => (Array.isArray(list) ? list : []).forEach((c) => {
-    if (Number(c?.qty) > 0) out.push({ dept: d, name: c.name || "", qty: Number(c.qty), extra: 0, unit: "", added: true });
+    if (!(Number(c?.qty) > 0)) return;
+    const inv = c.invId != null ? (inventory || []).find((i) => String(i.id) === String(c.invId)) : null;
+    const photo = c.photo || c.img || inv?.img || (Array.isArray(inv?.photoUrls) && inv.photoUrls[0]) || "";
+    out.push({ dept: d, name: c.name || "", qty: Number(c.qty), extra: 0, unit: "", added: true, photo });
   }));
   return out;
 }
