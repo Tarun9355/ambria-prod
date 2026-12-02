@@ -461,7 +461,12 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       }).join("");
       const toolRows = (page.own ? Object.entries(page.trip?.tools || {}).flatMap(([d, m]) => Object.entries(m || {}).filter(([, q]) => Number(q) > 0).map(([nm, q]) => ({ dept: d, name: nm, qty: Number(q) }))) : challanToolsOfTrip(page.trip))
         .map((t) => `<tr><td>🛠️ ${esc(t.name)}</td><td>${esc(t.dept)}</td><td style="text-align:center">${t.qty}</td></tr>`).join("");
-      const eventWhen = page.own ? when : (Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || page.eo?.date || "-";
+      // THIS page's own function's date/venue only, not every function the booking has (QA report,
+      // 2026-12-02: a combined, one-day-at-a-time challan showed a booking's OTHER, unrelated dates
+      // next to the one trip actually on this page). No single function ("All functions") keeps the
+      // full summary — nothing more specific to narrow to.
+      const fullWhen = page.own ? when : ((Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || page.eo?.date || "-");
+      const eventWhen = (fnTo != null && fns[fnTo]) ? [String(fns[fnTo].date || "").slice(0, 10), fns[fnTo].venue].filter(Boolean).join(" · ") : fullWhen;
       const otherBooking = !page.own ? `<p style="color:#4f46e5;font-size:12px;"><b>↔ Same truck, different booking:</b> ${esc(page.eo?.clientName || "-")}</p>` : "";
       return `<div style="${i < pages.length - 1 ? "page-break-after: always;" : ""}">
         <h2>🚚 Ambria — Combined Challan · Truck ${truckN} · Trip ${tripN}</h2>
@@ -517,7 +522,11 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         const tripN = otherTrips.findIndex((x) => x.id === page.trip.id) + 1;
         const truckN = page.own ? n : truckNumberIn(page.eo, page.truck.id);
         const fns = page.own ? fnsOfSel : (Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : []);
-        const eventWhen = page.own ? when : (Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || page.eo?.date || "-";
+        // THIS page's own function's date/venue only, not every function the booking has (QA
+        // report, 2026-12-02 — see printChallan's own matching comment above).
+        const fi = tripFnOf(page.trip);
+        const fullWhen = page.own ? when : ((Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || page.eo?.date || "-");
+        const eventWhen = (fi != null && fns[fi]) ? [String(fns[fi].date || "").slice(0, 10), fns[fi].venue].filter(Boolean).join(" · ") : fullWhen;
 
         if (logos.dark) {
           const lh = 34, lw = lh * LOGO_BOX.cw / LOGO_BOX.ch;
@@ -541,7 +550,6 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
-        const fi = tripFnOf(page.trip);
         if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
         else if (pages.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
         y += 10;

@@ -3501,6 +3501,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     if (fi != null && fns[fi]) return `<p><b>Goes to: ${fnLabelOf(fns[fi], fi)}</b></p>`;
     return pages.length > 1 ? `<p><b>Goes to: All functions</b></p>` : "";
   };
+  // The Event line's own date/venue — THIS PAGE's own function only, not dateVenueLineOf's usual
+  // "every function the booking has" summary (QA report, 2026-12-02: a combined, one-day-at-a-time
+  // challan showed a function's OTHER, unrelated dates — "2026-12-02 · Grand" alongside the Dec-1
+  // trip actually on this page, or Kamal's Nov-30 function next to his Dec-1 one — reading as if the
+  // page itself spanned days it never touched). A trip with no single function ("Goes to: All
+  // functions") has nothing more specific to narrow to, so it keeps the full summary.
+  const eventWhenFor = (page) => {
+    const fi = tripFnOf(page.trip);
+    const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
+    return (fi != null && fns[fi]) ? [String(fns[fi].date || "").slice(0, 10), fns[fi].venue].filter(Boolean).join(" · ") : dateVenueLineOf(page.eo);
+  };
   // One truck can carry several of the same day's functions, within one booking or across different
   // ones (owner ask, 2026-12-02): combine every matching trip into ONE challan, one page per trip,
   // instead of printing just the trip that was clicked. sameDayTripGroup/crossEventTripsForVehicle
@@ -3527,7 +3538,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         ${otherBooking}
         <div style="background:#EEECFD;border-left:4px solid #4f46e5;border-radius:6px;padding:8px 12px;margin:8px 0 10px;">
           <div style="font-size:9.5px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;color:#4f46e5;">Event</div>
-          <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${page.eo?.clientName || "-"} &nbsp;·&nbsp; ${dateVenueLineOf(page.eo) || "-"}</div>
+          <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${page.eo?.clientName || "-"} &nbsp;·&nbsp; ${eventWhenFor(page) || "-"}</div>
         </div>
         <p>Vehicle: ${page.truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${page.truck.driver || "______"} &nbsp;|&nbsp; Phone: ${page.truck.phone || "______"}</p>
         ${challanGoesTo(page, pages)}
@@ -3607,7 +3618,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
         pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
         pdf.setFont("helvetica", "bold"); pdf.setFontSize(13); pdf.setTextColor(30, 27, 75);
-        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${dateVenueLineOf(page.eo) || "-"}`, M + 8, y + 5);
+        pdf.text(`Event: ${page.eo?.clientName || "-"}  |  ${eventWhenFor(page) || "-"}`, M + 8, y + 5);
         y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
