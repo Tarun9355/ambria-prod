@@ -168,12 +168,3 @@ describe("a truss line's date columns add each day's functions up (owner report 
     expect(ops).toMatch(/if \(dcol && !isTrussLine\(it\)\) \{/);
   });
 });
-
-describe("each date of a truss line's Calculation closes with its total (owner ask 2026-12-02: Haldi 8 + Wedding 18 = 26 on 2 Dec)", () => {
-  it("the last block of a date adds a 'Total · <date>' row over a rule, only when there is more than one date", () => {
-    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
-    expect(ops).toMatch(/const multiDay = new Set\(blocks\.map\(\(x\) => x\.fnDay\)\.filter\(Boolean\)\)\.size > 1;/);
-    expect(ops).toMatch(/\{b\.fnDay && multiDay && blocks\[bi \+ 1\]\?\.fnDay !== b\.fnDay && /);
-    expect(ops).toMatch(/\{`Total · \$\{b\.fnDay\}`\}/);
-  });
-});

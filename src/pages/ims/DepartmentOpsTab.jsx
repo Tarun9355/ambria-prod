@@ -6681,7 +6681,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       const rows = [...grp.values()].sort((a, b) => String(a.sortKey).localeCompare(String(b.sortKey)));
                                       const blocks = [];
                                       rows.forEach((g) => { const last = blocks[blocks.length - 1]; if (last && last.fnName === g.fnName) last.rows.push(g); else blocks.push({ fnName: g.fnName, fnType: g.fnType, fnDay: g.fnDay, rows: [g] }); });
-                                      const multiDay = new Set(blocks.map((x) => x.fnDay).filter(Boolean)).size > 1; // a date total only when there is more than one date
                                       return (
                                         // ONE grid for every block, so the type / zone / size / qty columns line up across functions too
                                         <div className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1">
@@ -6689,7 +6688,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                             <Fragment key={bi}>
                                               {/* the function and its date stand out (owner ask 2026-12-02: "noticeable karo"): name dark and bold, date a pill */}
                                               {b.fnName && (
-                                                <div className={"col-span-4 flex items-center gap-2" + (bi === 0 ? "" : (multiDay && blocks[bi - 1]?.fnDay !== b.fnDay) ? " mt-2" : " mt-1 pt-1.5 border-t border-gray-100")}>
+                                                <div className={"col-span-4 flex items-center gap-2" + (bi > 0 ? " mt-1 pt-1.5 border-t border-gray-100" : "")}>
                                                   {b.fnType && <span className="text-[12px] font-bold text-gray-900">{b.fnType}</span>}
                                                   {b.fnDay && <span className="px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 ring-1 ring-blue-200 text-[11px] font-semibold tabular-nums">{b.fnDay}</span>}
                                                 </div>
@@ -6706,17 +6705,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                                     <span className="tabular-nums text-gray-900 font-semibold text-right whitespace-nowrap">× {Math.round(g.qty * 100) / 100}</span>
                                                   </Fragment>
                                                 ))}
-                                              {/* the last block of a date closes with that date's total - the same figure as its date column (owner ask
-                                                  2026-12-02: "line bana ke total wahan bhi dikha do", Haldi 8 + Wedding 18 = 26 on 2 Dec) */}
-                                              {b.fnDay && multiDay && blocks[bi + 1]?.fnDay !== b.fnDay && (() => {
-                                                const dayTotal = Math.round(blocks.filter((x) => x.fnDay === b.fnDay).reduce((sum, x) => sum + x.rows.reduce((t, g) => t + (Number(g.qty) || 0), 0), 0) * 100) / 100;
-                                                return (
-                                                  <div className="col-span-4 flex items-baseline justify-end gap-3 pt-1 border-t border-gray-300">
-                                                    <span className="text-[11px] font-semibold text-gray-500">{`Total · ${b.fnDay}`}</span>
-                                                    <span className="tabular-nums font-bold text-gray-900 whitespace-nowrap">× {dayTotal}</span>
-                                                  </div>
-                                                );
-                                              })()}
                                             </Fragment>
                                           ))}
                                         </div>
