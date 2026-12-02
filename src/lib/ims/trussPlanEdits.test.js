@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyTrussPlanEdits, trussZonePieces, hasTrussPlanEdits } from "./trussPlanEdits.js";
+import { applyTrussPlanEdits, trussZonePieces, hasTrussPlanEdits, editedBayResolver } from "./trussPlanEdits.js";
 import { blockedGroupedFor } from "./deptLoadList.js";
 
 // Owner ask 2026-12-02: a pillar / beam change in Dept Ops' Truss plan moves Tenting's Inventory blocked list too.
@@ -68,5 +68,20 @@ describe("truss plan edits reach Inventory blocked", () => {
     const opts = { sel, inventory: [], blocks: {}, catToDept: () => "Tenting" };
     expect(blockedGroupedFor("Tenting", opts).find((x) => x.name === "Truss pillar 12ft").qty).toBe(4); // no zones passed: as before
     expect(blockedGroupedFor("Tenting", { ...opts, trussZones: [zone()], trussInv: inv }).find((x) => x.name === "Truss pillar 12ft").qty).toBe(6);
+  });
+});
+
+describe("the layout drawing follows the Truss plan's Beams edit", () => {
+  const stockRes = (len) => (len === 28 ? [12, 12, 4] : [len]);
+  it("no beam edit: the stock resolver, as before", () => {
+    expect(editedBayResolver(null, stockRes)).toBe(stockRes);
+    expect(editedBayResolver([], stockRes)(28)).toEqual([12, 12, 4]);
+  });
+  it("a 28 ft bay drawn from the edited sizes when they add up exactly (14 + 14 instead of 12 + 12 + 4)", () => {
+    expect(editedBayResolver([{ n: 4, len: 14 }], stockRes)(28)).toEqual([14, 14]);
+    expect(editedBayResolver([{ n: 2, len: 12 }, { n: 2, len: 10 }, { n: 2, len: 6 }], stockRes)(28)).toEqual([12, 10, 6]);
+  });
+  it("no exact fit: the edited pieces laid end to end until the bay is covered", () => {
+    expect(editedBayResolver([{ n: 4, len: 12 }, { n: 2, len: 6 }], stockRes)(28)).toEqual([12, 12, 6]);
   });
 });

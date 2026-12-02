@@ -32,7 +32,7 @@ import { trussBaseArea } from "../../lib/studio/taxonomy";
 import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { trussDiagramSvg } from "../../lib/ims/trussDiagramSvg";
-import { trussZonePieces } from "../../lib/ims/trussPlanEdits";
+import { trussZonePieces, editedBayResolver } from "../../lib/ims/trussPlanEdits";
 import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
@@ -8683,10 +8683,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           {(() => {
                             // The same plan drawing the Setup Book PDF prints (lib/ims/trussDiagramSvg), each bay split into the
                             // real stock pieces it is built from - owner ask 2026-12-02. Built from Deal Check's topology, so a
-                            // dept head's own pillar/beam edits above change the cut list, not this drawing.
+                            // dept head's own Beams edit below redraws each bay from the edited sizes (lib/ims/trussPlanEdits, owner ask 2026-12-02).
                             const d = trussDiagramSvg(topo, {
                               maxHeightPx: 320, maxWidthPx: 640,
-                              resolveBay: (len) => (resolveBeamSegment(len, matInv).pieces || []).flatMap(p => Array(Math.max(1, Number(p.qty) || 1)).fill(Number(p.size) || 0)).filter(n => n > 0),
+                              resolveBay: editedBayResolver(Array.isArray(ed?.beams) ? ed.beams : null, (len) => (resolveBeamSegment(len, matInv).pieces || []).flatMap(p => Array(Math.max(1, Number(p.qty) || 1)).fill(Number(p.size) || 0)).filter(n => n > 0)),
                             });
                             if (!d) return null;
                             return (

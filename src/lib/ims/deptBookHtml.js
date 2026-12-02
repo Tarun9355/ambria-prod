@@ -29,6 +29,7 @@ import { calcZoneFabric, dcFabricMultOf, repeatCatFor, trussInvForMaterial, pars
 import { resolveBeamSegment, resolvePillarHeight } from "./trussEngine";
 import { platformPullPlansByFn, platformSupportsOfParts } from "./platformEngine";
 import { trussDiagramSvg } from "./trussDiagramSvg";
+import { editedBayResolver } from "./trussPlanEdits";
 import { fitUrl } from "../studio/thumb.js";
 import { matchFlowerPattern, resolveSizeKey, sizeClassToPatternKey, resolveMandiFlower } from "./flowerHelpers";
 import { swatchHexFor } from "../studio/colours";
@@ -853,7 +854,8 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
           if (!row.noFabric && fab.some(c => c.k !== t("Masking")) && DRAPE_LBL[dens]) rowChips.push({ k: t("Drape"), html: esc(t(DRAPE_LBL[dens])) });
           rowChips.push(...fab);
         }
-        trussTableByZone.get(zkey).push({ label: "", chips: rowChips, pillars, beams, battaRft, battaBuf: Number(bBuf) || 0, material: row.trussMaterial || "", topo: pv.topology, matInv });
+        // editedBeams: Dept Ops' own Beams edit, so the drawing's bays are the edited pieces too (lib/ims/trussPlanEdits)
+        trussTableByZone.get(zkey).push({ label: "", chips: rowChips, pillars, beams, battaRft, battaBuf: Number(bBuf) || 0, material: row.trussMaterial || "", topo: pv.topology, matInv, editedBeams: Array.isArray(ed?.beams) ? ed.beams : null });
       });
     }
 
@@ -1883,7 +1885,7 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
             tt, label: tt.label, thumb,
             // each truss's own type / size / drape / fabric when the zone has more than one (the zone's chips above sum them up)
             chips: multiTruss && Array.isArray(tt.chips) && tt.chips.length ? tt.chips : null,
-            diag: tt.topo ? trussDiagramSvg(tt.topo, { maxHeightPx: PLAN_MAX_PX, maxWidthPx: drawWidth(thumb), resolveBay: bayPiecesOf(tt.matInv) }) : null,
+            diag: tt.topo ? trussDiagramSvg(tt.topo, { maxHeightPx: PLAN_MAX_PX, maxWidthPx: drawWidth(thumb), resolveBay: editedBayResolver(tt.editedBeams, bayPiecesOf(tt.matInv)) }) : null,
           };
         });
         if (!plans.length) return;

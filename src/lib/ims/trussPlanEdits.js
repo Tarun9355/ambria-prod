@@ -65,6 +65,55 @@ function sumPieces(pieces, z) {
   return m;
 }
 
+/**
+ * The truss layout drawing's bay resolver (lib/ims/trussDiagramSvg's resolveBay) with the Truss plan's beam edit applied
+ * (owner ask 2026-12-02: "diagram mai bhi changes"). Each bay is drawn from the edited beam sizes: pieces that add up to the
+ * bay exactly if the edited sizes allow it (longest first), else the edited sizes laid end to end until the bay is covered.
+ * No beam edit: `fallback` (the stock resolver) as before.
+ * @param editedBeams deptOps.Tenting.trussPlan[key].beams - [{ n, len }]
+ * @param fallback    (lengthFt) => number[]
+ */
+export function editedBayResolver(editedBeams, fallback) {
+  const stock = {};
+  (Array.isArray(editedBeams) ? editedBeams : []).forEach((g) => {
+    const L = Number(g?.len) || 0, n = Number(g?.n) || 0;
+    if (L > 0 && n > 0) stock[L] = (stock[L] || 0) + n;
+  });
+  const sizes = Object.keys(stock).map(Number).sort((a, b) => b - a);
+  if (!sizes.length) return fallback;
+  const c = (x) => Math.round(x * 100); // hundredths of a foot - a 7.5 ft piece stays exact
+  return (lengthFt) => {
+    const target = c(Number(lengthFt) || 0);
+    if (!(target > 0)) return fallback ? fallback(lengthFt) : [];
+    // 1. an exact fit from the edited sizes (no more of a size than the edit holds)
+    let exact = null;
+    const acc = [];
+    const dfs = (i, left) => {
+      if (exact) return;
+      if (left === 0) { exact = acc.slice(); return; }
+      if (i >= sizes.length || acc.length > 24) return;
+      const s = c(sizes[i]);
+      for (let k = Math.min(stock[sizes[i]], Math.floor(left / s)); k >= 0 && !exact; k--) {
+        for (let j = 0; j < k; j++) acc.push(sizes[i]);
+        dfs(i + 1, left - k * s);
+        acc.length -= k;
+      }
+    };
+    dfs(0, target);
+    if (exact && exact.length) return exact;
+    // 2. none: the longest edited piece that still fits, again and again, then the shortest one that covers what is left
+    const out = [];
+    let left = target;
+    while (left > 0 && out.length < 24) {
+      const fit = sizes.find((s) => c(s) <= left);
+      const pick = fit ?? sizes[sizes.length - 1];
+      out.push(pick);
+      left -= c(pick);
+    }
+    return out;
+  };
+}
+
 /** true when the department has a pillar / beam edit on any zone */
 export const hasTrussPlanEdits = (trussPlan) => Object.values(trussPlan || {}).some((ed) => Array.isArray(ed?.pillars) || Array.isArray(ed?.beams));
 
