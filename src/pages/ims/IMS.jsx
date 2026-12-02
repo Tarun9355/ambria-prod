@@ -16,7 +16,7 @@ import { assembleLabourTiersFromRows, assembleDihariSchemesFromRows, assembleDef
 import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "../../lib/ims/venueLabourConfig";
 import { assemblePrintMaterialsFromRows, assembleCarpetMaterialsFromRows, assemblePlatformRatesFromRows, assembleMaskingRatesFromRows, assembleTrussRatesFromRows } from "../../lib/studio/taxonomy";
 import { createSettingsWriter } from "../../lib/ims/settingsWriter";
-import { SETTINGS_DEFAULTS, INIT_TRUSS_INV, DEFAULT_ROLE_TABS, CALENDAR_TAB_USER_ID, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
+import { SETTINGS_DEFAULTS, INIT_TRUSS_INV, DEFAULT_ROLE_TABS, canOpenCalendarTab, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
 import SiteSupervisorTab from "./SiteSupervisorTab.jsx";
 import { assembleAttendanceLocationsFromRows, assembleAttendanceTrainingByDeptFromRows } from "../../lib/ims/attendance";
 import { isAttendanceManager } from "../../lib/ims/deptClassify";
@@ -2997,7 +2997,7 @@ export default function IMS() {
   // 2026-11-19: Anmol, role Sales, given Planning by hand, still had only Attendance and Inventory). Dashboard stays Admin-only and
   // Attendance stays on for everyone, whatever an override says.
   let allowedTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== "dashboard" && userTabOn(user, settings, "ims", t.id));
-  // Calendar restricted to one specific account only (owner ask, 2026-11-16, Pratik only, nobody
+  // Calendar restricted to a short list of accounts (owner ask 2026-11-16: Pratik only; 2026-12-02: Tarun and Bhaskar too. Earlier: nobody
   // else — confirmed to exclude Tarun too, despite Date Pricing Config/the Auto-Sync lock code
   // living only inside this tab and being separately owner-gated to HIS id, DATE_PRICING_OWNER_ID;
   // those become unreachable by anyone until given a new home). Matched on CALENDAR_TAB_USER_ID
@@ -3008,7 +3008,7 @@ export default function IMS() {
   // keep it) — deliberately a hard override, not a per-role Tab Access entry (same pattern as
   // Dashboard/Attendance above): an admin ticking "calendar" on in Role Access for some other role
   // must not reinstate it here.
-  if (user?.id !== CALENDAR_TAB_USER_ID) {
+  if (!canOpenCalendarTab(user)) {
     allowedTabs = allowedTabs.filter((t) => t.id !== "calendar");
   }
   // Department heads (+ Admin) get an Approvals tab for last-minute amendment requests.

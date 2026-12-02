@@ -180,6 +180,16 @@ export const DATE_PRICING_OWNER_ID = "U84ED1E8439";
 // not the free-text `name` column (rename-able by anyone with Manage Users, and not unique).
 export const CALENDAR_TAB_USER_ID = "U4D9FE99348";
 
+// Everyone who gets the Calendar tab (owner ask 2026-12-02: Pratik, plus Tarun and Bhaskar). Tarun's row id is DATE_PRICING_OWNER_ID above.
+// Bhaskar's `users` row id is not in the code, so he is matched on his login username until the id is added to CALENDAR_TAB_USER_IDS.
+export const CALENDAR_TAB_USER_IDS = [CALENDAR_TAB_USER_ID, DATE_PRICING_OWNER_ID];
+export const CALENDAR_TAB_USERNAMES = ["bhaskar"];
+export function canOpenCalendarTab(user) {
+  if (!user) return false;
+  if (CALENDAR_TAB_USER_IDS.includes(user.id)) return true;
+  return CALENDAR_TAB_USERNAMES.includes(String(user.username || "").trim().toLowerCase());
+}
+
 export const SETTINGS_DEFAULTS = {
   bufferPct: 5,
   minProfitPct: 30,
