@@ -77,11 +77,12 @@ describe("timeFromId / dayOf", () => {
 });
 
 describe("ChallanHistoryTab renders and wires up", () => {
-  it("renders the list with Download PDF (right here) and Open in Dept Ops per trip", () => {
-    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()], onOpenChallan: () => {} }));
+  it("renders the list with only Download PDF per trip (owner ask 2026-12-02: no Open truck)", () => {
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()] }));
     expect(html).toContain("Challan History");
     expect(html).toContain("Download PDF");
-    expect(html).toContain("Open in Dept Ops");
+    expect(html).not.toContain("Open in Dept Ops");
+    expect(html).not.toContain("Open truck");
   });
   it("lives in Dept Ops' truck section only - no Planning tab of its own (owner ask 2026-12-02: 'upar se hata do')", () => {
     const planning = readFileSync(new URL("../../pages/ims/PlanningTab.jsx", import.meta.url), "utf8");
@@ -92,12 +93,12 @@ describe("ChallanHistoryTab renders and wires up", () => {
 });
 
 describe("Dept Ops' own 📜 Challan History tab (owner ask 2026-12-02: beside Going / Dismantle)", () => {
-  it("scoped to one event, every date by default, 'Open truck' instead of 'Open in Dept Ops'", () => {
+  it("scoped to one event, every date by default, download only", () => {
     const other = { ...eo(), id: "eo_other", clientName: "Someone Else" };
-    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo(), other], eventId: "eo_1", onOpenChallan: () => {} }));
+    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo(), other], eventId: "eo_1" }));
     expect(html).toContain("Kamal");
     expect(html).not.toContain("Someone Else");
-    expect(html).toContain("Open truck");
+    expect(html).not.toContain("Open truck");
     expect(html.match(/⬇ Download PDF/g)).toHaveLength(3); // its 3 trips, the other event's left out
   });
   it("Dept Ops offers the tab beside Going / Dismantle and mounts it for the open event", () => {

@@ -8506,16 +8506,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               </div>
             )}
 
-            {/* ── 📜 CHALLAN HISTORY ── this event's trips (lib/ims/challanHistory), each challan downloadable here (lib/ims/challanPdf);
-                "Open truck" switches to Going with that truck and trip open */}
+            {/* ── 📜 CHALLAN HISTORY ── this event's trips (lib/ims/challanHistory), each challan downloadable here (lib/ims/challanPdf) */}
             {modal === "challans" && sel && (
-              <ChallanHistoryTab eventOrders={eventOrders} eventId={sel.id} inventory={inventory} trussInv={trussInv} authUser={authUser}
-                onOpenChallan={(r) => {
-                  setModal("truck");
-                  setOpenTruck(r.truckId);
-                  if (r.tripId) setActiveTrip((p) => ({ ...p, [r.truckId]: r.tripId }));
-                  setTimeout(() => truckRefs.current[r.truckId]?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
-                }} />
+              <ChallanHistoryTab eventOrders={eventOrders} eventId={sel.id} inventory={inventory} trussInv={trussInv} authUser={authUser} />
             )}
 
             {SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0 && (

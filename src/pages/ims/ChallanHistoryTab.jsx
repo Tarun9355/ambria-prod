@@ -20,9 +20,9 @@ const fmtDay = (d) => {
 };
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "");
 
-// eventId: Dept Ops' own "📜 Challan History" tab beside Going / Dismantle - only that event's trips, every date by default, and the
-// second button opens the truck on the Going tab instead of navigating to Dept Ops.
-export default function ChallanHistoryTab({ eventOrders, onOpenChallan, inventory = [], trussInv = null, authUser = null, eventId = null }) {
+// eventId: Dept Ops' own "📜 Challan History" tab beside Going / Dismantle - only that event's trips, every date by default.
+// One action per trip: Download PDF (owner ask 2026-12-02: "open truck hata do, sirf download").
+export default function ChallanHistoryTab({ eventOrders, inventory = [], trussInv = null, authUser = null, eventId = null }) {
   const today = localToday();
   const shift = (days) => { const d = new Date(today + "T00:00:00"); d.setDate(d.getDate() + days); return dayOf(d.getTime()); };
   const RANGES = [
@@ -76,8 +76,8 @@ export default function ChallanHistoryTab({ eventOrders, onOpenChallan, inventor
         <div>
           <h2 className={(eventId ? "text-base" : "text-xl") + " font-bold text-gray-900"}>📜 Challan History</h2>
           <p className="text-xs text-gray-500 mt-1">{eventId
-            ? "This event's truck trips, by the day each was started. Download a trip's challan here, or open the truck to print or edit it."
-            : "Every truck trip, by the day it was started. Download a trip's challan right here, or open it in Dept Ops to print or edit."}</p>
+            ? "This event's truck trips, by the day each was started. Download any trip's challan here."
+            : "Every truck trip, by the day it was started. Download any trip's challan here."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {RANGES.map((r) => <button key={r.id} type="button" onClick={() => pickRange(r)} aria-pressed={range === r.id} className={chip(range === r.id)}>{r.label}</button>)}
@@ -137,10 +137,6 @@ export default function ChallanHistoryTab({ eventOrders, onOpenChallan, inventor
                 </div>
                 <div className="shrink-0 self-start sm:self-center flex flex-col items-start sm:items-end gap-1">
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => onOpenChallan?.(r)} title={eventId ? "Open this truck on Going (Print challan, edit loads)" : "Open this truck in Dept Ops (Print challan, edit loads)"}
-                      className="h-9 px-3 rounded-lg text-xs font-semibold text-blue-700 ring-1 ring-blue-200 bg-white hover:bg-blue-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-                      {eventId ? "Open truck" : "Open in Dept Ops"}
-                    </button>
                     <button type="button" onClick={() => download(r)} disabled={!!busy} aria-busy={busy === r.key}
                       className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2">
                       {busy === r.key ? "Making PDF…" : "⬇ Download PDF"}
