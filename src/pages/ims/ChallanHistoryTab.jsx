@@ -65,11 +65,17 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
   const all = useMemo(() => { const rows = challanTrips(eventOrders); return eventId ? rows.filter((r) => r.eoId === eventId) : rows; }, [eventOrders, eventId]);
   const rows = useMemo(() => filterChallanTrips(all, { from, to, q, statuses, hideEmpty: !showEmpty }), [all, from, to, q, statuses, showEmpty]);
   const emptyHidden = useMemo(() => (showEmpty ? 0 : filterChallanTrips(all, { from, to, q, statuses }).length - rows.length), [all, from, to, q, statuses, showEmpty, rows.length]);
+  // Trip 1 / Trip 2 / … tabs (owner ask 2026-12-03: "trip 1 and 2 alag alag krdo upar tab dedo") - a truck's first run vs its later runs
+  const [tripTab, setTripTab] = useState("all");
+  const tripNos = useMemo(() => [...new Set(rows.map((r) => Number(r.tripNo) || 1))].sort((a, b) => a - b), [rows]);
+  const tripCount = (n) => rows.filter((r) => (Number(r.tripNo) || 1) === n).length;
+  const tabOn = tripTab !== "all" && tripNos.includes(tripTab) ? tripTab : "all";
+  const shown = useMemo(() => (tabOn === "all" ? rows : rows.filter((r) => (Number(r.tripNo) || 1) === tabOn)), [rows, tabOn]);
   const byDay = useMemo(() => {
     const m = new Map();
-    rows.forEach((r) => { const k = r.day || ""; if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+    shown.forEach((r) => { const k = r.day || ""; if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
     return [...m.entries()];
-  }, [rows]);
+  }, [shown]);
   const trucksInView = new Set(rows.map((r) => `${r.eoId}|${r.truckId}`)).size;
 
   const chip = (active) => "h-8 px-3 rounded-full text-xs font-semibold ring-1 transition-colors whitespace-nowrap " + (active ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50");
@@ -109,6 +115,19 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
         </p>
       </div>}
 
+      {tripNos.length > 1 && (
+        <div role="tablist" aria-label="Trip" className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-gray-100">
+          {["all", ...tripNos].map((t) => {
+            const on = tabOn === t;
+            return (
+              <button key={t} type="button" role="tab" aria-selected={on} onClick={() => setTripTab(t)}
+                className={"h-8 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (on ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900")}>
+                {t === "all" ? "All trips" : `Trip ${t}`} <span className={"tabular-nums " + (on ? "text-gray-500" : "text-gray-400")}>{t === "all" ? rows.length : tripCount(t)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
       {byDay.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 text-center">
           <p className="text-sm text-gray-500">{eventId ? "No truck has been dispatched for this event yet." : "No truck trips match. Try a wider date range or clear the search."}</p>
@@ -125,7 +144,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-sm font-semibold text-gray-900">{r.client || "Event"}</span>
-                    <span className="text-xs text-gray-500">Truck {r.truckNo}{r.tripsOnTruck > 1 ? ` · Trip ${r.tripNo}` : ""}</span>
+                    <span className="text-xs text-gray-500">Truck {r.truckNo} · Trip {Number(r.tripNo) || 1}</span>
                     <span className={"text-[11px] font-semibold px-2 py-0.5 rounded-full ring-1 " + (STATUS_PILL[r.status] || "bg-gray-50 text-gray-700 ring-gray-200")}>{r.statusLabel}</span>
                     {r.restored && <span title="Brought back from the audit log after it was wiped by a save clash (2 Dec)" className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">Restored</span>}
                   </div>
