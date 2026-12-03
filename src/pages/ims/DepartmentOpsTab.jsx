@@ -6790,7 +6790,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 {(() => {
                                   const b = it.src || it;
                                   if (!/^platform (piece|structure)/i.test(String(b.sub || "").trim())) return null;
-                                  const fi = invFn !== "all" ? invFn : (b.fnIdx != null ? b.fnIdx : null);
+                                  // a line merged from several functions (byFn) lists every function's floors under All - not just its first fnIdx's,
+                                  // or "Total 36 = 12 + 6 + 18" showed one 12 pc floor and the rest looked like it came from nowhere (owner report 2026-12-03)
+                                  const merged = b.byFn && Object.keys(b.byFn).length > 1;
+                                  const fi = invFn !== "all" ? invFn : (!merged && b.fnIdx != null ? b.fnIdx : null);
                                   const floors = platformFloorsOf(fi);
                                   if (!floors.length) return null;
                                   return (

@@ -12,3 +12,11 @@ describe("Dept Ops platform floor line shows pieces after the dims", () => {
     expect(Math.ceil(24 * 16 * 1 / 32)).toBe(12);
   });
 });
+
+describe("All functions: a platform line merged from several functions lists every function's floors (owner report 2026-12-03)", () => {
+  const src = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("only a single-function line is narrowed to its fnIdx", () => {
+    expect(src).toContain("const merged = b.byFn && Object.keys(b.byFn).length > 1;");
+    expect(src).toContain('const fi = invFn !== "all" ? invFn : (!merged && b.fnIdx != null ? b.fnIdx : null);');
+  });
+});
