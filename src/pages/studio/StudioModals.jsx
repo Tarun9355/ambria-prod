@@ -232,7 +232,16 @@ export default function StudioModals({ ctx }) {
         // Saving is only possible with a loaded list and at least one carpet in it — never while loading or after a failed load, which would
         // have saved an empty list and cleared the floor's carpets.
         const multiPickList = multi ? multiPicks() : [];
-        const canSaveMulti = !availModal.loading && multiPickList.length > 0;
+        // Every preference has to be named - all 3, not 1 or 2 (owner ask 2026-12-02: "3 preferences select krni padenge, har jagah").
+        // Only when fewer than 3 in the list can be picked at all (short / out of stock and can't be made) is that smaller number enough,
+        // or the picker could never be saved.
+        const multiShortOf = (it) => {
+          const need = multi?.need || 0;
+          return need > 0 ? Math.ceil(reuseAwareAvail(it.free, it.reuse?.qty || 0, it.total, need).short) : 0;
+        };
+        const multiPickable = multi ? (availModal.items || []).filter(it => multiIds.includes(it.id) || (!(it.free <= 0 && it.canMake === false) && multiShortOf(it) === 0)).length : 0;
+        const multiRequired = multi ? Math.max(1, Math.min(multi.max, multiPickable)) : 0;
+        const canSaveMulti = !availModal.loading && multiPickList.length >= multiRequired;
         // ELIGIBLE — is there more than one unit to divide?
         // Split is now shown whenever it is CAPABLE, and merely disabled when a single unit means
         // there is nothing to divide. Hiding it on qty 1 read as the feature being missing or
@@ -290,7 +299,7 @@ export default function StudioModals({ ctx }) {
                 <div style={{fontSize:16,fontWeight:700,color:textP}}><IconBox size={14}/> Availability — {availModal.elName}</div>
                 <div style={{fontSize:11,color:textS,marginTop:2,letterSpacing:0.3}}>
                   {multi
-                    ? <>{availModal.subcat||"—"} · free on {availModal.date||"event date"} · tap up to {multi.max} — the order you tap is the order of choice</>
+                    ? <>{availModal.subcat||"—"} · free on {availModal.date||"event date"} · tap {multiRequired} — the order you tap is the order of choice</>
                     : inSplit
                     ? `Splitting ${origQty} × ${availModal.elName} — pick 2 or more items below`
                     : <>{availModal.subcat||"—"} · free on {availModal.date||"event date"} · tap to pick</>}
@@ -392,6 +401,7 @@ export default function StudioModals({ ctx }) {
                     "Save Split" at the foot. */}
                 {multi
                   ? <button onClick={()=>{if(!canSaveMulti)return;multi.onSave&&multi.onSave(multiPickList, availModal.items);closeModal();}} disabled={!canSaveMulti}
+                      title={canSaveMulti ? undefined : availModal.loading ? "Still loading…" : `Pick ${multiRequired} — ${multiPickList.length} picked so far`}
                       style={{padding:"6px 16px",borderRadius:8,border:"none",background:canSaveMulti?"#059669":"#6B7280",color:"#fff",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"default",whiteSpace:"nowrap"}}>Save{multiPickList.length?` (${multiPickList.length})`:""}</button>
                   : !inSplit && <button onClick={()=>{saveAvailPick();setAvailSplit(null);}} style={{padding:"6px 16px",borderRadius:8,border:"none",background:"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>Save</button>}
                 <span onClick={closeModal} style={{cursor:"pointer",fontSize:22,color:textS,lineHeight:1}}>×</span>
@@ -529,7 +539,7 @@ export default function StudioModals({ ctx }) {
             <div style={{padding:"12px 20px",borderTop:`1px solid ${border}`,display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
               <span style={{fontSize:10,color:textS}}>
                 {multi
-                  ? <>{multiIds.length} of {multi.max} selected{multi.need > 0 ? ` — ${(/^[aeiou]/i.test(mNoun) ? "an " : "a ") + mNoun} with less free on this date than the ${multi.need} ${mUnit} this ${mNeedNoun} needs is marked short and cannot be picked.${mNoun === "carpet" ? " Orange = already laid at this venue today, so it can be reused" : " Each choice must be able to supply the whole quantity"}` : ""}{availModal.pickHint ? ` — ${availModal.pickHint}` : ""}{availModal.multiNote && <b style={{color:"#B45309",marginLeft:6}}>{availModal.multiNote}</b>}</>
+                  ? <><b style={{color:multiPickList.length>=multiRequired?"#059669":"#B45309"}}>{multiIds.length} of {multiRequired} selected{multiPickList.length<multiRequired?` — pick all ${multiRequired} to save`:""}</b>{multiRequired < multi.max ? ` (only ${multiRequired} can be picked on this date)` : ""}{multi.need > 0 ? ` — ${(/^[aeiou]/i.test(mNoun) ? "an " : "a ") + mNoun} with less free on this date than the ${multi.need} ${mUnit} this ${mNeedNoun} needs is marked short and cannot be picked.${mNoun === "carpet" ? " Orange = already laid at this venue today, so it can be reused" : " Each choice must be able to supply the whole quantity"}` : ""}{availModal.pickHint ? ` — ${availModal.pickHint}` : ""}{availModal.multiNote && <b style={{color:"#B45309",marginLeft:6}}>{availModal.multiNote}</b>}</>
                   : inSplit
                   ? (splitPreview ? `${splitIds.length} items selected — splits ${origQty} into ${splitPreview}` : "Select 2 or more items to split into")
                   : (availModal.onPick ? (availModal.pickHint || "Pick an item to swap to.") : (availModal.selectedId ? "This item will be booked in Deal Check for this element." : "Pick an item to book it — or clear the current pin."))}
@@ -539,7 +549,7 @@ export default function StudioModals({ ctx }) {
                 {multi
                   ? <>
                     {multi.onSaveAll && <button onClick={()=>{if(!canSaveMulti)return;multi.onSaveAll(multiPickList, availModal.items);closeModal();}} disabled={!canSaveMulti}
-                      title={canSaveMulti?(multi.saveAllTitle||`Use these ${multiPickList.length} on every carpeted floor of this function — stock decides which ones show short`):availModal.loading?"Still loading…":`Pick a ${mNoun} first`}
+                      title={canSaveMulti?(multi.saveAllTitle||`Use these ${multiPickList.length} on every carpeted floor of this function — stock decides which ones show short`):availModal.loading?"Still loading…":`Pick ${multiRequired} first`}
                       style={{padding:"8px 14px",borderRadius:8,border:"1px solid #059669",background:"transparent",color:canSaveMulti?"#059669":"#9CA3AF",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"not-allowed"}}>Save to all</button>}
                   </>
                   : inSplit

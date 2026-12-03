@@ -7,7 +7,7 @@ import { kitTotalFromInventory, itemDimsText, priceForInvItem } from "../../lib/
 import { withDeletedInventory, catalogueDeletedTitle } from "../../lib/studio/deletedCatalogue";
 import ItemHoverThumb from "./ItemHoverThumb";
 import { thumbUrl } from "../../lib/studio/thumb.js";
-import { itemTakesChoices, partChoices, applyPartChoicePicks, ELEMENT_PREF_LABELS } from "../../lib/studio/elementPrefs.js";
+import { itemTakesChoices, partChoices, applyPartChoicePicks, ELEMENT_PREF_LABELS, ELEMENT_PREF_MAX } from "../../lib/studio/elementPrefs.js";
 import { matchKit } from "../../lib/studio/kitVariants.js";
 
 // The "× Kits = total" figure, editable — local draft state so a user can clear the field and
@@ -359,7 +359,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
                     // An overlay or a cushion cover inside the kit: the stock icon names up to three designs in order of preference (Planning decides which one is used),
                     // exactly as it does on an element of its own.
                     <span onClick={() => onCheckChoices(cItem, c, (picks) => setComps(comps.map((x, i) => (i === ci ? applyPartChoicePicks(x, picks) : x))), { need: round2(qtyEach * qtyMultiplier) })}
-                      title="Check what is free and name up to 3 designs for this part in order of preference - Planning decides which one is used" style={{ cursor: "pointer", fontSize: 12, opacity: 0.5, padding: "0 1px", lineHeight: 1 }}><IconBox size={12}/></span>
+                      title={`Check what is free and name ${ELEMENT_PREF_MAX} designs for this part in order of preference - Planning decides which one is used`} style={{ cursor: "pointer", fontSize: 12, opacity: 0.5, padding: "0 1px", lineHeight: 1 }}><IconBox size={12}/></span>
                   )}
                   {cItem && onCheckAvailability && !(onCheckChoices && itemTakesChoices(cItem)) && (
                     <span onClick={() => onCheckAvailability(cItem, (picked) => { if (picked) setComps(comps.map((x, i) => i === ci ? { ...x, itemId: picked.id } : x)); }, {
@@ -404,6 +404,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
               {cItem && onCheckChoices && partChoices(c).length >= 2 && (
                 <div role="button" tabIndex={0} onClick={() => onCheckChoices(cItem, c, (picks) => setComps(comps.map((x, i) => (i === ci ? applyPartChoicePicks(x, picks) : x))), { need: round2(qtyEach * qtyMultiplier) })}
                   title="Choices in order - Planning decides which one is used. Tap to change." style={{ display: "flex", flexDirection: "column", gap: 3, margin: "2px 0 4px 28px", cursor: "pointer" }}>
+                  {partChoices(c).length < ELEMENT_PREF_MAX && <span style={{ fontSize: 10.5, fontWeight: 600, color: "#EF4444" }}>● {partChoices(c).length} of {ELEMENT_PREF_MAX} picked — pick all {ELEMENT_PREF_MAX}</span>}
                   {partChoices(c).map((ch, i) => {
                     const it = (imsInventory || []).find((x) => x.id === ch.id);
                     const ph = it ? (it.img || (Array.isArray(it.photoUrls) && it.photoUrls[0]) || "") : "";
@@ -421,7 +422,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
               {cItem && onCheckChoices && itemTakesChoices(cItem) && partChoices(c).length < 2 && (
                 <div style={{ margin: "2px 0 4px 28px" }}>
                   <span role="button" tabIndex={0} onClick={() => onCheckChoices(cItem, c, (picks) => setComps(comps.map((x, i) => (i === ci ? applyPartChoicePicks(x, picks) : x))), { need: round2(qtyEach * qtyMultiplier) })}
-                    title="No alternative designs named - tap to pick up to 3 in order of preference. Planning decides which one is used."
+                    title={`No alternative designs named - tap to pick ${ELEMENT_PREF_MAX} in order of preference. Planning decides which one is used.`}
                     style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11, fontWeight: 700, color: "#EF4444", background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.35)", borderRadius: 6, padding: "2px 8px", cursor: "pointer" }}>● Not selected preference</span>
                 </div>
               )}

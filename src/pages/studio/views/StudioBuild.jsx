@@ -1189,7 +1189,7 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                     {/* Stock availability for this date: opens the picker where up to four carpets are chosen. */}
                     {openAvailModal && zc.cpT!==CARPET_OFF && isStockCarpet && <span onClick={openCarpetPicker} role="button" tabIndex={0}
                       onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openCarpetPicker();}}}
-                      title={reuseList.length?`Reuse possible here: ${reuseList.map(r=>`${r.name} is already laid at this venue today for ${[...r.siblings,...r.who].join(", ")}`).join(" · ")} — tap to see`:prefs.length?`${prefs.length} of ${CARPET_PREF_MAX} carpets picked — tap to check availability on the event date & change`:`Check carpet availability on the event date & pick up to ${CARPET_PREF_MAX}`}
+                      title={reuseList.length?`Reuse possible here: ${reuseList.map(r=>`${r.name} is already laid at this venue today for ${[...r.siblings,...r.who].join(", ")}`).join(" · ")} — tap to see`:prefs.length?`${prefs.length} of ${CARPET_PREF_MAX} carpets picked — tap to check availability on the event date & change`:`Check carpet availability on the event date & pick ${CARPET_PREF_MAX}`}
                       style={{cursor:"pointer",display:"inline-flex",opacity:(prefs.length||reuseList.length)?1:0.6,color:reuseList.length?"#F97316":undefined}}><IconBox size={12}/></span>}
                   </div>
                   {/* The material dropdown is the billed rate. Once a stock carpet is picked it steps aside for the
@@ -1238,7 +1238,7 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                     // Nothing picked yet: no empty slots. The icon beside the Carpet label is the way in; the slots appear once a carpet is chosen.
                     // A floor with no size (0 sqft) needs no carpet - no "Not selected" nag there, as the zone tile already reads it.
                     if(!prefs.length&&!(floorSqft>0)) return null;
-                    if(!prefs.length) return <div style={{marginTop:5}}><span onClick={()=>open()} role="button" tabIndex={0} title="No carpet named - tap to pick up to 3 in order of preference. Planning decides which one is used." style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:11,fontWeight:700,color:"#EF4444",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:6,padding:"2px 8px",cursor:"pointer"}}>● Not selected preference</span></div>;
+                    if(!prefs.length) return <div style={{marginTop:5}}><span onClick={()=>open()} role="button" tabIndex={0} title={`No carpet named - tap to pick ${CARPET_PREF_MAX} in order of preference. Planning decides which one is used.`} style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:11,fontWeight:700,color:"#EF4444",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:6,padding:"2px 8px",cursor:"pointer"}}>● Not selected preference</span></div>;
                     return <div style={{marginTop:5}}>
                       <div style={{display:"flex",flexDirection:"column",gap:4}}>
                         {Array.from({length:CARPET_PREF_MAX},(_,slot)=>{
@@ -1256,8 +1256,8 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                           ) : null;
                         })}
                       </div>
-                      <div style={{marginTop:4,fontSize:10.5,lineHeight:1.3,fontWeight:600,color:carpetShort>0||prefs.length<2?"#EF4444":done?"#047857":"#B45309"}}>
-                        {carpetShort>0?`⚠ Short ${Math.round(carpetShort)} sqft — none of the picks covers this floor`:done?`${CARPET_PREF_MAX} preferences · Planning decides which is used`:`${prefs.length<2?"● Not selected preference · ":""}${prefs.length} of ${CARPET_PREF_MAX} picked — pick ${CARPET_PREF_MAX} so Planning has a fallback`}
+                      <div style={{marginTop:4,fontSize:10.5,lineHeight:1.3,fontWeight:600,color:carpetShort>0||prefs.length<CARPET_PREF_MAX?"#EF4444":done?"#047857":"#B45309"}}>
+                        {carpetShort>0?`⚠ Short ${Math.round(carpetShort)} sqft — none of the picks covers this floor`:done?`${CARPET_PREF_MAX} preferences · Planning decides which is used`:`● ${prefs.length} of ${CARPET_PREF_MAX} picked — pick all ${CARPET_PREF_MAX}`}
                         {!done&&<span onClick={()=>open()} style={{marginLeft:6,cursor:"pointer",color:accent,textDecoration:"underline",fontWeight:700}}>Pick more</span>}
                       </div>
                     </div>;
@@ -1727,11 +1727,11 @@ export default function StudioBuild({ ctx }) {
         if (!el?.invId) return a;
         const it = (imsInventory || []).find(i => i.id === el.invId);
         if (!it) return a;
-        if (itemTakesChoices(it)) return a + (elementChoices(el).length < 2 ? 1 : 0);
+        if (itemTakesChoices(it)) return a + (elementChoices(el).length < ELEMENT_PREF_MAX ? 1 : 0);
         const parts = Array.isArray(el.kitOverrides) ? el.kitOverrides : (Array.isArray(it.subItems) ? it.subItems : []);
-        return a + parts.filter(pt => { const pi = pt?.itemId ? (imsInventory || []).find(i => i.id === pt.itemId) : null; return pi && itemTakesChoices(pi) && partChoices(pt).length < 2; }).length;
+        return a + parts.filter(pt => { const pi = pt?.itemId ? (imsInventory || []).find(i => i.id === pt.itemId) : null; return pi && itemTakesChoices(pi) && partChoices(pt).length < ELEMENT_PREF_MAX; }).length;
       }, 0);
-      return `${n} item${n === 1 ? "" : "s"}${shortN ? ` · ⚠ ${shortN} short` : ""}${deletedN ? ` · ⚠ ${deletedN} deleted` : ""}${prefN ? ` · ⚠ ${prefN > 1 ? `${prefN} ` : ""}${prefN > 1 ? "not selected preference" : "Not selected preference"}` : ""}`;
+      return `${n} item${n === 1 ? "" : "s"}${shortN ? ` · ⚠ ${shortN} short` : ""}${deletedN ? ` · ⚠ ${deletedN} deleted` : ""}${prefN ? ` · ⚠ ${prefN > 1 ? `${prefN} ` : ""}${prefN > 1 ? `need ${ELEMENT_PREF_MAX} preferences` : `Pick ${ELEMENT_PREF_MAX} preferences`}` : ""}`;
     }
     // Empty rather than "Not set" — the tile already reads as untouched, and the words added a
     // line of noise to every zone on first open. sectionTile skips the sub-label row when blank.
@@ -1758,8 +1758,8 @@ export default function StudioBuild({ ctx }) {
       // Carpet New is bought fresh — no stock carpet to pick (a photo is attached instead).
       const needsPick = (r) => r?.cpT !== CARPET_OFF && !r?.cpInvId && carpetTakesStockPick(carpetPricingFor(r?.cpT, imsCarpetMaterialsPriced)?.label);
       if (anySize && rows.some(needsPick)) return `${size || "Floor"} · carpet not picked`;
-      // a stock carpet is picked but fewer than two are ranked: no preference named yet
-      if (anySize && rows.some(r => r?.cpT !== CARPET_OFF && r?.cpInvId && carpetTakesStockPick(carpetPricingFor(r?.cpT, imsCarpetMaterialsPriced)?.label) && prefsOf(r).length < 2)) return `${size || "Floor"} · ⚠ Not selected preference`;
+      // a stock carpet is picked but fewer than all 3 are ranked (owner ask 2026-12-03: 3 preferences, har jagah)
+      if (anySize && rows.some(r => r?.cpT !== CARPET_OFF && r?.cpInvId && carpetTakesStockPick(carpetPricingFor(r?.cpT, imsCarpetMaterialsPriced)?.label) && prefsOf(r).length < CARPET_PREF_MAX)) return `${size || "Floor"} · ⚠ Pick ${CARPET_PREF_MAX} preferences`;
       // No stock carpet to name (Acrylic, Flex, New…): name the material picked, so the closed tile says what is down
       // (RC-83 - it read only the size, next to a card that clearly had Acrylic chosen). imsCarpetMaterialsPriced
       // (migration 059) so a since-deleted carpet still resolves its last known label here instead of blank.
@@ -5708,7 +5708,7 @@ undefined
                             on el.invId — a pure-recipe element (el.patternId) gets it too. */}
                         {priceInfo.catalogueDeleted&&<span title={catalogueDeletedTitle(priceInfo.catalogueDeleted,{rateText:showCosts&&_effUp>0?`₹${Math.round(_effUp).toLocaleString("en-IN")}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:undefined})} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{catalogueDeletedLabel(priceInfo.catalogueDeleted)}</span>}
                         {kitShort.length>0&&<span title={`Short for this date inside this kit:\n${kitShort.map(p=>`${p.name}: ${p.short} of ${p.need} short${p.canMake?" (production can make it)":" (can't be made, pick another part)"}`).join("\n")}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:kitShortOut?"rgba(239,68,68,0.15)":"rgba(245,158,11,0.15)",color:kitShortOut?"#EF4444":"#B45309",fontWeight:700}}>⚠ {kitShort.length} part{kitShort.length===1?"":"s"} short</span>}
-                        {(rc||el.invId)&&<span onClick={()=>((!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))||(()=>openAvailModal(k, idx, el, rc)))()} title={(!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))?`Check what is free and name up to ${ELEMENT_PREF_MAX} ${/cover/i.test(invItem?.name||"")?"cushion cover":"overlay"} designs in order of preference - Planning decides which one is used`:_subcatOpportunity?`Also used in ${[...new Set(_subcatOpportunity.map(o=>o.label))].join(", ")} (${_subcatOpportunity.map(o=>o.name).join(", ")}) — swap to it for the repeat discount`:"Check stock availability & pick an item"} style={{cursor:"pointer",fontSize:12,opacity:_subcatOpportunity?1:0.5,padding:"0 1px",lineHeight:1,color:_subcatOpportunity?"#F97316":undefined}}><IconBox size={12}/></span>}
+                        {(rc||el.invId)&&<span onClick={()=>((!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))||(()=>openAvailModal(k, idx, el, rc)))()} title={(!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))?`Check what is free and name ${ELEMENT_PREF_MAX} ${/cover/i.test(invItem?.name||"")?"cushion cover":"overlay"} designs in order of preference - Planning decides which one is used`:_subcatOpportunity?`Also used in ${[...new Set(_subcatOpportunity.map(o=>o.label))].join(", ")} (${_subcatOpportunity.map(o=>o.name).join(", ")}) — swap to it for the repeat discount`:"Check stock availability & pick an item"} style={{cursor:"pointer",fontSize:12,opacity:_subcatOpportunity?1:0.5,padding:"0 1px",lineHeight:1,color:_subcatOpportunity?"#F97316":undefined}}><IconBox size={12}/></span>}
                         {/* Exchange Kit - when the item's sub-category has more than one kit (any Console Table's kits for a Console Table); names the kit the element is on */}
                         {isKit&&kitPool(invItem,imsInventory).length>1&&(()=>{const ck=currentKit(el,invItem,id=>(imsInventory||[]).find(i=>i.id===id));const cur=ck?{name:ck.item.id===invItem.id?ck.kit.name:`${ck.item.name} · ${ck.kit.name}`}:null;return(
                           <button type="button" onClick={()=>setKitPicker({k,idx})} title={`Exchange this ${invItem?.name||"item"}'s kit (its parts) for another ${invItem?.subCat||"kit"} kit - the ${invItem?.name||"item"} itself stays`}
@@ -5774,8 +5774,9 @@ undefined
                           const ch=elementChoices(el);
                           if(!open) return null;
                           // fewer than two designs: no preference named yet - say so in red; tapping it opens the same picker as the stock icon above
-                          if(ch.length<2) return <span onClick={open} role="button" tabIndex={0} title="No alternative designs named - tap to pick up to 3 in order of preference. Planning decides which one is used." style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:11,fontWeight:700,color:"#EF4444",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:6,padding:"2px 8px",cursor:"pointer"}}>● Not selected preference</span>;
+                          if(ch.length<2) return <span onClick={open} role="button" tabIndex={0} title={`No alternative designs named - tap to pick ${ELEMENT_PREF_MAX} in order of preference. Planning decides which one is used.`} style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:11,fontWeight:700,color:"#EF4444",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:6,padding:"2px 8px",cursor:"pointer"}}>● Not selected preference</span>;
                           return <span onClick={open} role="button" tabIndex={0} title="Choices in order — Planning decides which one is used. Tap to change." style={{display:"flex",flexDirection:"column",gap:5,flexBasis:"100%",width:"100%",marginTop:3,cursor:"pointer"}}>
+                                {ch.length<ELEMENT_PREF_MAX&&<span style={{fontSize:10.5,fontWeight:600,color:"#EF4444"}}>● {ch.length} of {ELEMENT_PREF_MAX} picked — pick all {ELEMENT_PREF_MAX}</span>}
                                 {ch.map((c,i)=><span key={c.id} title={`${ELEMENT_PREF_LABELS[i]}: ${c.name}`} style={{display:"flex",alignItems:"center",gap:8,minWidth:0,fontSize:12.5,padding:"5px 10px",borderRadius:8,border:`1px solid ${i===0?"#059669":border}`,background:i===0?"rgba(5,150,105,0.07)":"transparent",color:i===0?"#059669":textP,fontWeight:i===0?700:500}}>
                                   <b style={{flexShrink:0,width:18,height:18,borderRadius:9,background:i===0?"#059669":"rgba(0,0,0,0.08)",color:i===0?"#fff":textS,fontSize:10.5,display:"inline-flex",alignItems:"center",justifyContent:"center"}}>{i+1}</b>
                                   {(()=>{const it=(imsInventory||[]).find(x=>x.id===c.id);const ph=it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):"";
