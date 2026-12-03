@@ -11121,6 +11121,10 @@ export default function StudioApp() {
       // the same for truss / platform / batta and the ledger: only what was not already short when the deal was opened here
       const trussFlagged = newGateRows(scanTrussStockShortage(), client.id);
       if (trussFlagged.length > 0) { setTrussStockGateModal(trussFlagged); return false; }
+      // a Carpet Old floor with 1 or 2 carpet preferences can not be saved to a booked deal either (owner report 2026-12-03:
+      // "save dikhara hai jabki maine 1 hi carpet select kra tha") - the same gate Confirm booking has
+      const carpetFlagged = scanCarpetPrefs();
+      if (carpetFlagged.length > 0) { setCarpetPrefGateModal(carpetFlagged); return false; }
       // Checked here, BEFORE the bookedSystemTotal rebase below — not just inside
       // pushEventOrderPlan's own backstop — so a blocked push can never reset the "pending since
       // booking" baseline (eventGrandTotal - bookedSystemTotal) to 0 while IMS's copy is still
@@ -11181,7 +11185,7 @@ export default function StudioApp() {
       showMsg(`Changes applied for ${freshClient.name}`, "green");
       return true;
     } catch (e) { showMsg("Error: " + (e.message || "unknown"), "red"); return false; }
-  }, [activeClient, scanOutOfStockElements, scanTrussStockShortage, scanLedgerShortfalls, saveSession, showMsg, eventGrandTotal, saveClientLedger, pushEventOrderPlan, collectAllFunctionData, imsInventory]);
+  }, [activeClient, scanOutOfStockElements, scanTrussStockShortage, scanLedgerShortfalls, scanCarpetPrefs, saveSession, showMsg, eventGrandTotal, saveClientLedger, pushEventOrderPlan, collectAllFunctionData, imsInventory]);
 
   // ── Load client session — VERBATIM ──
   const loadClientSession = useCallback((client, session, landingStep = 3, opts = {}) => {

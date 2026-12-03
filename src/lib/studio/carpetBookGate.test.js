@@ -48,3 +48,11 @@ describe("wired into Confirm booking, with a Fix that opens the carpet picker", 
     expect(app).toContain("onSave: (picks) => writeRow(setCarpetPrefsPatch(picks)),");
   });
 });
+
+describe("a booked deal's Apply changes has the same gate (owner report 2026-12-03: saved with 1 carpet)", () => {
+  it("applyBookedChanges stops before saving when a floor is short of 3", () => {
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    const body = app.slice(app.indexOf("const applyBookedChanges = useCallback(async () => {"), app.indexOf("const result = saveSession();", app.indexOf("const applyBookedChanges = useCallback(async () => {")));
+    expect(body).toMatch(/const carpetFlagged = scanCarpetPrefs\(\);\s*if \(carpetFlagged\.length > 0\) \{ setCarpetPrefGateModal\(carpetFlagged\); return false; \}/);
+  });
+});
