@@ -1260,7 +1260,7 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                         })}
                       </div>
                       {prefAlert&&<div role="alert" style={{marginTop:6,display:"flex",alignItems:"center",gap:8,fontSize:11,fontWeight:700,color:"#B91C1C",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:8,padding:"6px 10px"}}>
-                        <span style={{flex:1}}>⚠ Pick at least {CARPET_PREF_MAX} carpets — tap a carpet to swap it instead of removing it</span>
+                        <span style={{flex:1}}>⚠ Pick at least {CARPET_PREF_MAX} carpets</span>
                         <span onClick={()=>{setPrefAlert(false);open();}} role="button" tabIndex={0} style={{cursor:"pointer",textDecoration:"underline"}}>Change</span>
                         <span onClick={()=>setPrefAlert(false)} role="button" tabIndex={0} aria-label="Dismiss" style={{cursor:"pointer",color:"#9CA3AF",fontSize:13,lineHeight:1}}>×</span>
                       </div>}
