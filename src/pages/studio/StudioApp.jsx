@@ -1373,6 +1373,13 @@ async function fetchClientHeavyFields(clientId) {
 // runs before this client's Deal Check state has loaded (manualReady false) used to walk every kit with its PLAIN default parts:
 // the swapped-in part dropped out, was logged "Removed" under whoever had Studio open, and came back on the next run (owner
 // report 2026-12-03: "Chivari Chair ×6 removed ×4 by Bhaskar - maine toh hataya hi nahi"). undefined when the read fails.
+// A deal's data changing within this long of a real click / key press counts as that person's edit; the mark then stands this long
+// for the sold-deal change log (reconcile runs on the edit's own 1.5 s save, so minutes is plenty).
+const USER_INPUT_TO_EDIT_MS = 4000;
+const USER_EDIT_TTL_MS = 10 * 60 * 1000;
+const SYSTEM_SYNC_ACTOR = "System (auto sync)";
+// A load, a restore or a sync writes the same state a person edits - a change this soon after one is never counted as a person's edit.
+const SYSTEM_WRITE_QUIET_MS = 2500;
 async function fetchKitEdits(clientId) {
   if (!clientId) return undefined;
   const { data, error } = await supabase.from("client_ledger").select("k:data->dcKitEdits").eq("id", clientId).maybeSingle();
@@ -2158,6 +2165,9 @@ export default function StudioApp() {
   const [dcFloralColorPrefs, setDcFloralColorPrefs] = useState({});
   const [dcPrefModal, setDcPrefModal] = useState(null);
   const [dcCustomItems, setDcCustomItems] = useState([]);
+  // when Studio itself last wrote deal state (a client load, Deal Check restore, a generate, a live kit / recipe update) - see noteUserEdit
+  const systemWriteAtRef = useRef(0);
+  const markSystemWrite = () => { systemWriteAtRef.current = Date.now(); };
   const [dcCustomModal, setDcCustomModal] = useState(null);
   // A fresh object ({idx}) every time removeFunction fires — DealCheckOverlay.jsx watches this to
   // reindex its own local kitHandEditsRef (a Set keyed "${fnIdx}::${cardKey}", not reachable from
@@ -10541,6 +10551,7 @@ export default function StudioApp() {
       updates.push({ zk, idx, el: r.el, ck, hadDc: d !== undefined, removed: r.removed, name: el.name || byId.get(el.invId)?.name || "a kit" });
     }));
     if (!updates.length) return;
+    markSystemWrite(); // a kit edited in IMS reaching this deal - not this person's edit
     setZoneElements((p) => {
       const out = { ...p };
       updates.forEach((u) => {
@@ -10574,6 +10585,7 @@ export default function StudioApp() {
     const nameOf = new Map(pats.filter((p) => p?.id && String(p.name || "").trim()).map((p) => [p.id, String(p.name).trim()]));
     const stale = (el) => !!el && !!el.patternId && !el.invId && nameOf.has(el.patternId) && el.name !== nameOf.get(el.patternId);
     if (!Object.values(zoneElements || {}).some((els) => Array.isArray(els) && els.some(stale))) return;
+    markSystemWrite(); // a recipe renamed in IMS - not this person's edit
     setZoneElements((p) => {
       const out = { ...p };
       Object.entries(p || {}).forEach(([zk, els]) => {
@@ -10582,6 +10594,28 @@ export default function StudioApp() {
       return out;
     });
   }, [sharedFloralSettings, zoneElements, activeClientId, isFnSwitching]);
+  // ── WHO EDITED (owner ask 2026-12-03: "jab maine kuch add ya delete kra hi ni toh kyu naam aara") ──
+  // The sold-deal change log used to put whoever had Studio open on every change its background check found - a kit part flipping
+  // between two tabs read "Removed by Bhaskar" though he touched nothing. A deal is "edited by me" only when its data changed within
+  // a few seconds of a real click / key press in THIS tab (event.isTrusted - not a load, a sync or a timer), and that mark lasts
+  // USER_EDIT_TTL_MS; any other change is logged as the system's.
+  const lastUserInputAtRef = useRef(0);
+  const userEditedAtRef = useRef({}); // clientId -> when this tab's user last edited that deal
+  useEffect(() => {
+    const onInput = (e) => { if (e && e.isTrusted) lastUserInputAtRef.current = Date.now(); };
+    ["pointerdown", "keydown", "input", "change"].forEach((t) => document.addEventListener(t, onInput, true));
+    return () => ["pointerdown", "keydown", "input", "change"].forEach((t) => document.removeEventListener(t, onInput, true));
+  }, []);
+  const noteUserEdit = useCallback((clientId) => {
+    if (!clientId) return;
+    if (Date.now() - lastUserInputAtRef.current > USER_INPUT_TO_EDIT_MS) return; // changed with no hand on it: a load / sync / timer
+    if (Date.now() - systemWriteAtRef.current < SYSTEM_WRITE_QUIET_MS) return; // Studio just loaded / synced this state itself
+    userEditedAtRef.current = { ...userEditedAtRef.current, [clientId]: Date.now() };
+  }, []);
+  const noteUserEditRef = useRef(null);
+  noteUserEditRef.current = noteUserEdit;
+  // Deal Check's own edits (kit parts, cards, manual items) - they never pass through the Build effect below
+  useEffect(() => { noteUserEdit(activeClientIdRef.current); }, [dcKitEdits, dcCards, dcManualItems, dcZoneState, noteUserEdit]);
   // 1) Debounced on edits.
   useEffect(() => {
     if (!buildHasDataRef.current) return;
@@ -10590,6 +10624,7 @@ export default function StudioApp() {
     // edited — see fnSwitchNoSaveRef's own comment. Skip scheduling for this one pass only; a real
     // edit afterward (which never touches this ref) schedules normally.
     if (fnSwitchNoSaveRef.current) { fnSwitchNoSaveRef.current = false; return; }
+    noteUserEditRef.current?.(activeClientId);
     unsavedEditRef.current = true;
     setHasUnsavedChanges(true);
     const t = setTimeout(() => autoSaveBuild({ edited: true }), 1500);
@@ -11231,6 +11266,7 @@ export default function StudioApp() {
 
   // ── Load client session — VERBATIM ──
   const loadClientSession = useCallback((client, session, landingStep = 3, opts = {}) => {
+    markSystemWrite();
     // A genuine Load (client-search "Load →", a past-session pick, an LMS lead) opens a new visit —
     // see sessionBoundaryRef. The mount-restore effect below also calls this to bring back a deal
     // that's already active after a refresh/reopen — that's the SAME visit continuing, not a new one,
@@ -13982,6 +14018,7 @@ export default function StudioApp() {
     if (!cli) return;
     if (dcRestoredRef.current === activeClientId) return; // already restored this open — keep live edits
     dcRestoredRef.current = activeClientId;
+    markSystemWrite();
     dcSaveBaselineRef.current = { savedAt: cli.dcDraftSavedAt || 0, savedBy: cli.dcDraftSavedBy || null };
     const saved = cli.dcCards;
     if (saved && typeof saved === "object" && !Array.isArray(saved)) {
@@ -14732,6 +14769,7 @@ export default function StudioApp() {
     // Deliberately does NOT run on a same-client reopen (dcStateReadyForClientRef.current already
     // equals activeClientId then) — that path keeps its own existing "never clobber a good live set
     // with a stale/empty cache read" guards below untouched.
+    markSystemWrite();
     const isClientSwitch = dcStateReadyForClientRef.current !== activeClientId;
     if (isClientSwitch) {
       setDcCards({});
@@ -15922,13 +15960,16 @@ export default function StudioApp() {
 
     // Notify department heads — one plain, terminal log entry per affected department. Never gates
     // anything: the reservation above already happened regardless of this.
+    // the person only when they edited this deal in this tab a moment ago (noteUserEdit); otherwise it was a background check
+    const editedByMe = Date.now() - (Number(userEditedAtRef.current?.[cli.id]) || 0) < USER_EDIT_TTL_MS;
+    const actor = editedByMe ? (authUser?.name || "—") : SYSTEM_SYNC_ACTOR;
     for (const [dept, rawItems] of Object.entries(changesByDept)) {
       // an item out and another of the same sub-category in, in one function, is one switch (lib/studio/changeLog pairSwaps)
       const items = pairSwaps(rawItems);
       const amendReq = { ...makeAmendRequest({
         eventOrderId: eo.id, clientId: cli.id, clientName: cli.name || "",
-        department: dept, items, reason: "Auto-logged: items changed on a sold deal",
-        requestedBy: authUser?.name || "—",
+        department: dept, items, reason: editedByMe ? "Auto-logged: items changed on a sold deal" : "Auto-logged: found on a background check - nobody edited the deal here",
+        requestedBy: actor,
       }), status: "logged" };
       submitAmendRequest(amendReq);
     }
@@ -16240,6 +16281,7 @@ export default function StudioApp() {
     // two clients' cardKeys (zone|name|idx) happen to collide. Falling back to plain `newCards`
     // (nothing merged) is always safe — strictly no worse than skipping this fix entirely.
     const mergedForReconcile = activeClientId === cli.id ? mergeManualSwaps(newCards, dcCardsRef.current, validKeysByFn) : newCards;
+    markSystemWrite();
     setDcCards(prev => mergeManualSwaps(newCards, prev, validKeysByFn));
     setDcZoneState(newZoneState);
     if (kitEditsSeeded) setDcKitEdits(newKitEdits);
