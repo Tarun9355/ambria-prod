@@ -29,6 +29,9 @@ export default function DeptPdfButton({ eventOrderId, clientKey, border = "rgba(
     return () => clearTimeout(t);
   }, [file]);
   useEffect(() => () => { if (file?.href) URL.revokeObjectURL(file.href); }, [file]);
+  // where the hidden run is (owner report 2026-12-03: "kuch bhi ni show hora bas ruk jara hai") - shown on the button with its seconds
+  const [step, setStep] = useState("");
+  const [secs, setSecs] = useState(0);
   const heard = useRef(false);
   const gotFile = useRef(false); // the frame's file reached this page in the current run
   // Once this deal's event order has been seen, the button stays for as long as this deal is open. The
@@ -49,6 +52,10 @@ export default function DeptPdfButton({ eventOrderId, clientKey, border = "rgba(
     if (!run) return undefined;
     heard.current = false;
     gotFile.current = false;
+    setStep("opening"); setSecs(0);
+    const started = Date.now();
+    const tick = setInterval(() => setSecs(Math.round((Date.now() - started) / 1000)), 1000);
+    let loadingSince = 0; // IMS still reading its data: past 2 minutes it is stuck (a slow database moment) - say so, don't wait out the 5-minute cap
     // Never hangs: a frame silent for 90 s (not signed in here, a stuck load…) or a run past 5 minutes ends the attempt.
     // The frame says "alive" as it loads, opens the event and builds (IMS / DepartmentOpsTab), which restarts the 90 s. Before,
     // only the final "done" counted, so a run past 90 s (a Hindi book, which also asks for its names) was cut off mid-build.
@@ -59,7 +66,15 @@ export default function DeptPdfButton({ eventOrderId, clientKey, border = "rgba(
       if (e.origin !== window.location.origin || !d || d.type !== "ambria-dept-pdf") return;
       heard.current = true;
       // the frame is alive and working (a Hindi book also asks for its names - well past 90 s on a big event): the quiet timer restarts
-      if (d.phase === "alive") { clearTimeout(quiet); quiet = setTimeout(onQuiet, 90000); return; }
+      if (d.phase === "alive") {
+        clearTimeout(quiet); quiet = setTimeout(onQuiet, 90000);
+        if (d.step) setStep(d.step);
+        if (d.step === "loading") {
+          if (!loadingSince) loadingSince = Date.now();
+          else if (Date.now() - loadingSince > 120000) finish("IMS data is taking too long to load (slow connection) — try again in a minute, or download it from IMS → Planning → Dept Ops", 20000);
+        } else loadingSince = 0;
+        return;
+      }
       // the finished PDF from the frame - saved from this page, not from inside the hidden frame, which Safari does not allow
       // without a click there (owner's video 2026-11-18: "Building PDF…" and no file on a Mac)
       if (d.phase === "file" && d.blob) {
@@ -92,7 +107,7 @@ export default function DeptPdfButton({ eventOrderId, clientKey, border = "rgba(
     };
     window.addEventListener("message", onMsg);
     const cap = setTimeout(() => finish("The PDF took too long — stopped", 15000), 300000);
-    return () => { window.removeEventListener("message", onMsg); clearTimeout(quiet); clearTimeout(cap); };
+    return () => { window.removeEventListener("message", onMsg); clearTimeout(quiet); clearTimeout(cap); clearInterval(tick); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
 
@@ -123,7 +138,7 @@ export default function DeptPdfButton({ eventOrderId, clientKey, border = "rgba(
         title="One PDF with every department's plan for this event, as IMS Planning builds it — from the last synced Deal Check figures"
         style={{ height: 36, padding: "0 14px", borderRadius: 999, border: `1px solid ${border}`, background: "transparent", color: "#1A1A2E", fontSize: 12.5, fontWeight: 700, cursor: run ? "default" : "pointer", opacity: run ? 0.7 : 1, display: "inline-flex", alignItems: "center", gap: 7, whiteSpace: "nowrap" }}>
         {run
-          ? <><span aria-hidden="true" style={{ width: 13, height: 13, borderRadius: "50%", border: "2px solid rgba(26,26,46,0.2)", borderTopColor: "#2563EB", display: "inline-block", animation: "dcpdfspin .8s linear infinite" }} />Building PDF…</>
+          ? <><span aria-hidden="true" style={{ width: 13, height: 13, borderRadius: "50%", border: "2px solid rgba(26,26,46,0.2)", borderTopColor: "#2563EB", display: "inline-block", animation: "dcpdfspin .8s linear infinite" }} />{step === "building" ? "Building PDF" : step === "loading" ? "Loading IMS data" : "Opening IMS"}… {secs}s</>
           : <>📄 All departments PDF{lang === "hi" ? " · हिं" : ""}</>}
       </button>
       <style>{"@keyframes dcpdfspin{to{transform:rotate(360deg)}}"}</style>

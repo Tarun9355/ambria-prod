@@ -5108,8 +5108,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const tell = (phase, extra = {}) => { try { window.parent?.postMessage({ type: "ambria-dept-pdf", phase, ...extra }, window.location.origin); return true; } catch { return false; /* not framed, or not cloneable */ } };
       let fileLost = false;
       // "alive" every 10 s while the book builds, so Deal Check's 90 s quiet timer never cuts a long (Hindi) run short
-      tell("alive");
-      const beat = setInterval(() => tell("alive"), 10000);
+      tell("alive", { step: "building" });
+      const beat = setInterval(() => tell("alive", { step: "building" }), 10000);
       const notes = [];
       const realAlert = window.alert;
       window.alert = (m) => { notes.push(String(m).split("\n")[0]); };

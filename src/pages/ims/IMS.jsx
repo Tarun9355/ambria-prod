@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../lib/AuthContext";
 import { changeOwnPassword } from "../../lib/auth";
 import { Modal } from "../../components/ui";
-import { supabase, fetchAll, updateRow, deleteRow } from "../../lib/supabase";
+import { supabase, fetchAll, fetchPaged, updateRow, deleteRow } from "../../lib/supabase";
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
 import { createLatestWriter, createEchoGuard, mergeTrucks } from "../../lib/eoWriteSync";
 import { rowToItem, itemToRow, diffInventory } from "../../lib/inventory/adapter";
@@ -428,7 +428,7 @@ export default function IMS() {
   // Deal Check gives up after 90 s instead of waiting out the 5-minute cap.
   useEffect(() => {
     if (!autoPdfFor || !loading) return undefined;
-    const tell = () => { try { window.parent?.postMessage({ type: "ambria-dept-pdf", phase: "alive" }, window.location.origin); } catch { /* not framed */ } };
+    const tell = () => { try { window.parent?.postMessage({ type: "ambria-dept-pdf", phase: "alive", step: "loading" }, window.location.origin); } catch { /* not framed */ } };
     tell();
     const t = setInterval(tell, 10000);
     return () => clearInterval(t);
@@ -1480,7 +1480,8 @@ export default function IMS() {
           fetchAll("supervisors").catch(() => []),
           fetchAll("users").catch(() => []),
           fetchAll("production_requests").catch(() => []),
-          safeFetch("event_orders"),
+          // small pages - one select of every booking's whole plan now runs past the database's time (500), see fetchPaged
+          fetchPaged("event_orders", { size: 50 }).then((rows) => ({ rows, ok: true })).catch((e) => { console.warn("[IMS] event_orders fetch failed:", e?.message || e); return { rows: [], ok: false, error: e?.message || String(e || "") }; }),
           safeFetch("truss_allocations"),
           safeFetch("platform_allocations"),
           safeFetch("batta_allocations"),

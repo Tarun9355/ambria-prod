@@ -110,7 +110,7 @@ describe("DepartmentOpsTab auto run", () => {
     expect(run).toContain("autoPdfStartedRef.current = true;");
   });
   it("heartbeats every 10 s, stops it in finally, restores window.alert", () => {
-    expect(run).toContain('const beat = setInterval(() => tell("alive"), 10000);');
+    expect(run).toContain('const beat = setInterval(() => tell("alive", { step: "building" }), 10000);');
     expect(run).toMatch(/finally \{ window\.alert = realAlert; pdfAllCarpetsRef\.current = false; clearInterval\(beat\); \}/);
   });
   it("sends the file BEFORE 'done' (the file goes up inside exportPdf, 'done' after it resolves)", () => {

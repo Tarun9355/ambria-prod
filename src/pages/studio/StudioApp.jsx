@@ -128,7 +128,7 @@ import { rowToRcItem, rcItemToRow, rcIsSMB, getFloralMode, oosCostPctFor, canFul
 import { todayStr } from "../../lib/ims/attendance";
 import { cancelledEventIds, liveDateBlocks, isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
-import { supabase, fetchAll, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
+import { supabase, fetchAll, fetchPaged, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
 import { mergeTrucks } from "../../lib/eoWriteSync";
 import { writeWithRetry } from "../../lib/writeRetry";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
@@ -1174,15 +1174,9 @@ function rowToEO(row) { return { ...(expandEoData(row?.data) || {}), id: row.id,
 function eoToRow(eo) {
   return { id: eo.id, client_name: eo.clientName ?? null, event_id: eo.eventId ?? null, fn_id: eo.fnId ?? null, status: eo.status ?? "pending", items: eo.items || [], manual_items: eo.manualItems || [], decisions: eo.decisions || {}, data: compactEoData(eo) };
 }
+// Small pages (lib/supabase fetchPaged): 1000 whole booking plans in one request ran past the database's time and came back 500
 async function loadEoRows() {
-  const all = []; const SIZE = 1000;
-  for (let from = 0; ; from += SIZE) {
-    const { data, error } = await supabase.from("event_orders").select("id,status,data").order("id").range(from, from + SIZE - 1);
-    if (error) throw error;
-    all.push(...(data || []));
-    if (!data || data.length < SIZE) break;
-  }
-  return all;
+  return fetchPaged("event_orders", { select: "id,status,data", size: 50 });
 }
 
 // `rowToRcItem`/`rcItemToRow` now live in `src/lib/rateCard.js` (shared with IMS's own Rate Card

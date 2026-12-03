@@ -81,7 +81,7 @@ const text = (n) => { let t = ""; walk(n, (x) => { if (typeof x === "string" || 
 const findAll = (pred) => { const r = []; walk(rt.s.inst.out, (n) => { if (n && n.type && pred(n)) r.push(n); }); return r; };
 const iframe = () => findAll((n) => n.type === "iframe")[0];
 const saveLink = () => findAll((n) => n.type === "a")[0];
-const mainBtn = () => findAll((n) => n.type === "button" && /All departments PDF|Building PDF/.test(text(n)))[0];
+const mainBtn = () => findAll((n) => n.type === "button" && /All departments PDF|Building PDF|Opening IMS|Loading IMS data/.test(text(n)))[0];
 const pageText = () => text(rt.s.inst.out);
 
 const ORIGIN = "https://ambria.example";
@@ -156,7 +156,7 @@ describe("DeptPdfButton - message handling while a run is on", () => {
     expect(iframe()).toBeTruthy();
     expect(iframe().props["aria-hidden"]).toBe("true");
     expect(mainBtn().props.disabled).toBe(true);
-    expect(text(mainBtn())).toContain("Building PDF");
+    expect(text(mainBtn())).toContain("Opening IMS"); // the step it is on, with its seconds (owner report 2026-12-03)
     expect(listeners.message).toHaveLength(1);
   });
 

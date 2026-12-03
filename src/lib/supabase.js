@@ -59,6 +59,29 @@ export const fetchAll = async (table) => {
   return rows;
 };
 
+/**
+ * A table of big rows, read in small ordered pages, each page tried up to 3 times.
+ * event_orders carries each booking's whole plan in `data`: 1000 of those in one request now runs past the
+ * database's statement time and comes back 500 (owner's console 2026-12-03 - Sold refused with "Event orders failed
+ * to load" and Deal Check's All departments PDF hung). Throws if a page still fails, like fetchAll.
+ */
+export const fetchPaged = async (table, { select = "*", size = 50, tries = 3 } = {}) => {
+  const rows = [];
+  for (let from = 0; ; from += size) {
+    let page = null, lastErr = null;
+    for (let t = 0; t < tries; t++) {
+      if (t) await new Promise((r) => setTimeout(r, 800 * t));
+      const { data, error } = await supabase.from(table).select(select).order("id", { ascending: true }).range(from, from + size - 1);
+      if (!error) { page = data || []; break; }
+      lastErr = error;
+    }
+    if (!page) throw new Error(`[fetchPaged] ${table} failed after ${rows.length} rows: ${lastErr?.message || lastErr}`);
+    rows.push(...page);
+    if (page.length < size) break;
+  }
+  return rows;
+};
+
 /** Fetch a single row by ID */
 export const fetchById = async (table, id) => {
   const { data, error } = await supabase.from(table).select("*").eq("id", id).single();
