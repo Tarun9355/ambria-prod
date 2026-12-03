@@ -81,7 +81,7 @@ describe("runDealCheckGenerate's fixed-venue lookup reads the boot-loaded copy, 
 
 describe("reconcileSoldInventoryBlocks reads readiness + manual items together, once, before its first await", () => {
   const start = src.indexOf("const reconcileSoldInventoryBlocks = useCallback(async (fnsToProcess, newCards, inventoryList, cli) => {");
-  const end = src.indexOf("}, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg]);");
+  const end = src.indexOf("}, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings]);");
 
   it("is where we think it is", () => {
     expect(start).toBeGreaterThan(-1);
@@ -120,8 +120,8 @@ describe("reconcileSoldInventoryBlocks reads readiness + manual items together, 
   it("dcKitEdits is no longer in this useCallback's own dependency array", () => {
     // The deps array IS the `end` anchor itself — inspect it directly rather than scanning a fixed
     // slice of the ~45k-char function body (which never reached the deps line and made this vacuous).
-    const depsLine = src.slice(end, end + 110);
-    expect(depsLine).toMatch(/^\}, \[eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg\]\);/);
+    const depsLine = src.slice(end, end + 132);
+    expect(depsLine).toMatch(/^\}, \[eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings\]\);/);
     expect(depsLine).not.toMatch(/dcKitEdits/);
   });
 });
