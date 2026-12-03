@@ -40,3 +40,31 @@ describe("Save to all puts the same 3 preferences on every carpeted floor", () =
     expect(build).toMatch(/setZoneConfig\(prev => applyCarpetPrefsToAll\(prev, \{/);
   });
 });
+
+// Owner ask 2026-12-03: Save to all fills every zone; after that, a zone's own Save changes only that zone.
+describe("after Save to all, one zone's own Save changes only that zone", () => {
+  const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
+  it("the picker's Save writes through the floor's own setter; Save to all is the separate onSaveAll", () => {
+    expect(build).toContain("onSave: (picks) => sZ(setPrefsPatch(picks)), onSaveAll: onCarpetAll ? ((picks) => onCarpetAll(picks, zoneKey, rowIdx)) : null");
+    // a zone's setter touches only its own key; an extra platform's setter only its own row
+    expect(build).toContain("const sZ=u=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...p[k],...u}}));};");
+    expect(build).toContain("const setRow = (patch) => write(rows.map((x, i) => (i === ri ? { ...x, ...patch } : x)));");
+  });
+  it("Save to all, then the haldi zone saves its own 3: haldi changes, every other floor keeps the Save to all picks", async () => {
+    const { setPrefsPatch } = await import("./carpetPrefs.js");
+    let state = {
+      stage: { cpT: "old", floorDims: { W: 20, L: 10 }, extraPlatformRows: [{ cpT: "old", floorDims: { W: 8, L: 8 } }] },
+      haldi: { cpT: "old", floorDims: { W: 20, L: 10 } },
+      mehndi: { cpT: "old", floorDims: { W: 15, L: 10 } },
+    };
+    state = applyCarpetPrefsToAll(state, { zoneKeys: ["stage", "haldi", "mehndi"], enabled: { stage: true, haldi: true, mehndi: true }, picks, from: { k: "stage", ri: 0 } });
+    for (const r of [state.stage, state.stage.extraPlatformRows[0], state.haldi, state.mehndi]) expect(prefsOf(r).map((p) => p.id)).toEqual(["c1", "c2", "c3"]);
+    // the zone's own Save - the same write Build's sZ makes
+    const own = [{ id: "h9", name: "Haldi yellow", free: 900 }, { id: "c3", name: "Blue paisley", free: 2000 }, { id: "h7", name: "Marigold", free: 700 }];
+    const sZ = (k, u) => { state = { ...state, [k]: { ...state[k], ...u } }; };
+    sZ("haldi", setPrefsPatch(own));
+    expect(prefsOf(state.haldi).map((p) => p.id)).toEqual(["h9", "c3", "h7"]);
+    expect(state.haldi.cpInvId).toBe("h9");
+    for (const r of [state.stage, state.stage.extraPlatformRows[0], state.mehndi]) expect(prefsOf(r).map((p) => p.id)).toEqual(["c1", "c2", "c3"]);
+  });
+});
