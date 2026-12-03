@@ -3628,6 +3628,22 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                         <span className="dc-cap" style={{fontSize:10,padding:"2px 7px",borderRadius:999,border:"1px solid rgba(100,116,139,0.32)",color:"#64748B",letterSpacing:1.1}}>Structural</span>
                                         <span className="dc-money" style={{fontSize:12,color:IV.ink2}}>{pi.L}×{pi.W}{pi.qty>1?`×${pi.qty}`:""} = {pi.sqft} sqft</span>
                                       </div>
+                                      {/* Real pieces/stands this row resolves to (owner ask, 2026-12-03) — the same
+                                          tiling solve the pull list/riser reservation already use, not a second guess.
+                                          Blank until trussInv loads, same as the cost line below. */}
+                                      {pi.pieces?.length > 0 && (
+                                        <div style={{fontSize:11.5,color:IV.ink2,display:"flex",flexWrap:"wrap",gap:5,alignItems:"center"}}>
+                                          <span style={{fontWeight:600}}>Pieces:</span>
+                                          {pi.pieces.map((p,i) => (
+                                            <span key={p.id || i} style={p.overStock > 0 ? {color:"#B45309",fontWeight:600} : undefined}>
+                                              {p.qty}× {p.label}{p.overStock > 0 ? ` (${p.overStock} short)` : ""}{i < pi.pieces.length-1 ? "," : ""}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                      {pi.plH !== "4in" && pi.standCount > 0 && (
+                                        <div style={{fontSize:11.5,color:IV.ink2}}><span style={{fontWeight:600}}>Stands/boxes:</span> {pi.standCount}</div>
+                                      )}
                                       {pi.cost > 0 ? (
                                         <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"baseline",paddingTop:5,borderTop:"1px solid rgba(26,26,46,0.07)"}}>
                                           <span className="dc-cap" style={{color:IV.ink2,letterSpacing:1.3}}>₹{Math.round(pi.rate).toLocaleString("en-IN")}/sqft · Platform rental (avg)</span>

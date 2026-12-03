@@ -851,6 +851,36 @@ export const platformSupportsOfParts = (parts) => (Array.isArray(parts) ? parts 
   return s + platformSupportCount(pt.floorL, pt.floorW, pt.plH) * copies;
 }, 0);
 
+// Deck-board breakdown + stand count for ONE Deal Check platform row (L×W, repeated `qty` times) —
+// owner ask 2026-12-03: the platform card showed only sqft/cost, with no idea which boards or how
+// many stands that'll actually take. One combined platformPullPlan call drives both pieces and
+// standCount together, never two separate solves that could disagree with each other. A 4-inch raise
+// still needs boards (it lies flush, just not propped) but no stands — same rule platformSupportCount
+// itself uses. An unresolved floor (T6 — no configured board size can tile it at all, see
+// platformSupportCount's own comment) contributes 0 stands rather than a blind geometry guess; its
+// sqft-only `pieces` estimate (greedyTopUp) still shows, since that part's real and worth seeing.
+// Memoised per trussInv identity, same reasoning as platformSupportCount — this renders on every Deal
+// Check re-render.
+const piecesAndStandCache = new WeakMap();
+export const platformPiecesAndStandFor = (L, W, qty, plH, trussInv) => {
+  const Lv = Number(L) || 0, Wv = Number(W) || 0, q = Math.max(1, Math.round(Number(qty)) || 1);
+  if (Lv <= 0 || Wv <= 0 || !trussInv) return { pieces: [], standCount: 0 };
+  const key = `${Lv}:${Wv}:${q}:${plH || ""}`;
+  let cache = piecesAndStandCache.get(trussInv);
+  if (!cache) { cache = new Map(); piecesAndStandCache.set(trussInv, cache); }
+  if (cache.has(key)) return cache.get(key);
+  let result = { pieces: [], standCount: 0 };
+  try {
+    const plan = platformPullPlan([{ L: Lv, W: Wv, copies: q }], trussInv);
+    const standCount = (plH && plH !== "4in")
+      ? (plan.floors || []).reduce((s, f) => s + (Number.isFinite(f.standCount) && f.standCount > 0 ? f.standCount : 0), 0)
+      : 0;
+    result = { pieces: plan.pieces || [], standCount };
+  } catch { /* leave pieces/standCount at the safe empty default */ }
+  cache.set(key, result);
+  return result;
+};
+
 // One plan per function (owner call, 2026-11-25: each function is its own build, so the pull list
 // reads "for Haldi, pull these; for Sangeet, pull these" rather than one pooled list across the
 // whole deal) — groups `parts` by fnIdx (falling back to the `fn` label when fnIdx is absent).
