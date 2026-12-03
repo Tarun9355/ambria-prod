@@ -23,6 +23,9 @@ describe("guest rental challan", () => {
     expect(guestChallanProblem(ok)).toBe("");
     expect(guestChallanProblem({ ...ok, guest: " " })).toBe("Enter the guest's name");
     expect(guestChallanProblem({ ...ok, phone: "98765" })).toBe("Enter a 10-digit phone number");
+    expect(guestChallanProblem({ ...ok, phone: "98765432101" })).toBe("Enter a 10-digit phone number");
+    const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
+    expect(form).toContain('maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\\D/g, "").slice(0, 10))}');
     expect(guestChallanProblem({ ...ok, date: "" })).toBe("Pick the date");
     expect(guestChallanProblem({ ...ok, rows: [{ name: "", qty: "", price: "" }] })).toBe("Add at least one item");
     expect(guestChallanProblem({ ...ok, rows: [{ name: "", qty: "3", price: "" }] })).toBe("Every line needs an item name");
@@ -35,6 +38,6 @@ describe("guest rental challan", () => {
     expect(head).toContain("Guest challan");
     expect(head).toContain("<GuestChallanForm open onClose={() => setGuestChallanOpen(false)}");
     const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
-    ["Guest name", "Phone number", "Date", "Item name", "Qty", "Rental price (each)"].forEach((t) => expect(form).toContain(t));
+    ["Guest name{req}", "Phone number{req}", "Date{req}", 'required aria-required="true"', "Item name", "Qty", "Rental price (each)"].forEach((t) => expect(form).toContain(t));
   });
 });

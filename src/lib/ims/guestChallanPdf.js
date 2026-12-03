@@ -21,7 +21,7 @@ export const guestChallanTotal = (rows) => guestChallanLines(rows).reduce((s, r)
 export function guestChallanProblem({ guest, phone, date, rows }) {
   if (!String(guest || "").trim()) return "Enter the guest's name";
   const digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length < 10) return "Enter a 10-digit phone number";
+  if (digits.length !== 10) return "Enter a 10-digit phone number";
   if (!date) return "Pick the date";
   const lines = guestChallanLines(rows);
   if (!lines.length) return "Add at least one item";

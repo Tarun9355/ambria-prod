@@ -24,6 +24,10 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
   const problem = guestChallanProblem({ guest, phone, date, rows });
+  // guest name, phone (10 digits) and date are mandatory - each shows red once Download was pressed with it missing
+  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date };
+  const req = <span className="text-red-600" aria-hidden="true"> *</span>;
+  const ring = (b) => (b ? " ring-red-400 bg-red-50/40" : "");
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
   const removeRow = (id) => setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : [blankRow()]));
@@ -44,16 +48,16 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
       <div className="space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <label className="block">
-            <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name</span>
-            <input className={field} value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="e.g. Rohan Mehta" autoFocus />
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name{req}</span>
+            <input className={field + ring(bad.guest)} required aria-required="true" aria-invalid={bad.guest || undefined} value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="e.g. Rohan Mehta" autoFocus />
           </label>
           <label className="block">
-            <span className="block text-xs font-semibold text-gray-600 mb-1">Phone number</span>
-            <input className={field + " tabular-nums"} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98xxxxxxxx" />
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Phone number{req}</span>
+            <input className={field + " tabular-nums" + ring(bad.phone)} required aria-required="true" aria-invalid={bad.phone || undefined} type="tel" inputMode="numeric" maxLength={10} value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="98xxxxxxxx" />
           </label>
           <label className="block">
-            <span className="block text-xs font-semibold text-gray-600 mb-1">Date</span>
-            <input className={field + " tabular-nums"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Date{req}</span>
+            <input className={field + " tabular-nums" + ring(bad.date)} required aria-required="true" aria-invalid={bad.date || undefined} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
         </div>
 
