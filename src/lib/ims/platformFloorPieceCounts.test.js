@@ -36,9 +36,18 @@ describe("platformPullPlan: each floor carries its own piece count per size", ()
 describe("Dept Ops platform piece line uses the plan's per-floor count", () => {
   const s = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
   it("wires floorPieces through and prints it", () => {
-    expect(s).toContain("m.floorPieces.push({ fnIdx: fl.fnIdx ?? fnIdx, L: fl.L, W: fl.W, n: Number(fl.pieces?.[key]) || 0 })");
+    expect(s).toContain("m.floorPieces.push({ fnIdx: fl.fnIdx ?? fnIdx, L: fl.L, W: fl.W, n: Number(fl.pieces?.[key]) || 0,");
     expect(s).toContain("floorPieces: p.floorPieces,");
     expect(s).toContain("{it.pieceRow && f.pc > 0 &&");
     expect(s).toContain(".filter((f) => f.pc !== 0);");
+  });
+});
+
+describe("each floor says how it is made up when it takes several sizes", () => {
+  const s = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("carries the mix and prints it under the floor", () => {
+    expect(s).toContain("mix: plan.pieces.map((q) => ({ name: platformPieceName(q), sqft: Number(q.sqftPerPiece) || 0, n: Number(fl.pieces?.[platformPieceKey(q)]) || 0 })).filter((q) => q.n > 0) }));");
+    expect(s).toContain("{it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (");
+    expect(s).toContain('" · sizes mixed so it fits exactly"');
   });
 });

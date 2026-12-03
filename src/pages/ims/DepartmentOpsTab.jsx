@@ -1698,7 +1698,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           if (!merged.has(key)) merged.set(key, { id: p.id, label: p.label, lengthFt: p.lengthFt, widthFt: p.widthFt, material: p.material, sqftPerPiece: p.sqftPerPiece, thicknessIn: p.thicknessIn, qty: 0, overStock: 0, byFn: new Map(), floorPieces: [] });
           const m = merged.get(key);
           // what each physical floor of this function really takes of THIS size (0 included) - the line's floor list shows it
-          (plan.floors || []).forEach((fl) => m.floorPieces.push({ fnIdx: fl.fnIdx ?? fnIdx, L: fl.L, W: fl.W, n: Number(fl.pieces?.[key]) || 0 }));
+          // mix: every size this floor takes (owner ask 2026-12-03: "2 kese aara, baaki kahan use hora" - say it on the line)
+          (plan.floors || []).forEach((fl) => m.floorPieces.push({ fnIdx: fl.fnIdx ?? fnIdx, L: fl.L, W: fl.W, n: Number(fl.pieces?.[key]) || 0, fit: fl.fit, builtL: fl.builtL, builtW: fl.builtW,
+            mix: plan.pieces.map((q) => ({ name: platformPieceName(q), sqft: Number(q.sqftPerPiece) || 0, n: Number(fl.pieces?.[platformPieceKey(q)]) || 0 })).filter((q) => q.n > 0) }));
           m.qty += p.qty;
           m.overStock += p.overStock || 0;
           m.byFn.set(fnIdx, { pieceQty: p.qty, sqft: Math.round(p.qty * p.sqftPerPiece * 100) / 100, total: shares[pi] });
@@ -6809,13 +6811,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   if (it.pieceRow && Array.isArray(it.floorPieces)) {
                                     const pool = it.floorPieces.slice();
                                     floors = floors.map((f) => {
-                                      let n = 0, got = 0;
+                                      let n = 0, got = 0, fit = null, built = null;
+                                      const mix = new Map();
                                       for (let c = 0; c < f.copies; c++) {
                                         const k = pool.findIndex((p) => Number(p.fnIdx) === Number(f.fi) && Number(p.L) === Number(f.L) && Number(p.W) === Number(f.W));
                                         if (k < 0) break;
-                                        n += pool[k].n; got += 1; pool.splice(k, 1);
+                                        n += pool[k].n; got += 1;
+                                        (pool[k].mix || []).forEach((q) => { const e = mix.get(q.name) || { ...q, n: 0 }; e.n += q.n; mix.set(q.name, e); });
+                                        fit = fit || pool[k].fit; if (pool[k].fit === "oversize") built = [pool[k].builtL, pool[k].builtW];
+                                        pool.splice(k, 1);
                                       }
-                                      return { ...f, pc: got ? n : null };
+                                      return { ...f, pc: got ? n : null, mix: [...mix.values()], fit, built };
                                     }).filter((f) => f.pc !== 0);
                                   }
                                   if (!floors.length) return null;
@@ -6831,6 +6837,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                           {it.pieceRow && f.pc > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`What the stock plan pulls of this size for this floor`}>= {f.pc} pc</span>}
                                           {it.pieceRow && f.pc == null && !Array.isArray(it.floorPieces) && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`${f.L} × ${f.W} ft${f.copies > 1 ? ` × ${f.copies}` : ""} ÷ ${Number(it.sqftPerPiece)} sqft a piece`}>= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>}
                                           {f.repeat &&<span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
+                                          {/* how this floor is made up when it takes more than one size: why this line has only some of it */}
+                                          {it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (
+                                            <span className="basis-full text-[11px] text-gray-500 tabular-nums">
+                                              {Math.round(f.L * f.W * f.copies * 100) / 100} sqft = {f.mix.map((q) => `${q.n} × ${q.name} (${Math.round(q.n * q.sqft * 100) / 100})`).join(" + ")}
+                                              {f.fit === "oversize" && f.built ? ` · builds as ${f.built[0]} × ${f.built[1]} ft` : f.fit === "exact" ? " · sizes mixed so it fits exactly" : " · counted by sqft, verify on site"}
+                                            </span>
+                                          )}
                                         </li>
                                       ))}
                                     </ul>
