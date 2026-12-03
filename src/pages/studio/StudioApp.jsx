@@ -1369,6 +1369,17 @@ async function fetchClientHeavyFields(clientId) {
 // loaded once per session and goes stale the moment another person's reconcile saves a newer one. Diffing against a stale copy
 // re-logged someone else's change under this user's name and re-applied it (owner report 2026-11-15: Ritika's 20-item change
 // logged again as Tarun's and salim's; one change x9). undefined when the read fails (the caller falls back to memory).
+// This deal's kit edits (a part swapped in a kit - e.g. Chivari Chair in a table kit), read FRESH from ITS OWN row. A reconcile that
+// runs before this client's Deal Check state has loaded (manualReady false) used to walk every kit with its PLAIN default parts:
+// the swapped-in part dropped out, was logged "Removed" under whoever had Studio open, and came back on the next run (owner
+// report 2026-12-03: "Chivari Chair ×6 removed ×4 by Bhaskar - maine toh hataya hi nahi"). undefined when the read fails.
+async function fetchKitEdits(clientId) {
+  if (!clientId) return undefined;
+  const { data, error } = await supabase.from("client_ledger").select("k:data->dcKitEdits").eq("id", clientId).maybeSingle();
+  if (error) throw error;
+  return data && data.k && typeof data.k === "object" ? data.k : {};
+}
+
 async function fetchReservedInventory(clientId) {
   if (!clientId) return undefined;
   const { data, error } = await supabase.from("client_ledger").select("r:data->dcReservedInventory").eq("id", clientId).maybeSingle();
@@ -15224,7 +15235,15 @@ export default function StudioApp() {
     // before the swap is known; the replayed rerun (same mechanism that already corrects every other
     // cold-client case) reserves the right ones moments later. Narrower than the old bug (which could
     // reserve ANOTHER client's swapped part under this one), not a zero-risk window.
-    const kitEditsNow = manualReady && dcsAtStart.dcKitEdits && typeof dcsAtStart.dcKitEdits === "object" ? dcsAtStart.dcKitEdits : {};
+    let kitEditsNow = manualReady && dcsAtStart.dcKitEdits && typeof dcsAtStart.dcKitEdits === "object" ? dcsAtStart.dcKitEdits : {};
+    // Not ready: this deal's OWN kit edits straight from its row (fetchKitEdits) - never another client's, and never the plain
+    // defaults, which dropped a swapped-in part and logged it "Removed" under whoever had Studio open. If even that read fails the
+    // run still reserves, but logs nothing and keeps the old baseline (kitEditsUnknown) - a guess must not reach the heads' list.
+    let kitEditsUnknown = false;
+    if (!manualReady) {
+      try { const k = await fetchKitEdits(cli.id); if (k !== undefined) kitEditsNow = k; else kitEditsUnknown = true; }
+      catch (e) { kitEditsUnknown = true; console.warn("[reconcile] kit edits read failed - this run logs no change:", e?.message || e); }
+    }
 
     // KNOWN SCOPE LIMIT: this only diffs functions still present in fnsToProcess. Deleting an
     // entire function from a sold deal (not just items within one) leaves that function's prior
@@ -15740,7 +15759,7 @@ export default function StudioApp() {
         const now = req[id] || 0, was = prev[id] || 0;
         if (now === was) return;
         changed = true;
-        if (isFirstRun) return;
+        if (isFirstRun || kitEditsUnknown) return;
         const item = (inventoryList || []).find((x) => x.id === id);
         const dept = catToDept(item?.cat || item?.category, dealCheckData?.categoryDepartments);
         const change = now === 0 ? "removed" : was === 0 ? "added" : "qty_changed";
@@ -15893,6 +15912,8 @@ export default function StudioApp() {
       return;
     }
 
+    // kit edits unknown this run (see kitEditsUnknown): keep the old baseline, so the next run - with them known - diffs against it
+    if (kitEditsUnknown) return;
     // Persist what we just reserved so the NEXT run diffs against this, not the initial markSold state.
     // reserved: true - the only save that writes dcReservedInventory (saveClientLedger leaves it out of every other one). Awaited, so
     // a reconcile queued right behind this one reads the new baseline instead of logging the same change again.

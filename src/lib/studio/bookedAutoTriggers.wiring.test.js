@@ -112,7 +112,7 @@ describe("reconcileSoldInventoryBlocks reads readiness + manual items together, 
   });
 
   it("dcKitEdits gets the same readiness-gated snapshot treatment (owner ask, 2026-11-16: same cold-client hazard, different field)", () => {
-    expect(body).toMatch(/const kitEditsNow = manualReady && dcsAtStart\.dcKitEdits && typeof dcsAtStart\.dcKitEdits === "object" \? dcsAtStart\.dcKitEdits : \{\};/);
+    expect(body).toMatch(/let kitEditsNow = manualReady && dcsAtStart\.dcKitEdits && typeof dcsAtStart\.dcKitEdits === "object" \? dcsAtStart\.dcKitEdits : \{\};/);
     expect(body).toMatch(/const edited = kitEditsNow\?\.\[fnIdx\]\?\.\[cardKey\];/);
     expect(body).not.toMatch(/const edited = dcKitEdits\?\.\[fnIdx\]\?\.\[cardKey\];/);
   });
