@@ -40,6 +40,23 @@ const venueShortCode = (name) => {
   return VENUE_SHORT_CODES.find((v) => n.includes(v.match))?.code || name;
 };
 
+// A short item's qty, changed right in a stock gate (owner ask 2026-12-03: "quantity change bhi summary page mai hi ho jaye modal ke through").
+// Set writes it on that function's build (StudioApp setGateItemQty) and the gate re-checks.
+function GateQtyFix({ need, onSet, textP, textS, border, isDark }) {
+  const [v, setV] = useState(String(need ?? ""));
+  const n = Math.round(Number(v));
+  const ok = v !== "" && Number.isFinite(n) && n >= 0 && n !== Math.round(Number(need) || 0);
+  return (
+    <span style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0}}>
+      <span style={{fontSize:11,color:textS,fontWeight:600}}>Qty</span>
+      <input type="number" min={0} inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ok) onSet(n); }}
+        aria-label="New quantity" style={{width:56,padding:"5px 6px",borderRadius:7,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.04)":"#fff",color:textP,fontSize:12,fontWeight:600,fontFamily:"inherit",textAlign:"center"}} />
+      <button type="button" disabled={!ok} onClick={() => onSet(n)} title={ok ? `Set the qty to ${n} on this build` : "Type a different qty"}
+        style={{padding:"6px 10px",borderRadius:7,border:`1px solid ${ok ? "#EF4444" : border}`,background:"transparent",color:ok ? "#EF4444" : textS,fontSize:11.5,fontWeight:700,cursor:ok ? "pointer" : "not-allowed",fontFamily:"inherit"}}>Set</button>
+    </span>
+  );
+}
+
 export default function StudioModals({ ctx }) {
   const {
     // dcCustomModal
@@ -84,6 +101,7 @@ export default function StudioModals({ ctx }) {
     // stock instead of a tagged inventory item. Same hard-block treatment, no per-item fix button.
     trussStockGateModal, setTrussStockGateModal,
     carpetPrefGateModal, setCarpetPrefGateModal, openCarpetFix,
+    setGateItemQty, swapFromLedgerGate, applyTrussAltFromGate, trussShortAlternatives,
     ledgerStockGateModal, setLedgerStockGateModal,
     // fabricPickerTarget
     fabricPickerTarget, setFabricPickerTarget, fnBuilds, setFnBuilds,
@@ -638,7 +656,9 @@ export default function StudioModals({ ctx }) {
                       {f.zoneLabel && <span style={{color:textS}}>· {f.zoneLabel}</span>}
                     </div>
                   </div>
-                  <button onClick={() => openOosFix(f)} title={f.partId ? `Pick an alternative for ${f.partName} inside ${f.name}` : "Pick an alternative item"} style={{padding:"6px 12px",borderRadius:7,border:"none",background:"#EF4444",color:"#fff",fontSize:11.5,fontWeight:700,cursor:"pointer",flexShrink:0,display:"inline-flex",alignItems:"center",gap:5}}><IconBox size={12}/> Fix</button>
+                  <span style={{display:"inline-flex",alignItems:"center",gap:8,flexWrap:"wrap",justifyContent:"flex-end"}}>
+                  {!f.partId && setGateItemQty && <GateQtyFix key={`${f.fnIdx}|${f.zoneKey}|${f.idx}|${f.need}`} need={f.need} onSet={(n) => setGateItemQty(f, "oos", n)} textP={textP} textS={textS} border={border} isDark={isDark} />}
+                  <button onClick={() => openOosFix(f)} title={f.partId ? `Pick an alternative for ${f.partName} inside ${f.name}` : "Pick an alternative item"} style={{padding:"6px 12px",borderRadius:7,border:"none",background:"#EF4444",color:"#fff",fontSize:11.5,fontWeight:700,cursor:"pointer",flexShrink:0,display:"inline-flex",alignItems:"center",gap:5}}><IconBox size={12}/> Fix</button></span>
                 </div>
               )); })()}
             </div>
@@ -679,6 +699,24 @@ export default function StudioModals({ ctx }) {
                         {f.where.map((w) => <div key={w} style={{fontSize:11.5,fontWeight:600,color:accent||"#7C3AED"}}>→ {w}</div>)}
                       </div>
                     )}
+                    {/* what fits in stock, per short truss - a tap changes that truss right here (owner ask 2026-12-03: fix it from the gate) */}
+                    {(() => {
+                      const keys = [...new Set((Array.isArray(f.rows) ? f.rows : []).map((r) => r.key))].filter((k) => (trussShortAlternatives?.[k] || []).length);
+                      if (!keys.length || !applyTrussAltFromGate) return null;
+                      return keys.map((k) => {
+                        const wi = keys.length === (f.where || []).length ? (f.where || [])[keys.indexOf(k)] : "";
+                        return (
+                          <div key={k} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:6,marginTop:6,fontSize:11.5}}>
+                            <span style={{fontWeight:700,color:textS}}>Fits in stock{wi ? ` (${wi})` : ""}:</span>
+                            {trussShortAlternatives[k].map((a) => (
+                              <button key={a.label} type="button" onClick={() => applyTrussAltFromGate(k, a)}
+                                title={a.type === "dim" ? `Set ${a.label} on this truss - it then needs nothing that is short` : `Switch this truss to ${a.label}`}
+                                style={{fontSize:11,fontWeight:700,color:"#047857",background:"#ECFDF5",border:"1px solid #6EE7B7",borderRadius:999,padding:"3px 10px",cursor:"pointer",fontFamily:"inherit"}}>{a.label}</button>
+                            ))}
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
               ))}
@@ -742,8 +780,18 @@ export default function StudioModals({ ctx }) {
             <div style={{padding:"4px 20px",overflowY:"auto",flex:1}}>
               {ledgerStockGateModal.map((f, i) => (
                 <div key={i} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,padding:"10px 0",borderBottom:i<ledgerStockGateModal.length-1?`1px solid ${border}`:"none"}}>
-                  <div style={{minWidth:0,fontSize:13,fontWeight:600,color:textP,whiteSpace:"normal"}}>
-                    {f.emoji} {f.date} — {f.detail}
+                  <div style={{minWidth:0,flex:1}}>
+                    <div style={{fontSize:13,fontWeight:600,color:textP,whiteSpace:"normal"}}>{f.emoji} {f.date} — {f.detail}</div>
+                    {/* where this deal uses it - lower the qty or swap the item right here (owner ask 2026-12-03) */}
+                    {(Array.isArray(f.els) ? f.els : []).map((e) => (
+                      <div key={`${e.fnIdx}|${e.zoneKey}|${e.idx}`} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",marginTop:6}}>
+                        <span style={{fontSize:11.5,fontWeight:600,color:accent||"#7C3AED"}}>→ {(extraFunctions||[]).length > 0 ? `Function ${(e.fnIdx||0) + 1}: ${e.fnLabel}` : e.fnLabel} · {e.zoneLabel} <span style={{color:textS}}>({e.need})</span></span>
+                        <span style={{display:"inline-flex",alignItems:"center",gap:8}}>
+                          {setGateItemQty && <GateQtyFix key={`${e.fnIdx}|${e.zoneKey}|${e.idx}|${e.need}`} need={e.need} onSet={(n) => setGateItemQty(e, "ledger", n)} textP={textP} textS={textS} border={border} isDark={isDark} />}
+                          {swapFromLedgerGate && <button type="button" onClick={() => swapFromLedgerGate(e)} title="Pick a different item" style={{padding:"6px 10px",borderRadius:7,border:"none",background:"#EF4444",color:"#fff",fontSize:11.5,fontWeight:700,cursor:"pointer",display:"inline-flex",alignItems:"center",gap:5,fontFamily:"inherit"}}><IconBox size={12}/> Swap</button>}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ))}

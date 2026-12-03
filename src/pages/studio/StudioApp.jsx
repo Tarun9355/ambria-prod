@@ -7161,8 +7161,13 @@ export default function StudioApp() {
     // comment. settings needs only fixedVenues + venueParents, same shape fixedVenueFor expects.
     const fvSettings = { fixedVenues: sharedFloralSettings?.fixedVenues || [], venueParents: venueParents || {} };
     const shortfalls = ledgerPreflightShortfalls({ fns: allFns, inventory: imsInventory, blocksDetailByDate, ownEventIds, eventOrders, settings: fvSettings });
-    return shortfalls.map((s) => ({ domain: "ledger", emoji: "🔗", date: s.date, detail: `${s.short}× ${s.name} short of what this date really needs` }));
-  }, [collectAllFunctionData, eventOrders, activeClientId, clientName, imsInventory, blocksDetailByDate, sharedFloralSettings, venueParents]);
+    // els: this deal's own elements using the short item on that date - the gate changes their qty or swaps them in place (owner ask 2026-12-03)
+    const elsOf = (s) => allFns.filter((f) => f.fnDate === s.date).flatMap((f) => Object.entries(f.zoneElements || {}).flatMap(([zk, list]) => (
+      (f.enabledEls || {})[zk] && Array.isArray(list) ? list.map((el, idx) => ({ el, idx })).filter(({ el }) => el && String(el.invId || "") === String(s.itemId) && (Number(el.qty) || 0) > 0)
+        .map(({ el, idx }) => ({ fnIdx: f.fnIdx, fnLabel: f.fnType || `Function ${f.fnIdx + 1}`, fnDate: f.fnDate || "", zoneKey: zk, idx, invId: el.invId, name: s.name, need: Number(el.qty) || 0,
+          zoneLabel: zoneLabelsD[zk]?.label || (f.customZones || []).find((cz) => cz.id === zk)?.name || zk })) : [])));
+    return shortfalls.map((s) => ({ domain: "ledger", emoji: "🔗", date: s.date, detail: `${s.short}× ${s.name} short of what this date really needs`, els: elsOf(s) }));
+  }, [collectAllFunctionData, eventOrders, activeClientId, clientName, imsInventory, blocksDetailByDate, sharedFloralSettings, venueParents, zoneLabelsD]);
 
   // A BOOKED deal's truss / platform / batta and ledger shortages as they stood when it was opened in this tab (owner ask
   // 2026-11-18: Apply Changes kept asking to fix shortages the deal already carried). Collected until the build is first changed
@@ -14472,6 +14477,65 @@ export default function StudioApp() {
       else showMsg?.(oosGateReason === "dealCheckAutoSync" ? "✅ All out-of-stock items fixed — the stock is reserved with this change." : oosGateReason === "syncToOps" ? "✅ All out-of-stock items fixed — push to IMS again." : "✅ All out-of-stock items fixed — click Mark Sold again to confirm.", "green");
     }
   }, [availModal, oosFixPending, scanOutOfStockElements, showMsg, oosGateReason]);
+  // ── Fix it from the gate, right there (owner ask 2026-12-03: "summary mai jo fix aata hai usko click krke wahi fix krne ke liye modal
+  // kholdo, aur quantity change bhi summary page mai hi ho jaye") ── a gate row's change runs on ITS function: at once when that is the
+  // active one, else after switching to it (switchActiveFn, as the 📦 Fix does). Its gate then re-checks: back with what is still short,
+  // or a toast when nothing is.
+  const [gateFixPending, setGateFixPending] = useState(null); // { fnIdx, kind, run }
+  const [gateRecheck, setGateRecheck] = useState(null); // "oos" | "ledger" | "truss"
+  const runGateFix = useCallback((fnIdx, kind, run) => {
+    if (switchingRef.current) { showMsg("Still switching functions — try again in a moment", "red"); return; }
+    if (fnIdx == null || fnIdx === activeFnIdx) { run(); setGateRecheck(kind); }
+    else { setGateFixPending({ fnIdx, kind, run }); switchActiveFn(fnIdx); }
+  }, [activeFnIdx, switchActiveFn, showMsg]);
+  useEffect(() => {
+    if (gateFixPending && gateFixPending.fnIdx === activeFnIdx) { const p = gateFixPending; setGateFixPending(null); p.run(); setGateRecheck(p.kind); }
+  }, [activeFnIdx, gateFixPending]);
+  // a short item's qty, set from the gate: Scale By's baseQty kept in step (same ratio), never below a set paint split
+  const setGateItemQty = useCallback((f, kind, qty) => {
+    const n = Math.max(0, Math.round(Number(qty) || 0));
+    if (kind === "oos") setOosGateModal(null); else setLedgerStockGateModal(null);
+    runGateFix(f.fnIdx, kind, () => setZoneElements((p) => {
+      const list = [...(p[f.zoneKey] || [])];
+      const el = list[f.idx];
+      if (!el || el.invId !== f.invId) return p;
+      const inv = (imsInventory || []).find((i) => i.id === el.invId);
+      const painted = normalizePaintAllocation(el, inv?.baseColour || "Ivory").reduce((s, a) => s + (Number(a.qty) || 0), 0);
+      if (painted > 0 && n < painted && Array.isArray(el.paintAllocation) && el.paintAllocation.length) { showMsg(`Cannot set qty below ${painted} — a paint split is set. Change it on the build card first.`, "red"); return p; }
+      const cur = Number(el.qty) || 0;
+      const baseQty = el.baseQty != null && cur > 0 ? (Number(el.baseQty) || 0) * n / cur : el.baseQty;
+      list[f.idx] = { ...el, qty: n, ...(el.baseQty != null ? { baseQty } : {}), wantedQty: undefined };
+      return { ...p, [f.zoneKey]: list };
+    }));
+  }, [runGateFix, setZoneElements, imsInventory, showMsg]);
+  // the ledger gate's swap: the same picker the out-of-stock Fix opens, on that element
+  const swapFromLedgerGate = useCallback((f) => { setLedgerStockGateModal(null); runGateFix(f.fnIdx, "ledger", () => openOosPicker(f)); }, [runGateFix, openOosPicker]);
+  // a truss "Fits in stock" option, applied from the gate - the same change Build's red truss card makes (size or material)
+  const applyTrussAltFromGate = useCallback((key, alt) => {
+    const [fiStr, zk, riStr] = String(key).split("|");
+    const ri = Number(riStr) || 0;
+    setTrussStockGateModal(null);
+    runGateFix(Number(fiStr), "truss", () => setZoneConfig((p) => {
+      const z = p[zk]; if (!z) return p;
+      const patch = (r) => {
+        if (alt.type !== "dim") return { ...r, trussMaterial: alt.mat };
+        const dims = { ...(r.dims || {}), [alt.d]: Number(alt.v) || 0 };
+        const n = [dims.W || dims.S, dims.L, dims.H].filter((x) => (Number(x) || 0) > 0).length;
+        return { ...r, dims, trT: n >= 3 ? "box" : n === 2 ? "singleU" : r.trT };
+      };
+      return { ...p, [zk]: ri === 0 ? patch(z) : { ...z, extraTrussRows: (z.extraTrussRows || []).map((r, i) => (i === ri - 1 ? patch(r) : r)) } };
+    }));
+  }, [runGateFix, setZoneConfig]);
+  useEffect(() => {
+    if (!gateRecheck || availModal || gateFixPending) return;
+    const kind = gateRecheck;
+    setGateRecheck(null);
+    const booked = (clientLedger || []).find((c) => c.id === activeClientId)?.status === "booked";
+    const fresh = kind === "oos" ? scanOutOfStockElements() : kind === "ledger" ? scanLedgerShortfalls() : scanTrussStockShortage();
+    const rows = kind === "oos" || !booked ? fresh : newGateRows(fresh, activeClientId);
+    if (rows.length) (kind === "oos" ? setOosGateModal : kind === "ledger" ? setLedgerStockGateModal : setTrussStockGateModal)(rows);
+    else showMsg?.("✅ Fixed — nothing short any more. Confirm again.", "green");
+  }, [gateRecheck, availModal, gateFixPending, scanOutOfStockElements, scanLedgerShortfalls, scanTrussStockShortage, clientLedger, activeClientId, showMsg]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveAvailPick = useCallback(() => {
     if (!availModal) return;
     const { zoneKey, idx, selectedId, items, onPick } = availModal;
@@ -16672,6 +16736,7 @@ export default function StudioApp() {
     oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix, kitPartShorts, scanOutOfStockElements,
     trussStockGateModal, setTrussStockGateModal,
     carpetPrefGateModal, setCarpetPrefGateModal, openCarpetFix,
+    setGateItemQty, swapFromLedgerGate, applyTrussAltFromGate,
     ledgerStockGateModal, setLedgerStockGateModal,
     dcSwapSearch, setDcSwapSearch, dcSwapPicked, setDcSwapPicked, dcSwapMode, setDcSwapMode, dcSwapSplitQty, setDcSwapSplitQty,
     // pricing helpers
