@@ -1831,6 +1831,33 @@ export default function StudioApp() {
   // specific fetch (one of several in the same mount Promise.all) on a perfectly healthy
   // connection; that window needs "try again in a few seconds", not "reload the page".
   const eoLoadStateRef = useRef("loading");
+  // Loads event_orders, retrying (owner report 2026-12-03: one failed read at page open - a slow Supabase moment - left Sold
+  // refusing with "Event orders failed to load - reload the page" for the rest of the session). Tries 4 times over ~17s; a
+  // second caller shares the run already going. Sold / Apply changes call it again (ensureEoLoaded) before refusing.
+  const eoRetryRef = useRef(null);
+  const reloadEventOrders = useCallback(() => {
+    if (eoRetryRef.current) return eoRetryRef.current;
+    if (eoLoadStateRef.current !== "ok") eoLoadStateRef.current = "loading";
+    const run = (async () => {
+      for (const wait of [0, 2000, 5000, 10000]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        try {
+          const rows = await loadEoRows();
+          if (Array.isArray(rows)) { setEventOrders(rows.map(rowToEO)); eoLoadStateRef.current = "ok"; return true; }
+        } catch { /* the next try */ }
+      }
+      if (eoLoadStateRef.current !== "ok") eoLoadStateRef.current = "failed";
+      return false;
+    })().finally(() => { eoRetryRef.current = null; });
+    eoRetryRef.current = run;
+    return run;
+  }, []);
+  // before Sold / Apply changes: not loaded yet (or failed earlier) - load it now, then the usual check decides
+  const ensureEoLoaded = useCallback(async () => {
+    if (eoLoadStateRef.current === "ok") return;
+    showMsg?.("Loading event orders…", "blue");
+    await reloadEventOrders();
+  }, [reloadEventOrders]); // eslint-disable-line react-hooks/exhaustive-deps
   // A cancelled event_order's own `blocks` entries must never count as real competing demand for
   // ANY reader of this availability — see lib/ims/liveBlocks.js's own header for why (the "Test 2"
   // incident: an orphaned, never-released hold from a cancelled deal was read as real stock by every
@@ -3552,7 +3579,8 @@ export default function StudioApp() {
         // Date types
         (async () => { try { const v = await kvGet(DT_SK); if (v != null) { const dp = parse(v); if (dp && typeof dp === "object" && !cancelled) setDateTypes(dp); } } catch {} })(),
         // Event orders
-        (async () => { try { const rows = await loadEoRows(); if (Array.isArray(rows) && !cancelled) { setEventOrders(rows.map(rowToEO)); eoLoadStateRef.current = "ok"; } } catch { if (!cancelled) eoLoadStateRef.current = "failed"; } })(),
+        // Event orders - with retries (reloadEventOrders): one slow read no longer blocks Sold for the whole session
+        (async () => { if (!cancelled) await reloadEventOrders(); })(),
         // Photo→IMS cache
         (async () => { try { const v = await kvGet(PIMAP_SK); if (v != null) { const pm = parse(v); if (pm && typeof pm === "object" && !Array.isArray(pm) && !cancelled) setPhotoImsMap(pm); } } catch {} })(),
         // Scan history
@@ -10680,7 +10708,7 @@ export default function StudioApp() {
   const blockIfEoNotLoaded = () => {
     if (eoLoadStateRef.current === "ok") return false;
     if (eoLoadStateRef.current === "loading") showMsg?.("Event orders are still loading — try again in a few seconds.", "red");
-    else showMsg?.("Event orders failed to load — reload the page before confirming or editing a booking.", "red");
+    else { reloadEventOrders(); showMsg?.("Event orders could not load (slow connection). Trying again now — press it again in a few seconds; if it keeps coming, reload the page.", "red"); }
     return true;
   };
   const pushEventOrderPlan = useCallback(async (client, opts = {}) => {
@@ -11043,6 +11071,7 @@ export default function StudioApp() {
       // Studio with no matching event_orders row for IMS to see. Checking after the confirm dialog
       // (rather than at the top of this function) gives a slow-loading event_orders fetch the
       // whole time the dialog was open to finish.
+      await ensureEoLoaded();
       if (blockIfEoNotLoaded()) return;
       const result = saveSession();
       if (!result || !result.client) { showMsg("Save a client first", "red"); return; }
@@ -11136,6 +11165,7 @@ export default function StudioApp() {
       // pushEventOrderPlan's own backstop — so a blocked push can never reset the "pending since
       // booking" baseline (eventGrandTotal - bookedSystemTotal) to 0 while IMS's copy is still
       // actually out of date. See markSold's identical check for the full reasoning.
+      await ensureEoLoaded();
       if (blockIfEoNotLoaded()) return false;
       // After blockIfEoNotLoaded, not before (regression review, 2026-11-14): scanLedgerShortfalls'
       // own-hold netting depends on eventOrders already being loaded — run too early, with eventOrders
