@@ -137,7 +137,7 @@ function StudioBrowse({ ctx }) {
     // names not in StudioApp ctx (see report) — referenced verbatim from reference body
     ytVideoTags, saveYtTags, outdoorVenueList, browseVideos, browseVideosAll, allVideos, activeClient,
     subVenuesOfParent, allInhouseVenueOrParentNames, leafInhouseVenues,
-    pickAndLoadFromVideo, resumeSavedSession, allInhouseVenues, taxOr, FUNCTIONS, CATEGORIES,
+    pickAndLoadFromVideo, resumeSavedSession, allInhouseVenues, allInhouseGroups, allOutdoorDB, taxOr, FUNCTIONS, CATEGORIES,
     clientLedger, saveClientLedger, askConfirm, copyBuildsFromClient,
     favVideos, saveFavVideos,
   } = ctx;
@@ -2029,6 +2029,7 @@ function StudioBrowse({ ctx }) {
         {copyBuildModalOpen && (
           <CopyBuildModal
             clientLedger={clientLedger} activeClientId={activeClient?.id} currentVenue={venue} currentFnType={activeFnMeta?.type}
+            allInhouseGroups={allInhouseGroups} allOutdoorDB={allOutdoorDB}
             isDark={isDark} border={border} textP={textP} textS={textS} cardBg={cardBg} accent={accent}
             onCopy={copyBuildsFromClient}
             onClose={() => setCopyBuildModalOpen(false)}

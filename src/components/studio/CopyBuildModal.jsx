@@ -14,6 +14,7 @@ import { CLIENT_SHIFTS_DD } from "../../lib/studio/taxonomy";
 // (both arrays share the same index — fn 1 is index 0, "extra" functions are index 1+).
 export default function CopyBuildModal({
   clientLedger, activeClientId, currentVenue, currentFnType,
+  allInhouseGroups = [], allOutdoorDB = [],
   isDark, border, textP, textS, cardBg, accent,
   onCopy, onClose,
 }) {
@@ -21,6 +22,15 @@ export default function CopyBuildModal({
   const [pickedClientId, setPickedClientId] = useState(null);
   // fnIdx -> { date, venue } for the function(s) ticked on the currently-open client
   const [picks, setPicks] = useState({});
+
+  // Real venue names only (the same in-house/outdoor catalog Event Info's own venue dropdown
+  // offers) — "venue" used to be a flat text field here, free to typo or drift from what's
+  // actually bookable (owner report, 2026-12-03).
+  const knownVenueNames = useMemo(() => new Set([...allInhouseGroups.flatMap((g) => g.subVenues), ...allOutdoorDB.map((v) => v.name)]), [allInhouseGroups, allOutdoorDB]);
+  // A venue already set (e.g. this session's own, carried in as the default) that isn't in the
+  // catalog still needs to show up as something, not silently blank — same "Others" sentinel +
+  // side text field Event Info itself falls back to for a not-yet-listed venue.
+  const venueFilled = (p) => !!(p?.venue && (p.venue !== "Others" || (p.venueOther || "").trim()));
 
   const candidates = useMemo(() => {
     const tokens = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -44,7 +54,8 @@ export default function CopyBuildModal({
   const togglePick = (idx) => {
     setPicks((p) => {
       if (p[idx]) { const n = { ...p }; delete n[idx]; return n; }
-      return { ...p, [idx]: { date: "", venue: currentVenue || "", shift: "" } };
+      const initVenue = currentVenue && knownVenueNames.has(currentVenue) ? currentVenue : (currentVenue ? "Others" : "");
+      return { ...p, [idx]: { date: "", venue: initVenue, venueOther: initVenue === "Others" ? currentVenue : "", shift: "" } };
     });
   };
   const setPickField = (idx, field, v) => setPicks((p) => ({ ...p, [idx]: { ...(p[idx] || {}), [field]: v } }));
@@ -65,7 +76,7 @@ export default function CopyBuildModal({
   // falls back to the normal "new function" path and needs its own date/venue.
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
-  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && picks[i].venue && picks[i].shift));
+  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && venueFilled(picks[i]) && picks[i].shift));
 
   const doCopy = () => {
     if (!session || !allFilled) return;
@@ -75,12 +86,13 @@ export default function CopyBuildModal({
       const build = session.fnSnapshots?.[idx];
       if (idx === claimedIdx) { intoCurrent = { build: JSON.parse(JSON.stringify(build)) }; return; }
       const meta = fns[idx] || {};
+      const venue = picks[idx].venue === "Others" ? (picks[idx].venueOther || "").trim() : picks[idx].venue;
       newItems.push({
         build: JSON.parse(JSON.stringify(build)),
         meta: {
           // date/venue/shift are THIS deal's own, as typed below — never the source deal's, which
           // described a different client's event entirely.
-          type: meta.type || "", date: picks[idx].date, venue: picks[idx].venue, shift: picks[idx].shift,
+          type: meta.type || "", date: picks[idx].date, venue, shift: picks[idx].shift,
           pax: meta.pax || "", palette: meta.palette || "Custom",
           flowerPalette: meta.flowerPalette || "",
         },
@@ -175,8 +187,20 @@ export default function CopyBuildModal({
                       <div style={{ padding: "0 11px 10px", display: "flex", gap: 8 }}>
                         <input type="date" value={picks[idx].date} onChange={(e) => setPickField(idx, "date", e.target.value)}
                           style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].date ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
-                        <input value={picks[idx].venue} onChange={(e) => setPickField(idx, "venue", e.target.value)} placeholder="Venue"
-                          style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].venue ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
+                        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+                          <select value={picks[idx].venue} onChange={(e) => setPickField(idx, "venue", e.target.value)}
+                            style={{ width: "100%", padding: "6px 8px", borderRadius: 7, border: `1px solid ${venueFilled(picks[idx]) ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }}>
+                            <option value="">Select venue</option>
+                            {allInhouseGroups.map((g) => <optgroup key={g.parent} label={`Ambria ${g.parent}`}>{g.subVenues.map((sv) => <option key={sv} value={sv}>{sv}</option>)}</optgroup>)}
+                            {allOutdoorDB.filter((v) => v.empanelled).length > 0 && <optgroup label="Empanelled Outside Venues">{allOutdoorDB.filter((v) => v.empanelled).map((v) => <option key={v.name} value={v.name}>{v.name} ★</option>)}</optgroup>}
+                            {allOutdoorDB.filter((v) => !v.empanelled).length > 0 && <optgroup label="Other Outside Venues">{allOutdoorDB.filter((v) => !v.empanelled).map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}</optgroup>}
+                            <option value="Others">Others (type custom)</option>
+                          </select>
+                          {picks[idx].venue === "Others" && (
+                            <input value={picks[idx].venueOther || ""} onChange={(e) => setPickField(idx, "venueOther", e.target.value)} placeholder="Venue name"
+                              style={{ width: "100%", padding: "6px 8px", borderRadius: 7, border: `1px solid ${(picks[idx].venueOther || "").trim() ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
+                          )}
+                        </div>
                         <select value={picks[idx].shift || ""} onChange={(e) => setPickField(idx, "shift", e.target.value)}
                           style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].shift ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }}>
                           <option value="">Shift</option>

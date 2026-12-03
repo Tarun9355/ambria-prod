@@ -1351,7 +1351,7 @@ export default function StudioBuild({ ctx }) {
     // palette / colour catalogues
     imsPaletteCatalogue, imsColourCatalogue, setImsPaletteCatalogue, savePaletteData,
     // venues (for named-venue correction + the zone-photo Venue pill filter)
-    allInhouseVenues = [], customOutdoor = [], allVenueData = {}, allOutdoorDB = [], leafInhouseVenues = [],
+    allInhouseVenues = [], customOutdoor = [], allVenueData = {}, allOutdoorDB = [], leafInhouseVenues = [], allInhouseGroups = [],
     // zone photo groups (hand-picked leading photos, keyed by zone + function)
     zoneGroups = {}, writeZoneGroup,
     // date demand
@@ -3771,6 +3771,7 @@ undefined
     {copyBuildModalOpen && (
       <CopyBuildModal
         clientLedger={clientLedger} activeClientId={activeClientId} currentVenue={venue} currentFnType={activeFnMeta?.type}
+        allInhouseGroups={allInhouseGroups} allOutdoorDB={allOutdoorDB}
         isDark={isDark} border={border} textP={textP} textS={textS} cardBg={cardBg} accent={accent}
         onCopy={copyBuildsFromClient}
         onClose={() => setCopyBuildModalOpen(false)}
