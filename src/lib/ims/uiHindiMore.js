@@ -618,6 +618,9 @@ mixed thickness ¦ मिक्स मोटाई
 Loaded here as sqft before piece loading started - kept as-is, not grown further ¦ यहाँ वर्ग फुट में लदा, पीस लोडिंग शुरू होने से पहले — जैसा है वैसा रखा, आगे नहीं बढ़ाया जाएगा
 loaded here as sqft before piece loading started ¦ यहाँ पीस लोडिंग शुरू होने से पहले वर्ग फुट में लदा
 loaded here — not in the platform plan any more ¦ यहाँ लदा — अब प्लेटफ़ॉर्म प्लान में नहीं
+Same floor also takes ¦ इसी फ़्लोर में साथ में लगेंगे:
+platform structure (blended Wood+Iron rate) ¦ प्लेटफ़ॉर्म ढांचा (लकड़ी+लोहा, मिला-जुला रेट)
+What the stock plan pulls of this size for this floor ¦ इस फ़्लोर के लिए स्टॉक से इस साइज़ के कितने पीस निकलेंगे
 `;
 
 export const UI_HI_MORE = Object.fromEntries(LIST.split("\n").map(l => l.split(" ¦ ")).filter(p => p.length === 2 && p[0].trim()).map(([en, hi]) => [en.trim(), hi.trim()]));

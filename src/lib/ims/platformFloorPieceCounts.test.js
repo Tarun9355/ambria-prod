@@ -53,3 +53,14 @@ describe("each floor says how it is made up when it takes several sizes", () => 
     expect(s).toContain('" · sizes mixed so it fits exactly"');
   });
 });
+
+describe("Hindi: the floor's other-sizes line reads as Hindi", () => {
+  it("translates the phrase, keeps numbers and piece names", async () => {
+    const { uiHindi } = await import("./uiHindi");
+    const out = uiHindi("↳ Same floor also takes 2 × Platform 6*4");
+    expect(out).toContain("इसी फ़्लोर में साथ में लगेंगे:");
+    expect(out).toContain("2 ×");
+    expect(out).toContain("6*4");
+    expect(uiHindi("platform structure (blended Wood+Iron rate)")).toBe("प्लेटफ़ॉर्म ढांचा (लकड़ी+लोहा, मिला-जुला रेट)");
+  });
+});
