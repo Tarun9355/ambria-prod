@@ -65,19 +65,25 @@ export const fetchAll = async (table) => {
  * database's statement time and comes back 500 (owner's console 2026-12-03 - Sold refused with "Event orders failed
  * to load" and Deal Check's All departments PDF hung). Throws if a page still fails, like fetchAll.
  */
-export const fetchPaged = async (table, { select = "*", size = 50, tries = 3 } = {}) => {
-  const rows = [];
-  for (let from = 0; ; from += size) {
-    let page = null, lastErr = null;
+export const fetchPaged = async (table, { select = "*", size = 50, tries = 3, parallel = 4 } = {}) => {
+  const pageAt = async (from) => {
+    let lastErr = null;
     for (let t = 0; t < tries; t++) {
       if (t) await new Promise((r) => setTimeout(r, 800 * t));
       const { data, error } = await supabase.from(table).select(select).order("id", { ascending: true }).range(from, from + size - 1);
-      if (!error) { page = data || []; break; }
+      if (!error) return data || [];
       lastErr = error;
     }
-    if (!page) throw new Error(`[fetchPaged] ${table} failed after ${rows.length} rows: ${lastErr?.message || lastErr}`);
-    rows.push(...page);
-    if (page.length < size) break;
+    throw new Error(`[fetchPaged] ${table} failed at row ${from}: ${lastErr?.message || lastErr}`);
+  };
+  // `parallel` pages at a time (owner report 2026-12-03: "download bahut time lera hai" - one page after another was slow), in
+  // order, until a short page says the table has ended
+  const rows = [];
+  for (let from = 0; ; from += size * parallel) {
+    const pages = await Promise.all(Array.from({ length: Math.max(1, parallel) }, (_, i) => pageAt(from + i * size)));
+    let ended = false;
+    for (const p of pages) { rows.push(...p); if (p.length < size) { ended = true; break; } }
+    if (ended) break;
   }
   return rows;
 };

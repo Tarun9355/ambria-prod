@@ -16,15 +16,25 @@ describe("fetchPaged", () => {
       if (a === 50 && failOnce) { failOnce = false; return { data: null, error: { message: "timeout" } }; }
       return { data: rows.slice(a, b + 1), error: null };
     } }) }) });
-    const out = await mod.fetchPaged("event_orders", { size: 50, tries: 3 });
+    const out = await mod.fetchPaged("event_orders", { size: 50, tries: 3, parallel: 1 });
     expect(out).toHaveLength(120);
     expect(calls).toEqual([[0, 49], [50, 99], [50, 99], [100, 149]]);
   }, 10000);
   it("throws when a page keeps failing", async () => {
     const mod = await import("./supabase.js");
     mod.supabase.from = () => ({ select: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: "500" } }) }) }) });
-    await expect(mod.fetchPaged("event_orders", { size: 50, tries: 2 })).rejects.toThrow(/event_orders failed after 0 rows/);
+    await expect(mod.fetchPaged("event_orders", { size: 50, tries: 2 })).rejects.toThrow(/event_orders failed at row 0/);
   }, 10000);
+});
+
+describe("fetchPaged in parallel", () => {
+  it("asks for several pages at once and keeps them in order", async () => {
+    const mod = await import("./supabase.js");
+    const rows = Array.from({ length: 130 }, (_, i) => ({ id: i }));
+    mod.supabase.from = () => ({ select: () => ({ order: () => ({ range: async (a, b) => { await new Promise((r) => setTimeout(r, (200 - a) / 20)); return { data: rows.slice(a, b + 1), error: null }; } }) }) });
+    const out = await mod.fetchPaged("event_orders", { size: 50, parallel: 4 });
+    expect(out.map((r) => r.id)).toEqual(rows.map((r) => r.id));
+  });
 });
 
 describe("Studio and IMS read event_orders in pages", () => {
