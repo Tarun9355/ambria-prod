@@ -7959,7 +7959,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   const v = String(f.vehicle || "").trim().toLowerCase();
                   const t = eventTruckList.find(x => String(x.vehicle || "").trim().toLowerCase() === v);
                   if (!t) return;
-                  const no = truckNumById.get(t.id), nextNo = (Array.isArray(t.trips) && t.trips.length ? t.trips.length : 1) + 1;
+                  const no = truckNumById.get(t.id);
+                  if (truckMissing(t).length) { // addTrip refuses a truck without its driver - say so, don't drop the form for nothing
+                    confirm({ title: `Truck ${no} needs its ${truckMissing(t).join(" and ").toLowerCase()} first`, body: `Fill it on Truck ${no}, then use "+ Add trip" there.`, confirmLabel: `Open Truck ${no}`, danger: false })
+                      .then(ok => { if (ok) setOpenTruck(t.id); });
+                    return;
+                  }
+                  const nextNo = (Array.isArray(t.trips) && t.trips.length ? t.trips.length : 1) + 1;
                   confirm({ title: `${f.vehicle} is Truck ${no}`, body: truckStillLoading(t) ? `Trip ${nextNo - 1} on it is still loading - it will be marked dispatched and Trip ${nextNo} starts.` : `Start Trip ${nextNo} on Truck ${no} for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
                     .then(ok => { if (!ok) return; dropDraft(dk); addTrip(t.id); setOpenTruck(t.id); });
                 };
