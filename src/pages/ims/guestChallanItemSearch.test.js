@@ -23,3 +23,12 @@ describe("guest challan item search", () => {
     expect(s).toContain("<ItemNameInput className={cell} names={names}");
   });
 });
+
+describe("guest challan item search: photos", () => {
+  it("each suggestion shows its item photo (small thumbnail), or a blank tile", () => {
+    const s = readFileSync(new URL("./GuestChallanForm.jsx", import.meta.url), "utf8");
+    expect(s).toContain("const p = itemPhotoOf(i);");
+    expect(s).toContain('<img src={thumbUrl(photoOf(n), 40)} alt="" loading="lazy"');
+    expect(s).toContain("photoOf={photoOf}");
+  });
+});

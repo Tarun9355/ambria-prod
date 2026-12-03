@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 import { Modal } from "../../components/ui";
+import { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
+import { thumbUrl } from "../../lib/studio/thumb.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from "../../lib/ims/guestChallanPdf.js";
 
@@ -20,7 +22,7 @@ export function matchItemNames(names, q, max = 8) {
   return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b)).slice(0, max);
 }
 
-function ItemNameInput({ value, onChange, names, className, label }) {
+function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const list = open ? matchItemNames(names, value) : [];
@@ -41,7 +43,12 @@ function ItemNameInput({ value, onChange, names, className, label }) {
         <ul role="listbox" className="absolute left-0 right-0 top-full mt-1 z-20 max-h-64 overflow-y-auto rounded-lg bg-white shadow-lg ring-1 ring-gray-200 py-1">
           {list.map((n, k) => (
             <li key={n} role="option" aria-selected={k === hi} onMouseDown={(e) => { e.preventDefault(); pick(n); }} onMouseEnter={() => setHi(k)}
-              className={"px-3 py-2 text-sm cursor-pointer truncate " + (k === hi ? "bg-blue-50 text-blue-900" : "text-gray-800")}>{n}</li>
+              className={"flex items-center gap-2.5 px-2 py-1.5 text-sm cursor-pointer " + (k === hi ? "bg-blue-50 text-blue-900" : "text-gray-800")}>
+              {photoOf?.(n)
+                ? <img src={thumbUrl(photoOf(n), 40)} alt="" loading="lazy" className="w-10 h-10 rounded-md object-cover bg-gray-100 ring-1 ring-gray-200 shrink-0" />
+                : <span aria-hidden="true" className="w-10 h-10 rounded-md bg-gray-100 ring-1 ring-gray-200 shrink-0 flex items-center justify-center text-gray-300 text-base">▢</span>}
+              <span className="truncate">{n}</span>
+            </li>
           ))}
         </ul>
       )}
@@ -62,6 +69,9 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
 
   // item names from inventory, offered as suggestions - any name can still be typed
   const names = useMemo(() => [...new Set((inventory || []).map((i) => String(i?.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [inventory]);
+  // each name's photo (the first item of that name that has one) - shown beside it in the search list
+  const photos = useMemo(() => { const m = new Map(); (inventory || []).forEach((i) => { const n = String(i?.name || "").trim(); const p = itemPhotoOf(i); if (n && p && !m.has(n)) m.set(n, p); }); return m; }, [inventory]);
+  const photoOf = (n) => photos.get(n) || "";
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
   const problem = guestChallanProblem({ guest, phone, date, rows });
@@ -114,7 +124,7 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
                 return (
                   <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
                     <span className="text-xs text-gray-400 tabular-nums">{i + 1}</span>
-                    <ItemNameInput className={cell} names={names} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
+                    <ItemNameInput className={cell} names={names} photoOf={photoOf} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
                     <button type="button" onClick={() => removeRow(r.id)} title="Remove this line" aria-label={`Remove line ${i + 1}`}
                       className="sm:order-last w-9 h-9 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">×</button>
                     <div className="col-span-3 sm:col-span-1 grid grid-cols-3 sm:contents gap-2 pl-10 sm:pl-0">
