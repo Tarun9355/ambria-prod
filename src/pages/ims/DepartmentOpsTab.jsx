@@ -80,6 +80,7 @@ import { buildLiveFloralPlan, fnFromDetail } from "../../lib/ims/liveFloralPlan"
 import { supabase, subscribeTable } from "../../lib/supabase";
 import { reqByDateFrom } from "../../lib/studio/soldBlocksPlan";
 import MappingDetailModal, { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
+import GuestChallanForm from "./GuestChallanForm.jsx"; // "🧾 Guest challan" in the event picker header
 
 // ── THE SUMMARY TILE ROW ──
 // auto-FIT, not auto-fill. The difference only shows when there are fewer tiles than columns
@@ -897,6 +898,7 @@ function TruckTextBox({ value, onCommit, clean, ...rest }) {
 }
 
 export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null, prodRequests = [], functions = [], eventOrders, setEventOrders, inventory, setInventory, blocks, applyBlocksRpc = null, settings, setSettings, trussInv, setTrussInv, authUser, amendRequests, focusEventId, focusSearch, focusLeadEntry, onFocusHandled, onGoToCalendar, autoPdfFor, onAutoPdfDone, supervisors = [], rateCardCategories = [], rcItems = [], purchase = [] }) {
+  const [guestChallanOpen, setGuestChallanOpen] = useState(false);
   const catDeptCfg = (settings && settings.categoryDepartments && typeof settings.categoryDepartments === "object") ? settings.categoryDepartments : {};
   const catToDept = (cat) => sharedCatToDept(cat, catDeptCfg);
   // A labour usage row belongs to the department Deal Check charged it to (ur.dept — the item's own
@@ -5554,6 +5556,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span aria-hidden="true">👷</span>{myOnly ? "My events ✓" : "My events"}
                         </button>
                       )}
+                      {!onsiteOnly && (
+                        <button type="button" onClick={() => setGuestChallanOpen(true)} title="Make a rental challan for a guest - name, phone, date, then item / qty / rental price"
+                          className="px-3.5 h-9 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 bg-gray-900 text-white hover:bg-gray-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1">
+                          <span aria-hidden="true">🧾</span>Guest challan
+                        </button>
+                      )}
+                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} authUser={authUser} />}
                       <button onClick={() => { setPickDay(null); setPickMonth({ y: _now.getFullYear(), m: _now.getMonth() }); }}
                         className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Today</button>
                       <button onClick={prev} title="Previous month" aria-label="Previous month"

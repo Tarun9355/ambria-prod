@@ -1,0 +1,108 @@
+import { useMemo, useState } from "react";
+import { Modal } from "../../components/ui";
+import { localToday } from "../../lib/studio/pastFunctionLock.js";
+import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from "../../lib/ims/guestChallanPdf.js";
+
+// ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
+// date on top, then the challan rows: Item name | Qty | Rental price (each). Makes a PDF; nothing is saved to the database.
+const blankRow = () => ({ id: Math.random().toString(36).slice(2), name: "", qty: "", price: "" });
+const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
+const field = "w-full h-10 rounded-lg ring-1 ring-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
+const cell = "w-full h-9 rounded-md ring-1 ring-gray-200 bg-white px-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
+
+export default function GuestChallanForm({ open, onClose, inventory = [], authUser = null }) {
+  const [guest, setGuest] = useState("");
+  const [phone, setPhone] = useState("");
+  const [date, setDate] = useState(localToday());
+  const [rows, setRows] = useState(() => [blankRow(), blankRow(), blankRow()]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [tried, setTried] = useState(false);
+
+  // item names from inventory, offered as suggestions - any name can still be typed
+  const names = useMemo(() => [...new Set((inventory || []).map((i) => String(i?.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [inventory]);
+  const lines = guestChallanLines(rows);
+  const total = lines.reduce((s, l) => s + l.amount, 0);
+  const problem = guestChallanProblem({ guest, phone, date, rows });
+
+  const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
+  const removeRow = (id) => setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : [blankRow()]));
+  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
+  const close = () => { if (!busy) onClose?.(); };
+
+  const download = async () => {
+    setTried(true);
+    if (problem || busy) return;
+    setBusy(true); setErr("");
+    try { await downloadGuestChallanPdf({ guest, phone, date, rows, userName: authUser?.name || "" }); }
+    catch (e) { setErr(e?.message || "Could not make the PDF - try again"); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <Modal open={open} onClose={close} title="🧾 Guest rental challan" wide>
+      <div className="space-y-5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <label className="block">
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name</span>
+            <input className={field} value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="e.g. Rohan Mehta" autoFocus />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Phone number</span>
+            <input className={field + " tabular-nums"} type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98xxxxxxxx" />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Date</span>
+            <input className={field + " tabular-nums"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Challan</div>
+          <datalist id="guest-challan-items">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          <div className="rounded-xl ring-1 ring-gray-200 overflow-hidden">
+            <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 bg-gray-50 text-[11px] font-semibold text-gray-500">
+              <span>#</span><span>Item name</span><span className="text-right">Qty</span><span className="text-right">Rental price (each)</span><span className="text-right">Amount</span><span />
+            </div>
+            <ul className="divide-y divide-gray-100">
+              {rows.map((r, i) => {
+                const amt = (Number(r.qty) || 0) * (Number(r.price) || 0);
+                return (
+                  <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
+                    <span className="text-xs text-gray-400 tabular-nums">{i + 1}</span>
+                    <input className={cell} list="guest-challan-items" value={r.name} onChange={(e) => setRow(r.id, "name", e.target.value)} placeholder="Item name" aria-label={`Item name, line ${i + 1}`} />
+                    <button type="button" onClick={() => removeRow(r.id)} title="Remove this line" aria-label={`Remove line ${i + 1}`}
+                      className="sm:order-last w-9 h-9 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">×</button>
+                    <div className="col-span-3 sm:col-span-1 grid grid-cols-3 sm:contents gap-2 pl-10 sm:pl-0">
+                      <input className={cell + " text-right tabular-nums"} type="number" min="0" inputMode="numeric" value={r.qty} onChange={(e) => setRow(r.id, "qty", e.target.value)} placeholder="Qty" aria-label={`Qty, line ${i + 1}`} />
+                      <input className={cell + " text-right tabular-nums"} type="number" min="0" inputMode="decimal" value={r.price} onChange={(e) => setRow(r.id, "price", e.target.value)} placeholder="₹ each" aria-label={`Rental price, line ${i + 1}`} />
+                      <span className="text-right text-sm font-semibold text-gray-900 tabular-nums self-center">{amt ? inr(amt) : "-"}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-gray-50 border-t border-gray-200">
+              <button type="button" onClick={() => setRows((rs) => [...rs, blankRow()])}
+                className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">+ Add item</button>
+              <div className="text-sm text-gray-600 tabular-nums">Total <span className="ml-1 text-base font-bold text-gray-900">{inr(total)}</span></div>
+            </div>
+          </div>
+        </div>
+
+        {(tried && problem) && <p className="text-sm font-medium text-amber-700" role="alert">{problem}</p>}
+        {err && <p className="text-sm font-medium text-red-600" role="alert">{err}</p>}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <button type="button" onClick={reset} disabled={busy} className="px-3 h-9 rounded-full text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-50">Clear form</button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={close} disabled={busy} className="px-4 h-10 rounded-full text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors disabled:opacity-50">Close</button>
+            <button type="button" onClick={download} disabled={busy}
+              className="px-4 h-10 rounded-full text-sm font-semibold text-white bg-gray-900 hover:bg-gray-700 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1">
+              {busy ? "Making PDF…" : "⬇ Download challan PDF"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
