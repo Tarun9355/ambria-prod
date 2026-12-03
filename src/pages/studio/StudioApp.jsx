@@ -10979,7 +10979,9 @@ export default function StudioApp() {
     return incompleteCarpetPrefs(allFns, { takesStockPick: (r) => carpetTakesStockPick(carpetPricingFor(r.cpT, mats)?.label), carpetOff: CARPET_OFF })
       .map((x) => {
         const fn = allFns.find((a) => a.fnIdx === x.fnIdx);
-        return { ...x, fnDate: fn?.fnDate || "", zoneLabel: zoneLabelsD[x.zoneKey]?.label || (fn?.customZones || []).find((cz) => cz.id === x.zoneKey)?.name || x.zoneKey };
+        const zc = fn?.zoneConfig?.[x.zoneKey];
+        const row = x.ri > 0 ? zc?.extraPlatformRows?.[x.ri - 1] : zc;
+        return { ...x, carpetLabel: carpetPricingFor(row?.cpT, mats)?.label || "", fnDate: fn?.fnDate || "", zoneLabel: zoneLabelsD[x.zoneKey]?.label || (fn?.customZones || []).find((cz) => cz.id === x.zoneKey)?.name || x.zoneKey };
       });
   }, [collectAllFunctionData, structRates, zoneLabelsD]);
   const markSold = useCallback(async () => {

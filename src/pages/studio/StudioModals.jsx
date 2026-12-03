@@ -697,7 +697,7 @@ export default function StudioModals({ ctx }) {
           <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()} style={{width:"min(520px, 100%)",maxHeight:"80vh",background:isDark?"#0F0F1A":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"18px 20px",borderBottom:`1px solid ${border}`}}>
               <div style={{fontSize:16,fontWeight:700,color:"#EF4444"}}>⚠ Pick at least 3 carpets</div>
-              <div style={{fontSize:12.5,color:textS,marginTop:6,lineHeight:1.5}}>These floors have fewer than 3 carpet preferences. Pick all 3 on each before this deal can be booked.</div>
+              <div style={{fontSize:12.5,color:textS,marginTop:6,lineHeight:1.5}}>Each floor below needs 3 carpet choices (1st, 2nd and 3rd preference) before this deal can be booked. Tap <b>Fix</b> to open its carpet picker, add the missing carpets, then Save.</div>
             </div>
             <div style={{padding:"4px 20px",overflowY:"auto",flex:1}}>
               {carpetPrefGateModal.map((f, i) => (
@@ -707,7 +707,11 @@ export default function StudioModals({ ctx }) {
                     <div style={{fontSize:11.5,color:textS,marginTop:3,display:"flex",flexWrap:"wrap",gap:"2px 6px"}}>
                       <span style={{fontWeight:700,color:accent||"#7C3AED"}}>{(extraFunctions||[]).length > 0 ? `Function ${(f.fnIdx||0) + 1}${f.fnType ? `: ${f.fnType}` : ""}` : (f.fnType || "")}</span>
                       {f.fnDate && <span>· {new Date(f.fnDate + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                      {f.carpetLabel && <span>· {f.carpetLabel}</span>}
                     </div>
+                    {/* what is there and what is missing (owner ask 2026-12-03: "isme batao na kya fix krna hai") */}
+                    {Array.isArray(f.picked) && f.picked.length > 0 && <div style={{fontSize:11.5,color:textS,marginTop:4,lineHeight:1.45}}>Picked: <span style={{color:textP,fontWeight:600}}>{f.picked.join(", ")}</span></div>}
+                    <div style={{fontSize:11.5,color:"#EF4444",fontWeight:600,marginTop:2}}>Add {3 - f.count} more carpet{3 - f.count === 1 ? "" : "s"}</div>
                   </div>
                   <button onClick={() => openCarpetFix(f)} title="Open this floor's carpet picker" style={{padding:"6px 12px",borderRadius:7,border:"none",background:"#EF4444",color:"#fff",fontSize:11.5,fontWeight:700,cursor:"pointer",flexShrink:0}}>Fix</button>
                 </div>

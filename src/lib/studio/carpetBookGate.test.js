@@ -13,8 +13,8 @@ describe("booking stops on a Carpet Old floor with 1 or 2 preferences", () => {
   it("1 or 2 picked: stopped, with where it is", () => {
     const out = incompleteCarpetPrefs([{ fnIdx: 0, fnType: "Wedding", enabledEls: { stage: true, haldi: true }, zoneConfig: { stage: row(2), haldi: row(1) } }], opts);
     expect(out).toEqual([
-      { fnIdx: 0, fnType: "Wedding", zoneKey: "stage", ri: 0, count: 2 },
-      { fnIdx: 0, fnType: "Wedding", zoneKey: "haldi", ri: 0, count: 1 },
+      { fnIdx: 0, fnType: "Wedding", zoneKey: "stage", ri: 0, count: 2, picked: ["C1", "C2"] },
+      { fnIdx: 0, fnType: "Wedding", zoneKey: "haldi", ri: 0, count: 1, picked: ["C1"] },
     ]);
   });
   it("3 picked, or no carpet added at all: books", () => {
@@ -29,7 +29,7 @@ describe("booking stops on a Carpet Old floor with 1 or 2 preferences", () => {
       { fnIdx: 0, enabledEls: { a: true }, zoneConfig: { a: row(3) } },
       { fnIdx: 1, fnType: "Haldi", enabledEls: { a: true }, zoneConfig: { a: { ...row(3), extraPlatformRows: [row(2)] } } },
     ], opts);
-    expect(out).toEqual([{ fnIdx: 1, fnType: "Haldi", zoneKey: "a", ri: 1, count: 2 }]);
+    expect(out).toEqual([{ fnIdx: 1, fnType: "Haldi", zoneKey: "a", ri: 1, count: 2, picked: ["C1", "C2"] }]);
   });
 });
 
@@ -54,5 +54,14 @@ describe("a booked deal's Apply changes has the same gate (owner report 2026-12-
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
     const body = app.slice(app.indexOf("const applyBookedChanges = useCallback(async () => {"), app.indexOf("const result = saveSession();", app.indexOf("const applyBookedChanges = useCallback(async () => {")));
     expect(body).toMatch(/const carpetFlagged = scanCarpetPrefs\(\);\s*if \(carpetFlagged\.length > 0\) \{ setCarpetPrefGateModal\(carpetFlagged\); return false; \}/);
+  });
+});
+
+describe("the gate says what to fix (owner ask 2026-12-03: 'isme batao na kya fix krna hai')", () => {
+  const modals = readFileSync(new URL("../../pages/studio/StudioModals.jsx", import.meta.url), "utf8");
+  it("each floor shows its carpet type, the carpets picked and how many more to add", () => {
+    expect(modals).toContain("{f.carpetLabel && <span>· {f.carpetLabel}</span>}");
+    expect(modals).toContain("Picked: <span");
+    expect(modals).toContain('Add {3 - f.count} more carpet{3 - f.count === 1 ? "" : "s"}');
   });
 });

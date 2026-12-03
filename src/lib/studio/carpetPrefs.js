@@ -177,8 +177,10 @@ export function incompleteCarpetPrefs(fns, { takesStockPick = () => true, carpet
       if (!enabled[zoneKey] || !z) return;
       [z, ...(Array.isArray(z.extraPlatformRows) ? z.extraPlatformRows : [])].forEach((row, ri) => {
         if (!row || row.cpT === carpetOff || isPlatformFoc(row) || !(floorSqftOf(row) > 0) || !takesStockPick(row)) return;
-        const count = prefsOf(row).length;
-        if (count > 0 && count < CARPET_PREF_MAX) out.push({ fnIdx: fn.fnIdx, fnType: fn.fnType || "", zoneKey, ri, count });
+        const picks = prefsOf(row);
+        const count = picks.length;
+        // picked: the carpets already chosen (names), so the gate can say what is there and how many more to pick (owner ask 2026-12-03: "batao kya fix krna hai")
+        if (count > 0 && count < CARPET_PREF_MAX) out.push({ fnIdx: fn.fnIdx, fnType: fn.fnType || "", zoneKey, ri, count, picked: picks.map((p) => p.name || p.id) });
       });
     });
   });
