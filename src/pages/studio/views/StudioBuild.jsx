@@ -23,7 +23,7 @@ import {
 import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studio/deletedCatalogue";
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
-import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
+import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
 import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
@@ -1856,27 +1856,15 @@ export default function StudioBuild({ ctx }) {
   };
   // fromK/fromRi: the floor the picker was opened from — always gets the carpet, even with no size.
   const applyCarpetToAll = (picks, fromK, fromRi) => {
-    const list = (Array.isArray(picks) ? picks : []).filter(p => p?.id);
+    const list = (Array.isArray(picks) ? picks : []).filter(p => p?.id).map(p => ({ id: p.id, name: p.name || "", free: Number(p.free) || 0 }));
     if (!list.length) return;
-    const floors = carpetFloors(true);
-    if (fromK != null && !floors.some(f => f.k === fromK && f.ri === (fromRi || 0))) floors.push({ k: fromK, ri: fromRi || 0 });
+    // the floors are worked out from `prev` inside the write (lib/studio/carpetPrefs applyCarpetPrefsToAll), not from the zoneConfig
+    // this picker was opened with - a floor sized after it opened was being skipped (owner report 2026-12-03)
+    const zoneKeys = orderedZoneKeys.slice();
+    const enabled = { ...enabledEls };
+    const takesStockPick = (r) => carpetTakesStockPick(carpetPricingFor(r.cpT, imsCarpetMaterialsPriced)?.label);
     setActiveZones([]);
-    setZoneConfig(prev => {
-      const next = { ...prev };
-      const byZone = {};
-      floors.forEach(f => { (byZone[f.k] = byZone[f.k] || []).push(f.ri); });
-      Object.entries(byZone).forEach(([k, ris]) => {
-        const z = { ...(next[k] || {}) };
-        // the same preferences, in the same order, on every carpeted floor — except a "Carpet New" floor, which is bought fresh and takes no stock
-        // pick (its pick slots are hidden, so a pick put there could never be seen or cleared)
-        const isNewRow = (r) => !carpetTakesStockPick(carpetPricingFor(r.cpT, imsCarpetMaterialsPriced)?.label);
-        const tag = (r) => (isNewRow(r) ? r : ({ ...r, ...setPrefsPatch(list.map(p => ({ id: p.id, name: p.name || "", free: Number(p.free) || 0 }))) }));
-        if (ris.includes(0)) Object.assign(z, tag(z));
-        if (Array.isArray(z.extraPlatformRows)) z.extraPlatformRows = z.extraPlatformRows.map((r, i) => ris.includes(i + 1) ? tag(r) : r);
-        next[k] = z;
-      });
-      return next;
-    });
+    setZoneConfig(prev => applyCarpetPrefsToAll(prev, { zoneKeys, enabled, picks: list, from: fromK != null ? { k: fromK, ri: fromRi || 0 } : null, takesStockPick, carpetOff: CARPET_OFF }));
   };
   const sectionCost = (k, id) => {
     if (!showCosts) return 0;

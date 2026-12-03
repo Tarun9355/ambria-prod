@@ -129,3 +129,38 @@ export function carpetRemainingFor(floors, key) {
   });
   return Math.max(...known.map((p) => p.free - (used[p.id] || 0)));
 }
+
+// ── "Save to all": the same preferences on every carpeted floor of the function ──
+// Worked out from the zoneConfig the write is applied to (setZoneConfig's own `prev`), never from a copy taken when the picker
+// opened, so a floor sized or added while the picker was up still gets them (owner report 2026-12-03: "save to all kra but niche
+// wale zones mai carpet add ni hua"). A floor counts when its zone is on, its carpet is not switched off ("— None —"), it is not
+// FOC, and it has a size or a carpet material set. The floor the picker was opened from always gets them. takesStockPick(row)
+// says whether the row's carpet is one picked from stock - a "Carpet New" floor is bought fresh and is left alone.
+export function applyCarpetPrefsToAll(zoneConfig, { zoneKeys = [], enabled = {}, picks = [], from = null, takesStockPick = () => true, carpetOff = "__off__" } = {}) {
+  const patch = setPrefsPatch(picks);
+  if (!patch.cpPrefs.length) return zoneConfig;
+  const next = { ...(zoneConfig || {}) };
+  const counts = (row) => {
+    if (!row || row.cpT === carpetOff || isPlatformFoc(row)) return false;
+    const fd = row.floorDims || {};
+    return floorSqftOf(row) > 0 || !!row.cpT || Number(fd.W) > 0 || Number(fd.L) > 0;
+  };
+  const isFrom = (k, ri) => !!from && from.k === k && (Number(from.ri) || 0) === ri;
+  const tag = (row) => (takesStockPick(row) ? { ...row, ...patch } : row);
+  const keys = [...new Set([...(zoneKeys || []), ...(from?.k != null ? [from.k] : [])])];
+  for (const k of keys) {
+    const z = next[k];
+    if (!z) continue;
+    if (!enabled[k] && !isFrom(k, 0) && !(from && from.k === k)) continue;
+    let changed = false;
+    let nz = z;
+    if (counts(z) || isFrom(k, 0)) { nz = { ...tag(z), extraPlatformRows: z.extraPlatformRows }; changed = true; }
+    if (Array.isArray(z.extraPlatformRows)) {
+      const rows = z.extraPlatformRows.map((r, i) => ((counts(r) || isFrom(k, i + 1)) ? tag(r) : r));
+      if (rows.some((r, i) => r !== z.extraPlatformRows[i])) { nz = { ...nz, extraPlatformRows: rows }; changed = true; }
+    }
+    if (nz.extraPlatformRows === undefined && !("extraPlatformRows" in z)) delete nz.extraPlatformRows;
+    if (changed) next[k] = nz;
+  }
+  return next;
+}
