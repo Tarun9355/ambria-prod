@@ -27,3 +27,11 @@ describe("all 3 preferences must be picked", () => {
     expect(kit).toMatch(/partChoices\(c\)\.length < ELEMENT_PREF_MAX &&/);
   });
 });
+
+describe("× can't take a floor below 3 carpets (owner ask 2026-12-03: 'alert do pick atleast 3')", () => {
+  it("× with 3 or fewer picked shows the alert and removes nothing", () => {
+    expect(build).toContain("<span onClick={()=>{if(prefs.length<=CARPET_PREF_MAX){setPrefAlert(true);return;}setPrefAlert(false);sZ(prefsPatch(zc, slot, null));}}");
+    expect(build).toContain("⚠ Pick at least {CARPET_PREF_MAX} carpets");
+    expect(build).toMatch(/\{prefAlert&&<div role="alert"/);
+  });
+});

@@ -961,6 +961,9 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
   // The picked carpet can only cover so many sqft: a width/depth that would take this floor past
   // what is left of its free stock (minus the other floors using the same carpet) is not saved.
   const [cpLimit, setCpLimit] = useState("");
+  // × on a preference would leave fewer than 3 (owner ask 2026-12-03: "bina 3 select kre save ni hoga, alert do pick atleast 3"):
+  // nothing is removed - this says so instead; tapping a carpet opens the picker to swap it.
+  const [prefAlert, setPrefAlert] = useState(false);
   // The floor's carpet preferences, 1st to 3rd — Planning decides which one is used (lib/studio/carpetPrefs).
   const prefs = prefsOf(zc);
   // Carpets already laid at this venue on this date for another event: they stay down, so they can be reused here. Turns the
@@ -1251,11 +1254,16 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                                 <span style={{display:"block",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",color:"#047857"}}>📦 {pk.name}</span>
                                 {pk.free!=null&&<span style={{display:"block",fontSize:10,color:lowFree?"#B45309":"#6B7280"}}>{Math.round(pk.free)} sqft free{lowFree?` · less than this floor (${Math.round(floorSqft)} sqft)`:""}</span>}
                               </span>
-                              <span onClick={()=>sZ(prefsPatch(zc, slot, null))} title={`Remove the ${CARPET_PREF_LABELS[slot]}`} style={{cursor:"pointer",color:"#9CA3AF",fontWeight:700,fontSize:13,lineHeight:1}}>×</span>
+                              <span onClick={()=>{if(prefs.length<=CARPET_PREF_MAX){setPrefAlert(true);return;}setPrefAlert(false);sZ(prefsPatch(zc, slot, null));}} title={prefs.length<=CARPET_PREF_MAX?`${CARPET_PREF_MAX} carpets must stay picked — tap the carpet to swap it`:`Remove the ${CARPET_PREF_LABELS[slot]}`} style={{cursor:"pointer",color:"#9CA3AF",fontWeight:700,fontSize:13,lineHeight:1}}>×</span>
                             </div>
                           ) : null;
                         })}
                       </div>
+                      {prefAlert&&<div role="alert" style={{marginTop:6,display:"flex",alignItems:"center",gap:8,fontSize:11,fontWeight:700,color:"#B91C1C",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.35)",borderRadius:8,padding:"6px 10px"}}>
+                        <span style={{flex:1}}>⚠ Pick at least {CARPET_PREF_MAX} carpets — tap a carpet to swap it instead of removing it</span>
+                        <span onClick={()=>{setPrefAlert(false);open();}} role="button" tabIndex={0} style={{cursor:"pointer",textDecoration:"underline"}}>Change</span>
+                        <span onClick={()=>setPrefAlert(false)} role="button" tabIndex={0} aria-label="Dismiss" style={{cursor:"pointer",color:"#9CA3AF",fontSize:13,lineHeight:1}}>×</span>
+                      </div>}
                       <div style={{marginTop:4,fontSize:10.5,lineHeight:1.3,fontWeight:600,color:carpetShort>0||prefs.length<CARPET_PREF_MAX?"#EF4444":done?"#047857":"#B45309"}}>
                         {carpetShort>0?`⚠ Short ${Math.round(carpetShort)} sqft — none of the picks covers this floor`:done?`${CARPET_PREF_MAX} preferences · Planning decides which is used`:`● ${prefs.length} of ${CARPET_PREF_MAX} picked — pick all ${CARPET_PREF_MAX}`}
                         {!done&&<span onClick={()=>open()} style={{marginLeft:6,cursor:"pointer",color:accent,textDecoration:"underline",fontWeight:700}}>Pick more</span>}
