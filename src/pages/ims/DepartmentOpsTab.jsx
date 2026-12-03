@@ -2143,6 +2143,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return out;
   };
   const needOfFn = (it) => { const needs = rowNeeds(it); return (m) => needs.get(m.key) || 0; };
+  // Total qty, function by function (owner ask 2026-12-03: "12 + 6 = 36 kese - yahan dikhna chaiye pura breakdown"): the same per-function
+  // needs the date columns load from, each with its function's name and date. [] when one function or less holds any.
+  const fnBreakdownOf = (it) => {
+    const needs = rowNeeds(it);
+    const out = allFnMaps.map((m, fi) => {
+      const fd = mpFns[fi] || {};
+      const dl = (() => { const d = mpFnDate(fd); if (!d) return ""; try { return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); } catch { return d; } })();
+      return { key: m.key, label: [fd.type || `Function ${fi + 1}`, dl].filter(Boolean).join(" · "), n: needs.get(m.key) || 0 };
+    }).filter((x) => x.n > 0);
+    return out.length > 1 ? out : [];
+  };
   // a truss line (pillars / beams / batta) is always new: the date's functions added up, no standing-from-the-day-before / same-day sharing
   const isTrussLine = (it) => String((it?.src || it)?.sub || "").trim().toLowerCase() === "truss structure";
   const qtyOnDate = (col, it) => (isTrussLine(it) ? sumOnDate : loadOnDate)(col.venueChains, col.date, needOfFn(it));
@@ -6890,6 +6901,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   return <div className="text-blue-600 mt-0.5">{it.qty > 0
                                     ? `${it.rentalQty - it.qty} already at the venue from the day before — ${it.qty} to load${dl ? " on " + dl : ""}`
                                     : "Nothing new to load: these pieces are already at the venue (standing from the day before, or shared with the largest function that day)"}</div>;
+                                })()}
+                                {/* Total qty function by function - what is billed, added up, so "12 + 6 = 36" reads (owner ask 2026-12-03) */}
+                                {!invScoped && showRentalQty && (() => {
+                                  const bd = fnBreakdownOf(it);
+                                  if (!bd.length) return null;
+                                  const total = bd.reduce((a, x) => a + shownQty(it, x.n).n, 0);
+                                  const u = shownQty(it, 1).u;
+                                  return <div className="mt-0.5 text-gray-600 tabular-nums" title="Every function's own qty - added up, this is the Total qty that is billed. The date columns show what is loaded: pieces already standing at the venue from the day before, or shared by functions the same day, are not loaded again.">
+                                    <span className="font-semibold text-gray-700">Total {total}{u ? ` ${u}` : ""} = </span>
+                                    {bd.map((x, i) => <span key={x.key}>{i > 0 ? " + " : ""}{x.label} <b className="text-gray-800">{shownQty(it, x.n).n}</b></span>)}
+                                  </div>;
                                 })()}
                                 {/* each paint colour with a small square of it, as the Setup Book prints it */}
                                 {invFinish.paintFor(it) && (
