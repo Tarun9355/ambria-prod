@@ -1141,7 +1141,8 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                         title="Exact stand height within the 1ft–3ft band — for production, doesn't change the price"
                         style={{padding:"3px 8px",borderRadius:999,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.03)":"#fff",color:zc.plHft?textP:textS,fontSize:11.5,fontWeight:600,outline:"none",fontFamily:"inherit",cursor:"pointer"}}>
                         <option value="">—</option>
-                        {[1,1.5,2,2.5,3].map(v=><option key={v} value={v}>{v}ft</option>)}
+                        {/* 1ft taken off the list (owner ask 2026-12-03) - kept only on a floor already saved at 1ft, so it still reads right */}
+                        {[...(Number(zc.plHft)===1?[1]:[]),1.5,2,2.5,3].map(v=><option key={v} value={v}>{v}ft</option>)}
                       </select>
                     </>}
                   {/* THIS footprint's own cost, not st.platform. st.platform is the zone's total
