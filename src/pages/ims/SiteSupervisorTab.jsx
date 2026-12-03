@@ -433,14 +433,16 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
                     const dayFn = fnOn(eo, ds);
                     const vc = venueCalendarColor(settings, dayFn?.venue || eo.venue || "");
                     const shift = dayFn?.shift || eo.shift || "";
+                    // an ADD (outdoor) event's own venue - ADD alone does not say where (owner ask 2026-12-03)
+                    const outVenue = vc.code === "ADD" ? String(dayFn?.venue || eo.venue || "").trim() : "";
                     return (
-                      <button key={eo.id} onClick={() => onPick(eo.id, ds)} title={`Open ${eo.clientName || "Event"}${shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${vc.label}`}
+                      <button key={eo.id} onClick={() => onPick(eo.id, ds)} title={`Open ${eo.clientName || "Event"}${shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                         className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
                         <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
                           <span className="shrink-0 text-[9px] font-bold opacity-70">{vc.code}</span>
                           <span className="min-w-0 truncate">{eo.clientName || "Event"}</span>
                         </span>
-                        {shift && <span className="block text-[9.5px] font-normal opacity-70 truncate leading-tight">{shift}</span>}
+                        {(shift || outVenue) && <span className="block text-[9.5px] font-normal opacity-70 truncate leading-tight">{[shift, outVenue].filter(Boolean).join(" · ")}</span>}
                       </button>
                     );
                   })}
