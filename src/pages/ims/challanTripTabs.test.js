@@ -17,3 +17,10 @@ describe("Challan History: Trip tabs", () => {
     expect(s).toContain("Truck {r.truckNo} · Trip {Number(r.tripNo) || 1}");
   });
 });
+
+describe("Challan History: tabs carry no count (owner 2026-12-03: \"Trip 2 1\" read as one label)", () => {
+  it("no count beside the tab name", () => {
+    const s = readFileSync(new URL("./ChallanHistoryTab.jsx", import.meta.url), "utf8");
+    expect(s).not.toContain("tripCount(t)");
+  });
+});

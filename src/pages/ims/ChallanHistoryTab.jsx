@@ -68,7 +68,6 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
   // Trip 1 / Trip 2 / … tabs (owner ask 2026-12-03: "trip 1 and 2 alag alag krdo upar tab dedo") - a truck's first run vs its later runs
   const [tripTab, setTripTab] = useState("all");
   const tripNos = useMemo(() => [...new Set(rows.map((r) => Number(r.tripNo) || 1))].sort((a, b) => a - b), [rows]);
-  const tripCount = (n) => rows.filter((r) => (Number(r.tripNo) || 1) === n).length;
   const tabOn = tripTab !== "all" && tripNos.includes(tripTab) ? tripTab : "all";
   const shown = useMemo(() => (tabOn === "all" ? rows : rows.filter((r) => (Number(r.tripNo) || 1) === tabOn)), [rows, tabOn]);
   const byDay = useMemo(() => {
@@ -122,7 +121,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
             return (
               <button key={t} type="button" role="tab" aria-selected={on} onClick={() => setTripTab(t)}
                 className={"h-8 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (on ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900")}>
-                {t === "all" ? "All trips" : `Trip ${t}`} <span className={"tabular-nums " + (on ? "text-gray-500" : "text-gray-400")}>{t === "all" ? rows.length : tripCount(t)}</span>
+                {t === "all" ? "All trips" : `Trip ${t}`}
               </button>
             );
           })}
