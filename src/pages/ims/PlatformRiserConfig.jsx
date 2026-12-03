@@ -25,8 +25,15 @@ export default function PlatformRiserConfig({ trussInv, setTrussInv, inventory =
 
   const itemOf = (invId) => (invId ? (inventory || []).find((it) => String(it.id) === String(invId)) : null);
 
+  // Picker is scoped to Tenting → Platform only (owner ask 2026-12-03) — these risers are
+  // physically platform hardware (Chhota box/Stand), never an item from another category. An
+  // already-mapped item still displays via itemOf above even if it's since moved out of this
+  // category, so a recategorize elsewhere can't make an existing mapping silently disappear here.
+  const isRiserCandidate = (it) => String(it.cat ?? it.category ?? "").trim().toLowerCase() === "tenting" && String(it.subCat ?? it.subcategory ?? "").trim().toLowerCase() === "platform";
+
   const q = search.trim().toLowerCase();
   const results = (inventory || [])
+    .filter(isRiserCandidate)
     .filter((it) => !q || String(it.name || "").toLowerCase().includes(q))
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
     .slice(0, 120);
@@ -119,7 +126,7 @@ export default function PlatformRiserConfig({ trussInv, setTrussInv, inventory =
             <div className="px-5 py-4 border-b flex items-center justify-between">
               <div>
                 <p className="font-bold text-gray-800">🪜 Pick the riser item for {pickerHeight} ft</p>
-                <p className="text-xs text-gray-500 mt-0.5">Search inventory by name.</p>
+                <p className="text-xs text-gray-500 mt-0.5">Tenting → Platform items only. Search by name.</p>
               </div>
               <button onClick={() => setPickerHeight(null)} aria-label="Close" className="text-gray-400 hover:text-gray-700 text-xl leading-none">✕</button>
             </div>
@@ -129,7 +136,8 @@ export default function PlatformRiserConfig({ trussInv, setTrussInv, inventory =
             <div className="flex-1 min-h-0 overflow-y-auto p-4">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 auto-rows-max">
                 {(inventory || []).length === 0 ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">Inventory not loaded.</div>
-                 : results.length === 0 ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No inventory items match "{search}".</div>
+                 : results.length === 0 && !q ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No items filed under Tenting → Platform yet — add one in Inventory first.</div>
+                 : results.length === 0 ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No Tenting → Platform items match "{search}".</div>
                  : results.map((it) => {
                     const photo = (Array.isArray(it.photoUrls) && it.photoUrls[0]) || it.img || "";
                     return (
