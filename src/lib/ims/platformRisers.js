@@ -135,11 +135,14 @@ export function platformFloorRowsOfZone(zc) {
 
 // Does any row of this zone's platform need a riser (would get >0 supports)? Used to decide whether
 // reconcile can safely skip a run for lack of Platform Config, without false-positiving on a 4in or
-// FOC-only platform that was never going to reserve anything anyway.
-export function zoneNeedsRisers(zc) {
+// FOC-only platform that was never going to reserve anything anyway. `trussInv` (optional) couples
+// the count to the real board layout (platformSupportCount's own 2026-12-03 fix) when it's already
+// loaded; StudioApp.jsx's reconcile deliberately omits it on the ONE call it makes before trussInv
+// has loaded at all, where the geometry-only guess is the only thing available yet anyway.
+export function zoneNeedsRisers(zc, trussInv) {
   return platformFloorRowsOfZone(zc).some((r) => {
     const { needsRisers } = riserHeightOf(r.plH, r.plHft);
-    return needsRisers && platformSupportCount(r.floorL, r.floorW, r.plH) > 0;
+    return needsRisers && platformSupportCount(r.floorL, r.floorW, r.plH, trussInv) > 0;
   });
 }
 
@@ -147,14 +150,18 @@ export function zoneNeedsRisers(zc) {
 // shape: { zone, fn, fnIdx, floorL, floorW, copies, plH, plHft, repeat? }), split into what COULD be
 // matched to a real item (`mapped`, grouped by invId) and what couldn't (`unmapped`, because that
 // exact height has nothing configured). The grid count itself is platformSupportCount, unchanged -
-// this only ever decides WHICH item a count belongs to, never recomputes the count.
+// this only ever decides WHICH item a count belongs to, never recomputes the count. `trussInv`
+// (opts, optional) couples that count to the real board layout instead of platformSupportCount's
+// own geometry-only guess (owner report, 2026-12-03: 40×16 is a real, reproducible undercount
+// without it — two valid board layouts tie on piece count, and the blind guess doesn't know which
+// one the piece-tiler actually committed to).
 //
 // Repeat parts ARE included (a deliberate widening from today's generic count, which skips them) -
 // a Repeat platform is still physically standing on real risers; loadSplitOf already keeps its
 // backed share from being loaded twice, the same way it already does for every other Repeat item, so
 // reserving (not loading) its risers here is the correct completion of that existing pattern, not a
 // new one. Pass `skipRepeat: true` to keep the OLD skip-Repeat behaviour instead.
-export function riserDemandOfParts(parts, riserCfg, inventory, { skipRepeat = false } = {}) {
+export function riserDemandOfParts(parts, riserCfg, inventory, { skipRepeat = false, trussInv = null } = {}) {
   const mapped = new Map(); // invId -> { invId, qty, parts: [] }
   const unmappedParts = [];
   let unmappedQty = 0;
@@ -162,7 +169,7 @@ export function riserDemandOfParts(parts, riserCfg, inventory, { skipRepeat = fa
   (Array.isArray(parts) ? parts : []).forEach((pt) => {
     if (!pt) return;
     if (skipRepeat && pt.repeat) return;
-    const count = platformSupportCount(pt.floorL, pt.floorW, pt.plH) * Math.max(1, Math.round(Number(pt.copies) || 1));
+    const count = platformSupportCount(pt.floorL, pt.floorW, pt.plH, trussInv) * Math.max(1, Math.round(Number(pt.copies) || 1));
     if (!(count > 0)) return;
     const { heightFt } = riserHeightOf(pt.plH, pt.plHft);
     const r = riserFor(heightFt, riserCfg, inventory);
@@ -188,14 +195,16 @@ export function riserDemandOfParts(parts, riserCfg, inventory, { skipRepeat = fa
 // One zone's riser demand, for StudioApp's reconcile — mirrors customMaskingDemandOfZone's own
 // {invId, qty, source} shape exactly, so it folds into the SAME requiredByFn accumulation with no
 // special-casing. Only mapped demand is ever returned - an unmapped height has no real item to
-// reserve (the fallback ₹0 line reserves nothing, same as today).
-export function riserDemandOfZone(zoneConfig, zoneKey, riserCfg, inventory) {
+// reserve (the fallback ₹0 line reserves nothing, same as today). `trussInv` (optional) is the
+// same real-layout coupling riserDemandOfParts takes - the caller already has it in scope (it's
+// what built `riserCfg` in the first place via platformRisersOf).
+export function riserDemandOfZone(zoneConfig, zoneKey, riserCfg, inventory, trussInv) {
   const zc = zoneConfig?.[zoneKey];
   if (!zc) return [];
   const rows = platformFloorRowsOfZone(zc);
   if (!rows.length) return [];
   const parts = rows.map((r) => ({ floorL: r.floorL, floorW: r.floorW, copies: r.copies, plH: r.plH, plHft: r.plHft }));
-  const { mapped } = riserDemandOfParts(parts, riserCfg, inventory);
+  const { mapped } = riserDemandOfParts(parts, riserCfg, inventory, { trussInv });
   return mapped.map(({ invId, qty }) => ({ invId, qty, source: "platformRiser" }));
 }
 

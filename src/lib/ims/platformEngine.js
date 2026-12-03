@@ -299,7 +299,10 @@ const solveTiling = (A, B, fps, avail, budget) => {
     if (remB === 0) {
       const fpCount = new Map([...used].filter(([, n]) => n > 0));
       const distinct = fpCount.size;
-      if (!best || pieces < best.pieces || (pieces === best.pieces && distinct < best.distinct)) best = { pieces, distinct, fpCount };
+      // rowDepths: a snapshot of this solution's own row depths (platformSupportCount's real-layout
+      // coupling, see preciseSupportGrid below) - `chosen` still holds every row-type index used,
+      // none popped yet at this exact point, so this is the one moment the full path is readable.
+      if (!best || pieces < best.pieces || (pieces === best.pieces && distinct < best.distinct)) best = { pieces, distinct, fpCount, rowDepths: chosen.map((i) => rowTypes[i].d) };
       return "found";
     }
     if (budget.left <= 0) return "cut";
@@ -332,8 +335,60 @@ const solveTiling = (A, B, fps, avail, budget) => {
   if (!best) return null;
   // best.pieces/.distinct/.fpCount is all any current caller needs (the piece counts and totals);
   // a human-readable row-by-row layout isn't read by any consumer yet, so it's left null rather than
-  // reconstructed from the (by now backtracked-away) `chosen` path.
-  return { pieces: best.pieces, distinct: best.distinct, fpCount: best.fpCount, rows: null };
+  // reconstructed from the (by now backtracked-away) `chosen` path. rowDepths (just the multiset of
+  // each row's own depth) is cheap to keep though - see preciseSupportGrid below.
+  return { pieces: best.pieces, distinct: best.distinct, fpCount: best.fpCount, rows: null, rowDepths: best.rowDepths };
+};
+
+// The real support/stand grid for the layout tileFloor actually built (owner report, 2026-12-03:
+// platformSupportCount used to guess sA vs sB — two candidate grids for two DIFFERENT board
+// layouts — and just took whichever was smaller, with no idea which layout the piece-tiler had
+// actually committed to). Precise only for the common case this is built from: ONE footprint, laid
+// at ONE uniform row depth across the whole floor (T1-T4's usual, non-mixed result) — the exact
+// case both reported undercounts used. Returns null for anything more exotic (several distinct
+// footprints, or row depths that vary across the floor), so the caller falls back to the old
+// geometry-only guess rather than report a number this function can't actually back up.
+//
+// For a single footprint, bestUniformGrid below is tried FIRST and is the normal path: a closed-
+// form check of every uniform one-depth tiling that could exactly cover the floor at the solver's
+// own minimal piece count, not just whichever ONE the DFS happened to explore/find first and then
+// stop at (its own "provably optimal" shortcut exits the instant it hits the piece-count lower
+// bound anywhere in the search tree, so a second, equally-optimal, differently-shaped tiling is
+// never even looked at). Real example (owner's own 2026-12-03 report, 6×4-only stock): a 24×12
+// floor tiles exactly either as 2 rows of 6ft depth (21 stands) or 3 rows of 4ft depth (20 stands) -
+// same 12 pieces either way, genuinely tied, and the DFS always happens to explore the 6ft-depth
+// branch first (rows sorted deepest-first) and stops there, with no idea a 20-stand alternative
+// existed. Only when bestUniformGrid can't confirm a clean divisor-based tiling (the piece count was
+// still optimal, but via a genuinely MIXED, non-uniform row-depth composition) does this fall back
+// to the DFS's own achieved rowDepths - the one case a closed-form divisibility check can't cover.
+const bestUniformGrid = (builtLIn, builtWIn, fp) => {
+  let best = null;
+  [fp.a, fp.b].forEach((d) => {
+    const r = d === fp.a ? fp.b : fp.a;
+    [{ depthAxisIn: builtWIn, runAxisIn: builtLIn }, { depthAxisIn: builtLIn, runAxisIn: builtWIn }].forEach(({ depthAxisIn, runAxisIn }) => {
+      if (depthAxisIn % d !== 0 || runAxisIn % r !== 0) return; // not an exact, waste-free tiling this way round
+      const grid = (Math.ceil(depthAxisIn / d) + 1) * (Math.ceil(runAxisIn / r) + 1);
+      if (best == null || grid > best) best = grid;
+    });
+  });
+  return best;
+};
+const preciseSupportGrid = (builtLIn, builtWIn, rowsAlong, r, fps) => {
+  if (!r || r.distinct !== 1 || !Array.isArray(r.rowDepths) || !r.rowDepths.length) return null;
+  const fpKey = [...r.fpCount.keys()][0];
+  const fp = fps.find((f) => f.fpKey === fpKey);
+  if (!fp) return null;
+  const uniform = bestUniformGrid(builtLIn, builtWIn, fp);
+  if (uniform != null) return uniform;
+  const dIn = r.rowDepths[0];
+  if (!r.rowDepths.every((d) => d === dIn)) return null; // mixed row depths — not a uniform grid
+  const rIn = dIn === fp.a ? fp.b : (dIn === fp.b ? fp.a : null);
+  if (rIn == null) return null;
+  // rowsAlong "L" means tileFloor solved with A = L (the run axis), B = W (the depth axis) — see
+  // its own attempts array above; "W" is the swapped call, so the axes trade places.
+  const depthAxisIn = rowsAlong === "L" ? builtWIn : builtLIn;
+  const runAxisIn = rowsAlong === "L" ? builtLIn : builtWIn;
+  return (Math.ceil(depthAxisIn / dIn) + 1) * (Math.ceil(runAxisIn / rIn) + 1);
 };
 
 // One floor's exact (built at its own size) or oversize (built up to PLATFORM_OVERSIZE_MAX_FT bigger
@@ -349,8 +404,21 @@ const tileFloor = (floor, fps, avail, budget, mode) => {
       const subBudget = { left: cap };
       const r = solveTiling(A, B, fps, avail, subBudget);
       budget.left -= (cap - subBudget.left);
-      if (r && (!best || r.pieces < best.pieces || (r.pieces === best.pieces && r.distinct < best.distinct))) {
-        best = { ...r, rowsAlong: axis, builtLIn: floor.lIn, builtWIn: floor.wIn, oversize: false };
+      if (!r) return;
+      const cand = { ...r, rowsAlong: axis, builtLIn: floor.lIn, builtWIn: floor.wIn, oversize: false };
+      if (!best) { best = cand; return; }
+      if (cand.pieces < best.pieces || (cand.pieces === best.pieces && cand.distinct < best.distinct)) { best = cand; return; }
+      // A genuine tie (same pieces, same distinct) between the L-first and W-first attempt is an
+      // arbitrary artifact of which attempt tileFloor tried first - NOT a real physical commitment
+      // (regression review, 2026-12-03: the same floor swapped as (L,W) vs (W,L) was silently
+      // reserving a DIFFERENT stand count, since "whichever attempt was tried first" always won
+      // before this check existed). On a tie, prefer whichever of the two layouts needs MORE
+      // stands - safe (never under-provisions) and symmetric (the pair {gridL, gridW} doesn't
+      // depend on which side the caller happened to label L vs W, so max() always agrees).
+      if (cand.pieces === best.pieces && cand.distinct === best.distinct) {
+        const bestGrid = preciseSupportGrid(best.builtLIn, best.builtWIn, best.rowsAlong, best, fps);
+        const candGrid = preciseSupportGrid(cand.builtLIn, cand.builtWIn, cand.rowsAlong, cand, fps);
+        if (candGrid != null && (bestGrid == null || candGrid > bestGrid)) best = cand;
       }
     });
     return best;
@@ -633,8 +701,11 @@ export const platformPullPlan = (input, trussInv) => {
         rowsAlong: c.rowsAlong, layout: r.rows || null,
         mixedThickness: c.mixed, thicknessIn: c.tUsed, tilingUnresolved: false,
         overStock: [...c.rowOver.values()].reduce((s, v) => s + v, 0),
+        // The real support-grid count for THIS built layout (null when not cleanly resolvable —
+        // see preciseSupportGrid) — platformSupportCount reads this instead of guessing blind.
+        standCount: preciseSupportGrid(c.built[0], c.built[1], c.rowsAlong, r, fpsOf(poolRows)),
       };
-      lastShapeKey = shapeKey; lastResult = { poolRows, fpCount: r.fpCount, fit, rowsAlong: rec.rowsAlong, layout: rec.layout, builtL: rec.builtL, builtW: rec.builtW };
+      lastShapeKey = shapeKey; lastResult = { poolRows, fpCount: r.fpCount, fit, rowsAlong: rec.rowsAlong, layout: rec.layout, builtL: rec.builtL, builtW: rec.builtW, standCount: rec.standCount };
       return rec;
     };
 
@@ -656,6 +727,7 @@ export const platformPullPlan = (input, trussInv) => {
           label: floor.label, L: floor.L, W: floor.W, copy: floor.copy, copies: floor.copies, sqft: floor.sqft,
           fit: lastResult.fit, builtL: lastResult.builtL, builtW: lastResult.builtW, rowsAlong: lastResult.rowsAlong, layout: lastResult.layout,
           mixedThickness: tUsed.length > 1, thicknessIn: tUsed, tilingUnresolved: false, overStock: 0,
+          standCount: lastResult.standCount,
         };
       } catch { /* stock no longer sufficient for the identical layout — fall through to a full re-solve */ }
     }
@@ -715,12 +787,48 @@ export const platformPiecesFor = (input, trussInv) => platformPullPlan(input, tr
 // stand at every grid corner, whichever orientation needs fewer stands. A 4-inch platform sits flush
 // on the floor and needs none.
 export const PLATFORM_SUPPORT_NAME = "Platform Bottom Support (Stand)";
-export const platformSupportCount = (L, W, plH) => {
+// `trussInv` (optional, 2026-12-03 fix): couples this to the REAL board layout platformPullPlan
+// would build, instead of guessing blind. Before this, the function computed two candidate grids
+// for two DIFFERENT possible layouts (sA/sB below) and just returned whichever was smaller, with no
+// idea which one the piece-tiler had actually committed to — right by coincidence on a floor where
+// the smaller grid happens to be the layout actually built (e.g. 20×16), a real undercount on one
+// where it isn't (40×16 reported 30 here but the layout actually built needs 33). When the real
+// layout is ambiguous (two orientations tie on piece count — tileFloor's own tie-break there is an
+// arbitrary exploration-order artifact, not a physical fact: regression review 2026-12-03 caught
+// the same floor swapped as (L,W) vs (W,L) silently reserving a different count before this), the
+// LARGER of the two tied grids is used — never under-provision stands, and the pair of tied
+// candidates doesn't depend on which side the caller labelled L vs W, so this stays symmetric.
+// Omitting trussInv (every pre-existing caller) keeps the exact old blind-guess behaviour unchanged.
+//
+// Memoised per trussInv object identity (cleared automatically once a caller replaces trussInv with
+// a new reference, e.g. after a Platform Config edit) — DealCheckOverlay.jsx's cost rollup calls
+// this twice per platform part on every render, and each coupled call now runs a real tiling solve
+// instead of two ceil()s (regression review 2026-12-03: measured a few ms worst-case per call,
+// harmless for one call but worth not repeating for the identical (L, W) on every re-render).
+const supportCountCache = new WeakMap();
+export const platformSupportCount = (L, W, plH, trussInv) => {
   const Lv = Number(L) || 0, Wv = Number(W) || 0;
   if (Lv <= 0 || Wv <= 0 || !plH || plH === "4in") return 0;
   const sA = (Math.ceil(Lv / 8) + 1) * (Math.ceil(Wv / 4) + 1);
   const sB = (Math.ceil(Lv / 4) + 1) * (Math.ceil(Wv / 8) + 1);
-  return Math.min(sA, sB);
+  const guess = Math.min(sA, sB);
+  if (trussInv) {
+    const key = `${Lv}:${Wv}`;
+    let cache = supportCountCache.get(trussInv);
+    if (!cache) { cache = new Map(); supportCountCache.set(trussInv, cache); }
+    if (cache.has(key)) return cache.get(key);
+    let result = guess;
+    try {
+      const floor = platformPullPlan([{ L: Lv, W: Wv }], trussInv).floors[0];
+      // Only trusted when preciseSupportGrid could actually back it up (one footprint, one row
+      // depth across the whole floor) — a mixed/mult-size result falls back to the guess above
+      // rather than report a grid this function can't justify.
+      if (floor && Number.isFinite(floor.standCount) && floor.standCount > 0) result = floor.standCount;
+    } catch { /* falls through to the geometry-only guess */ }
+    cache.set(key, result);
+    return result;
+  }
+  return guess;
 };
 
 // Supports for a list of Platform parts (DealCheckOverlay.jsx's per-floor rows): each part's own
