@@ -6837,13 +6837,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                           {it.pieceRow && f.pc > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`What the stock plan pulls of this size for this floor`}>= {f.pc} pc</span>}
                                           {it.pieceRow && f.pc == null && !Array.isArray(it.floorPieces) && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`${f.L} × ${f.W} ft${f.copies > 1 ? ` × ${f.copies}` : ""} ÷ ${Number(it.sqftPerPiece)} sqft a piece`}>= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>}
                                           {f.repeat &&<span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
-                                          {/* how this floor is made up when it takes more than one size: why this line has only some of it */}
-                                          {it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (
-                                            <span className="basis-full text-[11px] text-gray-500 tabular-nums">
-                                              {Math.round(f.L * f.W * f.copies * 100) / 100} sqft = {f.mix.map((q) => `${q.n} × ${q.name} (${Math.round(q.n * q.sqft * 100) / 100})`).join(" + ")}
-                                              {f.fit === "oversize" && f.built ? ` · builds as ${f.built[0]} × ${f.built[1]} ft` : f.fit === "exact" ? " · sizes mixed so it fits exactly" : " · counted by sqft, verify on site"}
-                                            </span>
-                                          )}
+                                          {/* the floor also takes other sizes: say so right on its row - "+ 2 × Platform 6*4" (owner 2026-12-03: a separate
+                                              sqft line under the list was "still confusing"); the sqft sum is in the tooltip */}
+                                          {it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (() => {
+                                            const others = f.mix.filter((q) => q.name !== it.name);
+                                            if (!others.length) return null;
+                                            const tip = `${Math.round(f.L * f.W * f.copies * 100) / 100} sqft = ${f.mix.map((q) => `${q.n} × ${q.name} (${Math.round(q.n * q.sqft * 100) / 100} sqft)`).join(" + ")}`
+                                              + (f.fit === "oversize" && f.built ? ` · builds as ${f.built[0]} × ${f.built[1]} ft` : f.fit === "exact" ? " · sizes mixed so it fits exactly" : " · counted by sqft, verify on site");
+                                            return <span className="tabular-nums text-gray-500" title={tip}>+ {others.map((q) => `${q.n} × ${q.name}`).join(" + ")}</span>;
+                                          })()}
                                         </li>
                                       ))}
                                     </ul>

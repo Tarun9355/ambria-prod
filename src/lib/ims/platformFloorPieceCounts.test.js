@@ -47,7 +47,9 @@ describe("each floor says how it is made up when it takes several sizes", () => 
   const s = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
   it("carries the mix and prints it under the floor", () => {
     expect(s).toContain("mix: plan.pieces.map((q) => ({ name: platformPieceName(q), sqft: Number(q.sqftPerPiece) || 0, n: Number(fl.pieces?.[platformPieceKey(q)]) || 0 })).filter((q) => q.n > 0) }));");
-    expect(s).toContain("{it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (");
+    expect(s).toContain("{it.pieceRow && Array.isArray(f.mix) && f.mix.length > 1 && (() => {");
+    expect(s).toContain("const others = f.mix.filter((q) => q.name !== it.name);");
+    expect(s).toContain("+ {others.map((q) => `${q.n} × ${q.name}`).join(\" + \")}");
     expect(s).toContain('" · sizes mixed so it fits exactly"');
   });
 });
