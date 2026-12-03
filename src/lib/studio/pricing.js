@@ -12,7 +12,7 @@ import { priceForInvItem } from "../ims/helpers.js";
 // builtBeamTotal resolves a beam segment's budget target against real stock — see buildTopology
 // below for how it's used.
 import { builtBeamTotal, PILLAR_BUDGET_FT, resolvePillarHeight, resolveBeamSegment, pillarCountForSpanRaw, materialHasSpanPadding } from "../ims/trussEngine.js";
-import { platformAvgRatePerSqft } from "../ims/platformEngine.js";
+import { platformAvgRatePerSqft, platformPiecesAndStandFor } from "../ims/platformEngine.js";
 import { isTrussFoc, isPlatformFoc } from "./foc.js";
 import { normalizedTrussCounts, TRUSS_MATERIAL_KEYS } from "../ims/fixedVenues.js";
 export { resolveMandiFlower, pillarCountForSpanRaw };
@@ -1603,7 +1603,10 @@ export function buildPlatformPlan(fns, dealCheckData) {
         // Row 0 keeps the original 2-segment key (every existing single-lookup consumer targets this
         // exact key); extra rows get a 3rd segment so they don't collide.
         const key = rowIdx > 0 ? `${fnIdx}|${zoneKey}|${rowIdx}` : `${fnIdx}|${zoneKey}`;
-        perZone[key] = { fnIdx, zoneKey, rowIdx, plH: row.plH, L, W, qty, sqft, rate, cost: Math.round(sqft * rate) };
+        // Deck boards + stands this row actually resolves to (owner ask, 2026-12-03) — display only,
+        // same real tiling solve the pull list/riser reservation already use, never a second guess.
+        const { pieces, standCount } = platformPiecesAndStandFor(L, W, qty, row.plH, trussInv);
+        perZone[key] = { fnIdx, zoneKey, rowIdx, plH: row.plH, L, W, qty, sqft, rate, cost: Math.round(sqft * rate), pieces, standCount };
       });
     });
   });

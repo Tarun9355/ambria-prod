@@ -3530,13 +3530,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // trip (lib/ims/eventTrucks — the one place that decides which day(s) to search, including when no
   // function is picked for this truck) — "the same truck shared across two completely different
   // deals" must land on one challan, not just one deal's own functions.
+  //
+  // Loading-status trips only (owner ask, 2026-12-03): an already-dispatched trip — this event's own
+  // or another booking's same-day/same-truck one — has its challan settled in 📜 Challan History
+  // already; combining it back in here would print/download it a second time from a different place.
   const combinedChallanPages = (truck, tripId) => {
     const allTrips = tripsOf(truck);
     const refTrip = allTrips.find(x => x.id === tripId);
     if (!refTrip) return [];
-    const ownGroup = sameDayTripGroup(allTrips, refTrip, mpFns);
+    const isLoading = (tr) => (tr?.status || "loading") === "loading";
+    const ownGroup = sameDayTripGroup(allTrips, refTrip, mpFns).filter(isLoading);
     const ownPages = ownGroup.map(tr => ({ eo: sel, truck, trip: tr, own: true }));
-    const crossPages = crossEventPagesFor(eventOrders, truck.vehicle, refTrip, mpFns, sel?.id).map(p => ({ ...p, own: false }));
+    const crossPages = crossEventPagesFor(eventOrders, truck.vehicle, refTrip, mpFns, sel?.id).filter(p => isLoading(p.trip)).map(p => ({ ...p, own: false }));
     return [...ownPages, ...crossPages];
   };
   // Combined across every department sharing a trip (owner ask, 2026-11-23). A page from THIS event
@@ -8358,8 +8363,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               )}
                               {tripI !== t.trips.length - 1 && <span className="text-[10px] text-gray-400">🔒 already dispatched - a later trip exists</span>}
                               {t.phone && <a href={"tel:" + t.phone} className="h-8 inline-flex items-center text-xs font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-2.5 hover:bg-emerald-100" title={"Call " + (t.driver || "driver") + " · " + t.phone}>Call {t.phone}</a>}
-                              <button onClick={() => downloadTruckChallanPdf(t, trip.id, truckNumById.get(t.id), tripI + 1)} disabled={!!challanPdfBusy} className="h-8 ml-auto text-xs font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 px-3 rounded-lg transition-colors">{challanPdfBusy === trip.id ? "Making PDF…" : "Download PDF"}</button>
-                              <button onClick={() => printTruckChallan(t, trip.id, truckNumById.get(t.id), tripI + 1)} className="h-8 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-3 rounded-lg transition-colors">Print challan</button>
+                              {/* Loading trips only (owner ask, 2026-12-03) - once dispatched, its challan is settled
+                                  history, downloaded from 📜 Challan History instead, not re-printed from this list. */}
+                              {(trip.status || "loading") === "loading" && <>
+                                <button onClick={() => downloadTruckChallanPdf(t, trip.id, truckNumById.get(t.id), tripI + 1)} disabled={!!challanPdfBusy} className="h-8 ml-auto text-xs font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 px-3 rounded-lg transition-colors">{challanPdfBusy === trip.id ? "Making PDF…" : "Download PDF"}</button>
+                                <button onClick={() => printTruckChallan(t, trip.id, truckNumById.get(t.id), tripI + 1)} className="h-8 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-3 rounded-lg transition-colors">Print challan</button>
+                              </>}
                             </div>
                             {/* Add an item from this department's own inventory that never came from
                                 Build/Deal Check (owner ask, 2026-11-22) - picked by sub-category, then by
