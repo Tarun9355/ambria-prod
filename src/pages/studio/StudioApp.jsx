@@ -116,7 +116,7 @@ import { costSheetQtyEdit } from "../../lib/studio/costSheetQtyEdit";
 import { allocateRowAvailability, maxQtyForRow, netOwnReservedBlocksLive, kitPartShortfalls, fnUnitQty, zoneIsOff, shortagesRaisedSince } from "../../lib/studio/dealAvailability";
 import { ledgerPreflightShortfalls } from "../../lib/studio/ledgerPreflight";
 import { reportStockShortfall, clearStockShortfall } from "../../lib/studio/stockShortfalls";
-import { swapKitPart } from "../../lib/studio/kitPartSwap";
+import { swapKitPart, splitKitRow } from "../../lib/studio/kitPartSwap";
 import { callClaudeStreaming } from "../../lib/ai";
 import { heavyExtraLabour, eventTimingMultFor, SETTINGS_DEFAULTS, SIT_MULT_DEFAULTS, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
 import { resolveDateCategory, getEffectivePricing, assembleMarkedDatesFromRows } from "../../lib/inventory/helpers";
@@ -10357,7 +10357,9 @@ export default function StudioApp() {
     if (!c) return;
     const live = dcStateRef.current?.dcKitEdits;
     const base = (live && Object.keys(live).length) ? live : c.dcKitEdits;
-    const next = withKitEdit(base, fnIdx, cardKey, comps);
+    // cardKey may be a list of [cardKey, comps] (a kit split from the gate writes several rows in ONE save - separate saves would each
+    // start from the same stored base and keep only the last row)
+    const next = (Array.isArray(cardKey) ? cardKey : [[cardKey, comps]]).reduce((b, [k, v]) => withKitEdit(b, fnIdx, k, v), base);
     try { saveClientLedger(cur.map((x) => (x.id === id ? { ...x, dcKitEdits: next } : x))); } catch { /* best effort: Deal Check's own autosave still carries it */ }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ── DEAL CHECK'S OWN PER-FUNCTION STATE, REINDEXED ON REMOVAL ──
@@ -14460,8 +14462,31 @@ export default function StudioApp() {
       const ck = buildElCardKey(f.zoneKey, el.name || "", f.idx);
       setDcKitEdits((prev) => ({ ...prev, [f.fnIdx]: { ...(prev?.[f.fnIdx] || {}), [ck]: next } }));
       persistDcKitEditsNow(f.fnIdx, ck, next);
-    }, { pickHint: `Pick the item to use for ${f.partName} inside ${f.name}`, currentPartId: f.partId, slotDraw: f.partNeed });
-  }, [openAvailModal, imsInventory, setZoneElements, persistDcKitEditsNow]);
+    }, { pickHint: `Pick the item to use for ${f.partName} inside ${f.name} - or 🔀 Split the ${f.name} between 2 or more of them`, currentPartId: f.partId, slotDraw: f.partNeed,
+      // 🔀 Split from the gate (owner ask 2026-12-03): the KIT row's qty is divided, each share with this part swapped to one picked
+      // item (lib/studio/kitPartSwap splitKitRow) - 10 tables become 6 with overlay A + 4 with overlay B. The extra rows go at the end of
+      // the zone, so no other element's index (and its Deal Check kit edits, keyed by index) moves.
+      splitQty: Number((oosZoneElsRef.current?.[f.zoneKey] || [])[f.idx]?.qty) || 0,
+      need: f.partNeed,
+      onSplit: (alloc) => {
+        const el = (oosZoneElsRef.current?.[f.zoneKey] || [])[f.idx];
+        const kit = el?.invId === f.invId ? (imsInventory || []).find((i) => i.id === el.invId) : null;
+        if (el && Array.isArray(el.paintAllocation) && el.paintAllocation.length) { showMsg(`${f.name} has a paint split - split it from its build card instead.`, "red"); return; }
+        const rows = kit ? splitKitRow(el, kit, f.partId, alloc, imsInventory) : null;
+        if (!rows) { showMsg(`Could not split ${f.partName} - open ${f.name} in Build and try there.`, "red"); return; }
+        const zoneLen = (oosZoneElsRef.current?.[f.zoneKey] || []).length;
+        setZoneElements((p) => {
+          const elems = [...(p[f.zoneKey] || [])];
+          if (elems[f.idx]?.invId !== f.invId) return p;
+          elems[f.idx] = markKitCustom(rows[0].el);
+          rows.slice(1).forEach((r) => elems.push(markKitCustom(r.el)));
+          return { ...p, [f.zoneKey]: elems };
+        });
+        const edits = rows.map((r, i) => [buildElCardKey(f.zoneKey, el.name || "", i === 0 ? f.idx : zoneLen + i - 1), r.overrides]);
+        setDcKitEdits((prev) => ({ ...prev, [f.fnIdx]: { ...(prev?.[f.fnIdx] || {}), ...Object.fromEntries(edits) } }));
+        persistDcKitEditsNow(f.fnIdx, edits);
+      } });
+  }, [openAvailModal, imsInventory, setZoneElements, persistDcKitEditsNow, showMsg]);
   // The same picker the floor's own carpet icon opens (StudioBuild FloorCard openCarpetPicker): Save writes this floor only, Save to all
   // every carpeted floor of the function. Runs on the ACTIVE function - openCarpetFix switches to the floor's function first.
   const openCarpetPrefPicker = useCallback((f) => {

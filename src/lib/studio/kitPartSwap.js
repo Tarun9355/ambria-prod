@@ -30,3 +30,25 @@ export function swapKitPart(kitItem, overrides, partId, newId, allInventory, _se
   });
   return hit ? next : null;
 }
+
+// ── Split a short kit part across items, from the pre-Sold gate (owner ask 2026-12-03: "summary page pe jab fix ka aata hai ...
+// overlays curtain, ya kuch bhi item fix ka toh usme split hona chaiye") ── 10 Round Tables short of one overlay become 6 tables with
+// overlay A + 4 with overlay B: the KIT row is divided (alloc = [{ imsId, qty: kits }], qty summing to the row's own qty), and each
+// share's part is swapped to its item, as a single Fix would. Every other field (zone, size, paint-free settings) is kept; Scale By's
+// baseQty follows each share's qty. The first share keeps the row's place; the others are returned to be added after it.
+// Returns [{ el, overrides }] (overrides: that row's kitOverrides, for Deal Check's kit edits), or null when the part is not in the kit.
+export function splitKitRow(el, kitItem, partId, alloc, allInventory) {
+  const total = Number(el?.qty) || 0;
+  const shares = (alloc || []).filter((a) => a && a.imsId && Number(a.qty) > 0);
+  if (!el || !kitItem || !partId || total <= 0 || shares.length < 2) return null;
+  const out = [];
+  for (const a of shares) {
+    const overrides = a.imsId === partId ? kitComps(kitItem, el.kitOverrides) : swapKitPart(kitItem, el.kitOverrides, partId, a.imsId, allInventory);
+    if (!overrides) return null;
+    const qty = Number(a.qty);
+    const baseQty = el.baseQty != null ? (Number(el.baseQty) || 0) * qty / total : undefined;
+    const { wantedQty: _w, ...rest } = el;
+    out.push({ el: { ...rest, qty, ...(baseQty !== undefined ? { baseQty } : {}), kitOverrides: overrides }, overrides });
+  }
+  return out;
+}
