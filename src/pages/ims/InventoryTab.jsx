@@ -515,6 +515,17 @@ Rules:
   if (filterToCheck) filtered.sort((a, b) => lastChangeAt(b) - lastChangeAt(a));
   const toCheckCount = invReviewsReady ? inventory.filter((i) => canSeeDept(authUser, catToDept(i.cat, settings?.categoryDepartments)) && needsCheck(i, invReviews)).length : 0;
   const fmtWhen = (ms) => new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  // The list row's own dims+unit, read LIVE off dims_LxWxH (never the separately-cached `size`
+  // string — see the render's own comment for why the two can drift). Same L/W/H order `size` was
+  // always built in (dimL, dimW, dimH — "Depth, Width, Height" by this form's own field names,
+  // despite its label reading "Width × Depth × Height"); re-ordering which axis prints where is a
+  // separate question from the unit going stale, so this only fixes the latter.
+  const dimsLiveStr = (it) => {
+    const d = it?.dims_LxWxH;
+    if (!d) return it?.size || "";
+    const nums = [d.l, d.w, d.h].filter((v) => v !== "" && v != null);
+    return nums.length ? nums.join(" × ") + (d.unit ? ` ${d.unit}` : "") : (it?.size || "");
+  };
   const checkItem = async (i) => {
     const err = await markChecked(i, authUser?.name || "");
     if (err) alert("Could not mark it checked: " + err);
@@ -1294,7 +1305,13 @@ Rules:
                     <td className="px-2.5 py-2">
                       {/* 🎨 Paint: the item's Paintable toggle is on (Edit → "This item can be painted") - Build can order it painted */}
                       <p className="font-medium text-gray-900">{i.name}{i.paintable === true && <span title={`Paintable${i.baseColour ? ` - base colour ${i.baseColour}` : ""}`} className="ml-2 inline-flex items-center gap-0.5 align-middle px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-pink-50 text-pink-700 border border-pink-200 whitespace-nowrap">🎨 Paint</span>}</p>
-                      <p className="text-xs text-gray-400">{i.code || i.id} · {i.unit}{i.size ? ` · ${i.size}` : ""}</p>
+                      {/* Dims + unit read LIVE off dims_LxWxH, never the separately-cached `size` string — the two are
+                          only ever written together (add/saveEdit, same form submit), but a dims_LxWxH.unit corrected
+                          outside that path (a data-fix pass, a direct DB edit) left `size` stale with the OLD unit
+                          word, same numbers, so the list kept reading "... inches" long after the item's own dims
+                          were actually in feet (owner report, 2026-12-03). Same L/W/H order the cached string always
+                          used - only the staleness is fixed here, not which axis prints where. */}
+                      <p className="text-xs text-gray-400">{i.code || i.id} · {i.unit}{dimsLiveStr(i) ? ` · ${dimsLiveStr(i)}` : ""}</p>
                       {/* who added / edited it and when - on the check list, or on any row still waiting for its check */}
                       {invReviewsReady && needsCheck(i, invReviews) && (
                         <p className="text-xs mt-0.5 text-emerald-700 font-medium">🆕 {changeKind(i)}{i.updatedBy ? ` by ${i.updatedBy}` : ""} · {fmtWhen(lastChangeAt(i))}</p>
