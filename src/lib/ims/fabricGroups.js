@@ -10,7 +10,7 @@
 // and are the fallback for an event whose layout has not synced.
 
 import { trussBaseArea } from "../studio/taxonomy.js";
-import { anchorsForPaletteByMaterial, resolveFabricAllocation, fabricAnchorsForRow, looseFabricRows } from "../studio/pricing.js";
+import { anchorsForPaletteByMaterial, resolveFabricAllocation, fabricAnchorsForRow, looseFabricRows, fabricKindRepeatOn } from "../studio/pricing.js";
 
 export const FABRIC_KINDS = [
   { key: "liza", label: "Liza Fabric", lineName: "Liza Fabric", unit: "kg", stockKey: "lizaStock", qtyField: "stockKg", allocField: "lizaAllocation", emoji: "🧣", qtyOf: (f) => f.lizaKg },
@@ -127,8 +127,12 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       const k = `${e.fi}|${e.zk}`;
       const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: e.zLabel, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
       z.qty += q + looseQ;
-      if (!e.repeat) z.standing = false;
-      if (e.repeatMarked && !e.repeat) z.repeatLoaded = true; // ♻ Repeat in Build, nothing standing there before: new fabric, still marked
+      // THIS kind's Repeat, not the zone chip's alone: Build's Fabric card can take masking (or Liza / curtains) off Repeat on a
+      // Repeat zone (mkRep / fabLizaRep / fabCurtainRep = false) - that part is new fabric (owner report 2026-12-03).
+      const kindMarked = fabricKindRepeatOn(e.row, kind.key, typeof e.repeatMarked === "boolean" ? e.repeatMarked : !!e.repeat);
+      const kindRepeat = !!e.foc || (kindMarked && (typeof e.repeatBacked === "boolean" ? e.repeatBacked : !!e.repeat));
+      if (!kindRepeat) z.standing = false;
+      if (kindMarked && !kindRepeat) z.repeatLoaded = true; // ♻ Repeat in Build, nothing standing there before: new fabric, still marked
       const dt = trussDimsText(e.row);
       if (dt && !z.dims.includes(dt)) z.dims.push(dt);
       let rowCols;
@@ -137,7 +141,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         rowCols = [...(q > 0 ? resolveFabricAllocation(e.row?.[kind.allocField], Math.ceil(q), fabricAnchorsForRow(e.row, kind.key, anchorsForPaletteByMaterial([], fnPalettes[e.fi], kind.key)), liveStock, kind.qtyField)
           .map((a) => ({ colour: a.colour || "(unassigned)", qty: num(a.qty) })) : []), ...looseCols];
         // only new fabric counts towards what is pulled from stock; a repeat zone's is already standing
-        if (!e.repeat && inScope) rowCols.forEach((c) => {
+        if (!kindRepeat && inScope) rowCols.forEach((c) => {
           const ck = colourKey(c.colour);
           const g = liveGroup.get(ck) || { colour: c.colour, old: 0, new: 0 };
           g[e.row?.useNewFabric ? "new" : "old"] += c.qty;

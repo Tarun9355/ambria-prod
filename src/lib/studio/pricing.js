@@ -1496,6 +1496,15 @@ export const fabricRepeatDiscount = (row, trussInv, density, mult, pct, trussRep
 // reaches the guest when the client-discount toggle is on (the caller passes a pct of 0 / skips it otherwise).
 export const maskingRepeatOn = (row, trussRepeat) => !!row && row.mkRep !== false && (row.mkRep === true || !!trussRepeat);
 
+// One fabric kind ("masking" | "liza" | "curtain") of one truss row: on Repeat or not - its own button in Build's Fabric card
+// (mkRep / fabLizaRep / fabCurtainRep), else following the zone's Truss & Masking chip. What IMS Planning and Deal Check's fabric
+// plan read, so a part taken off Repeat in Build is planned as new fabric there too (owner report 2026-12-03: masking removed
+// from Repeat in Build still showed Repeat in IMS Planning).
+export const fabricKindRepeatOn = (row, kind, trussRepeat) => (kind === "masking" ? maskingRepeatOn(row, trussRepeat)
+  : kind === "liza" ? fabricPartRepeatOn(row, "fabLizaRep", trussRepeat)
+  : kind === "curtain" ? fabricPartRepeatOn(row, "fabCurtainRep", trussRepeat)
+  : !!trussRepeat);
+
 // One truss row's masking price after the guest Repeat discount (pct %, rounded to the rupee like the
 // other structural lines). Not Repeat → the price unchanged.
 export const maskingGuestCost = (masking, row, trussRepeat, pct) => {

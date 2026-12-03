@@ -55,6 +55,8 @@ export function makeEventPlans({ sel, inventory, blocks, eventOrders, settings, 
       repeat: (!!repeatCatFor(e.fn?.zones?.[e.zk], "truss") && repeatBacked.has(e.fi)) || isTrussFoc(e.row) || isTrussFoc(e.fn?.zones?.[e.zk]),
       // marked ♻ Repeat in Build, standing or not - a Repeat with nothing set up there before takes new fabric but still says Repeat (2026-12-02)
       repeatMarked: !!repeatCatFor(e.fn?.zones?.[e.zk], "truss"),
+      // apart, so each fabric kind can follow its own Repeat button (lib/ims/fabricGroups - fabricKindRepeatOn)
+      repeatBacked: repeatBacked.has(e.fi), foc: isTrussFoc(e.row) || isTrussFoc(e.fn?.zones?.[e.zk]),
     }));
     // A zone with loose fabric but no truss (Build's Elements "🧵 Loose fabric", owner ask 2026-11-17) is not a truss row, so
     // the truss plan skips it - added here with no drape of its own, or its Liza / masking / curtains never reach the Fabric
@@ -68,7 +70,7 @@ export function makeEventPlans({ sel, inventory, blocks, eventOrders, settings, 
         if (!looseFabricRows(zc).some((lf) => (Number(lf?.qty) || 0) > 0)) return;
         const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\w/g, (c) => c.toUpperCase());
         out.push({ fi, zk, ri: 0, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
-          fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss") });
+          fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false });
       });
     });
     return out;

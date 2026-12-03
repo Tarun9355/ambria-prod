@@ -4,7 +4,7 @@
 // shortfall preview needs this SAME aggregation, not a second slightly-different one that could drift)
 // — this is still exactly what gets pushed to event_orders.fabricPlan for IMS's fabricGroups/fabricNeed
 // to read, byte-for-byte; only where the computation lives changed.
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPaletteByMaterial, repeatCatFor, looseFabricRows } from "./pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPaletteByMaterial, repeatCatFor, looseFabricRows, fabricKindRepeatOn } from "./pricing";
 import { isTrussFoc } from "./foc.js";
 
 // fns: dcCostRollup.fns (every function's zoneConfig/enabledEls/elSelectedPhoto/fnPalette); trussInv:
@@ -27,7 +27,10 @@ export function buildDealFabricPlan({ fns, trussInv, libItems, paletteCatalogue 
           // Truss & Masking's own category flag — same one dcCostRollup's fabric ×0.75 above
           // reads — not the zone-wide toggle, so this Fabric-head projection can't disagree
           // with what the zone is actually billed for.
-          if (!en[zk] || !zc[zk] || repeatCatFor(zc[zk], "truss")) return;
+          // Each fabric kind by its own Repeat button now (fabricKindRepeatOn): masking taken off Repeat on a Repeat zone is new
+          // fabric to supply (owner report 2026-12-03).
+          if (!en[zk] || !zc[zk]) return;
+          const chipRepeat = repeatCatFor(zc[zk], "truss");
           let density = "moderate";
           const photoUrl = (fn.elSelectedPhoto || {})[zk];
           if (photoUrl) { const li = (libItems || []).find(l => l.url === photoUrl); if (li?.dims?.drapeDensity) density = li.dims.drapeDensity; }
@@ -41,7 +44,7 @@ export function buildDealFabricPlan({ fns, trussInv, libItems, paletteCatalogue 
             // being summed together blind to it.
             const tier = row.useNewFabric ? "new" : "old";
             const add = (key, totalQty, stockArr, qtyField, allocField) => {
-              if (!totalQty || totalQty <= 0) return;
+              if (!totalQty || totalQty <= 0 || fabricKindRepeatOn(row, key, chipRepeat)) return;
               const existing = row[allocField];
               // key is "liza"/"masking"/"curtain" — the exact material-keys a Fabric Palette
               // colour can now be tagged with (StudioBuild.jsx), so each material only ever
@@ -62,7 +65,7 @@ export function buildDealFabricPlan({ fns, trussInv, libItems, paletteCatalogue 
             // formula-derived demand above.
             looseFabricRows(row).forEach((lf) => {
               const kind = lf?.kind, qty = Number(lf?.qty) || 0;
-              if (!kind || qty <= 0 || !agg[kind]) return;
+              if (!kind || qty <= 0 || !agg[kind] || fabricKindRepeatOn(row, kind, chipRepeat)) return;
               const colour = String(lf.colour || "").trim() || "(unassigned)";
               if (!agg[kind][colour]) agg[kind][colour] = { old: 0, new: 0 };
               agg[kind][colour][tier] += qty;
