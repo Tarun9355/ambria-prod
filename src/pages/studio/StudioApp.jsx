@@ -59,6 +59,7 @@ import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSibli
 import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
 import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
+import { riserDemandOfZone, platformRisersOf, zoneNeedsRisers } from "../../lib/ims/platformRisers";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
 import { rowToClient } from "../../lib/studio/clientRow";
@@ -15004,6 +15005,22 @@ export default function StudioApp() {
     // "sold" but whose own order was cancelled has nothing to reconcile.
     if (eo.status === "cancelled") { console.warn("[reconcile] this client's event_orders row is cancelled — skipping, not writing blocks under a dead eventId", cli.id); return; }
 
+    // Platform risers (platformRisers.js, owner ask 2026-12-03) need trussInv loaded to know which
+    // real item each height maps to — a load hiccup here must never be mistaken for "no risers
+    // needed", which would release a real reservation this same function made moments earlier.
+    // Bails the WHOLE run (before any write) only when some zone actually has a raised platform
+    // in the 1–3ft band; a deal with no platform at all is unaffected by trussInv still loading.
+    // dealCheckData?.trussInv first (already in this callback's own deps array below, so a fresh
+    // value always gets a fresh closure) - sharedFloralSettings only as a secondary fallback for a
+    // sold deal whose Deal Check snapshot hasn't carried trussInv yet (regression review 2026-12-03:
+    // reading sharedFloralSettings alone, with it absent from the deps array, risked a stale closure
+    // briefly treating a since-arrived trussInv as still missing).
+    const reconcileTrussInv = dealCheckData?.trussInv ?? sharedFloralSettings.trussInv;
+    if (!reconcileTrussInv) {
+      const anyZoneNeedsRisers = fnsToProcess.some((fn) => Object.keys(fn.zoneConfig || {}).some((zk) => fn.enabledEls?.[zk] && zoneNeedsRisers(fn.zoneConfig[zk])));
+      if (anyZoneNeedsRisers) { console.warn("[reconcile] trussInv not loaded yet but a zone needs platform risers — skipping this run rather than releasing real reservations", cli.id); return; }
+    }
+
     // Readiness + manual items read ONCE, together, from the committed mirror — before this
     // function's first await. Previously the list came from this closure (possibly the PREVIOUS
     // client's dcManualItems, or a not-yet-restored []) while readiness came from the live ref AFTER
@@ -15157,6 +15174,39 @@ export default function StudioApp() {
         });
       });
     });
+
+    // Platform risers (owner ask 2026-12-03, lib/ims/platformRisers.js): the real item (Chhota box /
+    // Stand) a raised platform's 1–3ft height maps to in Platform Config → 🪜 Risers, folded into this
+    // function's own card requirement exactly like Custom Masking just above — a non-card source of
+    // real demand, Studio-owned, reserved/released with the build. An unmapped height has no real
+    // item (riserDemandOfZone returns nothing for it), same as Deal Check's own ₹0 fallback line.
+    // riserMappedInvIds: the handful of real items Platform Config → 🪜 Risers currently names (at
+    // most one per height) - used below so the change-log diff (ids.forEach) can recognise ANY change
+    // to one of these ids as riser bookkeeping, including a REMOVAL (a remap, a deleted zone, a height
+    // edit, or the item itself being deleted can all drop a riser's qty to 0 this run, where it would
+    // never show up in riserQtyByFn at all - a Set built only from what this run still demands would
+    // miss exactly the "went away" case that lateChanges.js actually prices). Nobody picks a riser item
+    // as its own décor card in practice, so treating every change to one of these ids as "System, not a
+    // human" is accurate for the real case this guards and accepts a tiny, deliberate miss on the
+    // theoretical case of someone also carding the same item (regression review 2026-12-03: riser
+    // changes were reaching changesByDept and lateChanges.js priced them at the item's own real rental
+    // rate, though risers themselves stay ₹0 to the client always).
+    const riserMappedInvIds = new Set();
+    if (reconcileTrussInv) {
+      const riserCfgNow = platformRisersOf(reconcileTrussInv);
+      Object.values(riserCfgNow.byHeight || {}).forEach((r) => { if (r?.invId) riserMappedInvIds.add(r.invId); });
+      fnsToProcess.forEach((fn, i) => {
+        const fnIdx = fn.fnIdx ?? i;
+        Object.keys(fn.zoneConfig || {}).forEach((zoneKey) => {
+          if (!fn.enabledEls?.[zoneKey]) return;
+          riserDemandOfZone(fn.zoneConfig, zoneKey, riserCfgNow, inventoryList).forEach(({ invId, qty }) => {
+            if (!(inventoryList || []).some((x) => x.id === invId)) return;
+            requiredByFn[fnIdx][invId] = (requiredByFn[fnIdx][invId] || 0) + qty;
+            directByFn[fnIdx].add(invId);
+          });
+        });
+      });
+    }
 
     // Deal Check manual items (finding C, bug 6 audit, 2026-11-14): this is NEW reservation behavior,
     // not a hand-off — IMS's own auto-confirm engine (eventAutoConfirm.js's executeConfirmBlocks) was
@@ -15526,6 +15576,14 @@ export default function StudioApp() {
           (recountByDept[dept] || (recountByDept[dept] = [])).push({ name: `${item?.name || id} (part of ${kitNames})`, qty: now || was, change, from: was, to: now, fn: fnLabel, zones: [...(zonesOfItem[[...parents][0]] || [])], sub: item?.subCat || item?.subcategory || "" });
           return;
         }
+        // Platform risers: this id is one of Platform Config's own mapped riser items - nobody touched
+        // the deal itself (a remap, a zone edit, or a deleted item moved its qty, including to 0), and
+        // it must never price as a late change (risers stay ₹0 always). Same "System, not a human" log
+        // as the kit-part recount above, just a different source of non-card demand.
+        if (riserMappedInvIds.has(id)) {
+          (recountByDept[dept] || (recountByDept[dept] = [])).push({ name: `${item?.name || id} (platform riser)`, qty: now || was, change, from: was, to: now, fn: fnLabel, zones: [...(zonesOfItem[id] || [])], sub: item?.subCat || item?.subcategory || "" });
+          return;
+        }
         if (!changesByDept[dept]) changesByDept[dept] = [];
         // from / to / function / zones / sub-category: the log can say "151 → 157 · Cocktail · Entry", and pair a switch (changeLog)
         changesByDept[dept].push({ name: item?.name || id, qty: now || was, change, from: was, to: now, fn: fnLabel, zones: [...(zonesOfItem[id] || [])], sub: item?.subCat || item?.subcategory || "" });
@@ -15685,7 +15743,7 @@ export default function StudioApp() {
         requestedBy: "System (stock re-count)",
       }), status: "logged" });
     }
-  }, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg]);
+  }, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings]);
 
   // ═══ DEAL CHECK REBUILD — Generate orchestrator (§7.9 · Deploy 1) — VERBATIM ═══
   // `skipAi` runs the matcher deterministically — knowledge + name-match only, no vision calls.

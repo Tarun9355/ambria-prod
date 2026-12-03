@@ -33,7 +33,8 @@ import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { trussDiagramSvg } from "../../lib/ims/trussDiagramSvg";
 import { trussZonePieces, editedBayResolver } from "../../lib/ims/trussPlanEdits";
-import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems, platformSupportsOfParts } from "../../lib/ims/platformEngine";
+import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems } from "../../lib/ims/platformEngine";
+import { riserPullRows, legacySupportCatalogRow, LEGACY_PLATFORM_SUPPORT_KEY, PLATFORM_SUPPORT_NAME } from "../../lib/ims/platformRisers";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
 import ChallanHistoryTab from "./ChallanHistoryTab.jsx"; // 📜 Challan History beside Going / Dismantle (this event's trips)
@@ -2919,7 +2920,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Platform piece rows (platCatalog) ride alongside blockedItems here - they need the SAME
   // listId-keyed re-mapping (their own stable "plat:<id>" truckKey, never a Deal Check snapshot
   // position) so every consumer below that reads "inv:"+listId keeps working unchanged for them too.
-  const keyByListId = new Map([...blockedItems, ...platCatalog].map(it => ["inv:" + it.id, truckKey(it)]));
+  // legacySupportCatalogRow rides along too, Tenting only, and ONLY when the open event's own
+  // CURRENT snapshot has no row of its own keyed the same way (the live unmapped fallback line
+  // IS exactly that key today, for every event with nothing mapped yet) - adding it unconditionally
+  // doubled the same loaded qty on screen under two different ids (regression review 2026-12-03).
+  // The synthetic row exists purely for an ORPHANED old load: one saved before a height had any
+  // mapping, where the snapshot has since moved on and no longer carries that key at all.
+  const hasLiveLegacyRow = blockedItems.some(it => truckKey(it) === LEGACY_PLATFORM_SUPPORT_KEY);
+  const platCatalogForKeys = dept === "Tenting" && !hasLiveLegacyRow ? [...platCatalog, legacySupportCatalogRow()] : platCatalog;
+  const keyByListId = new Map([...blockedItems, ...platCatalogForKeys].map(it => ["inv:" + it.id, truckKey(it)]));
   // A physical truck can leave the warehouse, come back, and load again for a second run (owner ask,
   // 2026-11-23: "the same truck makes multiple trips") - each trip gets its own status, items and
   // challan; only vehicle/driver/phone stay truck-level, shared by every trip of it. `extras` is the
@@ -2930,7 +2939,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const trucks = eventTruckList.map(t => {
     const trips = tripsOf(t).map(trip => {
       const mine = trip.loads?.[dept] || {}, mineX = trip.extra?.[dept] || {}, items = {}, extras = {};
-      [...blockedItems, ...platCatalog].forEach(it => {
+      [...blockedItems, ...platCatalogForKeys].forEach(it => {
         const q = mine[truckKey(it)]; if (Number(q) > 0) items["inv:" + it.id] = q;
         const x = mineX[truckKey(it)]; if (Number(x) > 0) extras["inv:" + it.id] = x;
       });
@@ -3450,7 +3459,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     Object.keys(trip.loads || {}).forEach(d => {
       const mine = trip.loads?.[d] || {}, mineX = trip.extra?.[d] || {};
       const seenK = new Set();
-      [...flatDeptItems(d), ...platCatalog].forEach(it => {
+      // legacySupportCatalogRow (lib/ims/platformRisers.js): a load saved against the OLD generic
+      // "Bottom support (stand)" key before this event had any real riser mapping - never dropped
+      // off the challan once Platform Config maps a height and this event's own Tenting lines stop
+      // carrying that key at all (plan 2026-12-03).
+      [...flatDeptItems(d), ...platCatalog, ...(d === "Tenting" ? [legacySupportCatalogRow()] : [])].forEach(it => {
         const key = truckKey(it);
         if (seenK.has(key)) return;
         const q = Number(mine[key]) || 0, x = Number(mineX[key]) || 0;
@@ -7083,16 +7096,20 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         </span>
                                       </div>
                                     ))}
-                                    {/* Bottom supports (stands) under this function's floors - count only (owner report 2026-12-02) */}
-                                    {(() => {
-                                      const n = platformSupportsOfParts(fnSel ? parts : parts.filter((p) => (b.fnIdx != null ? p.fnIdx === b.fnIdx : (p.fn || "") === (b.fnLabel || ""))));
-                                      return n > 0 ? (
+                                    {/* Risers (Chhota box / Stand) under this function's floors - read straight off this
+                                        same event's own saved Tenting lines (riserPullRows, lib/ims/platformRisers.js), so
+                                        it can never disagree with what the truck/challan actually loads. A height left
+                                        unmapped in Platform Config still shows, named for the old generic placeholder
+                                        (owner report 2026-12-02/plan 2026-12-03). */}
+                                    {riserPullRows(invBase, b.fnIdx ?? null).map((r, ri) => (
+                                      <div key={r.key + ri}>
                                         <div className="flex items-center justify-between gap-2 text-gray-700">
-                                          <span>Bottom support (stand)</span>
-                                          <span className="tabular-nums font-medium">×{n}</span>
+                                          <span>{r.name}{r.unmapped ? <span className="text-amber-600 text-[11px]"> (not mapped in Platform Config)</span> : null}</span>
+                                          <span className="tabular-nums font-medium">×{r.qty}</span>
                                         </div>
-                                      ) : null;
-                                    })()}
+                                        {r.notes.length > 0 && <div className="text-[11px] text-gray-400 pl-2">{r.notes.join(" · ")}</div>}
+                                      </div>
+                                    ))}
                                     {floorNotes(b.plan.floors).map((n, ni) => <div key={ni} className={n.cls + " text-[11px] mt-0.5"}>{n.text}</div>)}
                                   </div>
                                 ))}
@@ -8127,7 +8144,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         // person swapping Wood for Iron of the same size lands here too. Never hidden -
                         // shown qty:0 (nothing more NEEDS loading) with its own already-loaded amount
                         // still visible via trip.items, same spirit as the otherFn/anyFn rows above.
-                        const platOrphans = platCatalog.filter((c) => {
+                        // legacySupportCatalogRow rides along too, Tenting only and only when nothing
+                        // live already carries that key (hasLiveLegacyRow, same guard as platCatalogForKeys
+                        // above) — a load saved against the old generic riser key (before this event had a
+                        // real riser mapping) is an orphan in exactly the same sense as a retired platform
+                        // piece size: never hidden, shown qty:0 with whatever is already on this trip still
+                        // visible and reducible to 0. Without the guard this doubled the same loaded qty on
+                        // screen under two different ids whenever nothing was mapped yet (regression review
+                        // 2026-12-03) - the common, default case for every event today.
+                        const platOrphans = [...platCatalog, ...(dept === "Tenting" && !hasLiveLegacyRow ? [legacySupportCatalogRow()] : [])].filter((c) => {
                           const k = "inv:" + c.id;
                           if (visibleLoadItems.some((it) => it.id === c.id)) return false;
                           return (Number(trip.items?.[k]) || 0) > 0 || (Number(trip.extras?.[k]) || 0) > 0;

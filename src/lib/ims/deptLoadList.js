@@ -15,6 +15,7 @@ import { atVenueByRow } from "./atVenue";
 import { isStandingPart } from "../repeatGuard.js";
 import { PLATFORM_PIECE_PREFIX, platformPieceLabel } from "./platformLoadRows.js";
 import { applyTrussPlanEdits, hasTrussPlanEdits } from "./trussPlanEdits";
+import { LEGACY_PLATFORM_SUPPORT_KEY, PLATFORM_SUPPORT_NAME } from "./platformRisers.js";
 
 // One id -> item index per inventory list (the list is replaced, never mutated, when it changes), so looking items up row by row
 // is not a scan of 600+ items each time (owner's QA audit 2026-11-26: the Site page did that for every row).
@@ -169,7 +170,7 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
     // bought - so it is never keyed as that rented item (site audit 2026-11-27: "Chairs need 60" = 50 rented + 10 production under one
     // line). Platform (sqft) and Batta (running ft incl. buffer) came with no unit, so "need 448" read as pieces.
     const unitOf = (x) => x.qtyUnit || (/^platform$/i.test(String(x.name || "").trim()) ? "sqft" : /^batta$/i.test(String(x.name || "").trim()) ? "rft" : "");
-    const rows = snapD.map((x, i) => ({ id: x.name + i, invId: x.prodOrBuy ? null : (x.imsId || null), refInvId: x.prodOrBuy ? (x.imsId || null) : null, name: x.name, photo: x.photo || "", qty: x.qty || 0, rentalQty: x.rentalQty != null ? x.rentalQty : (x.qty || 0), byFn: x.byFn || null, calc: x.calc || null, unit: x.unit || 0, total: x.total || 0, sub: x.sub || "", isKit: !!x.isKit, fromKit: x.fromKit || null, components: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)) : null, kitPartsTotal: Array.isArray(x.components) ? x.components.reduce((t, c) => t + (Number(c.total) || 0), 0) : 0, recipeParts: Array.isArray(x.recipeParts) ? x.recipeParts : null, shortQty: x.shortQty || 0, shortCost: x.shortCost || 0, outOfStock: !!x.outOfStock, prodOrBuy: x.prodOrBuy || null, isSwapped: swaps.has(x.name), swappedFrom: swaps.get(x.name)?.swappedFrom || null, qtyUnit: unitOf(x), parts: Array.isArray(x.parts) ? x.parts : null, foc: !!x.foc, fnIdx: x.fnIdx ?? null }));
+    const rows = snapD.map((x, i) => ({ id: x.name + i, invId: x.prodOrBuy ? null : (x.imsId || null), refInvId: x.prodOrBuy ? (x.imsId || null) : null, name: x.name, photo: x.photo || "", qty: x.qty || 0, rentalQty: x.rentalQty != null ? x.rentalQty : (x.qty || 0), byFn: x.byFn || null, calc: x.calc || null, unit: x.unit || 0, total: x.total || 0, sub: x.sub || "", isKit: !!x.isKit, fromKit: x.fromKit || null, components: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)) : null, kitPartsTotal: Array.isArray(x.components) ? x.components.reduce((t, c) => t + (Number(c.total) || 0), 0) : 0, recipeParts: Array.isArray(x.recipeParts) ? x.recipeParts : null, shortQty: x.shortQty || 0, shortCost: x.shortCost || 0, outOfStock: !!x.outOfStock, prodOrBuy: x.prodOrBuy || null, isSwapped: swaps.has(x.name), swappedFrom: swaps.get(x.name)?.swappedFrom || null, qtyUnit: unitOf(x), parts: Array.isArray(x.parts) ? x.parts : null, foc: !!x.foc, fnIdx: x.fnIdx ?? null, platformRiser: !!x.platformRiser, riserUnmapped: !!x.riserUnmapped }));
     // Every truss piece together, then Batta, then Platform (owner ask 2026-12-02), then the rest; inside each: short items first,
     // then Production/Buying, then everything else. FOC last of all. Stable within each group.
     const rank = (it) => (it.shortQty > 0 ? 0 : it.prodOrBuy ? 1 : 2);
@@ -382,6 +383,17 @@ export function tripChallanRows(trip, flatItemsOf, opts = {}) {
       const lbl = platformPieceLabel(k, opts.trussInv) || { label: k };
       out.push({ dept: d, key: k, name: lbl.label, sub: "Platform piece", qty: q, extra: x, added: false, unit: "pc" });
     });
+    // A load saved against the LEGACY generic riser key, from before this event had any real riser
+    // mapping (platformRisers.js) - flatItemsOf(d) stops carrying that key the moment Platform Config
+    // maps the height, same gap the PLATFORM_PIECE_PREFIX fallback above already closes for a piece
+    // size; printed here directly off the saved key so it never silently drops off the challan.
+    if (!seen.has(LEGACY_PLATFORM_SUPPORT_KEY)) {
+      const q = Number(mine[LEGACY_PLATFORM_SUPPORT_KEY]) || 0, x = Number(mineX[LEGACY_PLATFORM_SUPPORT_KEY]) || 0;
+      if (q > 0 || x > 0) {
+        seen.add(LEGACY_PLATFORM_SUPPORT_KEY);
+        out.push({ dept: d, key: LEGACY_PLATFORM_SUPPORT_KEY, name: PLATFORM_SUPPORT_NAME, sub: "platform support (loaded before risers were real items)", qty: q, extra: x, added: false, unit: "pc" });
+      }
+    }
   });
   Object.keys(trip.custom || {}).forEach((d) => {
     (trip.custom[d] || []).forEach((c) => {
