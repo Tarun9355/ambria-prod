@@ -116,7 +116,8 @@ import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingRed
 import { getSharingAwareAvailable, collapsedDealShiftFor } from "../../../lib/ims/fixedVenueSharing";
 import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
-import { platformAvgRatePerSqft, platformSupportsOfParts, PLATFORM_SUPPORT_NAME } from "../../../lib/ims/platformEngine";
+import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
+import { platformRisersOf, riserDemandOfParts, PLATFORM_SUPPORT_NAME, PLATFORM_RISER_SUB, LEGACY_PLATFORM_SUPPORT_SUB } from "../../../lib/ims/platformRisers";
 import { carpetPricingFor, CARPET_OFF, carpetTakesStockPick, trussBaseArea } from "../../../lib/studio/taxonomy";
 import { qtyUsedElsewhereInDealCheck } from "../../../lib/studio/dealAvailability";
 import { isHiddenSubcat, oosCostPctFor, canFulfillShortfall } from "../../../lib/rateCard";
@@ -1415,7 +1416,7 @@ export default function DealCheckOverlay({ ctx }) {
               Object.keys(fn.enabledEls).filter(k => fn.enabledEls[k]).forEach(zk => {
                 const zc = fn.zoneConfig[zk]; if (!zc) return;
                 const zoneLbl = zoneLabelsD?.[zk]?.label || (fn.customZones || []).find(cz => cz.id === zk)?.name || zk;
-                const rowsP = [{ plH: zc.plH, floorDims: zc.floorDims || {}, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])];
+                const rowsP = [{ plH: zc.plH, plHft: zc.plHft ?? null, floorDims: zc.floorDims || {}, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])];
                 rowsP.forEach((row, rIdx) => {
                   if (!row.plH || isPlatformFoc(row)) return; // FOC floor: already laid at the venue
                   const L = Number(row.floorDims?.L) || 0, W = Number(row.floorDims?.W) || 0;
@@ -1429,12 +1430,16 @@ export default function DealCheckOverlay({ ctx }) {
                   // this is a physical-pieces display only, the same invariant as `dims` always was).
                   // repeat: the zone's Platform chip is on Repeat - the floor is already laid at the venue; IMS lists it as standing,
                   // not to load (site audit 2026-11-27). Billing is untouched.
-                  (partsByFn[fnIdx] ||= []).push({ zone: rowsP.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx, dims: `${L} × ${W}${qty > 1 ? ` ×${qty}` : ""}`, floorL: L, floorW: W, copies: qty, plH: row.plH, qty: Math.round(sqft * 100) / 100, ...(repeatCatFor(zc, "platform") ? { repeat: true } : {}) });
+                  (partsByFn[fnIdx] ||= []).push({ zone: rowsP.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx, dims: `${L} × ${W}${qty > 1 ? ` ×${qty}` : ""}`, floorL: L, floorW: W, copies: qty, plH: row.plH, plHft: row.plHft ?? null, qty: Math.round(sqft * 100) / 100, ...(repeatCatFor(zc, "platform") ? { repeat: true } : {}) });
                 });
               });
             });
             const rate = platformAvgRatePerSqft(dealCheckData?.trussInv);
             const fvCfgForPlatform = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
+            // Platform Config's riser mapping (height -> real item + which side it stands on) -
+            // read once, same object every function reads, so they can never see two different
+            // mappings mid-rollup (lib/ims/platformRisers.js).
+            const riserCfg = platformRisersOf(dealCheckData?.trussInv);
             Object.entries(sqftByFn).forEach(([fnIdx, sqft]) => {
               // Fixed-venue standing platform sqft nets off this function's own platform cost — same
               // "min(needed, standing) × discount%" rule the Truss tab's own standing pillar/beam
@@ -1452,10 +1457,33 @@ export default function DealCheckOverlay({ ctx }) {
                 const parts = (partsByFn[fnIdx] || []).map(p => ({ ...p, rate: Math.round(rate), total: Math.round(p.qty * rate) }));
                 // (a fixed venue's standing-platform discount shows as the line's "≠ rate × qty" note)
                 deptInv["Tenting"].push({ name: "Platform", photo: "", qtyUnit: "sqft", qty: Math.round(sqft * 100) / 100, unit: Math.round(rate), total: pc, sub: "platform structure (blended Wood+Iron rate)", fnIdx: Number(fnIdx), parts });
-                // Bottom supports (stands) under these floors - a count for the crew to load, never billed
-                // (owner call 2026-12-02: the Platform sqft line above already carries the whole cost).
-                const supports = platformSupportsOfParts(partsByFn[fnIdx]);
-                if (supports > 0) deptInv["Tenting"].push({ name: PLATFORM_SUPPORT_NAME, photo: "", qtyUnit: "pc", qty: supports, unit: 0, total: 0, sub: "platform support · count only (cost is in the Platform sqft line)", fnIdx: Number(fnIdx) });
+                // Risers (Chhota box / Stand) under these floors - a real inventory item once an
+                // admin has mapped this exact height in Platform Config → 🪜 Risers, reserved and
+                // stock-checked like any other item, but still ₹0 to the CLIENT (achieved here by
+                // simply never adding its qty into `rental`/`addD` - the Platform sqft line above
+                // already carries the whole cost, owner call 2026-12-02/03). A height with nothing
+                // mapped yet falls back to the old, unbilled, unreserved count-only line, so this
+                // ships with no visible change until an admin actually sets the mapping.
+                const fi = Number(fnIdx);
+                const { mapped: riserItems } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache);
+                // The UNMAPPED gap alone is recomputed with skipRepeat so a Repeat floor's count never
+                // grows on this line while nothing is mapped yet - riserDemandOfParts' own default now
+                // deliberately widens Repeat INTO reservation for a MAPPED item (owner call, see the
+                // module's own header), but this fallback line is supposed to be byte-for-byte the old
+                // generic count, which always skipped Repeat (regression review 2026-12-03: an unmapped
+                // height on a Repeat platform was a silent "ships with a visible change" miss).
+                const { unmapped: riserGap } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache, { skipRepeat: true });
+                riserItems.forEach(({ invId, qty, parts: rParts }) => {
+                  const rItem = dcInventoryCache.find(x => x.id === invId);
+                  if (!rItem) return; // mapped to an item no longer in inventory - same as unmapped, nothing to push
+                  const rDept = (deptInv[catToDept(imsField.category(rItem))] ? catToDept(imsField.category(rItem)) : "Tenting");
+                  if (!deptInv[rDept]) return;
+                  const fnHere = fns[fi];
+                  const avail = combineAvailability(Number(rItem?.qty ?? rItem?.qtyOwned) || 0, dcAvailable(rItem, null, fi), availableAtVenue(fvCfgForPlatform, fnHere?.fnVenue, rItem), dcOverlap(rItem, fi, fnHere?.fnVenue, fvCfgForPlatform));
+                  const shortQty = Math.max(0, qty - avail);
+                  deptInv[rDept].push({ name: rItem.name, photo: imsField.photos(rItem)[0] || "", qtyUnit: "pc", qty, rentalQty: qty, unit: 0, total: 0, sub: PLATFORM_RISER_SUB, imsId: rItem.id, fnIdx: fi, platformRiser: true, parts: rParts, ...(shortQty > 0 ? { shortQty, shortCost: 0, outOfStock: !canFulfillShortfall(rItem, fnHere?.fnDate) } : {}) });
+                });
+                if (riserGap.qty > 0) deptInv["Tenting"].push({ name: PLATFORM_SUPPORT_NAME, photo: "", qtyUnit: "pc", qty: riserGap.qty, unit: 0, total: 0, sub: LEGACY_PLATFORM_SUPPORT_SUB, fnIdx: fi, platformRiser: true, riserUnmapped: true, unmappedHeightsFt: riserGap.heightsFt, parts: riserGap.parts });
               }
             });
           } catch {}

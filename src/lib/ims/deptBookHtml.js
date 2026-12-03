@@ -27,7 +27,8 @@ import { elementChoices } from "../studio/elementPrefs";
 import { orderZoneKeys } from "./zoneOrder";
 import { calcZoneFabric, dcFabricMultOf, repeatCatFor, trussInvForMaterial, parseFlowerPalette, parseFabricPalette } from "../studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "./trussEngine";
-import { platformPullPlansByFn, platformSupportsOfParts } from "./platformEngine";
+import { platformPullPlansByFn } from "./platformEngine";
+import { riserPullRows } from "./platformRisers";
 import { trussDiagramSvg } from "./trussDiagramSvg";
 import { editedBayResolver } from "./trussPlanEdits";
 import { fitUrl } from "../studio/thumb.js";
@@ -890,12 +891,28 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
         });
         return [...seen.values()].map(({ cls, text, n }) => `<p class="meta${cls ? " " + cls : ""}">${esc(n > 1 ? `${text} (×${n})` : text)}</p>`).join("");
       };
+      // One phrase at a time, from riserNote's own fixed shapes (lib/ims/platformRisers.js) - a
+      // translation layer only, never a second source of what the note says or how many there are.
+      const riserNoteHi = (note) => {
+        let m = /^([\d.]+) ft · on its (short side|long end)( ×\d+)?$/.exec(note);
+        if (m) return t("{h} ft · on its {side}", { h: m[1], side: t(m[2]) }) + (m[3] || "");
+        m = /^([\d.]+) ft · no riser set in Platform Config( ×\d+)?$/.exec(note);
+        if (m) return t("{h} ft · no riser set in Platform Config", { h: m[1] }) + (m[2] || "");
+        m = /^height band not 1–3 ft · no riser set( ×\d+)?$/.exec(note);
+        if (m) return t("height band not 1–3 ft · no riser set") + (m[1] || "");
+        return note;
+      };
+      const tentingLines = Array.isArray(sel?.deptInventory?.Tenting) ? sel.deptInventory.Tenting : [];
       return blocks.map(({ fnIdx, fnLabel, plan }) => {
         const cap = (fns || []).length > 1 ? `<p class="meta"><b>${esc(hn(fns[fnIdx]?.type || fns[fnIdx]?.fnType || fnLabel || ""))}</b></p>` : "";
         const rows = plan.pieces.map(p => `<tr><td>${esc(hn(p.label))}<div class="sub">${esc(p.material === "wood" ? t("Wood") : t("Iron"))}${p.thicknessIn ? ` · ${esc(p.thicknessIn)}″` : ""}</div>${p.overStock > 0 ? `<div class="sub bad">${esc(t("{n} beyond stock", { n: p.overStock }))}</div>` : ""}</td><td class="n b">${esc(p.qty)}</td></tr>`);
-        // Bottom supports (stands) under this function's floors - count only (owner report 2026-12-02).
-        const supports = platformSupportsOfParts(parts.filter(p => (fnIdx != null ? p.fnIdx === fnIdx : (p.fn || "") === (fnLabel || ""))));
-        if (supports > 0) rows.push(`<tr><td>${esc(t("Bottom support (stand)"))}<div class="sub">${esc(t("Under the boards — 4-inch floors need none"))}</div></td><td class="n b">${esc(supports)}</td></tr>`);
+        // Risers (Chhota box / Stand) under this function's floors - real items once Platform Config
+        // maps the height (riserPullRows, same source Dept Ops' own screen and the truck/challan read),
+        // never silently disagreeing with what actually gets loaded. An unmapped height still shows,
+        // named for the old generic placeholder (owner report 2026-12-02/plan 2026-12-03).
+        riserPullRows(tentingLines, fnIdx).forEach(r => {
+          rows.push(`<tr><td>${esc(r.name)}${r.unmapped ? `<div class="sub bad">${esc(t("Not mapped yet in Platform Config"))}</div>` : ""}${r.notes.length ? `<div class="sub">${esc(r.notes.map(riserNoteHi).join(" · "))}</div>` : ""}</td><td class="n b">${esc(r.qty)}</td></tr>`);
+        });
         return cap + table([t("Piece"), t("Qty")], rows, ["80%", "20%"]) + floorNotes(plan.floors);
       }).join("");
     })();
