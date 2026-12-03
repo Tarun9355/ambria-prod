@@ -164,3 +164,23 @@ export function applyCarpetPrefsToAll(zoneConfig, { zoneKeys = [], enabled = {},
   }
   return next;
 }
+
+// ── Booking gate: a stock carpet floor with 1 or 2 preferences ── (owner ask 2026-12-03: "book mat krne do bina carpet preference ke agar
+// 3 select ni kri; agar carpet hi ni add kra toh ho jayega"). Every function's every on zone's floor: sized, carpet not switched off, not
+// FOC, a stock-picked carpet (Carpet Old - takesStockPick), and some but fewer than 3 preferences named. None named = no carpet added:
+// not stopped. fns: [{ fnIdx, fnType, zoneConfig, enabledEls }]. Returns [{ fnIdx, fnType, zoneKey, ri, count }].
+export function incompleteCarpetPrefs(fns, { takesStockPick = () => true, carpetOff = "__off__" } = {}) {
+  const out = [];
+  (Array.isArray(fns) ? fns : []).forEach((fn) => {
+    const enabled = fn?.enabledEls || {};
+    Object.entries(fn?.zoneConfig || {}).forEach(([zoneKey, z]) => {
+      if (!enabled[zoneKey] || !z) return;
+      [z, ...(Array.isArray(z.extraPlatformRows) ? z.extraPlatformRows : [])].forEach((row, ri) => {
+        if (!row || row.cpT === carpetOff || isPlatformFoc(row) || !(floorSqftOf(row) > 0) || !takesStockPick(row)) return;
+        const count = prefsOf(row).length;
+        if (count > 0 && count < CARPET_PREF_MAX) out.push({ fnIdx: fn.fnIdx, fnType: fn.fnType || "", zoneKey, ri, count });
+      });
+    });
+  });
+  return out;
+}

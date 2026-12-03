@@ -83,6 +83,7 @@ export default function StudioModals({ ctx }) {
     // Pre-Sold gate #2 (markSold's scanTrussStockShortage, StudioApp.jsx) — truss/platform/batta
     // stock instead of a tagged inventory item. Same hard-block treatment, no per-item fix button.
     trussStockGateModal, setTrussStockGateModal,
+    carpetPrefGateModal, setCarpetPrefGateModal, openCarpetFix,
     ledgerStockGateModal, setLedgerStockGateModal,
     // fabricPickerTarget
     fabricPickerTarget, setFabricPickerTarget, fnBuilds, setFnBuilds,
@@ -684,6 +685,36 @@ export default function StudioModals({ ctx }) {
             </div>
             <div style={{padding:"12px 20px",borderTop:`1px solid ${border}`,textAlign:"right"}}>
               <button onClick={() => setTrussStockGateModal(null)} style={{padding:"8px 16px",borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:12,fontWeight:600,cursor:"pointer"}}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pre-Sold gate #4 (owner ask 2026-12-03) — a Carpet Old floor with 1 or 2 carpet preferences: the deal can't be booked until
+          all 3 are picked (no carpet at all is fine). Each row's Fix opens that floor's carpet picker. Closing it just cancels the confirm. */}
+      {carpetPrefGateModal && carpetPrefGateModal.length > 0 && (
+        <div onClick={() => setCarpetPrefGateModal(null)} style={{position:"fixed",inset:0,zIndex:9400,background:"rgba(10,10,20,0.85)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div role="dialog" aria-modal="true" onClick={e => e.stopPropagation()} style={{width:"min(520px, 100%)",maxHeight:"80vh",background:isDark?"#0F0F1A":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+            <div style={{padding:"18px 20px",borderBottom:`1px solid ${border}`}}>
+              <div style={{fontSize:16,fontWeight:700,color:"#EF4444"}}>⚠ Pick at least 3 carpets</div>
+              <div style={{fontSize:12.5,color:textS,marginTop:6,lineHeight:1.5}}>These floors have fewer than 3 carpet preferences. Pick all 3 on each before this deal can be booked.</div>
+            </div>
+            <div style={{padding:"4px 20px",overflowY:"auto",flex:1}}>
+              {carpetPrefGateModal.map((f, i) => (
+                <div key={`${f.fnIdx}|${f.zoneKey}|${f.ri}`} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,padding:"10px 0",borderBottom:i<carpetPrefGateModal.length-1?`1px solid ${border}`:"none"}}>
+                  <div style={{minWidth:0}}>
+                    <div style={{fontSize:13,fontWeight:600,color:textP}}>{f.zoneLabel}{f.ri > 0 ? ` · Platform ${f.ri + 1}` : ""} <span style={{color:"#EF4444",fontWeight:700}}>— {f.count} of 3 picked</span></div>
+                    <div style={{fontSize:11.5,color:textS,marginTop:3,display:"flex",flexWrap:"wrap",gap:"2px 6px"}}>
+                      <span style={{fontWeight:700,color:accent||"#7C3AED"}}>{(extraFunctions||[]).length > 0 ? `Function ${(f.fnIdx||0) + 1}${f.fnType ? `: ${f.fnType}` : ""}` : (f.fnType || "")}</span>
+                      {f.fnDate && <span>· {new Date(f.fnDate + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span>}
+                    </div>
+                  </div>
+                  <button onClick={() => openCarpetFix(f)} title="Open this floor's carpet picker" style={{padding:"6px 12px",borderRadius:7,border:"none",background:"#EF4444",color:"#fff",fontSize:11.5,fontWeight:700,cursor:"pointer",flexShrink:0}}>Fix</button>
+                </div>
+              ))}
+            </div>
+            <div style={{padding:"12px 20px",borderTop:`1px solid ${border}`,textAlign:"right"}}>
+              <button onClick={() => setCarpetPrefGateModal(null)} style={{padding:"8px 16px",borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:12,fontWeight:600,cursor:"pointer"}}>Close</button>
             </div>
           </div>
         </div>

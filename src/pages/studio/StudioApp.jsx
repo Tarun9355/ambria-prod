@@ -95,10 +95,11 @@ const NAV_RULE = { width: 1, height: 22, background: "rgba(255,255,255,0.1)", fl
 import {
   DEFAULT_TAX, ZONE_META, ZONE_LABELS, ZONE_PRESETS, BASE_RATES,
   getCat, taxOr, FUNCTIONS, CATEGORIES, SHIFT_LETTER,
-  carpetPricingFor, CARPET_OFF, trussRateFor, maskingRateFor, platformRateFor, platformRowCost, billedCarpetSqft, carpetLaidDims, carpetNewShares, trussBaseArea, TRUSS_MATERIALS, DRAPE_DENSITIES,
+  carpetPricingFor, carpetTakesStockPick, CARPET_OFF, trussRateFor, maskingRateFor, platformRateFor, platformRowCost, billedCarpetSqft, carpetLaidDims, carpetNewShares, trussBaseArea, TRUSS_MATERIALS, DRAPE_DENSITIES,
   resolveVenueGensets,
   assemblePrintMaterialsFromRows, assembleCarpetMaterialsFromRows, assemblePlatformRatesFromRows, assembleMaskingRatesFromRows, assembleTrussRatesFromRows,
 } from "../../lib/studio/taxonomy";
+import { incompleteCarpetPrefs, setPrefsPatch as setCarpetPrefsPatch, applyCarpetPrefsToAll, floorSqftOf as carpetFloorSqftOf, prefsOf as carpetPrefsOf, CARPET_PREF_MAX } from "../../lib/studio/carpetPrefs";
 
 import { RC_D, RC_CATS_DEFAULT } from "../../lib/studio/constants";
 import {
@@ -2174,6 +2175,12 @@ export default function StudioApp() {
   // truss/platform/batta shortage means picking a different size/material or sourcing more stock,
   // not swapping one inventory item for another).
   const [trussStockGateModal, setTrussStockGateModal] = useState(null);
+  // Pre-Sold gate: Carpet Old floors with 1 or 2 preferences named (owner ask 2026-12-03: "book mat krne do bina carpet preference ke
+  // agar 3 select ni kri; agar carpet hi ni add kra toh ho jayega"). Each row's Fix opens that floor's carpet picker ("fix mai chale
+  // jayega carpet select krne ko") - switching to its function first, the same way the out-of-stock gate's Fix does.
+  const [carpetPrefGateModal, setCarpetPrefGateModal] = useState(null);
+  const [carpetFixPending, setCarpetFixPending] = useState(null);
+  const carpetGateStashRef = useRef(false);
   // Pre-Sold gate #3 (Phase 4, 2026-11-14 inventory-blocks audit, finding F4 / "bug 7") — see
   // ledgerPreflightShortfalls' own comment (lib/studio/ledgerPreflight.js). Same blocking treatment,
   // same plain-list shape as trussStockGateModal: fixing this means reducing qty, swapping the item,
@@ -10965,6 +10972,16 @@ export default function StudioApp() {
     return true;
   }, [collectAllFunctionData, activeFnIdx, calcFunctionBreakdown, dcCustomItems, floralRatio, dcFloralColorPrefs, dcPhotoOverrides, dcSkipped, dcProductionAccepted, dcDedupOverrides, calcFnFloralSourcingCost, manpowerPlanForBooking, saveEventOrders, clientDate, clientPhone, clientShift, clientBrideGroom, clientPax, zoneConfig, zoneElements, enabledEls, elTiers, dcManualItems, venue, authUser, logActivity, syncDeptOpsHeadless]);
 
+  // Every function's Carpet Old floors with some but fewer than 3 preferences - none named is "no carpet added" and passes.
+  const scanCarpetPrefs = useCallback(() => {
+    const mats = structRates?.carpetMaterials;
+    const allFns = collectAllFunctionData();
+    return incompleteCarpetPrefs(allFns, { takesStockPick: (r) => carpetTakesStockPick(carpetPricingFor(r.cpT, mats)?.label), carpetOff: CARPET_OFF })
+      .map((x) => {
+        const fn = allFns.find((a) => a.fnIdx === x.fnIdx);
+        return { ...x, fnDate: fn?.fnDate || "", zoneLabel: zoneLabelsD[x.zoneKey]?.label || (fn?.customZones || []).find((cz) => cz.id === x.zoneKey)?.name || x.zoneKey };
+      });
+  }, [collectAllFunctionData, structRates, zoneLabelsD]);
   const markSold = useCallback(async () => {
     try {
       // Edit Access/per-user override, Admin → Users & Roles → Design Studio tab.
@@ -10985,6 +11002,9 @@ export default function StudioApp() {
       // Pre-Sold gate #3 — see scanLedgerShortfalls' own comment.
       const ledgerFlagged = scanLedgerShortfalls();
       if (ledgerFlagged.length > 0) { setLedgerStockGateModal(ledgerFlagged); return; }
+      // Pre-Sold gate #4 — a Carpet Old floor with fewer than 3 carpet preferences (scanCarpetPrefs).
+      const carpetFlagged = scanCarpetPrefs();
+      if (carpetFlagged.length > 0) { setCarpetPrefGateModal(carpetFlagged); return; }
       // Same IMS Calendar category the Build panel's date badge uses (King's = Saya day) - see dateDemand
       // in StudioBuild.jsx. The legacy dateTypes list is only a fallback when datePricing hasn't loaded.
       const dpSave = sharedFloralSettings?.datePricing;
@@ -11075,7 +11095,7 @@ export default function StudioApp() {
       setTimeout(() => setShowSoldConfetti(false), 4000);
       showMsg("🎉 Booking confirmed for " + client.name, "green");
     } catch (e) { showMsg("Error: " + (e.message || "unknown"), "red"); }
-  }, [scanOutOfStockElements, scanTrussStockShortage, scanLedgerShortfalls, saveSession, authUser, saveClientLedger, clientName, clientDate, venue, dateTypes, sharedFloralSettings, clientLedger,
+  }, [scanOutOfStockElements, scanTrussStockShortage, scanLedgerShortfalls, scanCarpetPrefs, saveSession, authUser, saveClientLedger, clientName, clientDate, venue, dateTypes, sharedFloralSettings, clientLedger,
     // Listed because the ₹0 check above reads it. Without this the callback holds whatever
     // eventGrandTotal was when it was last rebuilt — which could warn "nothing has been built" on a
     // deal that has since been priced, or worse, stay silent on one that has been emptied.
@@ -14358,6 +14378,46 @@ export default function StudioApp() {
       persistDcKitEditsNow(f.fnIdx, ck, next);
     }, { pickHint: `Pick the item to use for ${f.partName} inside ${f.name}`, currentPartId: f.partId, slotDraw: f.partNeed });
   }, [openAvailModal, imsInventory, setZoneElements, persistDcKitEditsNow]);
+  // The same picker the floor's own carpet icon opens (StudioBuild FloorCard openCarpetPicker): Save writes this floor only, Save to all
+  // every carpeted floor of the function. Runs on the ACTIVE function - openCarpetFix switches to the floor's function first.
+  const openCarpetPrefPicker = useCallback((f) => {
+    const z = zoneConfig?.[f.zoneKey];
+    const row = f.ri ? (z?.extraPlatformRows || [])[f.ri - 1] : z;
+    if (!row) return;
+    const need = Math.round(carpetFloorSqftOf(row));
+    const writeRow = (patch) => setZoneConfig((p) => {
+      const cur = p[f.zoneKey] || {};
+      if (!f.ri) return { ...p, [f.zoneKey]: { ...cur, ...patch } };
+      return { ...p, [f.zoneKey]: { ...cur, extraPlatformRows: (cur.extraPlatformRows || []).map((r, i) => (i === f.ri - 1 ? { ...r, ...patch } : r)) } };
+    });
+    const mats = structRates?.carpetMaterials;
+    carpetGateStashRef.current = true;
+    openAvailModal(f.zoneKey, 0, { invId: null, imsId: null, name: "Carpet" }, { sub: "carpet" }, null, {
+      pickHint: `the first you tap is the 1st choice. Planning decides which of the ${CARPET_PREF_MAX} is used. A stock pick only, it does not change the price.`,
+      priceMode: "rental", hidePrice: true, unitLabel: "sqft", neededLabel: need > 0 ? `${need} sqft needed for this floor` : "",
+      multi: { max: CARPET_PREF_MAX, need, current: carpetPrefsOf(row).map((p) => p.id),
+        onSave: (picks) => writeRow(setCarpetPrefsPatch(picks)),
+        onSaveAll: (picks) => setZoneConfig((prev) => applyCarpetPrefsToAll(prev, { zoneKeys: Object.keys(prev || {}), enabled: { ...enabledEls }, picks, from: { k: f.zoneKey, ri: f.ri || 0 }, takesStockPick: (r) => carpetTakesStockPick(carpetPricingFor(r.cpT, mats)?.label), carpetOff: CARPET_OFF })) },
+    });
+  }, [zoneConfig, structRates, enabledEls, openAvailModal]);
+  const openCarpetFix = useCallback((f) => {
+    if (switchingRef.current) { showMsg("Still switching functions — try again in a moment", "red"); return; }
+    setCarpetPrefGateModal(null);
+    if (f.fnIdx === activeFnIdx) openCarpetPrefPicker(f);
+    else { setCarpetFixPending(f); switchActiveFn(f.fnIdx); }
+  }, [activeFnIdx, openCarpetPrefPicker, switchActiveFn, showMsg]);
+  useEffect(() => {
+    if (carpetFixPending && carpetFixPending.fnIdx === activeFnIdx) { const f = carpetFixPending; setCarpetFixPending(null); openCarpetPrefPicker(f); }
+  }, [activeFnIdx, carpetFixPending, openCarpetPrefPicker]);
+  // the picker closed (saved or not): re-check, and bring the list back if anything is still short of 3
+  useEffect(() => {
+    if (!availModal && !carpetFixPending && carpetGateStashRef.current) {
+      carpetGateStashRef.current = false;
+      const fresh = scanCarpetPrefs();
+      if (fresh.length > 0) setCarpetPrefGateModal(fresh);
+      else showMsg?.(`✅ Every carpet has ${CARPET_PREF_MAX} preferences — confirm the booking again`, "green");
+    }
+  }, [availModal, carpetFixPending, scanCarpetPrefs, showMsg]);
   const openOosFix = useCallback((f) => {
     // Bail out BEFORE stashing/pending anything if a switch is already mid-flight — switchActiveFn
     // would silently no-op below (it refuses to start a second switch while one is in progress), and
@@ -16605,6 +16665,7 @@ export default function StudioApp() {
     availModal, setAvailModal, openAvailModal, saveAvailPick, saveAvailSplit,
     oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix, kitPartShorts, scanOutOfStockElements,
     trussStockGateModal, setTrussStockGateModal,
+    carpetPrefGateModal, setCarpetPrefGateModal, openCarpetFix,
     ledgerStockGateModal, setLedgerStockGateModal,
     dcSwapSearch, setDcSwapSearch, dcSwapPicked, setDcSwapPicked, dcSwapMode, setDcSwapMode, dcSwapSplitQty, setDcSwapSplitQty,
     // pricing helpers
