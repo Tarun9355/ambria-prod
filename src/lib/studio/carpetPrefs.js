@@ -140,11 +140,10 @@ export function applyCarpetPrefsToAll(zoneConfig, { zoneKeys = [], enabled = {},
   const patch = setPrefsPatch(picks);
   if (!patch.cpPrefs.length) return zoneConfig;
   const next = { ...(zoneConfig || {}) };
-  const counts = (row) => {
-    if (!row || row.cpT === carpetOff || isPlatformFoc(row)) return false;
-    const fd = row.floorDims || {};
-    return floorSqftOf(row) > 0 || !!row.cpT || Number(fd.W) > 0 || Number(fd.L) > 0;
-  };
+  // Every on zone's floor, sized or not (owner report 2026-12-03: "save to all kra but center lounge mai kyu ni save hore" - its floor
+  // had no size yet, so it was skipped). A floor with no size needs no carpet today, but carries the picks for when it is sized.
+  // Carpet switched off, FOC, or a carpet that is not a stock pick (Carpet New) still stay out.
+  const counts = (row) => !!row && row.cpT !== carpetOff && !isPlatformFoc(row);
   const isFrom = (k, ri) => !!from && from.k === k && (Number(from.ri) || 0) === ri;
   const tag = (row) => (takesStockPick(row) ? { ...row, ...patch } : row);
   const keys = [...new Set([...(zoneKeys || []), ...(from?.k != null ? [from.k] : [])])];

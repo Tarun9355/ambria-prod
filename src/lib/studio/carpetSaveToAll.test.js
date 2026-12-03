@@ -31,6 +31,11 @@ describe("Save to all puts the same 3 preferences on every carpeted floor", () =
     expect(prefsOf(o.stage.extraPlatformRows[1])).toHaveLength(0);
     expect(prefsOf(o.stage.extraPlatformRows[2])).toHaveLength(0);
   });
+  it("a zone whose floor has no size yet gets them too (owner report 2026-12-03: Centre Lounge skipped)", () => {
+    const o = applyCarpetPrefsToAll({ ...zc, lounge: { floorDims: {} }, centre: {} }, base({ zoneKeys: ["stage", "lounge", "centre"], enabled: { stage: true, lounge: true, centre: true } }));
+    expect(prefsOf(o.lounge).map((p) => p.id)).toEqual(["c1", "c2", "c3"]);
+    expect(prefsOf(o.centre).map((p) => p.id)).toEqual(["c1", "c2", "c3"]);
+  });
   it("works on the config it is given, so a floor sized after the picker opened is included", () => {
     const later = { ...zc, haldi: { cpT: "old", floorDims: { W: 30, L: 12 } } };
     expect(prefsOf(applyCarpetPrefsToAll(later, base()).haldi)).toHaveLength(3);
