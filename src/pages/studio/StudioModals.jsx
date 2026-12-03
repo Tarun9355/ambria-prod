@@ -44,12 +44,12 @@ const venueShortCode = (name) => {
 // Set writes it on that function's build (StudioApp setGateItemQty) and the gate re-checks.
 function GateQtyFix({ need, onSet, textP, textS, border, isDark }) {
   const [v, setV] = useState(String(need ?? ""));
-  const n = Math.round(Number(v));
-  const ok = v !== "" && Number.isFinite(n) && n >= 0 && n !== Math.round(Number(need) || 0);
+  const n = Math.round(Number(v) * 100) / 100; // decimals for rft / sqft items, as Build's qty box allows
+  const ok = v !== "" && Number.isFinite(n) && n >= 0 && n !== (Number(need) || 0);
   return (
     <span style={{display:"inline-flex",alignItems:"center",gap:5,flexShrink:0}}>
       <span style={{fontSize:11,color:textS,fontWeight:600}}>Qty</span>
-      <input type="number" min={0} inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ok) onSet(n); }}
+      <input type="number" min={0} step="any" inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && ok) onSet(n); }}
         aria-label="New quantity" style={{width:56,padding:"5px 6px",borderRadius:7,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.04)":"#fff",color:textP,fontSize:12,fontWeight:600,fontFamily:"inherit",textAlign:"center"}} />
       <button type="button" disabled={!ok} onClick={() => onSet(n)} title={ok ? `Set the qty to ${n} on this build` : "Type a different qty"}
         style={{padding:"6px 10px",borderRadius:7,border:`1px solid ${ok ? "#EF4444" : border}`,background:"transparent",color:ok ? "#EF4444" : textS,fontSize:11.5,fontWeight:700,cursor:ok ? "pointer" : "not-allowed",fontFamily:"inherit"}}>Set</button>

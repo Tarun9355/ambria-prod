@@ -8,8 +8,18 @@ const modals = readFileSync(new URL("../../pages/studio/StudioModals.jsx", impor
 
 describe("a gate's fix runs on its own function, then the gate re-checks", () => {
   it("runs at once on the active function, else after switching to it", () => {
-    expect(app).toMatch(/if \(fnIdx == null \|\| fnIdx === activeFnIdx\) \{ run\(\); setGateRecheck\(kind\); \}\s*else \{ setGateFixPending\(\{ fnIdx, kind, run \}\); switchActiveFn\(fnIdx\); \}/);
-    expect(app).toContain("if (gateFixPending && gateFixPending.fnIdx === activeFnIdx) { const p = gateFixPending; setGateFixPending(null); p.run(); setGateRecheck(p.kind); }");
+    expect(app).toMatch(/if \(fnIdx == null \|\| fnIdx === activeFnIdx\) \{ if \(swap\) openOosPicker\(swap\); else run\(\); setGateRecheck\(kind\); \}\s*else \{ setGateFixPending\(\{ fnIdx, kind, run, swap \}\); switchActiveFn\(fnIdx\); \}/);
+    expect(app).toContain("if (p.swap) openOosPicker(p.swap); else p.run();");
+  });
+  it("a Swap on another function opens the picker AFTER the switch, with that render's picker (its date and venue), not a stored closure", () => {
+    expect(app).toContain('const swapFromLedgerGate = useCallback((f) => { setLedgerStockGateModal(null); runGateFix(f.fnIdx, "ledger", null, f); }, [runGateFix]);');
+    expect(app).toMatch(/\}, \[activeFnIdx, gateFixPending, openOosPicker\]\);/);
+  });
+  it("a booked deal's Apply changes re-check counts only the shortages this edit raised", () => {
+    expect(app).toContain("shortagesRaisedHere(fresh, client, collectAllFunctionData(), imsInventory, openedUnitsRef.current[cid])");
+  });
+  it("FOC elements are not listed in the ledger gate (the ledger never counts them)", () => {
+    expect(app).toContain('.filter(({ el }) => el && !el.foc && String(el.invId || "") === String(s.itemId)');
   });
   it("re-checks once the picker is shut: the gate comes back with what is still short, or a toast", () => {
     expect(app).toContain("if (!gateRecheck || availModal || gateFixPending) return;");
