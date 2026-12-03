@@ -70,6 +70,7 @@ import InventoryItemPickerModal from "../../../components/shared/InventoryItemPi
 import PrintedWallsModal from "../../../components/studio/PrintedWallsModal.jsx";
 import ClickablePhoto from "../../../components/shared/ClickablePhoto.jsx";
 import CopyBuildModal from "../../../components/studio/CopyBuildModal.jsx";
+import { roundKg } from "../../../lib/ims/qtyShown";
 import { uploadToStorage, sha256Hex, STORAGE_FOLDERS } from "../../../lib/storage";
 
 // Temporary crowd-sourced library cleanup (Phase 1b). While true, anyone on the build screen
@@ -262,7 +263,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   const fabricAll = fabricInv ? calcZoneFabricCost(zc, fabricInv, [], zc.drapeDensity || "moderate") * fabMult : 0;
   // What each drape preset would pull, in the units Deal Check allocates (RC-82, the preset tooltips).
   const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric(zc, fabricInv, density) : null);
-  const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${f.lizaKg} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
+  const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${roundKg(f.lizaKg)} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
   const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {} }, fabricInv, [], zc.drapeDensity || "moderate") * fabMult : 0;
   const wallPanelCost = Math.max(0, fabricAll - fabricCost);
   // The Custom Ceiling panel bills inside rowCost.truss (and takes the Repeat discount with it), but

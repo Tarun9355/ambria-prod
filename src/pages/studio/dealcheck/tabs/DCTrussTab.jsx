@@ -5,6 +5,7 @@ import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/tru
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
 import { supabase } from "../../../../lib/supabase";
 import { liveAllocEvents } from "../../../../lib/ims/liveStructAlloc";
+import { roundKg } from "../../../../lib/ims/qtyShown";
 
 export default function DCTrussTab({ ctx }) {
   const {
@@ -877,9 +878,9 @@ export default function DCTrussTab({ ctx }) {
                                             discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="masking"
                                           />}
                                           {showLiza && <FabricRow
-                                            emoji="🧣" label="Liza" qty={fab.lizaKg} unitLabel="kg"
+                                            emoji="🧣" label="Liza" qty={roundKg(fab.lizaKg)} unitLabel="kg"
                                             allocs={lizaAlloc} totals={lizaTotals} fabricType="liza" allocField="lizaAllocation"
-                                            breakdown={fab.lizaModel === "wrap+ceiling" ? `wrap ${fab.lizaWrapKg}kg + ceiling ${fab.lizaCeilingKg}kg (${density})` : `wrap only`}
+                                            breakdown={fab.lizaModel === "wrap+ceiling" ? `wrap ${roundKg(fab.lizaWrapKg)}kg + ceiling ${roundKg(fab.lizaCeilingKg)}kg (${density})` : `wrap only`}
                                             discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="liza"
                                           />}
                                           {showCurtain && <FabricRow

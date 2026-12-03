@@ -121,6 +121,7 @@ import { callClaudeStreaming } from "../../lib/ai";
 import { heavyExtraLabour, eventTimingMultFor, SETTINGS_DEFAULTS, SIT_MULT_DEFAULTS, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
 import { resolveDateCategory, getEffectivePricing, assembleMarkedDatesFromRows } from "../../lib/inventory/helpers";
 import { itemImsSubcat, lookupBySubcat, priceForInvItem, itemDimsText, walkKitUnits, kitDescendantIds } from "../../lib/ims/helpers";
+import { roundKg } from "../../lib/ims/qtyShown";
 import { matchFlowerPattern, floralPatternUnitRates, sizeClassToPatternKey, normalizeSizeClass, kitFloralCompDelta, walkKitFloralParts, assembleMandiCatalogueFromRows, assembleFlowerPatternsFromRows, mapPcsPerUnit } from "../../lib/ims/flowerHelpers";
 import { assembleLabourTiersFromRows, assembleDihariSchemesFromRows, assembleDefaultWindowsByPhaseFromRows } from "../../lib/ims/labourTypes";
 import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "../../lib/ims/venueLabourConfig";
@@ -13690,7 +13691,7 @@ export default function StudioApp() {
         const _fabTier = _anyNew && _anyOld ? "Old+New" : _anyNew ? "New" : "Old";
         const _lizaRate = (_anyNew && !_anyOld) ? (_fabRates.lizaKgRateNew || 0) : (_fabRates.lizaKgRate || 0);
         const _fabParts = [];
-        if (_lizaKg > 0) _fabParts.push(`${Math.round(_lizaKg * 100) / 100}kg Liza`);
+        if (_lizaKg > 0) _fabParts.push(`${roundKg(_lizaKg)}kg Liza`);
         if (_curtainPc > 0) _fabParts.push(`${_curtainPc} curtains`);
         if (_maskPc > 0) _fabParts.push(`${_maskPc} masking pc`);
         structItems.push({
