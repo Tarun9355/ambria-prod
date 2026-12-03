@@ -8,6 +8,47 @@ import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from 
 const blankRow = () => ({ id: Math.random().toString(36).slice(2), name: "", qty: "", price: "" });
 const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const field = "w-full h-10 rounded-lg ring-1 ring-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
+// Item name with our own suggestions (owner report 2026-12-03: the browser's datalist opened every inventory item - 600+ rows, dark,
+// over the whole screen - before anything was typed). Nothing shows until something is typed; then the 8 best matches, names that
+// start with it first. Arrow keys + Enter pick, Esc closes; any name can still be typed as it is.
+export function matchItemNames(names, q, max = 8) {
+  const t = String(q || "").trim().toLowerCase();
+  if (!t) return [];
+  const words = t.split(/\s+/);
+  const hits = (names || []).filter((n) => { const l = n.toLowerCase(); return words.every((w) => l.includes(w)) && l !== t; });
+  const rank = (n) => (n.toLowerCase().startsWith(t) ? 0 : n.toLowerCase().split(/[\s-]+/).some((w) => w.startsWith(words[0])) ? 1 : 2);
+  return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b)).slice(0, max);
+}
+
+function ItemNameInput({ value, onChange, names, className, label }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const list = open ? matchItemNames(names, value) : [];
+  const pick = (n) => { onChange(n); setOpen(false); };
+  const onKey = (e) => {
+    if (!list.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => (h + 1) % list.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => (h - 1 + list.length) % list.length); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(list[Math.min(hi, list.length - 1)]); }
+    else if (e.key === "Escape") { e.preventDefault(); setOpen(false); }
+  };
+  return (
+    <div className="relative min-w-0">
+      <input className={className} value={value} onChange={(e) => { onChange(e.target.value); setOpen(true); setHi(0); }} onKeyDown={onKey}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} placeholder="Type to search items" aria-label={label} autoComplete="off"
+        role="combobox" aria-expanded={list.length > 0} aria-autocomplete="list" />
+      {list.length > 0 && (
+        <ul role="listbox" className="absolute left-0 right-0 top-full mt-1 z-20 max-h-64 overflow-y-auto rounded-lg bg-white shadow-lg ring-1 ring-gray-200 py-1">
+          {list.map((n, k) => (
+            <li key={n} role="option" aria-selected={k === hi} onMouseDown={(e) => { e.preventDefault(); pick(n); }} onMouseEnter={() => setHi(k)}
+              className={"px-3 py-2 text-sm cursor-pointer truncate " + (k === hi ? "bg-blue-50 text-blue-900" : "text-gray-800")}>{n}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const cell = "w-full h-9 rounded-md ring-1 ring-gray-200 bg-white px-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
 export default function GuestChallanForm({ open, onClose, inventory = [], authUser = null }) {
@@ -63,9 +104,8 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
 
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Challan</div>
-          <datalist id="guest-challan-items">{names.map((n) => <option key={n} value={n} />)}</datalist>
-          <div className="rounded-xl ring-1 ring-gray-200 overflow-hidden">
-            <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 bg-gray-50 text-[11px] font-semibold text-gray-500">
+          <div className="rounded-xl ring-1 ring-gray-200">
+            <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 rounded-t-xl bg-gray-50 text-[11px] font-semibold text-gray-500">
               <span>#</span><span>Item name</span><span className="text-right">Qty</span><span className="text-right">Rental price (each)</span><span className="text-right">Amount</span><span />
             </div>
             <ul className="divide-y divide-gray-100">
@@ -74,7 +114,7 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
                 return (
                   <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
                     <span className="text-xs text-gray-400 tabular-nums">{i + 1}</span>
-                    <input className={cell} list="guest-challan-items" value={r.name} onChange={(e) => setRow(r.id, "name", e.target.value)} placeholder="Item name" aria-label={`Item name, line ${i + 1}`} />
+                    <ItemNameInput className={cell} names={names} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
                     <button type="button" onClick={() => removeRow(r.id)} title="Remove this line" aria-label={`Remove line ${i + 1}`}
                       className="sm:order-last w-9 h-9 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">×</button>
                     <div className="col-span-3 sm:col-span-1 grid grid-cols-3 sm:contents gap-2 pl-10 sm:pl-0">
@@ -86,7 +126,7 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
                 );
               })}
             </ul>
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-gray-50 border-t border-gray-200">
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-b-xl bg-gray-50 border-t border-gray-200">
               <button type="button" onClick={() => setRows((rs) => [...rs, blankRow()])}
                 className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">+ Add item</button>
               <div className="text-sm text-gray-600 tabular-nums">Total <span className="ml-1 text-base font-bold text-gray-900">{inr(total)}</span></div>
