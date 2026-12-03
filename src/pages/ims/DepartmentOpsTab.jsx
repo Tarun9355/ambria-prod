@@ -8488,10 +8488,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               const choiceAll = deptData.carpetChoice || {};
               // A decision remembers the date and function it was made for, so it can never land on another floor if functions are later
               // removed or renumbered in Studio (carpetPlan.validDecision).
-              const decide = (r, o, manual) => saveDept({ carpetChoice: { ...choiceAll, [r.key]: { id: o.id, name: o.name, ...(manual ? { manual: true } : {}), date: r.date, fnType: r.fnLabel, by: authUser?.name || "—", at: Date.now() } } });
+              // r: one floor, or a group of floors shown as one card (same carpets saved on several zones) - the choice lands on each
+              const asRows = (r) => (Array.isArray(r) ? r : [r]);
+              const decide = (r, o, manual) => saveDept({ carpetChoice: asRows(r).reduce((acc, x) => ({ ...acc, [x.key]: { id: o.id, name: o.name, ...(manual ? { manual: true } : {}), date: x.date, fnType: x.fnLabel, by: authUser?.name || "—", at: Date.now() } }), { ...choiceAll }) });
               // None of the stock carpets can be used (every one short, or the floor is bigger than anything owned): the carpet is arranged outside stock.
-              const decideOther = (r) => saveDept({ carpetChoice: { ...choiceAll, [r.key]: { other: true, name: "Arranged separately", date: r.date, fnType: r.fnLabel, by: authUser?.name || "—", at: Date.now() } } });
-              const undecide = (key) => { const n2 = { ...choiceAll }; delete n2[key]; saveDept({ carpetChoice: n2 }); };
+              const decideOther = (r) => saveDept({ carpetChoice: asRows(r).reduce((acc, x) => ({ ...acc, [x.key]: { other: true, name: "Arranged separately", date: x.date, fnType: x.fnLabel, by: authUser?.name || "—", at: Date.now() } }), { ...choiceAll }) });
+              const undecide = (key) => { const n2 = { ...choiceAll }; (Array.isArray(key) ? key : [key]).forEach((k) => { delete n2[k]; }); saveDept({ carpetChoice: n2 }); };
               // ── ONE CARPET, EVERY FLOOR THAT OFFERS IT ── the same carpet is often sales' pick on several
               // floors. Floors not yet decided whose own choices include it (and where it is not short)
               // take it in one go; a floor already decided is never overwritten. Each floor is checked on
@@ -8507,6 +8509,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               const dayLbl = (d) => { try { return d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "the event date"; } catch { return d || "the event date"; } };
               const overNames = Object.keys(plan.over).map(id => ({ id, ...plan.over[id], name: plan.rows.flatMap(r => r.options).find(o => o.id === id)?.name || id }));
               const RANK = ["1st", "2nd", "3rd", "4th"];
+              // ── SAME CARPETS, ONE CARD ── (owner ask 2026-12-03: "save to all kri hai toh sab zones mai same carpets dikhenge, multiple
+              // entries ki kya need - ek baar show kro, kisi zone mai alag hai toh uska alag") Floors of one date whose choices are the same
+              // carpets in the same order, and that stand at the same decision, show as one card naming every zone; a floor that differs
+              // in any of these keeps its own card. A choice made on the card lands on every floor in it.
+              const sigOf = (x) => [x.date || "", x.status, x.decidedId || "", x.other ? "other" : "", x.byDefault ? "default" : "", x.manual?.id || "", x.options.map((p) => p.id).join(",")].join("|");
+              const groups = [];
+              const gAt = new Map();
+              plan.rows.forEach((x) => {
+                const k = x.options.length ? sigOf(x) : null;
+                if (k && gAt.has(k)) groups[gAt.get(k)].push(x);
+                else { if (k) gAt.set(k, groups.length); groups.push([x]); }
+              });
+              const groupOfKey = (key) => groups.find((g) => g.some((x) => x.key === key)) || [];
               return (
               <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("carpet")}>
                 <div className="px-3 sm:px-4 py-3 bg-gray-50 flex items-center gap-3">
@@ -8522,7 +8537,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       ⚠ {overNames.map(o => `${o.name}: floors need ${Math.round(o.committed)} sqft together${o.date ? ` on ${dayLbl(o.date)}` : ""}, only ${Math.round(o.free)} free`).join(" · ")}
                     </div>
                   )}
-                  {plan.rows.map(r => {
+                  {groups.map(rs => {
+                    const r = rs[0];
+                    const many = rs.length > 1;
+                    const keys = rs.map(x => x.key);
+                    // a carpet covers the card only if it covers every floor on it (each checked on its own size)
+                    const optAll = (o) => { const per = rs.map(x => x.options.find(p => p.id === o.id) || o); return { ...o, known: per.every(p => p.known), enough: per.every(p => p.enough), short: Math.max(0, ...per.map(p => Number(p.short) || 0)) }; };
                     const dec = [...r.options, r.manual].filter(Boolean).find(o => o.id === r.decidedId);
                     const chip = r.status === "decided" ? { t: r.other ? "✓ Decided: arranged separately (not from stock)" : r.byDefault ? `✓ 1st choice (default): ${dec?.name || ""}` : `✓ Decided: ${dec?.name || ""}${r.manual ? " (picked in Planning)" : ""}`, c: "bg-emerald-50 text-emerald-700 ring-emerald-100" }
                       : r.status === "short" ? { t: "None of the choices covers this floor", c: "bg-red-50 text-red-700 ring-red-100" }
@@ -8531,16 +8551,28 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     return (
                       <div key={r.key} className="rounded-xl ring-1 ring-gray-200 p-3">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-gray-900">{r.zoneName}</span>
-                          <span className="text-[11px] text-gray-500">{[r.fnLabel, r.date && dayLbl(r.date)].filter(Boolean).join(" · ")}</span>
-                          <span className="text-[11px] text-gray-500 tabular-nums">· {r.dims} = {Math.round(r.area)} sqft</span>
+                          {many ? <>
+                            <span className="text-sm font-semibold text-gray-900">{rs.length} floors · same carpets</span>
+                            <span className="text-[11px] text-gray-500">{r.date ? dayLbl(r.date) : ""}</span>
+                            <span className="text-[11px] text-gray-500 tabular-nums">· {Math.round(rs.reduce((a, x) => a + (Number(x.area) || 0), 0))} sqft in all</span>
+                          </> : <>
+                            <span className="text-sm font-semibold text-gray-900">{r.zoneName}</span>
+                            <span className="text-[11px] text-gray-500">{[r.fnLabel, r.date && dayLbl(r.date)].filter(Boolean).join(" · ")}</span>
+                            <span className="text-[11px] text-gray-500 tabular-nums">· {r.dims} = {Math.round(r.area)} sqft</span>
+                          </>}
                           <span className={"ml-auto text-[11px] font-semibold px-2 py-0.5 rounded-full ring-1 " + chip.c}>{chip.t}</span>
                         </div>
+                        {many && (
+                          <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-gray-700">
+                            {rs.map(x => <li key={x.key} className="tabular-nums"><span className="font-semibold">{x.zoneName}</span> <span className="text-gray-500">({x.fnLabel}) {x.dims} = {Math.round(x.area)} sqft</span></li>)}
+                          </ul>
+                        )}
                         {r.options.length === 0 ? (
                           <div className="mt-2 text-xs text-gray-500">Nothing to choose from yet — ask sales to pick up to three carpets in Build (Platform → Carpet).</div>
                         ) : (
                           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                            {r.options.map(o => {
+                            {r.options.map(o0 => {
+                              const o = many ? optAll(o0) : o0;
                               const on = o.id === r.decidedId;
                               const ph = o.item ? (o.item.img || (Array.isArray(o.item.photoUrls) && o.item.photoUrls[0]) || "") : "";
                               return (
@@ -8560,8 +8592,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   {on && r.byDefault
                                     ? <div className="text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-300 text-center" title="Sales' 1st choice is used unless you choose another carpet below">✓ 1st choice · default</div>
                                     : on
-                                    ? <button type="button" onClick={() => undecide(r.key)} className="text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
-                                    : <button type="button" disabled={o.known && !o.enough} onClick={() => decide(r, o)}
+                                    ? <button type="button" onClick={() => undecide(keys)} className="text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
+                                    : <button type="button" disabled={o.known && !o.enough} onClick={() => decide(rs, o)}
                                         title={o.known && !o.enough ? `Short on this date — only ${Math.round(o.free)} sqft free (+${Math.round(o.reuse?.qty || 0)} laid here), the floor needs ${Math.round(r.area)}` : undefined}
                                         className={"text-[12px] font-semibold rounded-md px-2 py-1 ring-1 " + (o.known && !o.enough ? "ring-gray-200 text-gray-400 cursor-not-allowed" : "ring-gray-300 text-gray-800 hover:bg-gray-50 cursor-pointer")}>Use this</button>}
                                   {!on && !(o.known && !o.enough) && (() => { const n = sameCarpetRows(o).length; return n > 1 ? (
@@ -8587,7 +8619,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     <div className="text-[13px] font-semibold text-gray-900">Arranged separately</div>
                                     <div className="text-[11px] text-emerald-700">The carpet for this floor is bought or hired outside stock.</div>
                                   </div>
-                                  <button type="button" onClick={() => undecide(r.key)} className="shrink-0 text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
+                                  <button type="button" onClick={() => undecide(keys)} className="shrink-0 text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
                                 </div>
                               )}
                               {r.manual && (
@@ -8597,7 +8629,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     <div className="text-[13px] font-semibold text-gray-900 truncate" title={r.manual.name}>{r.manual.name}</div>
                                     <div className={"text-[11px] tabular-nums " + (r.manual.enough ? "text-emerald-700" : "text-red-600")}>{r.manual.known ? `${Math.round(r.manual.free)} sqft free` : "Stock not known"} · picked in Planning, not one of sales' choices</div>
                                   </div>
-                                  <button type="button" onClick={() => undecide(r.key)} className="shrink-0 text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
+                                  <button type="button" onClick={() => undecide(keys)} className="shrink-0 text-[12px] font-semibold rounded-md px-2 py-1 bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer" title="Chosen — tap to undo">✓ Using this · undo</button>
                                 </div>
                               )}
                               <button type="button" onClick={() => setCarpetMore(r.key)}
@@ -8605,7 +8637,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 {!anyCovers && !r.manual && r.options.length ? "None of these is available — choose another carpet…" : r.manual ? "Choose a different carpet…" : "Choose another carpet…"}
                               </button>
                               {!r.other && (
-                                <button type="button" onClick={() => decideOther(r)} title="No stock carpet can be used for this floor — the carpet is bought or hired outside stock"
+                                <button type="button" onClick={() => decideOther(rs)} title="No stock carpet can be used for this floor — the carpet is bought or hired outside stock"
                                   className="ml-2 text-[12px] font-semibold rounded-md px-2.5 py-1 ring-1 ring-gray-300 text-gray-700 hover:bg-gray-50 cursor-pointer">Arrange separately (not from stock)</button>
                               )}
                             </div>
@@ -8622,7 +8654,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     return (
                       <CarpetPickerModal floor={r} options={all} selectedId={r.decidedId} dateLabel={dayLbl(r.date)}
                         onClose={() => setCarpetMore(null)}
-                        onSave={(o) => { decide(r, o, o.rank === null); setCarpetMore(null); }} />
+                        onSave={(o) => { decide(groupOfKey(r.key).length ? groupOfKey(r.key) : r, o, o.rank === null); setCarpetMore(null); }} />
                     );
                   })()}
                 </div>
