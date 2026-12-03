@@ -156,7 +156,7 @@ describe("DeptPdfButton - message handling while a run is on", () => {
     expect(iframe()).toBeTruthy();
     expect(iframe().props["aria-hidden"]).toBe("true");
     expect(mainBtn().props.disabled).toBe(true);
-    expect(text(mainBtn())).toContain("Opening IMS"); // the step it is on, with its seconds (owner report 2026-12-03)
+    expect(text(mainBtn())).toContain("Building PDF"); expect(text(mainBtn())).not.toContain("IMS"); // no IMS steps shown (owner ask 2026-12-03)
     expect(listeners.message).toHaveLength(1);
   });
 
