@@ -70,13 +70,14 @@ describe("buildEventPlatformAllocation — one combined pool (owner decision, 20
     expect(out.totalPlatformSqftByMaterial).toEqual({ all: 16 });
   });
 
-  it("skips a zone disabled via enabledEls", () => {
+  // 9ca159ff: enabledEls only lists zones with a decor element picked, so a pure-platform zone still counts (its plH decides)
+  it("counts a platform-only zone even when enabledEls does not list it", () => {
     const fnList = [{ fnIdx: 0, zones: {
       z1: { plH: "1ft", floorDims: { L: 10, W: 10 } },
       z2: { plH: "1ft", floorDims: { L: 5, W: 5 } },
     }, enabledEls: { z1: true } }];
     const out = buildEventPlatformAllocation(meta, fnList);
-    expect(out.totalPlatformSqftByMaterial).toEqual({ all: 100 });
+    expect(out.totalPlatformSqftByMaterial).toEqual({ all: 125 });
   });
 
   it("sums multiple zones across functions into the one pool, regardless of each zone's trussMaterial", () => {

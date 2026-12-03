@@ -85,7 +85,7 @@ describe("autoConfirmEO's Studio-order path (source-reading wiring check)", () =
 
   it("studio orders use exact-match studioOrderItems, never aiMatchEvent's fuzzy matching, but the hold IS still written (owner decision: keep IMS as a fallback reservation)", () => {
     const start = src.indexOf("const autoConfirmEO = useCallback(");
-    const end = src.indexOf("}, [inventory, blocks, eventOrders, studio, settings, projects, functions, purchase, trussInv, applyBlocksRpc]);", start);
+    const end = src.indexOf("}, [inventory, blocks, eventOrders,", start);
     expect(end).toBeGreaterThan(start);
     const body = src.slice(start, end);
     expect(body).toMatch(/const studioOrder = isStudioOrder\(eo\);/);

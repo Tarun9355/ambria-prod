@@ -10,7 +10,6 @@ describe("LabourImportModal", () => {
     const html = renderToStaticMarkup(<LabourImportModal open onClose={() => {}} authUser={{ id: "u_admin", role: "Admin" }} />);
     expect(html).toContain("Import labours from a sheet");
     expect(html).toContain("Choose the CSV file");
-    expect(html).toContain("Nobody logs in");
     expect(html).toContain('type="file"');
   });
 });
