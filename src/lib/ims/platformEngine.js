@@ -182,6 +182,9 @@ const normSizes = (trussInv) => {
 // which a part saved before this shipped still carries); falls back to parsing that legacy string,
 // then to sqft-only when neither is usable or disagrees with the billed sqft (a defensive guard, not
 // an expected path).
+// One key per stocked piece size - the same one Dept Ops merges piece rows by.
+export const platformPieceKey = (p) => p?.id ?? `${p?.label}|${p?.material}|${p?.thicknessIn ?? ""}`;
+
 export const platformFloorsFromParts = (parts) => (Array.isArray(parts) ? parts : []).map((pt) => {
   const label = [pt?.zone, pt?.fn].filter(Boolean).join(" · ");
   const fnIdx = pt?.fnIdx;
@@ -535,10 +538,15 @@ export const platformPullPlan = (input, trussInv) => {
   // per piece size as `byFn[fnIdx]`, a plain piece count, so a caller that needs "how many of THIS
   // size came from THIS function" (e.g. Dept Ops' Inventory Blocked, scoping one function's own
   // share) doesn't have to re-derive it from the floors list itself.
+  // the floor being planned right now: what IT takes of each piece size (floor.pieces) - the Dept Ops
+  // platform line lists its floors with their own real count, not the floor's sqft ÷ that one size
+  // (owner report 2026-12-03: 24 + 8 pc printed beside a line of 30, and 32 + 10 beside a line of 2)
+  let curPieces = null;
   const applyRowQty = (rowQty, rowOver, fnIdx) => {
     rowQty.forEach((n, _row) => {
       const e = entryFor(sizes.find((s) => s._row === _row));
       e.qty += n;
+      if (curPieces && n > 0) { const k = platformPieceKey(e); curPieces[k] = (curPieces[k] || 0) + n; }
       if (fnIdx != null) { e.byFn = e.byFn || {}; e.byFn[fnIdx] = (e.byFn[fnIdx] || 0) + n; }
     });
     rowOver.forEach((n, _row) => { const e = entryFor(sizes.find((s) => s._row === _row)); e.overStock = (e.overStock || 0) + n; });
@@ -613,12 +621,15 @@ export const platformPullPlan = (input, trussInv) => {
   floors.forEach((floor) => {
     const shapeKey = floor.hasDims ? `${floor.lIn}x${floor.wIn}` : `sqft:${floor.sqft}`;
     let record;
+    curPieces = {};
     try {
       record = planFloor(floor, shapeKey);
     } catch {
+      curPieces = {};
       record = sqftRecord(floor, "unresolved", true);
     }
-    floorsOut.push(record);
+    floorsOut.push({ ...record, fnIdx: floor.fnIdx, pieces: curPieces });
+    curPieces = null;
   });
 
   function planFloor(floor, shapeKey) {

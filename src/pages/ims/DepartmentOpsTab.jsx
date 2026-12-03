@@ -33,7 +33,7 @@ import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { trussDiagramSvg } from "../../lib/ims/trussDiagramSvg";
 import { trussZonePieces, editedBayResolver } from "../../lib/ims/trussPlanEdits";
-import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, PLATFORM_MATERIAL_LABEL, virtualPlatformItems } from "../../lib/ims/platformEngine";
+import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, platformPieceKey, PLATFORM_MATERIAL_LABEL, virtualPlatformItems } from "../../lib/ims/platformEngine";
 import { riserPullRows, legacySupportCatalogRow, LEGACY_PLATFORM_SUPPORT_KEY, PLATFORM_SUPPORT_NAME } from "../../lib/ims/platformRisers";
 import { RC_SK_TR } from "../../lib/studio/keys";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
@@ -1694,9 +1694,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         const weights = plan.pieces.map((p) => p.qty * p.sqftPerPiece);
         const shares = largestRemainderSplit(Math.round(fnTotal), weights);
         plan.pieces.forEach((p, pi) => {
-          const key = p.id ?? `${p.label}|${p.material}|${p.thicknessIn ?? ""}`;
-          if (!merged.has(key)) merged.set(key, { id: p.id, label: p.label, lengthFt: p.lengthFt, widthFt: p.widthFt, material: p.material, sqftPerPiece: p.sqftPerPiece, thicknessIn: p.thicknessIn, qty: 0, overStock: 0, byFn: new Map() });
+          const key = platformPieceKey(p);
+          if (!merged.has(key)) merged.set(key, { id: p.id, label: p.label, lengthFt: p.lengthFt, widthFt: p.widthFt, material: p.material, sqftPerPiece: p.sqftPerPiece, thicknessIn: p.thicknessIn, qty: 0, overStock: 0, byFn: new Map(), floorPieces: [] });
           const m = merged.get(key);
+          // what each physical floor of this function really takes of THIS size (0 included) - the line's floor list shows it
+          (plan.floors || []).forEach((fl) => m.floorPieces.push({ fnIdx: fl.fnIdx ?? fnIdx, L: fl.L, W: fl.W, n: Number(fl.pieces?.[key]) || 0 }));
           m.qty += p.qty;
           m.overStock += p.overStock || 0;
           m.byFn.set(fnIdx, { pieceQty: p.qty, sqft: Math.round(p.qty * p.sqftPerPiece * 100) / 100, total: shares[pi] });
@@ -1735,6 +1737,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           isKit: false, components: null, recipeParts: null, kitPartsTotal: 0,
           pieceQty: p.qty,
           pieceOverStock: p.overStock || 0,
+          floorPieces: p.floorPieces,
         });
       });
     });
@@ -6798,7 +6801,23 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   // or "Total 36 = 12 + 6 + 18" showed one 12 pc floor and the rest looked like it came from nowhere (owner report 2026-12-03)
                                   const merged = b.byFn && Object.keys(b.byFn).length > 1;
                                   const fi = invFn !== "all" ? invFn : (!merged && b.fnIdx != null ? b.fnIdx : null);
-                                  const floors = platformFloorsOf(fi);
+                                  let floors = platformFloorsOf(fi);
+                                  // a piece-size line: each floor with what the plan really pulls of THIS size for it (owner report 2026-12-03:
+                                  // floor sqft ÷ this one size printed 24 + 8 pc beside a line of 30, and 32 + 10 beside a line of 2 - the
+                                  // plan mixes sizes). Plan floors are one per physical copy, matched by function + L × W, in order; a floor
+                                  // that takes none of this size is left off this line.
+                                  if (it.pieceRow && Array.isArray(it.floorPieces)) {
+                                    const pool = it.floorPieces.slice();
+                                    floors = floors.map((f) => {
+                                      let n = 0, got = 0;
+                                      for (let c = 0; c < f.copies; c++) {
+                                        const k = pool.findIndex((p) => Number(p.fnIdx) === Number(f.fi) && Number(p.L) === Number(f.L) && Number(p.W) === Number(f.W));
+                                        if (k < 0) break;
+                                        n += pool[k].n; got += 1; pool.splice(k, 1);
+                                      }
+                                      return { ...f, pc: got ? n : null };
+                                    }).filter((f) => f.pc !== 0);
+                                  }
                                   if (!floors.length) return null;
                                   return (
                                     <ul className="mt-1 space-y-0.5">
@@ -6809,7 +6828,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                           <span className="tabular-nums text-gray-800 font-semibold">{f.L} × {f.W} ft</span>
                                           {f.copies > 1 && <span className="tabular-nums text-gray-800 font-semibold">× {f.copies}</span>}
                                           {/* pieces of THIS row's size the floor takes (owner ask 2026-12-03: "24*16 ft hai usme aage pieces bhi likhdo") */}
-                                          {it.pieceRow && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`${f.L} × ${f.W} ft${f.copies > 1 ? ` × ${f.copies}` : ""} ÷ ${Number(it.sqftPerPiece)} sqft a piece`}>= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>}
+                                          {it.pieceRow && f.pc > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`What the stock plan pulls of this size for this floor`}>= {f.pc} pc</span>}
+                                          {it.pieceRow && f.pc == null && !Array.isArray(it.floorPieces) && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`${f.L} × ${f.W} ft${f.copies > 1 ? ` × ${f.copies}` : ""} ÷ ${Number(it.sqftPerPiece)} sqft a piece`}>= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>}
                                           {f.repeat &&<span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
                                         </li>
                                       ))}

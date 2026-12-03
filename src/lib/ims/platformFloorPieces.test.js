@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 describe("Dept Ops platform floor line shows pieces after the dims", () => {
   const src = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
   it("floor sqft ÷ the row's sqft a piece, rounded up, as 'pc'", () => {
-    expect(src).toContain("{it.pieceRow && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span");
+    expect(src).toContain("{it.pieceRow && f.pc == null && !Array.isArray(it.floorPieces) && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span");
     expect(src).toContain("= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>");
   });
   it("24 × 16 ft on an 8 × 4 piece = 12 pc", () => {
