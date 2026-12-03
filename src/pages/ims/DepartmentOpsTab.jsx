@@ -952,7 +952,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Legend dot clicked (its code, e.g. "AP"/"MKT"/"ADD") to show only that venue's events on the
   // picker grid; null shows every venue, same as before this existed. Click the active dot again
   // to clear it (toggle, not a separate "clear" control).
-  const [venueFilter, setVenueFilter] = useState(null);
+  const [venueFilter, setVenueFilter] = useState([]); // venue codes picked on the legend - several at once; none = every venue
   // "👷 My events" (Site-Supervisor-view-only role): the calendar shows only the events this login is the Site Supervisor of
   const [myOnly, setMyOnly] = useState(false);
   const mySupervisorIds = useMemo(() => (onsiteOnly ? supervisorIdsOfUser(authUser, supervisors) : []), [onsiteOnly, authUser, supervisors]);
@@ -1365,9 +1365,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         // Legend filter: same per-date venue resolution the grid itself renders with
         // (fnForDate/venueCalendarColor) — a multi-venue deal can match the filter on one of its
         // dates and not another, so this has to run per-date, not once per event.
-        if (venueFilter) {
+        if (venueFilter.length) {
           const code = venueCalendarColor(settings, fnForDate(eo, d)?.venue || eo.venue || "").code;
-          if (code !== venueFilter) return;
+          if (!venueFilter.includes(code)) return;
         }
         // "👷 My events" (Site-Supervisor-view-only role): a function on this date held at a venue the supervisor is fixed at, or an
         // event they are the picked Site Supervisor of (the header's dropdown) on every one of its dates
@@ -5535,7 +5535,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     <div className="min-w-0">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick an event to plan</div>
                       <h3 className="mt-0.5 text-base font-bold text-gray-900 tracking-tight">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3>
-                      <div className="text-[11px] text-gray-500 mt-0.5">{monthTotal} sold event{monthTotal === 1 ? "" : "s"} this month{venueFilter ? ` at ${VENUE_CALENDAR_LEGEND.find(v => v.code === venueFilter)?.label || venueFilter}` : ""} · {DEPT_ICON[dept]} {dept}</div>
+                      <div className="text-[11px] text-gray-500 mt-0.5">{monthTotal} sold event{monthTotal === 1 ? "" : "s"} this month{venueFilter.length ? ` at ${venueFilter.map((c) => VENUE_CALENDAR_LEGEND.find((x) => x.code === c)?.label || c).join(", ")}` : ""} · {DEPT_ICON[dept]} {dept}</div>
                     </div>
                     {/* Today as a pill, the arrows as circles — the arrows are a pair doing one
                         job and the pill is a separate one, so they should not look alike. Drawn
@@ -5567,13 +5567,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       Clickable (owner ask, 2026-11-16): picks venueFilter, which pickByDate applies
                       to every date on the grid. Click the active one again to clear it. */}
                   <div className="px-4 pb-2 flex items-center gap-1.5 flex-wrap">
-          <button type="button" aria-pressed={!venueFilter} onClick={() => { setVenueFilter(null); setPickDay(null); }} title="Show every venue"
-            className={"inline-flex items-center text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (!venueFilter ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>All venues</button>
+          <button type="button" aria-pressed={!venueFilter.length} onClick={() => { setVenueFilter([]); setPickDay(null); }} title="Show every venue"
+            className={"inline-flex items-center text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (!venueFilter.length ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>All venues</button>
                     {VENUE_CALENDAR_LEGEND.map((vc) => {
-                      const on = venueFilter === vc.code;
+                      const on = venueFilter.includes(vc.code);
                       return (
-                        <button key={vc.code} type="button" onClick={() => { setVenueFilter(f => f === vc.code ? null : vc.code); setPickDay(null); }}
-                          title={on ? `Showing ${vc.label} only — click to show every venue` : `Show only ${vc.label} events`}
+                        <button key={vc.code} type="button" onClick={() => { setVenueFilter(f => (f.includes(vc.code) ? f.filter((c) => c !== vc.code) : [...f, vc.code])); setPickDay(null); }}
+                          title={on ? `Remove ${vc.label} from the filter` : `Add ${vc.label} to the filter`}
                           aria-pressed={on} className={"inline-flex items-center gap-1.5 text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 "
                             + (on ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>
                           <span aria-hidden="true" className={`w-2 h-2 rounded-full ${vc.dot}`} />
@@ -5581,7 +5581,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </button>
                       );
                     })}
-                    {venueFilter && <button type="button" onClick={() => setVenueFilter(null)} className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>}
+                    {venueFilter.length > 0 && <button type="button" onClick={() => setVenueFilter([])} className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>}
                   </div>
                   {/* ── PHONE LAYOUT ──
                       Seven columns of 84px cells with a name chip inside each is a desktop shape;
@@ -5732,8 +5732,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             : "No functions at your venues this month, and none you are the Site Supervisor of - page to another month."}{" "}
                           <button onClick={() => setMyOnly(false)} className="font-semibold text-blue-600 hover:text-blue-800">Show every event</button>
                         </>
-                      ) : venueFilter ? (
-                        <>No {VENUE_CALENDAR_LEGEND.find(v => v.code === venueFilter)?.label || venueFilter} events this month — other venues may still have some.{" "}
+                      ) : venueFilter.length ? (
+                        <>No {venueFilter.map((c) => VENUE_CALENDAR_LEGEND.find((x) => x.code === c)?.label || c).join(", ")} events this month — other venues may still have some.{" "}
                           <button onClick={() => setVenueFilter(null)} className="font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>
                         </>
                       ) : (

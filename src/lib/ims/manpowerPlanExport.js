@@ -47,9 +47,11 @@ const fnForDate = (eo, date) => {
 // against — the same per-date venue lookup the calendar picker's own pickByDate already uses, so
 // "Pushpanjali only" means the same thing here as it does on screen.
 function passesVenueFilter(eo, functionDate, settings, venueFilter) {
-  if (!venueFilter) return true;
+  // one code, or several (the legend picks several at once since 2026-12-03); none = every venue
+  const codes = Array.isArray(venueFilter) ? venueFilter : venueFilter ? [venueFilter] : [];
+  if (!codes.length) return true;
   const code = venueCalendarColor(settings, fnForDate(eo, functionDate)?.venue || eo.venue || "").code;
-  return code === venueFilter;
+  return codes.includes(code);
 }
 
 // Does any of this event's own function dates plausibly touch the range, once a −1 setup day

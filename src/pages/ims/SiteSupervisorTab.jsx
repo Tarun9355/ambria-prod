@@ -210,7 +210,7 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
   const setMyOnly = (fn) => setMyOnlyRaw((v) => { const nv = typeof fn === "function" ? fn(v) : fn; try { sessionStorage.setItem(MY_ONLY_KEY, nv ? "1" : "0"); } catch { /* private mode */ } return nv; });
   // The Planning calendar's venue colours and legend (owner ask 2026-11-25): each event coloured by THIS date's function's venue
   // (lib/ims/fixedVenues venueCalendarColor), and a legend that filters to one venue when tapped.
-  const [venueFilter, setVenueFilter] = useState(null);
+  const [venueFilter, setVenueFilter] = useState([]); // venue codes picked on the legend - several at once; none = every venue
   const inhouseVenues = useInhouseVenues(myOnly);
   // who is fixed where comes from the database once My events is on - until it is in, the grid waits (with a note) rather than
   // flash "nothing at your venues"
@@ -266,7 +266,7 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
       dates.forEach((d) => {
         const [y, m] = d.split("-").map(Number);
         if (y !== pickMonth.y || m !== pickMonth.m + 1) return;
-        if (venueFilter && venueCalendarColor(settings, fnOn(eo, d)?.venue || eo.venue || "").code !== venueFilter) return;
+        if (venueFilter.length && !venueFilter.includes(venueCalendarColor(settings, fnOn(eo, d)?.venue || eo.venue || "").code)) return;
         if (venuesLoading) return;
         if (myOnly && !isMyEvent(eo, authUser, supervisors)
           && !fixedAtVenue(authUser, fnOn(eo, d)?.venue || eo.venue || "", settings, venuePlaces, supervisors, inhouseVenues.inhouse)) return;
@@ -327,13 +327,13 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
         </div>
 
         <div className="px-4 pb-2 flex items-center gap-1.5 flex-wrap">
-          <button type="button" aria-pressed={!venueFilter} onClick={() => { setVenueFilter(null); setPickDay(null); }} title="Show every venue"
-            className={"inline-flex items-center text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (!venueFilter ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>All venues</button>
+          <button type="button" aria-pressed={!venueFilter.length} onClick={() => { setVenueFilter([]); setPickDay(null); }} title="Show every venue"
+            className={"inline-flex items-center text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (!venueFilter.length ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>All venues</button>
           {VENUE_CALENDAR_LEGEND.map((vc) => {
-            const on = venueFilter === vc.code;
+            const on = venueFilter.includes(vc.code);
             return (
-              <button key={vc.code} type="button" onClick={() => { setVenueFilter((f) => (f === vc.code ? null : vc.code)); setPickDay(null); }}
-                title={on ? `Showing ${vc.label} only — click to show every venue` : `Show only ${vc.label} events`}
+              <button key={vc.code} type="button" onClick={() => { setVenueFilter((f) => (f.includes(vc.code) ? f.filter((c) => c !== vc.code) : [...f, vc.code])); setPickDay(null); }}
+                title={on ? `Remove ${vc.label} from the filter` : `Add ${vc.label} to the filter`}
                 aria-pressed={on} className={"inline-flex items-center gap-1.5 text-[11.5px] font-semibold rounded-full px-2.5 py-1 min-h-[28px] ring-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 "
                   + (on ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50 hover:ring-gray-300")}>
                 <span aria-hidden="true" className={`w-2 h-2 rounded-full ${vc.dot}`} />
@@ -341,7 +341,7 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
               </button>
             );
           })}
-          {venueFilter && <button type="button" onClick={() => setVenueFilter(null)} className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>}
+          {venueFilter.length > 0 && <button type="button" onClick={() => setVenueFilter([])} className="text-[10.5px] font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>}
         </div>
 
         {/* Phone: dates-only dot grid; tapping a highlighted date lists that day's events below,
@@ -451,8 +451,8 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
         </div>
         {monthTotal === 0 && (
           <div className="px-4 py-3 text-center text-[11px] text-gray-400">
-            {venuesLoading ? "Loading your venues…" : venueFilter && !myOnly ? (
-              <>No {VENUE_CALENDAR_LEGEND.find((v) => v.code === venueFilter)?.label || venueFilter} events this month — other venues may still have some.{" "}
+            {venuesLoading ? "Loading your venues…" : venueFilter.length && !myOnly ? (
+              <>No {venueFilter.map((c) => VENUE_CALENDAR_LEGEND.find((x) => x.code === c)?.label || c).join(", ")} events this month — other venues may still have some.{" "}
                 <button onClick={() => setVenueFilter(null)} className="font-semibold text-blue-600 hover:text-blue-800">Clear filter</button>
               </>
             ) : myOnly ? (
