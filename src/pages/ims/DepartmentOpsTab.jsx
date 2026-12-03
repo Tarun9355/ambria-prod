@@ -80,7 +80,8 @@ import { buildLiveFloralPlan, fnFromDetail } from "../../lib/ims/liveFloralPlan"
 import { supabase, subscribeTable } from "../../lib/supabase";
 import { reqByDateFrom } from "../../lib/studio/soldBlocksPlan";
 import MappingDetailModal, { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
-import GuestChallanForm from "./GuestChallanForm.jsx"; // "🧾 Guest challan" in the event picker header
+import GuestChallanForm from "./GuestChallanForm.jsx";
+import { reuseSourceDeals } from "../../lib/ims/flowerReuseSources"; // 🔄 Reuse flowers: last 2 days + search // "🧾 Guest challan" in the event picker header
 
 // ── THE SUMMARY TILE ROW ──
 // auto-FIT, not auto-fill. The difference only shows when there are fewer tiles than columns
@@ -1253,7 +1254,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return (Array.isArray(c?.colorVariants) ? c.colorVariants : []).filter(v => v && (v.name || v.label));
   };
   const [colourPickRow, setColourPickRow] = useState(null); // index of the mandi row whose colour picker is open
-  const [reusePicker, setReusePicker] = useState({ fromEventId: "", fromFnIdx: "", amount: "" }); // 🔄 reuse-transfer picker — source deal, then its function
+  const [reusePicker, setReusePicker] = useState({ fromEventId: "", fromFnIdx: "", amount: "" });
+  const [reuseQuery, setReuseQuery] = useState(""); // 🔄 reuse picker's search box - empty: only deals from the last 2 days // 🔄 reuse-transfer picker — source deal, then its function
 
   const eventDate = eoDate; // single definition now lives in lib/ims/fabricShortfall.js, shared with the fabric auto-purchase engine
   // The event's venue with its property — "Valencia › Poolside", not a bare "Poolside".
@@ -7824,15 +7826,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           tab has no stable fnIdx of its own to attribute either side to. */}
                       {activeMandiTab?.fnIdx != null && !activeMandiTab.orphaned && !activeMandiTab.archived && (() => {
                         const sameDealFnOptions = mandiTabs.filter(t => t.fnIdx != null && !t.orphaned && !t.archived && t.key !== activeMandiTabKey).map(t => ({ fnIdx: t.fnIdx, label: t.label }));
-                        const otherDealEvents = (eventOrders || [])
-                          .filter(e => e.id !== sel.id && Array.isArray(e.floralPlan?.byFn) && e.floralPlan.byFn.length > 0)
-                          .map(e => ({ id: e.id, label: `${e.clientName || e.name || "Event"} — ${eventDate(e) || "no date"}`, date: eventDate(e) }))
-                          .sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+                        // Only deals with a function in the 2 days up to THIS function's date - or, with something typed in the search,
+                        // every deal that matches (lib/ims/flowerReuseSources, owner ask 2026-12-03)
+                        const reuseRefDate = (fp?.byFn || []).find(e => e.fnIdx === activeMandiTab.fnIdx)?.fnDate || eventDate(sel);
+                        const otherDealEvents = reuseSourceDeals({ eventOrders, selId: sel.id, refDate: reuseRefDate, query: reuseQuery, keepId: reusePicker.fromEventId });
                         const sourceEvents = [
                           ...(sameDealFnOptions.length ? [{ id: sel.id, label: "This deal — other functions" }] : []),
                           ...otherDealEvents,
                         ];
-                        if (!sourceEvents.length) return null;
                         const fnOptions = !reusePicker.fromEventId ? [] : reusePicker.fromEventId === sel.id ? sameDealFnOptions : (() => {
                           const ev = (eventOrders || []).find(e => e.id === reusePicker.fromEventId);
                           return (Array.isArray(ev?.floralPlan?.byFn) ? ev.floralPlan.byFn : []).map(e => ({ fnIdx: e.fnIdx, label: e.fnLabel + (e.fnVenue ? ` · ${e.fnVenue}` : "") + (e.fnDate ? ` · ${e.fnDate}` : "") }));
@@ -7848,10 +7849,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         return (
                           <div className="rounded-lg ring-1 ring-dashed ring-amber-300 bg-amber-50/40 p-2.5 space-y-2">
                             <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-amber-700">🔄 Reuse flowers from another function</div>
+                            <div className="relative">
+                              <span aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-amber-600">🔍</span>
+                              <input type="search" value={reuseQuery} onChange={e => setReuseQuery(e.target.value)} aria-label="Search any deal"
+                                placeholder="Search any deal — client name, date (14 dec), venue…"
+                                className="h-8 w-full rounded-lg bg-white ring-1 ring-amber-200 pl-8 pr-2 text-xs placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                            </div>
+                            <div className="text-[10px] text-amber-800">{reuseQuery.trim()
+                              ? (otherDealEvents.length ? `${otherDealEvents.length} deal${otherDealEvents.length === 1 ? "" : "s"} match — pick below` : "No deal matches that search")
+                              : `Showing deals from ${reuseRefDate ? "the 2 days up to " + reuseRefDate : "the last 2 days"} — search to find an older one`}</div>
                             <div className="flex flex-wrap items-center gap-2">
                               <select value={reusePicker.fromEventId} onChange={e => setReusePicker(p => ({ ...p, fromEventId: e.target.value, fromFnIdx: "" }))}
                                 className="h-8 min-w-[160px] flex-1 rounded-lg bg-white ring-1 ring-amber-200 px-2 text-xs focus:outline-none focus:ring-2 focus:ring-amber-400">
-                                <option value="">From which deal…</option>
+                                <option value="">{sourceEvents.length ? "From which deal…" : "No deal in the last 2 days — search above"}</option>
                                 {sourceEvents.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}
                               </select>
                               <select value={reusePicker.fromFnIdx} onChange={e => setReusePicker(p => ({ ...p, fromFnIdx: e.target.value }))} disabled={!reusePicker.fromEventId}
@@ -7862,7 +7872,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               <span className="text-[11px] text-amber-700">₹</span>
                               <input type="number" min="1" value={reusePicker.amount} onChange={e => setReusePicker(p => ({ ...p, amount: e.target.value }))} placeholder="value" aria-label="Reused flower value"
                                 className="h-8 w-24 rounded-lg bg-white ring-1 ring-amber-200 px-2 text-xs text-center focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                              <button onClick={() => { if (canAdd) { addReuseTransfer(reusePicker.fromEventId, reusePicker.fromFnIdx, reusePicker.amount); setReusePicker({ fromEventId: "", fromFnIdx: "", amount: "" }); } }}
+                              <button onClick={() => { if (canAdd) { addReuseTransfer(reusePicker.fromEventId, reusePicker.fromFnIdx, reusePicker.amount); setReusePicker({ fromEventId: "", fromFnIdx: "", amount: "" }); setReuseQuery(""); } }}
                                 disabled={!canAdd}
                                 className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-semibold">+ Add</button>
                             </div>
