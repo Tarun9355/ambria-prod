@@ -1553,8 +1553,16 @@ export default function StudioEventInfo({ ctx }) {
                       return slots.some(f => leadDates.has(String(f?.date || "").slice(0, 10)));
                     });
                   };
-                  const rawLmsLeads = (lmsLeads || []).filter(l => !lmsDealAlreadyInStudio(l));
-                  const dupLmsCount = (lmsLeads || []).length - rawLmsLeads.length;
+                  // ── SHOW WHAT HAS LANDED (owner report 2026-12-03: "bahut loading time leta hai") ──
+                  // The list used to wait for BOTH the LMS search and the whole client list, so the slower one held up the other.
+                  // Each side now shows as soon as it is in, with a "still searching" line for the other. "No match" is still only
+                  // said once both are done, so a half-finished search never claims a client does not exist.
+                  const lmsPending = !!lmsLoading;
+                  const clientsPending = !(ledgerReady || (Array.isArray(clientsLite) && clientsLite.length)) || !!ledgerLoadError;
+                  // while the LMS search is in flight lmsLeads still holds the PREVIOUS query: never show those
+                  const liveLmsLeads = lmsPending ? [] : (lmsLeads || []);
+                  const rawLmsLeads = liveLmsLeads.filter(l => !lmsDealAlreadyInStudio(l));
+                  const dupLmsCount = liveLmsLeads.length - rawLmsLeads.length;
                   const visibleLmsLeads = showAllReps ? rawLmsLeads : rawLmsLeads.filter(l => mine(l.entryByName));
                   const hiddenLmsCount = rawLmsLeads.length - visibleLmsLeads.length;
                   const timeAgo = (ts) => {
@@ -1582,16 +1590,20 @@ export default function StudioEventInfo({ ctx }) {
                   // shows for the plain still-in-flight case.
                   // The clients alone (clientsLite) are enough to SEARCH - the saved builds (sessions) can still be downloading;
                   // each result's Load waits for them (sessionsReady below).
-                  if (lmsLoading || !(ledgerReady || (Array.isArray(clientsLite) && clientsLite.length)) || ledgerLoadError) {
-                    // The search line stays (it says what is being waited on); the result rows' shape fills in below it.
-                    return <div style={{marginBottom:16,padding:"10px 12px",borderRadius:10,background:isDark?"rgba(59,130,246,0.06)":"rgba(59,130,246,0.04)",border:`1px solid ${isDark?"rgba(59,130,246,0.2)":"rgba(59,130,246,0.15)"}`,display:"flex",flexDirection:"column",gap:10}}>
+                  // The search line stays (it says what is being waited on); the result rows' shape fills in below it.
+                  const searchingSkel = () => <div style={{marginBottom:16,padding:"10px 12px",borderRadius:10,background:isDark?"rgba(59,130,246,0.06)":"rgba(59,130,246,0.04)",border:`1px solid ${isDark?"rgba(59,130,246,0.2)":"rgba(59,130,246,0.15)"}`,display:"flex",flexDirection:"column",gap:10}}>
                       <div style={{display:"flex",alignItems:"center",gap:8}}>
                         <span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:"#3B82F6",animation:"pulse 1.5s infinite"}}></span>
                         <span style={{fontSize:11,fontWeight:600,color:C.blue}}>🔍 Searching leads & existing clients…</span>
                       </div>
                       <SkRows n={3} thumb={false} label="Searching leads and clients" />
                     </div>;
-                  }
+                  if (lmsPending && clientsPending) return searchingSkel();
+                  // one side still on its way: a small line under what is already shown
+                  const stillSearching = (lmsPending || clientsPending) ? <div style={{marginBottom:12,marginTop:-8,display:"flex",alignItems:"center",gap:8,fontSize:11,fontWeight:600,color:C.blue}}>
+                      <span style={{display:"inline-block",width:8,height:8,borderRadius:"50%",background:"#3B82F6",animation:"pulse 1.5s infinite"}}></span>
+                      {lmsPending ? "Still searching LMS leads…" : "Still loading Studio clients…"}
+                    </div> : null;
                   // ── LMS results block (shown ALONGSIDE matching Studio clients, not instead of them) ──
                   const lmsBlock = (visibleLmsLeads.length > 0) ? (<div style={{marginBottom:16,padding:"10px 12px",borderRadius:10,background:isDark?"rgba(34,197,94,0.06)":"rgba(34,197,94,0.04)",border:`1px solid ${isDark?"rgba(34,197,94,0.25)":"rgba(34,197,94,0.2)"}`}}>
                       <div style={{fontSize:11,fontWeight:600,color:C.green,marginBottom:8,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
@@ -1680,7 +1692,7 @@ export default function StudioEventInfo({ ctx }) {
                   // so a client renamed in Studio ("Glocal Holiday Pvt Ltd" -> "Gdhar", owner report 2026-11-13) matched neither list
                   // and the search said "No matching" for a deal with ten builds. Such a lead's Studio twin (its linked lead number, or
                   // same phone + a shared function date) now shows whatever its own name is.
-                  const suppressedLeads = (lmsLeads || []).filter(l => lmsDealAlreadyInStudio(l));
+                  const suppressedLeads = liveLmsLeads.filter(l => lmsDealAlreadyInStudio(l));
                   const twinOfSuppressed = (c) => suppressedLeads.some(l => {
                     if (c.lmsLeadId && String(c.lmsLeadId) === String(l?.entryNo)) return true;
                     const ph = digits10(l?.phone);
@@ -1756,6 +1768,8 @@ export default function StudioEventInfo({ ctx }) {
                     .sort((a, b) => relevanceRank(a) - relevanceRank(b))
                     .slice(0, 5);
                   if (!lmsBlock && matches.length === 0) {
+                    // nothing yet and the other side still searching: keep waiting rather than say "no match" too early
+                    if (lmsPending || clientsPending) return searchingSkel();
                     // Everything found belongs to other salespeople — say so specifically (rather than
                     // "no matches", which would send someone covering a colleague's meeting hunting for a
                     // typo) and offer the toggle right here rather than making them find it elsewhere.
@@ -1768,7 +1782,7 @@ export default function StudioEventInfo({ ctx }) {
                       </div>;
                     }
                     // Nothing from LMS or Studio — show only an explanatory note if a search was attempted.
-                    // (ledgerReady/lmsLoading are already handled by the combined gate above, so by
+                    // (a side still searching returned the skeleton just above, so by
                     // this point both searches have genuinely finished with nothing to show.)
                     const note = lmsError ? "⚠ LMS unavailable — showing Studio clients"
                       : lmsFilling ? "⏳ LMS cache loading… results will appear shortly"
@@ -1849,7 +1863,7 @@ export default function StudioEventInfo({ ctx }) {
                       </button>
                     </div>
                   );
-                  return <>{repToggle}{lmsBlock}{studioBlock}</>;
+                  return <>{repToggle}{lmsBlock}{studioBlock}{stillSearching}</>;
                 })()}
                 <div><div style={label}>Bride &amp; Groom Name</div><input value={clientBrideGroom} onChange={e=>setClientBrideGroom(e.target.value)} placeholder="e.g. Rahul & Priya" name="ambria-bride-groom" autoComplete="off" data-lpignore="true" data-1p-ignore="true" style={S.input}/></div>
               </div>
