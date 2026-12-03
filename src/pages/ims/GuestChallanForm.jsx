@@ -25,7 +25,9 @@ export function matchItemNames(names, q, max = 8) {
 function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
+  const [zoom, setZoom] = useState(null); // the name whose photo is hovered - shown big beside the list
   const list = open ? matchItemNames(names, value) : [];
+  const zoomPhoto = zoom && list.includes(zoom) ? photoOf?.(zoom) : "";
   const pick = (n) => { onChange(n); setOpen(false); };
   const onKey = (e) => {
     if (!list.length) return;
@@ -45,12 +47,20 @@ function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
             <li key={n} role="option" aria-selected={k === hi} onMouseDown={(e) => { e.preventDefault(); pick(n); }} onMouseEnter={() => setHi(k)}
               className={"flex items-center gap-2.5 px-2 py-1.5 text-sm cursor-pointer " + (k === hi ? "bg-blue-50 text-blue-900" : "text-gray-800")}>
               {photoOf?.(n)
-                ? <img src={thumbUrl(photoOf(n), 40)} alt="" loading="lazy" className="w-10 h-10 rounded-md object-cover bg-gray-100 ring-1 ring-gray-200 shrink-0" />
+                ? <img src={thumbUrl(photoOf(n), 40)} alt="" loading="lazy" onMouseEnter={() => setZoom(n)} onMouseLeave={() => setZoom(null)}
+                    className="cursor-zoom-in w-10 h-10 rounded-md object-cover bg-gray-100 ring-1 ring-gray-200 shrink-0" />
                 : <span aria-hidden="true" className="w-10 h-10 rounded-md bg-gray-100 ring-1 ring-gray-200 shrink-0 flex items-center justify-center text-gray-300 text-base">▢</span>}
               <span className="truncate">{n}</span>
             </li>
           ))}
         </ul>
+      )}
+      {/* hover a photo: the same photo, big, beside the list (owner ask 2026-12-03) */}
+      {zoomPhoto && (
+        <div className="pointer-events-none absolute left-full top-full mt-1 ml-2 z-30 w-64 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-gray-200">
+          <img src={thumbUrl(zoomPhoto, 256)} alt={zoom} className="w-full aspect-square rounded-lg object-cover bg-gray-100" />
+          <div className="px-1 pt-1.5 pb-0.5 text-xs font-semibold text-gray-800 truncate">{zoom}</div>
+        </div>
       )}
     </div>
   );

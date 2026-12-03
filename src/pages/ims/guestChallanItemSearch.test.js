@@ -32,3 +32,11 @@ describe("guest challan item search: photos", () => {
     expect(s).toContain("photoOf={photoOf}");
   });
 });
+
+describe("guest challan item search: photo on hover", () => {
+  it("hovering a suggestion's photo shows it big beside the list", () => {
+    const s = readFileSync(new URL("./GuestChallanForm.jsx", import.meta.url), "utf8");
+    expect(s).toContain("onMouseEnter={() => setZoom(n)} onMouseLeave={() => setZoom(null)}");
+    expect(s).toContain('<img src={thumbUrl(zoomPhoto, 256)} alt={zoom}');
+  });
+});
