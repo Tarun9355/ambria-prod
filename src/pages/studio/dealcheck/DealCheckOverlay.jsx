@@ -1465,14 +1465,17 @@ export default function DealCheckOverlay({ ctx }) {
                 // mapped yet falls back to the old, unbilled, unreserved count-only line, so this
                 // ships with no visible change until an admin actually sets the mapping.
                 const fi = Number(fnIdx);
-                const { mapped: riserItems } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache);
+                // trussInv (2026-12-03 fix): couples the stand/riser count to the real board layout
+                // (platformSupportCount's own fix) instead of its geometry-only guess - a real,
+                // reproducible undercount on an awkward floor like 40×16 otherwise (owner investigation).
+                const { mapped: riserItems } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache, { trussInv: dealCheckData?.trussInv });
                 // The UNMAPPED gap alone is recomputed with skipRepeat so a Repeat floor's count never
                 // grows on this line while nothing is mapped yet - riserDemandOfParts' own default now
                 // deliberately widens Repeat INTO reservation for a MAPPED item (owner call, see the
                 // module's own header), but this fallback line is supposed to be byte-for-byte the old
                 // generic count, which always skipped Repeat (regression review 2026-12-03: an unmapped
                 // height on a Repeat platform was a silent "ships with a visible change" miss).
-                const { unmapped: riserGap } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache, { skipRepeat: true });
+                const { unmapped: riserGap } = riserDemandOfParts(partsByFn[fnIdx], riserCfg, dcInventoryCache, { skipRepeat: true, trussInv: dealCheckData?.trussInv });
                 riserItems.forEach(({ invId, qty, parts: rParts }) => {
                   const rItem = dcInventoryCache.find(x => x.id === invId);
                   if (!rItem) return; // mapped to an item no longer in inventory - same as unmapped, nothing to push

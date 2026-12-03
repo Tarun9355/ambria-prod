@@ -15375,7 +15375,7 @@ export default function StudioApp() {
         const fnIdx = fn.fnIdx ?? i;
         Object.keys(fn.zoneConfig || {}).forEach((zoneKey) => {
           if (!fn.enabledEls?.[zoneKey]) return;
-          riserDemandOfZone(fn.zoneConfig, zoneKey, riserCfgNow, inventoryList).forEach(({ invId, qty }) => {
+          riserDemandOfZone(fn.zoneConfig, zoneKey, riserCfgNow, inventoryList, reconcileTrussInv).forEach(({ invId, qty }) => {
             if (!(inventoryList || []).some((x) => x.id === invId)) return;
             requiredByFn[fnIdx][invId] = (requiredByFn[fnIdx][invId] || 0) + qty;
             directByFn[fnIdx].add(invId);
