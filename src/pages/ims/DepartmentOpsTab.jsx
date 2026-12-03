@@ -6801,7 +6801,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                           <span className="truncate">{f.zone}{invFn === "all" && f.fnName ? ` (${[f.fnName, shortDate(mpFns[f.fi]?.date)].filter(Boolean).join(" · ")})` : ""}</span>
                                           <span className="tabular-nums text-gray-800 font-semibold">{f.L} × {f.W} ft</span>
                                           {f.copies > 1 && <span className="tabular-nums text-gray-800 font-semibold">× {f.copies}</span>}
-                                          {f.repeat && <span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
+                                          {/* pieces of THIS row's size the floor takes (owner ask 2026-12-03: "24*16 ft hai usme aage pieces bhi likhdo") */}
+                                          {it.pieceRow && Number(it.sqftPerPiece) > 0 && Number(f.L) > 0 && Number(f.W) > 0 && <span className="tabular-nums text-gray-800 font-semibold" title={`${f.L} × ${f.W} ft${f.copies > 1 ? ` × ${f.copies}` : ""} ÷ ${Number(it.sqftPerPiece)} sqft a piece`}>= {Math.ceil(Number(f.L) * Number(f.W) * Math.max(1, Number(f.copies) || 1) / Number(it.sqftPerPiece))} pc</span>}
+                                          {f.repeat &&<span title="Platform set to Repeat in Build" className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold text-[11px]">♻ Repeat</span>}
                                         </li>
                                       ))}
                                     </ul>
