@@ -7952,6 +7952,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 const miss = truckMissingOf(truckDraft);
                 // vehicles already a truck on this event, or already picked in ANOTHER open form, can't be picked here
                 const onEvent = new Set([...eventTruckList.map(t => t.vehicle), ...truckDrafts.filter(x => x.key !== dk).map(x => x.vehicle)].map(v => String(v || "").trim().toLowerCase()).filter(Boolean));
+                const inOtherDraft = new Set(truckDrafts.filter(x => x.key !== dk).map(x => String(x.vehicle || "").trim().toLowerCase()).filter(Boolean));
+                // a fleet vehicle that is already a truck on this event: tapping it starts that truck's next trip (owner ask
+                // 2026-12-03: "jo truck disable dikhara hai inpe click krunga toh trip 2 add ho jayegi") instead of a dead chip
+                const tripOnTruck = (f) => {
+                  const v = String(f.vehicle || "").trim().toLowerCase();
+                  const t = eventTruckList.find(x => String(x.vehicle || "").trim().toLowerCase() === v);
+                  if (!t) return;
+                  const no = truckNumById.get(t.id), nextNo = (Array.isArray(t.trips) && t.trips.length ? t.trips.length : 1) + 1;
+                  confirm({ title: `${f.vehicle} is Truck ${no}`, body: truckStillLoading(t) ? `Trip ${nextNo - 1} on it is still loading - it will be marked dispatched and Trip ${nextNo} starts.` : `Start Trip ${nextNo} on Truck ${no} for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
+                    .then(ok => { if (!ok) return; dropDraft(dk); addTrip(t.id); setOpenTruck(t.id); });
+                };
                 return (
                   <div key={dk} ref={el => { draftRefs.current[dk] = el; }} className={"ui-reveal-in mx-3 sm:mx-4 mt-3 rounded-xl ring-2 p-3 space-y-2.5 scroll-mt-4 transition-[background-color,box-shadow] duration-500 " + (draftFlash === dk ? "ring-blue-500 bg-blue-100/70 shadow-[0_0_0_5px_rgba(59,130,246,0.25)]" : "ring-blue-300 bg-blue-50/40")}>
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -7966,13 +7977,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {eventTrucks.map(f => {
                             const on = truckDraft.vehicle === f.vehicle && truckDraft.driver === f.driver;
-                            const used = !on && onEvent.has(String(f.vehicle || "").trim().toLowerCase()); // already a truck / in another form: one vehicle, one truck
+                            const vKey = String(f.vehicle || "").trim().toLowerCase();
+                            const used = !on && onEvent.has(vKey); // already a truck / in another form: one vehicle, one truck
+                            const blocked = used && inOtherDraft.has(vKey); // picked in another new-truck form: nothing to do here
+                            const nextTrip = used && !blocked; // already a truck on this event: a tap adds its next trip
                             return (
-                              <button key={f.id} type="button" disabled={used} title={used ? "Already a truck on this event (or in another new truck) — use “+ Add trip” on that truck" : undefined}
-                                onClick={() => setTruckDraftField(dk, { vehicle: f.vehicle || "", driver: f.driver || "", phone: String(f.phone || "").replace(/\D/g, "").slice(0, 10) })} aria-pressed={on}
-                                className={"text-left px-2.5 py-1.5 rounded-lg ring-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed " + (on ? "bg-blue-50 ring-blue-300" : "bg-white ring-gray-200 hover:bg-gray-50")}>
-                                <span className={"block text-[11px] font-semibold tabular-nums " + (on ? "text-blue-700" : "text-gray-800")}>{f.vehicle || f.driver}</span>
-                                {f.vehicle && f.driver && <span className={"block text-[10px] capitalize " + (on ? "text-blue-600" : "text-gray-500")}>{used ? "on this event" : String(f.driver).toLowerCase()}</span>}
+                              <button key={f.id} type="button" disabled={blocked} title={blocked ? "Already picked in another new truck" : nextTrip ? "Already a truck on this event — tap to start its next trip" : undefined}
+                                onClick={() => (nextTrip ? tripOnTruck(f) : setTruckDraftField(dk, { vehicle: f.vehicle || "", driver: f.driver || "", phone: String(f.phone || "").replace(/\D/g, "").slice(0, 10) }))} aria-pressed={on}
+                                className={"text-left px-2.5 py-1.5 rounded-lg ring-1 transition-colors disabled:opacity-40 disabled:cursor-not-allowed " + (on ? "bg-blue-50 ring-blue-300" : nextTrip ? "bg-gray-50 ring-gray-300 hover:bg-amber-50 hover:ring-amber-300" : "bg-white ring-gray-200 hover:bg-gray-50")}>
+                                <span className={"block text-[11px] font-semibold tabular-nums " + (on ? "text-blue-700" : nextTrip ? "text-gray-500" : "text-gray-800")}>{f.vehicle || f.driver}</span>
+                                {f.vehicle && f.driver && <span className={"block text-[10px] " + (on ? "capitalize text-blue-600" : nextTrip ? "font-semibold text-amber-700" : blocked ? "text-gray-500" : "capitalize text-gray-500")}>{nextTrip ? "+ Add trip" : blocked ? "in another form" : String(f.driver).toLowerCase()}</span>}
                               </button>
                             );
                           })}
