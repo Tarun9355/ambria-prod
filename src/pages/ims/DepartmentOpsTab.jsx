@@ -6844,7 +6844,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                             if (!others.length) return null;
                                             const tip = `${Math.round(f.L * f.W * f.copies * 100) / 100} sqft = ${f.mix.map((q) => `${q.n} × ${q.name} (${Math.round(q.n * q.sqft * 100) / 100} sqft)`).join(" + ")}`
                                               + (f.fit === "oversize" && f.built ? ` · builds as ${f.built[0]} × ${f.built[1]} ft` : f.fit === "exact" ? " · sizes mixed so it fits exactly" : " · counted by sqft, verify on site");
-                                            return <span className="tabular-nums text-gray-500" title={tip}>+ {others.map((q) => `${q.n} × ${q.name}`).join(" + ")}</span>;
+                                            // its own line under the floor (owner 2026-12-03: "alag likho")
+                                            return <span className="basis-full pl-11 text-[11px] tabular-nums text-gray-500" title={tip}>↳ Same floor also takes {others.map((q) => `${q.n} × ${q.name}`).join(" + ")}</span>;
                                           })()}
                                         </li>
                                       ))}
