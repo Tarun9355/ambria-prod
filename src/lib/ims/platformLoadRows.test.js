@@ -98,9 +98,15 @@ describe("expandPlatformLoadList", () => {
   const row = pooledRow([{ zone: "Stage", fn: "Haldi", fnIdx: 0, dims: "8 × 8", floorL: 8, floorW: 8, copies: 1, qty: 64 }]);
   const otherRow = { id: "chair-row", name: "Chair", sub: "furniture", qty: 50, qtyUnit: "pcs" };
 
-  it("mode 'pooled' returns the list completely untouched — a deal already loading sqft never changes", () => {
+  it("mode 'pooled' still expands to real piece rows (owner ask 2026-12-04) — the old sqft total rides along frozen, it's just no longer the only way to load Platform", () => {
     const out = expandPlatformLoadList([row, otherRow], trussInv, { mode: "pooled" });
-    expect(out).toEqual([row, otherRow]);
+    const piece = out.find((it) => it.id === "plat:cfg_8x4");
+    const pooled = out.find((it) => it.grandfathered);
+    expect(piece.qty).toBe(2);
+    expect(pooled).toBeTruthy();
+    expect(pooled.qty).toBe(0);
+    expect(pooled.fullQty).toBe(row.qty);
+    expect(out).toContainEqual(otherRow);
   });
 
   it("mode 'pieces' fully replaces the pooled row with piece rows, nothing pooled left", () => {
