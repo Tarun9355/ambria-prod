@@ -103,6 +103,10 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     const byZone = new Map();
     const liveStock = Array.isArray(stock?.[kind.stockKey]) ? stock[kind.stockKey] : [];
     const liveGroup = new Map(); // colour -> { colour, old, new } over the event, from the live rule
+    // a kit's cloth Deal Check's recorded plan does not hold yet (a deal recorded before kit cloth existed, 2026-12-04):
+    // added on top of that plan below, or the fabric's colours - what Planning pulls from stock and the shortfall /
+    // auto-PO buy against (lib/ims/fabricNeed.js) - would leave it out while the zone card shows it
+    const kitExtra = new Map(); // colourKey -> { colour, qty }
     let allLive = true, anyEntry = false;
     entries.forEach((e) => {
       const q = Number(kind.qtyOf(e.fab || {})) || 0;
@@ -114,7 +118,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       // how much of it is a kit's own cloth (lib/studio/kitFabric.js) - named after the kit, not as cloth added by hand
       const kitQ = looseRows.filter((lf) => lf.inKit).reduce((t, lf) => t + num(lf.qty), 0);
       const kitNames = [...new Set(looseRows.filter((lf) => lf.inKit && lf.fromKit).map((lf) => lf.fromKit))].join(", ");
-      const extraTxt = kitQ > 0 ? (kitQ < looseQ ? `${r2(looseQ - kitQ)} ${kind.unit} extra (added) + ${r2(kitQ)} in kit (${kitNames})` : `${r2(kitQ)} in kit (${kitNames})`) : `${r2(looseQ)} ${kind.unit} extra (added)`;
+      const extraTxt = kitQ > 0 ? (kitQ < looseQ ? `${r2(looseQ - kitQ)} ${kind.unit} extra (added) + ${r2(kitQ)} ${kind.unit} in kit (${kitNames})` : `${r2(kitQ)} ${kind.unit} in kit (${kitNames})`) : `${r2(looseQ)} ${kind.unit} extra (added)`;
       const looseCols = looseRows.map((lf) => ({ colour: String(lf.colour || "").trim() || "(unassigned)", qty: num(lf.qty) }));
       if (!(q > 0) && !(looseQ > 0)) return;
       // The event-wide colour summary (liveGroup below) must obey the SAME onlyFi scoping `zones` is
@@ -164,6 +168,12 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         // Deal Check's record of this row already holds its loose fabric; the row's own saved allocation (no record yet) does not
         const recorded = (Array.isArray(fabricPlan?.rows) ? fabricPlan.rows : []).some((r) => r.kind === kind.key && r.fi === e.fi && r.zk === e.zk && (r.ri || 0) === (e.ri || 0));
         if (!recorded) rowCols = [...rowCols, ...looseCols];
+        if (e.kit && !recorded && inScope) looseCols.forEach((c) => {
+          const ck = colourKey(c.colour);
+          const g = kitExtra.get(ck) || { colour: c.colour, qty: 0 };
+          g.qty += c.qty;
+          kitExtra.set(ck, g);
+        });
       }
       rowCols.forEach((c) => { const ck = colourKey(c.colour); const cur = z.colours.get(ck) || { colour: c.colour, qty: 0 }; cur.qty += c.qty; z.colours.set(ck, cur); });
       const note = q > 0 ? applicationText(kind, e.fab, e.row) : "";
@@ -214,9 +224,19 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     // a colour can have several stock rows (grades): the one carrying the reference photo first, so the photo is not lost to a bare row
     const stockOf = (name) => stockRows.find((r) => r && colourKey(r.colour) === colourKey(name) && r.photo) || stockRows.find((r) => r && colourKey(r.colour) === colourKey(name)) || {};
     // the colours of the whole fabric: worked out live when every row of it belongs to a function with a palette, else what Deal Check recorded
-    const planColours = (anyEntry && allLive)
+    let planColours = (anyEntry && allLive)
       ? [...liveGroup.values()].map((g) => ({ colour: g.colour, qty: Math.ceil(g.old + g.new), qtyOld: Math.ceil(g.old), qtyNew: Math.ceil(g.new) })).filter((c) => c.qty > 0)
       : (Array.isArray(fabricPlan?.[kind.key]) ? fabricPlan[kind.key] : []);
+    if (!(anyEntry && allLive) && kitExtra.size) {
+      // the kit cloth the recorded plan is missing, as Old stock (it is in the kit's rate) - same rounding up per colour
+      const merged = new Map(planColours.map((c) => [colourKey(c.colour), { ...c }]));
+      kitExtra.forEach((k, ck) => {
+        const cur = merged.get(ck) || { colour: k.colour, qty: 0, qtyOld: 0, qtyNew: 0 };
+        const old = (Number(cur.qtyOld) || 0) + k.qty;
+        merged.set(ck, { ...cur, qtyOld: Math.ceil(old), qty: Math.ceil(old + (Number(cur.qtyNew) || 0)) });
+      });
+      planColours = [...merged.values()];
+    }
     let colours = planColours
       .map((c) => {
         const s = stockOf(c.colour);
