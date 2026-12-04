@@ -999,7 +999,13 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   // so no ceiling Liza is needed — only the wrap. Without this the guest paid for both.
   if (config === "full_box" && !zc.customCeilingItemId) {
     // ── Ceiling drape component (Full Box only) ──
-    const area = (topo.physicalL > 0 ? topo.physicalL : 0) * (topo.physicalW > 0 ? topo.physicalW : 0);
+    // The size the salesperson typed (Build's L × W), not the built pillar-to-pillar footprint (owner ask 2026-12-04: the
+    // kg-per-sqft factors were set against the typed size - 24 × 10 dense = 6.4 kg - while the built 23.5 × 9.5 gave 5.96).
+    // Falls back to the built footprint only when a side was not typed.
+    const typedL = Number(zc.dims?.L) || 0, typedW = Number(zc.dims?.W) || 0;
+    const area = (typedL > 0 && typedW > 0)
+      ? typedL * typedW
+      : (topo.physicalL > 0 ? topo.physicalL : 0) * (topo.physicalW > 0 ? topo.physicalW : 0);
     const dKey = density === "dense" ? "kgPerSqftDense" : density === "minimum" ? "kgPerSqftMinimum" : "kgPerSqftModerate";
     lizaCeilingKg = Math.ceil(area * (factors[dKey] || 0.05) * 100) / 100;
     lizaModel = "wrap+ceiling";
