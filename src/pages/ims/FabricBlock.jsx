@@ -119,7 +119,7 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span aria-hidden="true" className={"shrink-0 w-2 h-2 rounded-full " + ZONE_TONES[i % ZONE_TONES.length]} />
-                      <span className="text-sm font-semibold text-gray-900 truncate">{z.name}</span>
+                      <span className="min-w-0 text-sm font-semibold text-gray-900 break-words">{z.name}</span>
                       {z.fnLabel && <span className="text-[11px] text-gray-400 truncate">· {z.fnLabel}</span>}
                       {z.tier && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{z.tier} stock</span>}
                       {z.standing && <span className="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700" title="Repeat zone: this fabric is already standing - nothing new is pulled from stock">♻ Repeat<span className="hidden sm:inline"> · standing</span></span>}

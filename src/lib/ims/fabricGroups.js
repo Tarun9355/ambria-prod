@@ -157,7 +157,8 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       const multiRows = entries.filter((x) => !x.kit && x.fi === e.fi && x.zk === e.zk && hasFabric(x)).length > 1;
       // a kit element's cloth (eventPlans, ri "kit") is its own card: a FOC / ♻ Repeat truss beside it stays standing, the kit's cloth goes new
       const k = e.kit ? `${e.fi}|${e.zk}|kit` : multiRows ? `${e.fi}|${e.zk}|${e.ri || 0}` : `${e.fi}|${e.zk}`;
-      const zName = e.kit ? `${e.zLabel} · kit cloth` : multiRows && !/\(truss #\d+\)/.test(String(e.zLabel || "")) ? `${e.zLabel} (truss #${(e.ri || 0) + 1})` : e.zLabel;
+      // named after the kit itself (owner report 2026-12-04: ops read "Stage · kit cl..." and did not find the Buffet table cloth)
+      const zName = e.kit ? `${e.zLabel} · ${kitNames || "kit"} (kit cloth)` : multiRows && !/\(truss #\d+\)/.test(String(e.zLabel || "")) ? `${e.zLabel} (truss #${(e.ri || 0) + 1})` : e.zLabel;
       const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: zName, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, billQty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
       z.qty += q + looseQ;
       // the part of it that is billed - a kit's cloth is in the kit's rate, so it takes no share of the zone's fabric money
