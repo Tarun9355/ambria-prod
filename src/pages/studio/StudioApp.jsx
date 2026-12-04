@@ -60,7 +60,7 @@ import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSw
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
 import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
 import { riserDemandOfZone, platformRisersOf, zoneNeedsRisers } from "../../lib/ims/platformRisers";
-import { structureFloorDemandOfZone, structureFloorItemsOf } from "../../lib/ims/structureFloor.js";
+import { structureFloorDemandOfZone, structureFloorAllIdsOf } from "../../lib/ims/structureFloor.js";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
 import { rowToClient } from "../../lib/studio/clientRow";
@@ -15271,6 +15271,14 @@ export default function StudioApp() {
     if (!reconcileTrussInv) {
       const anyZoneNeedsRisers = fnsToProcess.some((fn) => Object.keys(fn.zoneConfig || {}).some((zk) => fn.enabledEls?.[zk] && zoneNeedsRisers(fn.zoneConfig[zk])));
       if (anyZoneNeedsRisers) { console.warn("[reconcile] trussInv not loaded yet but a zone needs platform risers — skipping this run rather than releasing real reservations", cli.id); return; }
+      // Same for an Acrylic / Flex floor (structureFloor.js): without trussInv its mapped item is unknown, so its hold
+      // would be released and logged as a sales change (tester finding 2026-12-04).
+      const anyStructureFloor = fnsToProcess.some((fn) => Object.keys(fn.zoneConfig || {}).some((zk) => fn.enabledEls?.[zk] && structureFloorDemandOfZone(fn.zoneConfig, zk, imsCarpetMaterials, null).length > 0));
+      if (anyStructureFloor) { console.warn("[reconcile] trussInv not loaded yet but a zone has an Acrylic / Flex floor — skipping this run", cli.id); return; }
+    } else if (!(imsCarpetMaterials || []).length && structureFloorAllIdsOf(reconcileTrussInv).size > 0) {
+      // Carpet materials not loaded: an Acrylic floor can't be told from carpet, so its mapped sheets would be released.
+      const anyFloor = fnsToProcess.some((fn) => Object.keys(fn.zoneConfig || {}).some((zk) => fn.enabledEls?.[zk] && [fn.zoneConfig[zk], ...(fn.zoneConfig[zk]?.extraPlatformRows || [])].some((r) => r?.cpT && r.cpT !== CARPET_OFF)));
+      if (anyFloor) { console.warn("[reconcile] carpet materials not loaded yet but a floor has a material — skipping this run", cli.id); return; }
     }
 
     // Readiness + manual items read ONCE, together, from the committed mirror — before this
@@ -15452,7 +15460,7 @@ export default function StudioApp() {
     // changes were reaching changesByDept and lateChanges.js priced them at the item's own real rental
     // rate, though risers themselves stay ₹0 to the client always).
     const riserMappedInvIds = new Set();
-    const floorMappedInvIds = new Set(Object.values(structureFloorItemsOf(reconcileTrussInv)).filter(Boolean));
+    const floorMappedInvIds = structureFloorAllIdsOf(reconcileTrussInv);
     if (reconcileTrussInv) {
       const riserCfgNow = platformRisersOf(reconcileTrussInv);
       Object.values(riserCfgNow.byHeight || {}).forEach((r) => { if (r?.invId) riserMappedInvIds.add(r.invId); });

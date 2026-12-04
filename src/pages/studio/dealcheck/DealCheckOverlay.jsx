@@ -1551,7 +1551,8 @@ export default function DealCheckOverlay({ ctx }) {
                       name: sItem?.name || (sFloor.kind === "acrylic" ? `${cpInfo.label || "Acrylic"} sheet 8×4` : (cpInfo.label || "Flex")),
                       photo: sItem ? imsField.photos(sItem)[0] || "" : "",
                       qty: sFloor.qty, rentalQty: sFloor.qty, qtyUnit: sFloor.unit,
-                      unit: sFloor.qty > 0 ? Math.round(cc / sFloor.qty) : 0, total: Math.round(cc),
+                      // unit unrounded: unit × qty must equal the total exactly, else Dept Ops flags the line "≠"
+                      unit: sFloor.qty > 0 ? cc / sFloor.qty : 0, total: Math.round(cc),
                       parts: [{ zone: rows.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx: fi, dims: `${sFloor.L} × ${sFloor.W}${sFloor.n > 1 ? ` × ${sFloor.n}` : ""}`, qty: sFloor.qty, rate: sFloor.qty > 0 ? Math.round(cc / sFloor.qty) : 0, total: Math.round(cc), ...(repeatCatFor(zcz, "platform") ? { repeat: true } : {}) }],
                       sub: sFloor.kind === "acrylic" ? "acrylic floor · 8×4 sheets" : "flex floor",
                       imsId: sItem?.id,

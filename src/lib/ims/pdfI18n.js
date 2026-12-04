@@ -221,6 +221,7 @@ export const PDF_HI = {
   "To use": "यही लगाना है",
   "To use (Planning's pick)": "यही लगाना है (प्लानिंग की पसंद)",
   "To lay": "बिछाना है",
+  "sheets": "शीट",
   "(floor {n})": "(फ़्लोर {n})",
   "Buying": "ख़रीदारी",
   "Production": "प्रोडक्शन",

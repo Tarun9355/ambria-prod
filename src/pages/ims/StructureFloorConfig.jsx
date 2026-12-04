@@ -17,7 +17,12 @@ export default function StructureFloorConfig({ trussInv, setTrussInv, inventory 
 
   const setKind = (k, invId) => {
     if (!canEdit) return;
-    setTrussInv((ti) => ({ ...ti, structureFloorItems: { ...(ti.structureFloorItems || {}), [k]: { invId } } }));
+    // the item switched away from is remembered (prevInvIds), so its release on each deal is logged as floor bookkeeping
+    setTrussInv((ti) => {
+      const cur = ti.structureFloorItems?.[k] || {};
+      const prev = [...new Set([...(Array.isArray(cur.prevInvIds) ? cur.prevInvIds : []), ...(cur.invId && cur.invId !== invId ? [cur.invId] : [])])].filter((x) => x !== invId);
+      return { ...ti, structureFloorItems: { ...(ti.structureFloorItems || {}), [k]: { invId, prevInvIds: prev } } };
+    });
   };
   const itemOf = (invId) => (invId ? (inventory || []).find((it) => String(it.id) === String(invId)) : null);
   // Structure items only (owner: "structure ki inventory se lega, carpet se ni")

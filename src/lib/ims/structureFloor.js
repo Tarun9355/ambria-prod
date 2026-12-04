@@ -9,7 +9,7 @@
 // bill area × the material's ₹/sqft exactly as before - this file only decides the ops line and the
 // stock reservation. With no item picked yet, the line still shows (by material name) but reserves
 // nothing - the same "nothing changes until an admin maps it" rule as Platform Config's 🪜 Risers.
-import { CARPET_OFF, carpetPricingFor } from "../studio/taxonomy.js";
+import { CARPET_OFF, carpetPricingFor, carpetLaidDims } from "../studio/taxonomy.js";
 import { isPlatformFoc } from "../studio/foc.js";
 
 export const ACRYLIC_SHEET_FT = { L: 8, W: 4 };
@@ -39,8 +39,20 @@ export function structureFloorItemsOf(trussInv) {
   return { acrylic: s.acrylic?.invId || null, flex: s.flex?.invId || null };
 }
 
+// Every item ever mapped here (current + the ones an admin switched away from, kept in prevInvIds) - so the
+// reconcile's change log can tell the release of an OLD mapped item is floor bookkeeping too, not a sales edit.
+export function structureFloorAllIdsOf(trussInv) {
+  const s = (trussInv?.structureFloorItems && typeof trussInv.structureFloorItems === "object") ? trussInv.structureFloorItems : {};
+  const ids = new Set();
+  Object.values(s).forEach((v) => {
+    if (v?.invId) ids.add(v.invId);
+    (Array.isArray(v?.prevInvIds) ? v.prevInvIds : []).forEach((x) => { if (x) ids.add(x); });
+  });
+  return ids;
+}
+
 // One floor row (a zone's own floor, or one of its extraPlatformRows) → its Structure need, or null.
-// qty: sheets for Acrylic, sqft (L × W, the area actually covered) for Flex; × the row's platform Qty.
+// qty: sheets for Acrylic, laid sqft (as billed) for Flex; × the row's platform Qty.
 export function structureFloorOfRow(row, carpetMaterials) {
   if (!row || !row.cpT || row.cpT === CARPET_OFF || isPlatformFoc(row)) return null;
   const kind = structureFloorKind(carpetPricingFor(row.cpT, carpetMaterials).label);
@@ -49,7 +61,9 @@ export function structureFloorOfRow(row, carpetMaterials) {
   const L = Number(fd.L) || Number(fd.S) || 0, W = Number(fd.W) || Number(fd.S) || 0;
   if (!(L > 0 && W > 0)) return null;
   const n = Math.max(1, Math.round(Number(row.plQty) || 1));
-  const qty = kind === "acrylic" ? acrylicSheetsFor(L, W) * n : Math.round(L * W * n);
+  // Flex: the same laid sqft the floor is billed on (10 ft roll, carpetLaidDims) - so Dept Ops shows the material's own
+  // ₹/sqft, not a rate that looks changed (tester finding 2026-12-04: 15 x 20 read as 300 sqft @ ₹16 for a ₹12 flex)
+  const qty = kind === "acrylic" ? acrylicSheetsFor(L, W) * n : Math.round(carpetLaidDims(fd).area * n);
   return qty > 0 ? { kind, qty, unit: kind === "acrylic" ? "pc" : "sqft", L, W, n } : null;
 }
 

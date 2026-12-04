@@ -22,7 +22,7 @@ describe("Acrylic / Flex floor", () => {
   });
   it("a floor row: acrylic in pieces × platform qty, flex in sqft, carpet / off / FOC / no size → nothing", () => {
     expect(structureFloorOfRow({ cpT: "m_acr", floorDims: { L: 16, W: 8 }, plQty: 2 }, mats)).toMatchObject({ kind: "acrylic", qty: 8, unit: "pc" });
-    expect(structureFloorOfRow({ cpT: "m_flex", floorDims: { L: 20, W: 15 } }, mats)).toMatchObject({ kind: "flex", qty: 300, unit: "sqft" });
+    expect(structureFloorOfRow({ cpT: "m_flex", floorDims: { L: 20, W: 15 } }, mats)).toMatchObject({ kind: "flex", qty: 400, unit: "sqft" }); // laid sqft, as billed
     expect(structureFloorOfRow({ cpT: "m_old", floorDims: { L: 20, W: 15 } }, mats)).toBeNull();
     expect(structureFloorOfRow({ cpT: "m_acr", floorDims: {} }, mats)).toBeNull();
     expect(structureFloorOfRow({ cpT: "m_acr", floorDims: { L: 8, W: 4 }, platformFoc: true }, mats)).toBeNull();

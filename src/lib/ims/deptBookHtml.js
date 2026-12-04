@@ -18,6 +18,7 @@ import { tripsOf } from "./eventTrucks";
 import { isTrussFoc, isPlatformFoc } from "../studio/foc.js";
 import { venueWithParent, standingQty, fixedVenueFor } from "./fixedVenues";
 import { ZONE_META, trussBaseArea, CARPET_OFF, carpetPricingFor, carpetTakesStockPick } from "../studio/taxonomy";
+import { structureFloorOfRow, structureFloorItemsOf } from "./structureFloor.js";
 import { venueKey } from "../venueKey.js";
 import { prefsOf, floorSqftOf } from "../studio/carpetPrefs";
 import { carpetKey, carpetStockFor, validDecision, carpetNotesForRows, carpetPrefNotesForRows } from "./carpetPlan";
@@ -547,6 +548,19 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
         const fd = row.floorDims || {};
         const area = Math.round(floorSqftOf(row));
         if (!(area > 0)) return; // a floor with no size has no carpet to lay
+        // Acrylic / Flex floor (owner ask 2026-12-04, structureFloor.js): a Structure item, not carpet - Acrylic in 8×4
+        // sheets, Flex in sqft, named by the item Platform Config maps (else the material). Never a carpet "1st choice".
+        const sFloor = structureFloorOfRow(row, settings?.carpetMaterials);
+        if (sFloor) {
+          const sId = structureFloorItemsOf(trussInv)[sFloor.kind];
+          const sItem = sId ? invById.get(String(sId)) : null;
+          const matLabel = carpetPricingFor(row.cpT, settings?.carpetMaterials).label || (sFloor.kind === "acrylic" ? "Acrylic" : "Flex");
+          const sTxt = `${sFloor.L} x ${sFloor.W} ft${sFloor.n > 1 ? ` × ${sFloor.n}` : ""}`;
+          out.push({ name: sItem?.name || (sFloor.kind === "acrylic" ? `${matLabel} sheet 8×4` : matLabel), qty: sFloor.qty, unit: sFloor.kind === "acrylic" ? t("sheets") : "sqft",
+            photo: invPhoto(sItem, {}) || "", dims: "", kit: 0, recipe: [], deptTag: tagDepts ? "Structure" : "", _role: t("To lay"), _floor: sTxt,
+            extra: [[matLabel, t("To lay") + (ri === 0 ? "" : " " + t("(floor {n})", { n: ri + 1 }))], [t("Floor"), sTxt]] });
+          return;
+        }
         // the decision counts only while it still belongs to this function (same date and type)
         const dec = validDecision(carpetDecided[carpetKey(fi, zk, ri)], { date: fn?.date, fnLabel: fn?.type || fn?.name });
         const qtyTxt = Math.max(1, Math.round(Number(row.plQty) || 1)) > 1 ? ` × ${Math.max(1, Math.round(Number(row.plQty) || 1))}` : "";
@@ -1315,6 +1329,8 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
       // Platform (the zone's PLATFORM chip) and a carpet line (sqft, with the zones it covers - each zone's carpet card shows it)
       || (/^platform structure/i.test(String(b.sub || "").trim()) && showStruct)
       || (b.qtyUnit === "sqft" && Array.isArray(b.parts) && b.parts.length > 0 && showStruct)
+      // an Acrylic / Flex floor (Structure) - each zone page prints its own card for it (carpetCardsOf)
+      || (/^(acrylic|flex) floor/i.test(String(b.sub || "").trim()) && showStruct)
       || String(b.sub || "").trim().toLowerCase() === "artificial flowers";
     const unplaced = blockedItemsGrouped.filter(b => !placed.has(b.id) && b.sub !== "print" && !shownOnZones(b)).map(b => {
       const inv = (b.invId && invById.get(String(b.invId))) || invByName.get(String(b.name || "").trim().toLowerCase()) || null;
