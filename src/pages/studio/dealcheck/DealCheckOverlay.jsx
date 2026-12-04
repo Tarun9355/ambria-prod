@@ -34,7 +34,8 @@ import { tripsOf } from "../../../lib/ims/eventTrucks"; // a truck's trips (or i
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
-import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js"; // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
+import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
+import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
 import { artFlowerBuyLinesFromNeed, artFlowerStockIndex } from "../../../lib/ims/artFlowerShortfall.js"; // mapping-flower sibling of fabricBuyLinesFromNeed/fabricStockIndex — buildArtFlowerPlan above is pushed to event_orders.artFlowerPlan for IMS's artFlowerAutoPurchase
 import { customMaskingDemandOf } from "../../../lib/ims/customMaskingDemand.js";
 import { fabricStockIndex, fabricBuyLinesFromNeed, colourKey as fabricColourKey } from "../../../lib/ims/fabricShortfall"; // the Buying tab's own live "beyond stock" preview - same maths the auto-purchase engine buys against
@@ -1064,7 +1065,7 @@ export default function DealCheckOverlay({ ctx }) {
                 lineRental = ownedRental + shortCost;
               }
               rental += lineRental; byFn[fi].rental += lineRental;
-              const dD = catToDept(imsField.category(item) || c.cat);
+              let dD = catToDept(imsField.category(item) || c.cat);
               // A kit's own components each carry their OWN category — a stage kit filed under
               // Structure but built from carpentry/fabric/floral sub-parts used to put 100% of its
               // cost, and the ONLY Dept Ops visibility of those parts, under Structure alone.
@@ -1113,6 +1114,8 @@ export default function DealCheckOverlay({ ctx }) {
                   return { ci, name: ci.name, imsId: ci.id, qty: cqNet, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "" };
                 }).filter(Boolean);
               }
+              // a kit carrying Fabric Stock cloth files under its main part's department, not Fabric (lib/studio/kitFabric.js)
+              if (isKit && components && components.length) dD = kitClothHomeDept(item, components, (x) => catToDept(imsField.category(x) || imsField.subcategory(x))) || dD;
               if (isKit && components && components.length) {
                 const fullBase = baseR * qty;
                 const compBaseTotal = components.reduce((s, cp) => s + cp.total, 0);
@@ -1173,7 +1176,7 @@ export default function DealCheckOverlay({ ctx }) {
               const miReused = miIsKit ? 0 : crossFnTake(item.id, q);
               const lineRental = repeatAdjustedRental(_rep, fn.fnVenue, item, q, baseR, fn.fnDate, miReused);
               rental += lineRental; byFn[fi].rental += lineRental;
-              const dD = catToDept(imsField.category(item));
+              let dD = catToDept(imsField.category(item));
               let miComponents;
               const miRecipeParts = miIsKit ? kitRecipeParts(item.subItems, dealCheckData?.flowerPatterns, q, dcInventoryCache) : [];
               if (miIsKit) {
@@ -1185,6 +1188,7 @@ export default function DealCheckOverlay({ ctx }) {
                   return { ci, name: ci.name, imsId: ci.id, qty: cq, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "" };
                 }).filter(Boolean);
               }
+              if (miIsKit && miComponents && miComponents.length) dD = kitClothHomeDept(item, miComponents, (x) => catToDept(imsField.category(x) || imsField.subcategory(x))) || dD;
               if (miIsKit && miComponents && miComponents.length) {
                 const fullBase = baseR * q;
                 const compBaseTotal = miComponents.reduce((s, cp) => s + cp.total, 0);

@@ -119,8 +119,9 @@ describe("sync edge cases", () => {
     const zc1 = syncKitFabricIntoZoneConfig({}, { buffet: [{ invId: "K", qty: 1 }] }, [kit]);
     expect(syncKitFabricIntoZoneConfig(zc1, { buffet: [{ invId: "K", qty: 1 }] }, [{ id: "other" }]).buffet.kitCloth).toBeUndefined();
   });
-  it("colour picked for one kind is dropped on kind switch; default colour only applies to the default kind", () => {
+  it("always Liza: a stored default colour applies until the salesperson picks", () => {
     const k2 = { id: "K", name: "Kit", kitFabric: [{ kind: "masking", colour: "Ivory", qty: 1 }] };
-    expect(kitFabricRowsOfZone([{ invId: "K", qty: 1, kitFabricKind: { 0: "liza" }, kitFabricColour: { 0: "" } }], [k2])[0]).toMatchObject({ kind: "liza", colour: "" });
+    expect(kitFabricRowsOfZone([{ invId: "K", qty: 1 }], [k2])[0]).toMatchObject({ kind: "liza", colour: "Ivory" });
+    expect(kitFabricRowsOfZone([{ invId: "K", qty: 1, kitFabricColour: { 0: "Gold" } }], [k2])[0]).toMatchObject({ kind: "liza", colour: "Gold" });
   });
 });

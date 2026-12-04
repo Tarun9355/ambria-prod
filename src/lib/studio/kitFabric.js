@@ -1,8 +1,8 @@
 // Fabric Stock cloth carried by an inventory KIT (owner ask 2026-12-04: "Buffet table Masking" takes 1.25 kg of
 // cloth). IMS's kit editor sets only HOW MUCH, per ONE kit (item.kitFabric: [{ qty }], owner pick: one qty, in kg).
-// Which cloth (Liza / Masking / Curtain) and its colour are the salesperson's choice in Studio Build, per element
-// (el.kitFabricKind / el.kitFabricColour: { [partIndex]: value }); the same number is counted whichever cloth is
-// picked. withKitFabricFns works out each zone's kitCloth (rows tagged inKit: true) when a plan is READ. The plans
+// The cloth is ALWAYS Liza (owner ask 2026-12-04: no Masking / Velvet option for a kit's cloth); only its colour is the
+// salesperson's choice in Studio Build, per element (el.kitFabricColour: { [partIndex]: colour }). An older
+// el.kitFabricKind / stored kind is ignored. withKitFabricFns works out each zone's kitCloth (rows tagged inKit: true) when a plan is READ. The plans
 // (dealFabricPlan, IMS eventPlans fabricEntriesOf -> fabricGroups: Fabric block / shortfall / auto-PO / Dept Book) read
 // it as its OWN entry, apart from the zone's truss: a FOC or ♻ Repeat truss never hides a kit's cloth, and it is never
 // billed (not in pricing.js looseFabricRows) - the cloth is in the kit's own rate (owner pick: "Rate mein shamil").
@@ -15,17 +15,16 @@ export const KIT_FABRIC_KINDS = [
   { key: "curtain", label: "Curtain", stockKey: "curtainStock", qtyField: "stockPieces" },
 ];
 export const KIT_FABRIC_UNIT = "kg";
-export const DEFAULT_KIT_FABRIC_KIND = "masking";
+export const KIT_FABRIC_KIND = "liza";
 export const kitFabricKindMeta = (kind) => KIT_FABRIC_KINDS.find((k) => k.key === kind) || null;
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
-// The kit's own cloth parts, cleaned: qty > 0 only. kind / colour stay as stored (older rows may carry them) and act
-// only as the default until the salesperson picks.
+// The kit's own cloth parts, cleaned: qty > 0 only, always Liza. A stored colour (older rows) is only the default.
 export function kitFabricOf(item) {
   const raw = Array.isArray(item?.kitFabric) ? item.kitFabric : [];
   return raw
-    .map((p) => ({ kind: kitFabricKindMeta(p?.kind) ? p.kind : DEFAULT_KIT_FABRIC_KIND, colour: String(p?.colour || "").trim(), qty: Number(p?.qty) || 0 }))
+    .map((p) => ({ kind: KIT_FABRIC_KIND, colour: String(p?.colour || "").trim(), qty: Number(p?.qty) || 0 }))
     .filter((p) => p.qty > 0);
 }
 
@@ -48,9 +47,14 @@ export function kitFabricPartsOf(item, byId, depth = 0, seen = new Set(), subsIn
 export const kitFabricPartsOfElement = (el, byId) =>
   kitFabricPartsOf(byId?.get?.(el?.invId), byId, 0, new Set(), Array.isArray(el?.kitOverrides) ? el.kitOverrides : null);
 
-// Which cloth / colour this element uses for part i: the salesperson's pick, else the stored default.
-export const kitFabricKindOf = (el, part, i) => (kitFabricKindMeta(el?.kitFabricKind?.[i]) ? el.kitFabricKind[i] : part.kind);
-export const kitFabricColourOf = (el, part, i) => String(el?.kitFabricColour?.[i] || "").trim() || (kitFabricKindOf(el, part, i) === part.kind ? part.colour : "") || "";
+// Which cloth / colour this element uses for part i: always Liza; the salesperson's colour, else the stored default. A
+// colour picked back when a kit's cloth could be Masking / Curtain belongs to that cloth's stock, so it is not reused.
+export const kitFabricKindOf = () => KIT_FABRIC_KIND;
+export const kitFabricColourOf = (el, part, i) => {
+  const oldKind = el?.kitFabricKind?.[i];
+  if (oldKind && oldKind !== KIT_FABRIC_KIND) return part.colour || "";
+  return String(el?.kitFabricColour?.[i] || "").trim() || part.colour || "";
+};
 
 // One zone's kit cloth: every element whose inventory item carries kitFabric, × the element's qty, merged by kind + colour.
 // FOC elements (already at the venue) and qty 0 are skipped. Returns [{ kind, colour, qty, inKit: true, fromKit }].
@@ -67,8 +71,8 @@ export function kitFabricRowsOfZone(elements, inventory) {
       const colour = kitFabricColourOf(el, part, i);
       const key = `${kind}|${colour.toLowerCase()}`;
       const cur = out.get(key);
-      if (cur) { cur.qty = round3(cur.qty + part.qty * n); if (!cur.fromKit.split(", ").includes(name)) cur.fromKit += `, ${name}`; }
-      else out.set(key, { kind, colour, qty: round3(part.qty * n), inKit: true, fromKit: name });
+      if (cur) { cur.qty = round3(cur.qty + part.qty * n); if (!cur.fromKit.split(", ").includes(name)) cur.fromKit += `, ${name}`; if (!cur.kitIds.includes(el.invId)) cur.kitIds.push(el.invId); }
+      else out.set(key, { kind, colour, qty: round3(part.qty * n), inKit: true, fromKit: name, kitIds: [el.invId] });
     });
   });
   return [...out.values()];
@@ -109,4 +113,18 @@ export function withKitFabricEvent(sel, inventory) {
   const fd = sel?.functionsDetail;
   const next = withKitFabricFns(fd, inventory, "zones", "elements");
   return next === fd ? sel : { ...sel, functionsDetail: next };
+}
+
+// Which department a kit's own line files under in Deal Check's department split (deptInventory -> Dept Ops / Dept Book).
+// A kit carrying Fabric Stock cloth whose own category puts it under Fabric (Buffet table Masking: FOOD CANOPY FABRIC)
+// files under its MAIN part's department instead (the part with the biggest rental share - the Buffee Table ->
+// Furniture), owner ask 2026-12-04: its cloth already shows in the Fabric block's Liza; the kit line itself (table + batta)
+// must not also sit in the Fabric list. Anything else: null (the caller keeps its own department).
+// parts: [{ ci, total }] (Deal Check's components); deptOfInv(item) -> department name.
+export function kitClothHomeDept(item, parts, deptOfInv) {
+  if (!kitFabricOf(item).length || deptOfInv(item) !== "Fabric") return null;
+  const main = (Array.isArray(parts) ? parts : []).filter((p) => p?.ci)
+    .reduce((best, p) => (!best || (Number(p.total) || 0) > (Number(best.total) || 0) ? p : best), null);
+  const d = main ? deptOfInv(main.ci) : null;
+  return d && d !== "Fabric" ? d : null;
 }

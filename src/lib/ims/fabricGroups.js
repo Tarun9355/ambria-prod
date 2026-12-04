@@ -277,6 +277,11 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         : standingOnly ? `♻ Repeat · standing${standingCols.length ? " " + standingCols.join(", ") : ""}` : "No colour picked yet",
     });
   });
+  // A kit whose cloth is shown above (a kit entry: lib/studio/kitFabric.js) - its own line in the Fabric list (an event
+  // Deal Check filed before such a kit moved to its main part's department) is folded away too: owner ask 2026-12-04,
+  // Buffet table Masking's cloth sits in the Liza block, the kit line itself (table + batta) not under Fabric.
+  const kitIds = new Set(entries.filter((e) => e?.kit).flatMap((e) => looseFabricRows(e.row).flatMap((r) => (Array.isArray(r?.kitIds) ? r.kitIds : []))));
+  if (kitIds.size) (lines || []).forEach((l) => { const id = l?.invId || l?.imsId; if (l && l.id != null && id && kitIds.has(id)) groupedLineIds.add(l.id); });
   return { groups, groupedLineIds };
 }
 

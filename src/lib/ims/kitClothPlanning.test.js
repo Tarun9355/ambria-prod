@@ -28,3 +28,21 @@ describe("kit cloth in Planning", () => {
     expect(need.liza).toEqual([{ colour: "Ivory", qty: 13, qtyOld: 13, qtyNew: 0 }]);
   });
 });
+
+describe("the kit line itself is not a Fabric item (owner ask 2026-12-04)", () => {
+  it("Deal Check: a kit carrying cloth, filed under Fabric, goes to its main part's department", async () => {
+    const { kitClothHomeDept } = await import("../studio/kitFabric.js");
+    const dept = (x) => ({ K: "Fabric", B: "Furniture", BAT: "Tenting", PLAIN: "Fabric" })[x.id];
+    const parts = [{ ci: { id: "B" }, total: 500 }, { ci: { id: "BAT" }, total: 105 }];
+    expect(kitClothHomeDept({ id: "K", kitFabric: [{ qty: 1.25 }] }, parts, dept)).toBe("Furniture");
+    expect(kitClothHomeDept({ id: "PLAIN" }, parts, dept)).toBe(null); // no cloth: unchanged
+    expect(kitClothHomeDept({ id: "B", kitFabric: [{ qty: 1 }] }, parts, dept)).toBe(null); // not under Fabric: unchanged
+  });
+  it("Dept Ops: an older event's Fabric list folds the kit's own line away (its cloth is in the Liza block)", () => {
+    const pl = makeEventPlans({ sel: eo(), inventory: [kit, { id: "B" }], blocks: {}, eventOrders: null, settings: {}, trussInv });
+    const lines = [{ id: "row1", invId: kit.id, name: "Buffet table Masking", qty: 10, total: 2663 }, { id: "row2", invId: "OTHER", name: "Something", qty: 1, total: 100 }];
+    const { groupedLineIds } = buildFabricGroups({ entries: pl.fabricEntriesOf(), lines, fabricPlan: null, stock: trussInv });
+    expect(groupedLineIds.has("row1")).toBe(true);
+    expect(groupedLineIds.has("row2")).toBe(false);
+  });
+});
