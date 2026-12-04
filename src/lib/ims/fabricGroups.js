@@ -168,13 +168,15 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         // Deal Check's record of this row already holds its loose fabric; the row's own saved allocation (no record yet) does not
         const recorded = (Array.isArray(fabricPlan?.rows) ? fabricPlan.rows : []).some((r) => r.kind === kind.key && r.fi === e.fi && r.zk === e.zk && (r.ri || 0) === (e.ri || 0));
         if (!recorded) rowCols = [...rowCols, ...looseCols];
-        if (e.kit && !recorded && inScope) looseCols.forEach((c) => {
-          const ck = colourKey(c.colour);
-          const g = kitExtra.get(ck) || { colour: c.colour, qty: 0 };
-          g.qty += c.qty;
-          kitExtra.set(ck, g);
-        });
       }
+      // collected in BOTH branches: when only some functions have a live palette the colours come from the recorded plan,
+      // which a live function's kit cloth is not in either (testing agent 2026-12-04)
+      if (e.kit && inScope && !(Array.isArray(fabricPlan?.rows) ? fabricPlan.rows : []).some((r) => r.kind === kind.key && r.fi === e.fi && r.zk === e.zk && r.ri === "kit")) looseCols.forEach((c) => {
+        const ck = colourKey(c.colour);
+        const g = kitExtra.get(ck) || { colour: c.colour, qty: 0 };
+        g.qty += c.qty;
+        kitExtra.set(ck, g);
+      });
       rowCols.forEach((c) => { const ck = colourKey(c.colour); const cur = z.colours.get(ck) || { colour: c.colour, qty: 0 }; cur.qty += c.qty; z.colours.set(ck, cur); });
       const note = q > 0 ? applicationText(kind, e.fab, e.row) : "";
       // Loose fabric used to just get tacked on as its own "8 pcs loose" note, joined to the main
@@ -227,7 +229,9 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     let planColours = (anyEntry && allLive)
       ? [...liveGroup.values()].map((g) => ({ colour: g.colour, qty: Math.ceil(g.old + g.new), qtyOld: Math.ceil(g.old), qtyNew: Math.ceil(g.new) })).filter((c) => c.qty > 0)
       : (Array.isArray(fabricPlan?.[kind.key]) ? fabricPlan[kind.key] : []);
-    if (!(anyEntry && allLive) && kitExtra.size) {
+    // only on top of a plan that HAS colours: with none, the pull falls back to the zones' fresh total (which holds the kit
+    // cloth already) - adding the kit alone would turn that fallback off and drop the truss's own fabric (testing agent 2026-12-04)
+    if (!(anyEntry && allLive) && kitExtra.size && planColours.length) {
       // the kit cloth the recorded plan is missing, as Old stock (it is in the kit's rate) - same rounding up per colour
       const merged = new Map(planColours.map((c) => [colourKey(c.colour), { ...c }]));
       kitExtra.forEach((k, ck) => {
@@ -277,11 +281,6 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
         : standingOnly ? `♻ Repeat · standing${standingCols.length ? " " + standingCols.join(", ") : ""}` : "No colour picked yet",
     });
   });
-  // A kit whose cloth is shown above (a kit entry: lib/studio/kitFabric.js) - its own line in the Fabric list (an event
-  // Deal Check filed before such a kit moved to its main part's department) is folded away too: owner ask 2026-12-04,
-  // Buffet table Masking's cloth sits in the Liza block, the kit line itself (table + batta) not under Fabric.
-  const kitIds = new Set(entries.filter((e) => e?.kit).flatMap((e) => looseFabricRows(e.row).flatMap((r) => (Array.isArray(r?.kitIds) ? r.kitIds : []))));
-  if (kitIds.size) (lines || []).forEach((l) => { const id = l?.invId || l?.imsId; if (l && l.id != null && id && kitIds.has(id)) groupedLineIds.add(l.id); });
   return { groups, groupedLineIds };
 }
 

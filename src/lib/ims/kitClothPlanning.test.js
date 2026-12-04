@@ -16,7 +16,8 @@ describe("kit cloth in Planning", () => {
     const g = buildFabricGroups({ entries: pl.fabricEntriesOf(), lines: [], fabricPlan: null, stock: trussInv }).groups.find((x) => x.key === "liza");
     expect(g.zones[0]).toMatchObject({ name: "Stage · kit cloth", qty: 12.5, application: "12.5 kg in kit (Buffet table Masking)", amount: 0, standing: false });
     expect(g.zones[0].colours[0]).toMatchObject({ colour: "Ivory", qty: 12.5, photo: "x.jpg" });
-    expect(g.colours[0]).toMatchObject({ colour: "Ivory", qty: 13 });
+    expect(g.colours).toEqual([]); // nothing recorded yet: pull falls back to the fresh total
+    expect(g.pullQty).toBe(12.5);
   });
   it("a deal recorded before kit cloth (fabricPlan without it): the need still has it, on top of the recorded colours", () => {
     const need = fabricNeedOf(eo({ fabricPlan: { liza: [{ colour: "Red", qty: 4, qtyOld: 4, qtyNew: 0 }], masking: [], curtain: [], rows: [] } }), { inventory: [kit, { id: "B" }], eventOrders: [], settings: {}, trussInv });
@@ -38,11 +39,28 @@ describe("the kit line itself is not a Fabric item (owner ask 2026-12-04)", () =
     expect(kitClothHomeDept({ id: "PLAIN" }, parts, dept)).toBe(null); // no cloth: unchanged
     expect(kitClothHomeDept({ id: "B", kitFabric: [{ qty: 1 }] }, parts, dept)).toBe(null); // not under Fabric: unchanged
   });
-  it("Dept Ops: an older event's Fabric list folds the kit's own line away (its cloth is in the Liza block)", () => {
+  it("Dept Ops: IMS never hides a Fabric line on its own (a kit Deal Check kept under Fabric must still show; testing agent 2026-12-04)", () => {
     const pl = makeEventPlans({ sel: eo(), inventory: [kit, { id: "B" }], blocks: {}, eventOrders: null, settings: {}, trussInv });
     const lines = [{ id: "row1", invId: kit.id, name: "Buffet table Masking", qty: 10, total: 2663 }, { id: "row2", invId: "OTHER", name: "Something", qty: 1, total: 100 }];
     const { groupedLineIds } = buildFabricGroups({ entries: pl.fabricEntriesOf(), lines, fabricPlan: null, stock: trussInv });
-    expect(groupedLineIds.has("row1")).toBe(true);
+    expect(groupedLineIds.has("row1")).toBe(false);
     expect(groupedLineIds.has("row2")).toBe(false);
+  });
+});
+
+describe("pull totals stay whole (testing agent 2026-12-04)", () => {
+  const truss = { fi: 0, zk: "stage", ri: 0, zLabel: "Stage", fab: { lizaKg: 20 }, row: {} };
+  const kitE = { fi: 0, zk: "stage", ri: "kit", kit: true, zLabel: "Stage", fab: { lizaKg: 0 }, row: { looseFabric: [{ kind: "liza", colour: "Ivory", qty: 12.5, inKit: true, kitIds: ["K"] }] } };
+  it("a plan with no colours: the kit cloth does not switch off the fresh-total fallback (truss Liza kept)", () => {
+    const g = buildFabricGroups({ entries: [truss, kitE], lines: [], fabricPlan: { liza: [], masking: [], curtain: [], rows: [] }, stock: trussInv }).groups.find((x) => x.key === "liza");
+    expect(g.colours).toEqual([]);
+    expect(g.qty).toBe(32.5);
+  });
+  it("some functions live, some recorded: a live function's kit cloth still reaches the colours", () => {
+    const rec = { fi: 1, zk: "bar", ri: 0, zLabel: "Bar", fab: { lizaKg: 4 }, row: {} };
+    const kitLive = { ...kitE, fi: 0 };
+    const fabricPlan = { liza: [{ colour: "Red", qty: 4, qtyOld: 4, qtyNew: 0 }], masking: [], curtain: [], rows: [{ fi: 1, zk: "bar", ri: 0, kind: "liza", colour: "Red", qty: 4, tier: "old" }] };
+    const g = buildFabricGroups({ entries: [kitLive, rec], lines: [], fabricPlan, stock: trussInv, fnPalettes: { 0: "Ivory Dream" } }).groups.find((x) => x.key === "liza");
+    expect(g.colours.find((c) => c.colour === "Ivory")?.qty).toBe(13);
   });
 });
