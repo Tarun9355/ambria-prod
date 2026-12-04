@@ -3201,7 +3201,7 @@ export default function IMS() {
             categories={categories} setCategories={setCategories}
             settings={settings} studio={studio}
             rateCardCategories={rateCardCategories} authUser={user}
-            eventOrders={eventOrders} trussInv={trussInv}
+            eventOrders={eventOrders}
             blocks={blocks} applyBlocksRpc={applyBlocksRpc}
           />
         ) : activeTab === "admin" ? (

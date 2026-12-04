@@ -11,9 +11,15 @@ const buffetSet = { id: "SET", name: "Buffet set", subItems: [{ itemId: "FUR-012
 const inv = [masking, table, buffetSet];
 
 describe("kit cloth from Fabric Stock", () => {
-  it("cleans the kit's own parts", () => {
-    expect(kitFabricOf({ kitFabric: [{ kind: "liza", qty: "1.25" }, { kind: "x", qty: 2 }, { kind: "masking", qty: 0 }] })).toEqual([{ kind: "liza", colour: "", qty: 1.25 }]);
+  it("cleans the kit's own parts: IMS sets only the qty (kg); no kind = masking until the salesperson picks", () => {
+    expect(kitFabricOf({ kitFabric: [{ qty: "1.25" }, { kind: "liza", qty: 2 }, { qty: 0 }] })).toEqual([{ kind: "masking", colour: "", qty: 1.25 }, { kind: "liza", colour: "", qty: 2 }]);
     expect(kitFabricOf(null)).toEqual([]);
+  });
+  it("the salesperson's cloth + colour pick per element; the same qty whichever cloth", () => {
+    const kit = { id: "K", name: "Buffet table Masking", kitFabric: [{ qty: 1.25 }] };
+    expect(kitFabricRowsOfZone([{ invId: "K", qty: 2 }], [kit])).toEqual([{ kind: "masking", colour: "", qty: 2.5, inKit: true, fromKit: "Buffet table Masking" }]);
+    expect(kitFabricRowsOfZone([{ invId: "K", qty: 2, kitFabricKind: { 0: "liza" }, kitFabricColour: { 0: "Ivory" } }], [kit])).toEqual([{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true, fromKit: "Buffet table Masking" }]);
+    expect(kitFabricRowsOfZone([{ invId: "K", qty: 1, kitFabricKind: { 0: "bogus" } }], [kit])[0].kind).toBe("masking");
   });
   it("× element qty, the salesperson's colour wins over the default, merged by kind + colour", () => {
     const rows = kitFabricRowsOfZone([

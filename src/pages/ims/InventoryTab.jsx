@@ -23,7 +23,7 @@ import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { effectiveBlockedTotal, collapseVenueShift } from "../../lib/ims/fixedVenueSharing";
 import { appendOp, shortfallsOf } from "../../lib/ims/blocksRpc";
 
-export default function InventoryTab({ inventory, setInventory, functions, setFunctions, categories, setCategories, settings, studio, rateCardCategories = [], authUser, eventOrders = [], blocks, applyBlocksRpc, trussInv }) {
+export default function InventoryTab({ inventory, setInventory, functions, setFunctions, categories, setCategories, settings, studio, rateCardCategories = [], authUser, eventOrders = [], blocks, applyBlocksRpc }) {
   const canAdd = hasIMSPerm(authUser, "inv_add");
   const canDelete = hasIMSPerm(authUser, "inv_delete");
   const canImages = hasIMSPerm(authUser, "inv_images");
@@ -715,7 +715,7 @@ Rules:
       printW: it.printable_LxW?.w ?? "",
       printUnit: it.printable_LxW?.unit || "Feet",
       isKit: Array.isArray(it.subItems) && it.subItems.length > 0,
-      kitFabric: Array.isArray(it.kitFabric) ? it.kitFabric.map((p) => ({ kind: p.kind || "liza", colour: p.colour || "", qty: p.qty ?? "" })) : [], // cloth from Fabric Stock (lib/studio/kitFabric.js)
+      kitFabric: Array.isArray(it.kitFabric) ? it.kitFabric.map((p) => ({ ...p, qty: p.qty ?? "" })) : [], // cloth from Fabric Stock (lib/studio/kitFabric.js)
       kitBase: it.kitBase ?? 0,
       // Every kit of the item, Kit 1 (its own subItems) first; the tab being edited is the one in subItems (kitsOf).
       subItems: kitsAll[tab].subItems,
@@ -861,7 +861,7 @@ Rules:
         paintable: f.paintable === true, // OFF unless ticked (2026-10-31) - never inferred from the category
         subItems: cleanSubItems,
         // cloth this item takes from Fabric Stock, per one (lib/studio/kitFabric.js) - counted in Fabric Stock / planning, not priced
-        kitFabric: (() => { const rows = (Array.isArray(f.kitFabric) ? f.kitFabric : []).map((p) => ({ kind: p.kind, colour: String(p.colour || "").trim(), qty: Number(p.qty) || 0 })).filter((p) => p.kind && p.qty > 0); return rows.length ? rows : undefined; })(),
+        kitFabric: (() => { const rows = (Array.isArray(f.kitFabric) ? f.kitFabric : []).map((p) => ({ qty: Number(p.qty) || 0 })).filter((p) => p.qty > 0); return rows.length ? rows : undefined; })(),
         kitName: isKit && allKits.length > 1 ? (String(allKits[0].name || "").trim() || undefined) : undefined,
         altKits: isKit ? (() => { const alts = allKits.slice(1).map((k, j) => ({ id: k.id, name: String(k.name || "").trim() || `Kit ${j + 2}`, subItems: normKitParts(k.subItems) })).filter((k) => k.subItems.length); return alts.length ? alts : undefined; })() : undefined,
         kitBase: kitBaseNum,
@@ -2441,7 +2441,7 @@ Rules:
                       })()}
                     </div>
 
-                    <KitFabricEditor rows={editForm.kitFabric} onChange={(next) => setEditForm((f) => ({ ...f, kitFabric: next }))} trussInv={trussInv} />
+                    <KitFabricEditor rows={editForm.kitFabric} onChange={(next) => setEditForm((f) => ({ ...f, kitFabric: next }))} />
 
                     {/* Live kit price */}
                     <div className="flex items-center justify-between border-t border-indigo-200 pt-2 mt-1">
