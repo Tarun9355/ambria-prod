@@ -1,5 +1,6 @@
 import { supabase } from "../supabase";
 import { eoToFnList, isDeptHead, expireStaleSimulations, resolveTrussConfig, buildTopology } from "./trussEngine";
+import { withFrontExtension } from "../studio/trussFrontExtension.js";
 
 // Batta's date-aware booking, same pool-feasibility/allocation shape as platformEngine.js (see its
 // own header comment) — one aggregate RFT pool per truss material, not per-size piece counts,
@@ -65,7 +66,8 @@ export const buildEventBattaAllocation = (eventMeta, fnList, trussInv) => {
         const H = parseFloat(row.dims?.H) || 0;
         const spanFt = layer0.spanFt || (layer0.source === "auto-3dim" ? Math.max(L, W) : 0);
         const backDepth = row.trussBackDepth || eng.defaultBackDepthFt || 4;
-        const topology = buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, undefined, mat);
+        // + the Build front extension's pillars / beams: batta wraps them too (owner report 2026-12-04)
+        const topology = withFrontExtension(buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, undefined, mat), row, H);
         // Scaled by THIS row's own Truss Qty — same floor convention as pricing.js's
         // scaleTrussPreview/trussRowCost. Without it, a Truss Qty above 1 under-reserved this zone's
         // real batta RFT demand by the same factor.

@@ -14,6 +14,7 @@ import { priceForInvItem } from "../ims/helpers.js";
 import { builtBeamTotal, PILLAR_BUDGET_FT, resolvePillarHeight, resolveBeamSegment, pillarCountForSpanRaw, materialHasSpanPadding } from "../ims/trussEngine.js";
 import { platformAvgRatePerSqft, platformPiecesAndStandFor } from "../ims/platformEngine.js";
 import { isTrussFoc, isPlatformFoc } from "./foc.js";
+import { withFrontExtension } from "./trussFrontExtension.js";
 import { normalizedTrussCounts, TRUSS_MATERIAL_KEYS } from "../ims/fixedVenues.js";
 export { resolveMandiFlower, pillarCountForSpanRaw };
 
@@ -641,8 +642,11 @@ export const calcZoneTrussPreview = (zc, trussInv) => {
   const H = parseFloat(zc.dims?.H) || 0;
   const spanFt = layer0.spanFt || (layer0.source === "auto-3dim" ? Math.max(L, W) : 0);
   const backDepth = zc.trussBackDepth || eng.defaultBackDepthFt || 4;
-  const topology = buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, trussInv, zc?.trussMaterial);
+  const topology = withFrontExtension(buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, trussInv, zc?.trussMaterial), zc, H);
   if (!topology) { out.warnings.push("Topology failed — check dimensions"); return out; }
+  // FRONT EXTENSION (owner report 2026-12-04: missing from IMS Planning) - its 2 pillars + 2 beams are real structure,
+  // so every reader of this topology (Deal Check's Tenting pull list, the Truss tab, Dept Ops' truss plan, the book,
+  // batta, crew count) sees them. The client quote (trussRowCost) already charged it. See trussFrontExtension.js.
   out.topology = topology;
 
   // ── Cost math ────────────────────────────────────────────────────────────
@@ -986,7 +990,8 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
     // ── Wrap component (all 3 types) ──
     const pillarRft = (preview.costs?.pillarRft) || 0;
     const beamRft   = (preview.costs?.beamRft)   || 0;
-    const wrapRft   = pillarRft + beamRft;
+    // less the front extension's own pieces: its wrap is added in the FRONT EXTENSION block below
+    const wrapRft   = pillarRft + beamRft - (topo.extRft || 0);
     lizaWrapKg = Math.ceil(wrapRft * (factors.kgPerRftWrap || 0.3) * 100) / 100;
     lizaModel = "wrap";
   }
@@ -1006,13 +1011,14 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   // "dressed"); Half Box and Full Box both get 4 per pillar, same as before.
   // Half Box: curtains only on front pillars (back pillars are against wall)
   const curtainsPerPillar = zc.curtainsPerPillar || (config === "u_only" ? 2 : 4);
-  const pillarCount = topo.pillarCount || (topo.pillars||[]).length || 0;
+  // the front extension's 2 pillars are added back below (extPillars), so they are left out here
+  const pillarCount = (topo.pillarCount || (topo.pillars||[]).length || 0) - ((topo.pillars || []).filter(p => p?.ext).length);
   // Interior cross-bracing pillars (full_box, 2026-11-12 — `interior: true`, buildTopology above)
   // stand in the middle of the floor, not framing an opening — they don't get a curtain set like a
   // perimeter pillar does. frontPillarCount (half_box) already excludes back pillars the same way,
   // for the same reason (nothing to drape).
   const curtainPillarCount = topo.frontPillarCount
-    || (Array.isArray(topo.pillars) ? topo.pillars.filter(p => !p?.interior).length : pillarCount);
+    || (Array.isArray(topo.pillars) ? topo.pillars.filter(p => !p?.interior && !p?.ext).length : pillarCount);
   const curtainPieces = curtainPillarCount * curtainsPerPillar;
   // FRONT EXTENSION (box only, rare): each side is a Single-U wing = 1 beam (extLen) + 1 NEW outer
   // pillar at height extH. The box's front-corner pillar is SHARED, so we don't re-count it (the

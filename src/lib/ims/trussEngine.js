@@ -1,6 +1,7 @@
 import { kvGet, reliableSave } from "./kv";
 import { supabase } from "../supabase";
 import { isTrussFoc } from "../studio/foc.js";
+import { withFrontExtension } from "../studio/trussFrontExtension.js";
 
 // Tier 2.3 Phase 3 (26 May 2026) — audit log of every allocation/cascade/promotion/amend event.
 // Append-only ring buffer, last 500 entries retained. See §23 Phase 3 SHIP LOG.
@@ -907,7 +908,8 @@ export const buildEventAllocation = (eventMeta, fnList, trussInv) => {
         const H = parseFloat(row.dims?.H) || 0;
         const spanFt = layer0.spanFt || (layer0.source === "auto-3dim" ? Math.max(L, W) : 0);
         const backDepth = row.trussBackDepth || eng.defaultBackDepthFt || 4;
-        const topology = scaleTopologyForQty(buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, matInv, mat), row.trussQty);
+        // + the Build front extension's 2 pillars / 2 beams (owner report 2026-12-04), before scaling by Truss Qty
+        const topology = scaleTopologyForQty(withFrontExtension(buildTopology(layer0.config, L, W, H, spanFt, backDepth, eng, matInv, mat), row, H), row.trussQty);
         if (!topology) return;
         const zoneId = rowIdx > 0 ? `${fn.fnIdx || 0}-${zoneKey}-${rowIdx}` : `${fn.fnIdx || 0}-${zoneKey}`;
         const alloc = allocateTruss(zoneId, topology, matInv);
