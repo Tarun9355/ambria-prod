@@ -25,6 +25,7 @@ import { AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { reuseAwareAvail } from "../../lib/studio/carpetReuse.js";
 import { SkRows } from "../../components/studio/Skeleton.jsx";
 import { maxRepaintCostInSubcat } from "../../lib/studio/paint.js";
+import { swatchHexFor } from "../../lib/studio/colours.js";
 
 // Short codes for the availability picker's per-venue idle-slack breakdown — substring match
 // (case-insensitive) rather than an exact one, so "Ambria Restro"/"Restro"/a future venue-group
@@ -1732,9 +1733,24 @@ export default function StudioModals({ ctx }) {
         const anchors = fabricAnchorsForRow(row, fabricType, anchorsForPaletteByMaterial(imsPaletteCatalogue, fnPalette, fabricType));
         const existingAlloc = row[cfg.allocField];
         const initial = resolveFabricAllocation(existingAlloc, cfg.totalQty, anchors, cfg.stockArr, cfg.qtyField);
-        // Filter colour catalogue to only colours that exist in this fabric's stock array
-        const stockColours = new Set((cfg.stockArr || []).map(s => s.colour));
-        const filteredCat = (imsColourCatalogue || []).filter(c => stockColours.has(c.name));
+        // The picker's colour list — one entry per colour this fabric's stock actually offers (not
+        // switched off via "In Build"), each colour from the Colour Catalogue when it has a matching
+        // entry there, else a stand-in built from the stock row itself. Fabric colours are no longer
+        // limited to the Colour Catalogue (AdminSettingsTab.jsx, owner report 2026-12-04 — a stock
+        // colour with no catalogue counterpart was silently dropped from this picker, so once removed
+        // from an allocation it could never be picked again).
+        const normColourName = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+        const catalogueByName = new Map((imsColourCatalogue || []).map(c => [normColourName(c.name), c]));
+        const stockColourRows = new Map();
+        (cfg.stockArr || []).forEach((s) => {
+          if (s.hideInBuild) return;
+          const raw = String(s.colour || "").trim();
+          const key = normColourName(raw);
+          if (!key || stockColourRows.has(key)) return;
+          stockColourRows.set(key, { raw, photo: s.photo || "" });
+        });
+        const filteredCat = [...stockColourRows.entries()].map(([key, { raw, photo }]) =>
+          catalogueByName.get(key) || { name: raw, hex: swatchHexFor(raw, imsColourCatalogue), isNeutral: false, ...(photo ? { refImages: [photo] } : {}) });
         // Write allocation to the correct row — row 0 sits directly on the zone, extra rows sit on
         // zoneConfig[zoneKey].extraTrussRows[rowIdx-1].
         const patchZone = (zoneObj, nextAlloc) => {

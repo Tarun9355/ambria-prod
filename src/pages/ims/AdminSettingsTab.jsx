@@ -84,32 +84,25 @@ const catalogueColour = (typed, names) => {
   return key ? (names.find((n) => String(n).trim().replace(/\s+/g, " ").toLowerCase() === key) || "") : "";
 };
 
-// A colour box that only ever hands back a colour from the Colour Catalogue. Picking from the dropdown commits at once; typing is checked when the field
-// is left (or Enter): a different case of a catalogue colour is replaced by the catalogue's own spelling, anything not in the catalogue is refused and the
-// box goes back to what it held, with a note why. A colour already in the row that is not in the catalogue is left alone until the person changes it.
+// A fabric colour's own name — free text, independent of the Colour Catalogue (owner ask 2026-12-04:
+// users couldn't add a fabric colour that wasn't already a Colour Catalogue entry). The Catalogue's
+// names are still offered as a `list` autocomplete for convenience, and typing one (any case/spacing)
+// still snaps to the catalogue's own spelling so the two stay in sync when they happen to match — but
+// a name that isn't in the catalogue is simply used as typed, not refused.
 function CatalogueColourInput({ value, names, listId, className, onCommit }) {
   const [draft, setDraft] = useState(null);
-  const [err, setErr] = useState("");
   const settle = (raw) => {
     const typed = String(raw ?? "").trim();
-    if (typed === String(value ?? "").trim()) { setDraft(null); setErr(""); return; }
-    if (!typed) { setDraft(null); setErr(""); return; }
-    if (!names.length) { onCommit(typed); setDraft(null); return; } // no catalogue to check against
-    const canon = catalogueColour(typed, names);
-    if (canon) { onCommit(canon); setDraft(null); setErr(""); return; }
+    if (typed === String(value ?? "").trim()) { setDraft(null); return; }
+    if (!typed) { setDraft(null); return; }
+    onCommit(catalogueColour(typed, names) || typed);
     setDraft(null);
-    setErr(`"${typed}" is not in the Colour Catalogue - pick one from the list (a colour that is not in the list has to be added to the colour catalogue first).`);
-    setTimeout(() => setErr(""), 7000);
   };
   return (
-    <>
-      <input type="text" value={draft !== null ? draft : (value || "")} list={listId} placeholder="Type or pick a colour…" className={className}
-        aria-invalid={err ? true : undefined}
-        onChange={(e) => { const v = e.target.value; setDraft(v); setErr(""); if (names.includes(v)) settle(v); }}
-        onBlur={(e) => settle(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); settle(e.currentTarget.value); } else if (e.key === "Escape") { setDraft(null); setErr(""); } }} />
-      {err && <p role="alert" className="mt-0.5 text-[10px] leading-snug text-red-600">{err}</p>}
-    </>
+    <input type="text" value={draft !== null ? draft : (value || "")} list={listId} placeholder="Type any fabric colour…" className={className}
+      onChange={(e) => { const v = e.target.value; setDraft(v); if (names.includes(v)) settle(v); }}
+      onBlur={(e) => settle(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); settle(e.currentTarget.value); } else if (e.key === "Escape") setDraft(null); }} />
   );
 }
 
@@ -424,7 +417,6 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
   // ancestor with overflow-x set to anything but visible forces overflow-y to auto as well), which
   // cut the preview off against the first/last row or a one-colour search result.
   const [fabricPhotoPreview, setFabricPhotoPreview] = useState(null);
-  const [addColourErr, setAddColourErr] = useState("");
   const [fabricSearch, setFabricSearch] = useState({}); // per fabric table: { lizaStock: "ivo", ... }
   const [sMandiMapPicker, setSMandiMapPicker] = useState(null); // { flowerId } — inventory picker for a "Mapping" flower
   const [sMandiMapSub, setSMandiMapSub] = useState(""); // the Map picker's sub-category chip ("" = all)
@@ -2515,9 +2507,9 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
         const addColourToAll = (rawName) => {
           const typed = String(rawName || "").trim();
           if (!typed) return;
-          const name = colourCat.length ? catalogueColour(typed, colourCat) : typed;
-          if (!name) { setAddColourErr(`"${typed}" is not in the Colour Catalogue - pick one from the chips above (a colour that is not in the list has to be added to the colour catalogue first).`); return; }
-          setAddColourErr("");
+          // Matches an existing Colour Catalogue entry -> snap to its spelling; otherwise this is a
+          // brand-new fabric colour, used as typed (fabric colours aren't limited to the catalogue).
+          const name = catalogueColour(typed, colourCat) || typed;
           setTrussInv((ti) => {
             const photo = FABRIC_TABLES.map(([w]) => (ti[w] || []).find((r) => sameColour(r.colour, name) && r.photo)?.photo).find(Boolean);
             const next = { ...ti };
@@ -2731,7 +2723,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
             <div className="bg-white border border-indigo-200 rounded-2xl p-4 space-y-2.5">
               <div>
                 <p className="font-bold text-indigo-900">🎨 Add a colour to all three fabrics</p>
-                <p className="text-xs text-gray-500 mt-0.5">Tap a colour and it gets a row (0 old / 0 new) in Liza Fabric, Wall Masking Panels and Velvet Curtains together. A colour already in a table is left as it is. Tap a ticked colour to take it out of all three again.</p>
+                <p className="text-xs text-gray-500 mt-0.5">Tap a colour and it gets a row (0 old / 0 new) in Liza Fabric, Wall Masking Panels and Velvet Curtains together. A colour already in a table is left as it is. Tap a ticked colour to take it out of all three again. The chips are Colour Catalogue colours for convenience, but a fabric colour isn't limited to them — type any name below to add a new one.</p>
               </div>
               <fieldset disabled={!canEdit} className="m-0 p-0 border-0 min-w-0 space-y-2.5 disabled:opacity-60">
               {colourCat.length > 0 && (
@@ -2751,11 +2743,10 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                 </div>
               )}
               <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget; addColourToAll(f.elements.colourName.value); f.reset(); }}>
-                <input name="colourName" type="text" list="all-three-colours" placeholder="Type a colour from the catalogue…" onChange={() => addColourErr && setAddColourErr("")} className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-1.5 text-sm" />
+                <input name="colourName" type="text" list="all-three-colours" placeholder="Type any fabric colour…" className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-1.5 text-sm" />
                 <datalist id="all-three-colours">{colourCat.map((cn) => <option key={cn} value={cn} />)}</datalist>
                 <button type="submit" className="shrink-0 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 text-xs font-semibold">+ Add to all three</button>
               </form>
-              {addColourErr && <p role="alert" className="text-[11px] text-red-600">{addColourErr}</p>}
               </fieldset>
             </div>
             {renderFabric("Liza Fabric", "🧣", "rose", "lizaStock", "stockKg", "kg", "lizaKgRate", "lizaKgRateNew")}
