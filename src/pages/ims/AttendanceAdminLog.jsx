@@ -7,6 +7,7 @@ import { ATTENDANCE_ONLY_DEPTS } from "../../lib/ims/staffImport";
 const DEPTS = [...BUILD_DEPTS, ...ATTENDANCE_ONLY_DEPTS];
 import { IconPin, IconCalendar, IconChevron, IconCheck, IconSearch, IconUsers, IconCamera, IconX } from "../../components/icons.jsx";
 import AttendanceMonthLog from "./AttendanceMonthLog.jsx";
+import { pairPunches, sessionMinutes, fmtMinutes } from "../../lib/ims/punchSessions"; // an In and its Out on one row
 
 const fmtTime = (iso) => { try { return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }); } catch { return "—"; } };
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -310,9 +311,12 @@ export default function AttendanceAdminLog({ users, authUser }) {
   // typeFilter applies LAST so the stat tiles' own counts stay honest against the dept/search
   // narrowed set — "6 staff, 10 punch-ins" is for whatever dept the user picked, then clicking
   // Punch-ins drops the list to just those 10 rows (headline numbers don't flinch mid-click).
-  const filtered = typeFilter === "in" ? deptFiltered.filter((r) => r.type === "in")
-    : typeFilter === "out" ? deptFiltered.filter((r) => r.type !== "in")
-    : deptFiltered;
+  // One row per In + its Out (lib/ims/punchSessions, owner ask 2026-12-04) - paired BEFORE the type filter, so "Punch-outs" still
+  // shows each Out next to its own In rather than breaking the pair.
+  const sessions = pairPunches(deptFiltered);
+  const filtered = typeFilter === "in" ? sessions.filter((x) => x.in)
+    : typeFilter === "out" ? sessions.filter((x) => x.out)
+    : sessions;
 
   // Grouped by department only in the "all" view — a specific department's own filter above
   // already narrows the flat list to just that one, so a repeated section header would be noise.
@@ -354,28 +358,37 @@ export default function AttendanceAdminLog({ users, authUser }) {
   // Row microinteraction: the whole row runs in a `group`, so the avatar's ring strengthens and the
   // time scrubs forward a touch on hover. Keeps the hover signal precise — not a full card lift,
   // not a swap, just enough to signal "this row is pickable" where a photo exists.
-  const renderRow = (p) => {
-    const statusTone = p.type === "in"
-      ? "bg-emerald-50 ring-emerald-200 text-emerald-800"
-      : p.auto_closed
-        ? "bg-amber-50 ring-amber-200 text-amber-800"
-        : "bg-gray-50 ring-gray-200 text-gray-700";
-    const statusDot = p.type === "in" ? "bg-emerald-500" : p.auto_closed ? "bg-amber-500" : "bg-gray-400";
-    const statusLabel = p.type === "in" ? "In" : p.auto_closed ? "Auto out" : "Out";
+  // One person's In and Out on one row (owner ask 2026-12-04): the In's photo (or the Out's, when there is no In) leads, each punch
+  // keeps its own time, place, photo, edit and delete. Status: still In, Out, or Auto out.
+  const punchActions = (p, what) => isAdminUser && (
+    <span className="inline-flex items-center gap-0.5 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
+      <button type="button" onClick={() => openEdit(p)} aria-label={`Edit this punch ${what}`} title={`Edit punch ${what}`}
+        className="w-7 h-7 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+      </button>
+      <button type="button" onClick={() => deletePunch(p)} aria-label={`Delete this punch ${what}`} title={`Delete punch ${what}`}
+        className="w-7 h-7 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" /></svg>
+      </button>
+    </span>
+  );
+  const renderRow = (x) => {
+    const lead = x.in || x.out;
+    const stillIn = !!x.in && !x.out;
+    const autoOut = !!x.out?.auto_closed;
+    const statusTone = stillIn ? "bg-emerald-50 ring-emerald-200 text-emerald-800" : autoOut ? "bg-amber-50 ring-amber-200 text-amber-800" : "bg-gray-50 ring-gray-200 text-gray-700";
+    const statusDot = stillIn ? "bg-emerald-500" : autoOut ? "bg-amber-500" : "bg-gray-400";
+    const statusLabel = stillIn ? "In" : autoOut ? "Auto out" : "Out";
+    const photoP = x.in?.photo ? x.in : x.out?.photo ? x.out : null;
+    const mins = sessionMinutes(x);
+    const inPlace = x.in ? punchLocationLabel(x.in) : "", outPlace = x.out ? punchLocationLabel(x.out) : "";
     return (
-      <li key={p.id} className="group relative flex items-center gap-3 px-5 py-3 hover:bg-gray-50/70 transition-colors">
-        {/* A thin left-edge accent appears on hover — subtle, 2px, in the status hue. Status in the
-            row is already told by the pill; the accent just gives the eye a seam to follow when
-            scanning a long list. 0 at rest so it never adds visual weight to the untouched state. */}
-        <span aria-hidden="true" className={"absolute left-0 top-2 bottom-2 w-0.5 rounded-r transition-opacity duration-150 opacity-0 group-hover:opacity-100 "
-          + (p.type === "in" ? "bg-emerald-500" : p.auto_closed ? "bg-amber-500" : "bg-gray-400")} />
-        {p.photo ? (
-          <button type="button" onClick={() => setViewing(p)} aria-label={`View punch photo: ${p.user_name || "unnamed"}`} title="View photo"
+      <li key={x.key} className="group relative flex items-center gap-3 px-5 py-3 hover:bg-gray-50/70 transition-colors">
+        <span aria-hidden="true" className={"absolute left-0 top-2 bottom-2 w-0.5 rounded-r transition-opacity duration-150 opacity-0 group-hover:opacity-100 " + statusDot} />
+        {photoP ? (
+          <button type="button" onClick={() => setViewing(photoP)} aria-label={`View punch photo: ${lead.user_name || "unnamed"}`} title="View photo"
             className="relative w-11 h-11 shrink-0 rounded-xl overflow-hidden bg-gray-100 ring-1 ring-gray-200 group-hover:ring-2 group-hover:ring-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-shadow">
-            <img src={p.photo} alt="" className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
-            {/* Tiny status dot sits on the avatar's bottom-right corner — doubles the pill's cue
-                into the one element the eye lands on first, with a white ring so it reads on any
-                photo background. Keeps "who's currently in" readable even in a dense list. */}
+            <img src={photoP.photo} alt="" className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105" />
             <span aria-hidden="true" className={"absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-white " + statusDot} />
           </button>
         ) : (
@@ -386,36 +399,41 @@ export default function AttendanceAdminLog({ users, authUser }) {
         )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-sm font-semibold text-gray-900 truncate">{p.user_name || "—"}</span>
+            <span className="text-sm font-semibold text-gray-900 truncate">{lead.user_name || "—"}</span>
             <span className={"inline-flex items-center gap-1.5 shrink-0 rounded-full ring-1 px-2 py-0.5 text-[11px] font-semibold " + statusTone}>
               <span className={"w-1.5 h-1.5 rounded-full " + statusDot} aria-hidden="true" />{statusLabel}
             </span>
-            {p.type === "in" && p.quiz_passed === false && (
+            {x.in?.quiz_passed === false && (
               <span className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-full ring-1 px-2 py-0.5 text-[11px] font-semibold bg-red-50 ring-red-200 text-red-700">
                 <IconX size={10} /> Quiz failed
               </span>
             )}
           </div>
           <div className="mt-0.5 flex items-center gap-1 text-xs text-gray-500 min-w-0">
-            <IconPin size={11} /><span className="truncate">{punchLocationLabel(p)}</span>
+            <IconPin size={11} />
+            <span className="truncate">{inPlace && outPlace && inPlace !== outPlace ? `In: ${inPlace} · Out: ${outPlace}` : (inPlace || outPlace)}</span>
           </div>
-          {p.type === "in" && p.quiz_passed === false && (
+          {x.in?.quiz_passed === false && (
             <span className="sm:hidden mt-1 inline-flex items-center rounded-full ring-1 px-2 py-0.5 text-[11px] font-semibold bg-red-50 ring-red-200 text-red-700">Quiz failed</span>
           )}
         </div>
-        <time dateTime={p.at} className="shrink-0 text-sm font-semibold text-gray-800 tabular-nums tracking-tight">{fmtTime(p.at)}</time>
-        {isAdminUser && (
-          <div className="shrink-0 flex items-center gap-1 ml-1 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100">
-            <button type="button" onClick={() => openEdit(p)} aria-label="Edit this punch" title="Edit punch"
-              className="w-8 h-8 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-            </button>
-            <button type="button" onClick={() => deletePunch(p)} aria-label="Delete this punch" title="Delete punch"
-              className="w-8 h-8 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14" /></svg>
-            </button>
+        {/* In → Out, each time with its own edit / delete; the time worked under it */}
+        <div className="shrink-0 flex flex-col items-end gap-0.5">
+          <div className="flex flex-wrap justify-end items-center gap-x-1.5 gap-y-0.5 text-sm font-semibold text-gray-800 tabular-nums tracking-tight">
+            <span className="inline-flex items-center gap-1">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">In</span>
+              {x.in ? <time dateTime={x.in.at}>{fmtTime(x.in.at)}</time> : <span className="text-gray-400 font-medium">—</span>}
+              {x.in && punchActions(x.in, "in")}
+            </span>
+            <span aria-hidden="true" className="text-gray-300">→</span>
+            <span className="inline-flex items-center gap-1">
+              <span className={"text-[10px] font-semibold uppercase tracking-wider " + (autoOut ? "text-amber-700" : "text-gray-500")}>{autoOut ? "Auto out" : "Out"}</span>
+              {x.out ? <time dateTime={x.out.at}>{fmtTime(x.out.at)}</time> : <span className="text-emerald-700 font-medium text-xs">still in</span>}
+              {x.out && punchActions(x.out, "out")}
+            </span>
           </div>
-        )}
+          {mins != null && <span className="text-[11px] text-gray-500 tabular-nums">{fmtMinutes(mins)} worked</span>}
+        </div>
       </li>
     );
   };
@@ -554,7 +572,7 @@ export default function AttendanceAdminLog({ users, authUser }) {
               <div className="mt-4 pb-2">
                 {groups.map(([d, list]) => {
                   const sw = deptSwatch(d);
-                  const inCount = list.filter((r) => r.type === "in").length;
+                  const inCount = list.filter((x) => x.in && !x.out).length; // still in
                   return (
                   <section key={d} aria-label={d}>
                     <h4 className="flex items-center gap-2.5 px-5 py-2.5 bg-gray-50/70 border-y border-gray-100 text-xs font-semibold text-gray-700">
