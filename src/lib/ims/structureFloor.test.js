@@ -12,7 +12,9 @@ describe("Acrylic / Flex floor", () => {
     expect(acrylicSheetsFor(8, 4)).toBe(1);
     expect(acrylicSheetsFor(16, 8)).toBe(4);
     expect(acrylicSheetsFor(20, 30)).toBe(20); // 5 × 4, not 3 × 8
-    expect(acrylicSheetsFor(10, 10)).toBe(6); // 2 × 3
+    expect(acrylicSheetsFor(10, 10)).toBe(5); // an 8 ft band of 3 + a 4 ft band of 2
+    expect(acrylicSheetsFor(12, 12)).toBe(5);
+    expect(acrylicSheetsFor(8, 12)).toBe(3);
     expect(acrylicSheetsFor(0, 10)).toBe(0);
   });
   it("names the kind from the material", () => {
@@ -45,12 +47,11 @@ describe("wired in", () => {
     const at = dc.indexOf("const sFloor = structureFloorOfRow(row, imsCarpetMaterials);");
     expect(at).toBeGreaterThan(0);
     const blk = dc.slice(at, dc.indexOf('addD("Tenting", "rental", cc);', at));
-    expect(blk).toContain('addD("Structure", "rental", cc);');
     expect(blk).toContain('deptInv["Structure"].push(');
     expect(blk).toContain("total: Math.round(cc)");
     expect(blk).toContain("return;");
     // the cost above it is unchanged
-    expect(dc.slice(at - 900, at)).toContain("rental += cc; byFn[fi].rental += cc;");
+    expect(blk).toContain("if (cc > 0) { rental += cc; byFn[fi].rental += cc; addD(\"Structure\", \"rental\", cc); }");
   });
   it("Sold reservation reserves the mapped item; its changes are logged by System, never priced", () => {
     expect(app).toContain("structureFloorDemandOfZone(fn.zoneConfig, zoneKey, imsCarpetMaterials, reconcileTrussInv)");

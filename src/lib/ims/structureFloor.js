@@ -23,14 +23,24 @@ export function structureFloorKind(label) {
   return null;
 }
 
-// 8×4 sheets to cover an L × W floor, laid whole (no cut sheet counts as less than one): the better of
-// the two ways round. 20 × 30 → min(3×8, 5×4)… = 20 sheets.
+// 8×4 sheets to cover an L × W floor, laid whole (a cut sheet still counts as one). The floor is laid in strips
+// across one side: a 4 ft strip of sheets lying lengthwise, or an 8 ft strip of sheets turned, mixed as needed -
+// the fewest sheets over every mix, both ways round. 20 × 30 → 20; 12 × 12 → 5 (one 4 ft strip of 2 + one 8 ft
+// strip of 3), where laying every sheet the same way needs 6.
 export function acrylicSheetsFor(L, W) {
   const l = Number(L) || 0, w = Number(W) || 0;
   if (!(l > 0 && w > 0)) return 0;
   const { L: a, W: b } = ACRYLIC_SHEET_FT;
   const up = (x) => Math.ceil(x - 1e-9);
-  return Math.min(up(l / a) * up(w / b), up(l / b) * up(w / a));
+  const strips = (run, across) => {
+    let best = Infinity;
+    for (let wide = 0; wide <= up(across / a); wide++) {
+      const narrow = Math.max(0, up((across - wide * a) / b));
+      best = Math.min(best, narrow * up(run / a) + wide * up(run / b));
+    }
+    return best;
+  };
+  return Math.min(strips(l, w), strips(w, l));
 }
 
 // The admin's picks, normalised: { acrylic: invId|null, flex: invId|null }.

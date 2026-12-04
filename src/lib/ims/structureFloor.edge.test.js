@@ -28,10 +28,10 @@ describe("acrylicSheetsFor - edge cases", () => {
     expect(acrylicSheetsFor("x", 4)).toBe(0);
     expect(acrylicSheetsFor(undefined, undefined)).toBe(0);
   });
-  it("documents: single-orientation only - 12×12 counts 6 sheets although a mixed layout covers it with 5", () => {
+  it("mixed layout: 12×12 takes 5 sheets (an 8 ft band of 3 + a 4 ft band of 2), not 6", () => {
     // Way 1: ceil(12/8)·ceil(12/4)=2·3=6; way 2 the same. A mixed layout (8×12 band = 3 sheets lengthwise + a 4×12 band = 2 sheets
     // rotated) needs 5. Not a correctness bug for "whole sheets", but it can over-reserve by a sheet or two on square-ish floors.
-    expect(acrylicSheetsFor(12, 12)).toBe(6);
+    expect(acrylicSheetsFor(12, 12)).toBe(5);
   });
 });
 
@@ -103,10 +103,10 @@ describe("the rate Dept Ops shows on the new Structure line", () => {
     expect(l.qty).toBe(400);
     expect(l.unit).toBe(12);
   });
-  it("Acrylic 10 × 10 at ₹100/sqft: 6 sheets, unit × qty rounds back to the ₹10,000 total (no Dept Ops '≠' badge)", () => {
+  it("Acrylic 10 × 10 at ₹100/sqft: 5 sheets (mixed layout), unit × qty rounds back to the ₹10,000 total (no Dept Ops '≠' badge)", () => {
     const l = lineOf({ cpT: "m_acr", floorDims: { L: 10, W: 10 } });
     expect(l.cc).toBe(10000);
-    expect(l.qty).toBe(6);
+    expect(l.qty).toBe(5);
     expect(Math.round(l.unit * l.qty)).toBe(l.cc);
   });
 });

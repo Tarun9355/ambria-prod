@@ -1493,6 +1493,7 @@ export default function DealCheckOverlay({ ctx }) {
           } catch {}
           try {
             const carpetMarkup = dealCheckData?.carpetFreshMarkup ?? 40;
+            const sFloorUsed = {}; // Acrylic / Flex floor: what this deal's earlier floors already took, per function + item
             fns.forEach((fn, fi) => {
               const zc = fn.zoneConfig || {};
               const en = fn.enabledEls || {};
@@ -1536,18 +1537,28 @@ export default function DealCheckOverlay({ ctx }) {
                   const itemRate = carpetItem ? imsField.rentalCost(carpetItem) : 0;
                   const cRate = itemRate > 0 ? itemRate : (cpInfo.rate || 0);
                   const cc = area * cRate;
-                  if (!(cc > 0)) return;
-                  rental += cc; byFn[fi].rental += cc;
                   // Acrylic / Flex floor (owner ask 2026-12-04, lib/ims/structureFloor.js): a Structure item, not carpet.
                   // Same cost as before (cc, untouched) - only its department and its ops line change: Acrylic in 8×4
                   // sheets, Flex in sqft, against the Structure item mapped in Platform Config (none mapped: named by
                   // the material, nothing reserved). Replaces the 2026-12-02 rule that left a Flex floor off the list.
+                  // Listed even at ₹0 (a material with no rate): the sheets are still reserved, so ops must see them.
                   const sFloor = structureFloorOfRow(row, imsCarpetMaterials);
                   if (sFloor) {
-                    addD("Structure", "rental", cc);
+                    if (cc > 0) { rental += cc; byFn[fi].rental += cc; addD("Structure", "rental", cc); }
                     const sInvId = structureFloorItemsOf(dealCheckData?.trussInv)[sFloor.kind];
                     const sItem = sInvId ? dcInventoryCache.find(x => x.id === sInvId) : null;
+                    // Stock check, like a riser: free on this date at this venue, less what this deal's earlier floors took.
+                    let sShort = null;
+                    if (sItem) {
+                      const sFv = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
+                      const sKey = `${fi}|${sItem.id}`;
+                      const sAvail = combineAvailability(Number(sItem?.qty ?? sItem?.qtyOwned) || 0, dcAvailable(sItem, null, fi), availableAtVenue(sFv, fn.fnVenue, sItem), dcOverlap(sItem, fi, fn.fnVenue, sFv)) - (sFloorUsed[sKey] || 0);
+                      sFloorUsed[sKey] = (sFloorUsed[sKey] || 0) + sFloor.qty;
+                      const sq = Math.max(0, sFloor.qty - Math.max(0, sAvail));
+                      if (sq > 0) sShort = { shortQty: sq, shortCost: 0, outOfStock: !canFulfillShortfall(sItem, fn.fnDate) };
+                    }
                     if (deptInv["Structure"]) deptInv["Structure"].push({
+                      ...(sShort || {}),
                       name: sItem?.name || (sFloor.kind === "acrylic" ? `${cpInfo.label || "Acrylic"} sheet 8×4` : (cpInfo.label || "Flex")),
                       photo: sItem ? imsField.photos(sItem)[0] || "" : "",
                       qty: sFloor.qty, rentalQty: sFloor.qty, qtyUnit: sFloor.unit,
@@ -1560,6 +1571,8 @@ export default function DealCheckOverlay({ ctx }) {
                     });
                     return;
                   }
+                  if (!(cc > 0)) return;
+                  rental += cc; byFn[fi].rental += cc;
                   addD("Tenting", "rental", cc);
                   if (deptInv["Tenting"]) deptInv["Tenting"].push({
                     name: carpetItem?.name || cpInfo.label || "Carpet",

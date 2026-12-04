@@ -14,7 +14,7 @@ const body = s.slice(a, b);
 const mats = [{ id: "m_old", name: "Carpet Old", ratePerSqft: 7 }, { id: "m_acr", name: "Acrylic", ratePerSqft: 100 }, { id: "m_flex", name: "Flex", ratePerSqft: 12 }];
 const inv = [{ id: "ACR", name: "Acrylic Sheet 8x4", photos: ["p.jpg"] }, { id: "CP1", name: "Maroon Carpet", rentalCost: 4 }];
 
-function run(fns, { trussInv = { structureFloorItems: { acrylic: { invId: "ACR" } } }, picks = {} } = {}) {
+function run(fns, { trussInv = { structureFloorItems: { acrylic: { invId: "ACR" } } }, picks = {}, free = 1000, canMake = false } = {}) {
   const dept = { Structure: { rental: 0 }, Tenting: { rental: 0 } };
   const deptInv = { Structure: [], Tenting: [] };
   const box = { rental: 0, byFn: fns.map(() => ({ rental: 0 })) };
@@ -24,6 +24,8 @@ function run(fns, { trussInv = { structureFloorItems: { acrylic: { invId: "ACR" 
     imsField: { rentalCost: (x) => Number(x.rentalCost) || 0, photos: (x) => x.photos || [], subcategory: () => "carpet" },
     addD: (d, key, amt) => { if (!d || !dept[d] || !amt || !(amt > 0)) return; dept[d][key] += amt; },
     repeatCatFor: () => false, box,
+    // stock check stubs: `free` sheets free on the date
+    combineAvailability: (owned, a) => a, dcAvailable: () => free, availableAtVenue: () => Infinity, dcOverlap: () => 0, canFulfillShortfall: () => canMake,
   };
   const names = Object.keys(env);
   // `rental` and `byFn` are outer `let`s in the real code: proxy them through `box`
@@ -73,10 +75,20 @@ describe("Deal Check: Acrylic / Flex floor line", () => {
     expect(r.rental).toBe(600 * 4); // pricing identical to before f10ac46e
     expect(r.deptInv.Structure[0]).toMatchObject({ qty: 20, unit: 120, total: 2400 }); // ₹120 a sheet - from the carpet's ₹4/sqft
   });
-  it("material rate ₹0: no line at all, though reconcile still reserves the mapped item (blockedNotInSnapshot then lists it as 'not in Deal Check')", () => {
+  it("material rate ₹0: still listed (₹0) since the sheets are reserved, and nothing is added to cost", () => {
     const zero = [{ id: "m_acr", name: "Acrylic", ratePerSqft: 0 }];
     const r = (() => { const save = mats.slice(); mats.splice(0, mats.length, ...zero); try { return run([fn({ stage: { cpT: "m_acr", floorDims: { L: 8, W: 4 } } })]); } finally { mats.splice(0, mats.length, ...save); } })();
-    expect(r.deptInv.Structure).toEqual([]);
+    expect(r.deptInv.Structure).toHaveLength(1);
+    expect(r.deptInv.Structure[0]).toMatchObject({ qty: 1, total: 0 });
+    expect(r.rental).toBe(0);
     expect(structureFloorOfRow({ cpT: "m_acr", floorDims: { L: 8, W: 4 } }, zero)).toMatchObject({ qty: 1 }); // the reconcile side still demands 1
+  });
+  it("stock check: 20 sheets needed, 15 free → short 5, out of stock unless it can be made; two floors share the free stock", () => {
+    const r = run([fn({ stage: { cpT: "m_acr", floorDims: { L: 20, W: 30 } } })], { free: 15 });
+    expect(r.deptInv.Structure[0]).toMatchObject({ shortQty: 5, outOfStock: true });
+    expect(run([fn({ stage: { cpT: "m_acr", floorDims: { L: 20, W: 30 } } })], { free: 15, canMake: true }).deptInv.Structure[0].outOfStock).toBe(false);
+    expect(run([fn({ stage: { cpT: "m_acr", floorDims: { L: 20, W: 30 } } })], { free: 20 }).deptInv.Structure[0].shortQty).toBeUndefined();
+    const two = run([fn({ stage: { cpT: "m_acr", floorDims: { L: 8, W: 8 } }, entry: { cpT: "m_acr", floorDims: { L: 8, W: 8 } } })], { free: 3 });
+    expect(two.deptInv.Structure.map((l) => l.shortQty)).toEqual([undefined, 1]);
   });
 });

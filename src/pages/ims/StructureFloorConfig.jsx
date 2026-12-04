@@ -45,7 +45,7 @@ export default function StructureFloorConfig({ trussInv, setTrussInv, inventory 
           <p className="text-xs text-gray-500 mt-0.5">
             A platform whose floor is Acrylic or Flex is a Structure item, not carpet. Pick the Structure inventory item each one
             takes: Acrylic is counted in whole 8×4 sheets, Flex in sqft. Once picked, the floor reserves it and shows under
-            Structure in Dept Ops. The price doesn't change - the floor still bills its ₹/sqft rate.
+            Structure in Dept Ops. The price doesn't change — the floor still bills its ₹/sqft rate.
           </p>
         </div>
       </div>
@@ -71,17 +71,17 @@ export default function StructureFloorConfig({ trussInv, setTrussInv, inventory 
                     <p className="text-xs text-gray-400">{hint}</p>
                   </>
                 ) : invId ? (
-                  <p className="text-xs text-red-500 italic">Picked item is no longer in inventory - pick another, or clear it</p>
+                  <p className="text-xs text-red-500 italic">Picked item is no longer in inventory — pick another, or clear it</p>
                 ) : (
-                  <p className="text-xs text-gray-400 italic">Not picked - the floor shows under Structure by name, nothing is reserved</p>
+                  <p className="text-xs text-gray-400 italic">Not picked — the floor shows under Structure by name, nothing is reserved</p>
                 )}
               </div>
               {canEdit && (
                 <div className="flex items-center gap-2 shrink-0">
-                  <button type="button" onClick={() => { setPickerKind(k); setSearch(""); }} className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium">
+                  <button type="button" onClick={() => { setPickerKind(k); setSearch(""); }} className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1">
                     {item ? "Change" : "Pick item"}
                   </button>
-                  {invId && <button type="button" onClick={() => setKind(k, null)} aria-label={`Clear the ${label} item`} className="text-xs text-red-400 hover:text-red-600">✕</button>}
+                  {invId && <button type="button" onClick={() => setKind(k, null)} aria-label={`Clear the ${label} item`} title="Clear" className="text-xs text-red-400 hover:text-red-600 w-7 h-7 rounded-md hover:bg-red-50 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1">✕</button>}
                 </div>
               )}
             </div>
@@ -91,29 +91,29 @@ export default function StructureFloorConfig({ trussInv, setTrussInv, inventory 
 
       {pickerKind && (
         <div onClick={() => setPickerKind(null)} className="fixed inset-0 z-[9200] bg-black/60 flex items-center justify-center p-5">
-          <div onClick={(e) => e.stopPropagation()} className="bg-white rounded-2xl w-[min(640px,100%)] max-h-[80vh] flex flex-col overflow-hidden shadow-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="sfc-picker-title" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { if (e.key === "Escape") setPickerKind(null); }} className="bg-white rounded-2xl w-[min(640px,100%)] max-h-[80vh] flex flex-col overflow-hidden shadow-2xl">
             <div className="px-5 py-4 border-b flex items-center justify-between">
               <div>
-                <p className="font-bold text-gray-800">🧱 Pick the {kindMeta?.label} floor item</p>
+                <p id="sfc-picker-title" className="font-bold text-gray-800">🧱 Pick the {kindMeta?.label} floor item</p>
                 <p className="text-xs text-gray-500 mt-0.5">Structure items only. Search by name.</p>
               </div>
-              <button onClick={() => setPickerKind(null)} aria-label="Close" className="text-gray-400 hover:text-gray-700 text-xl leading-none">✕</button>
+              <button onClick={() => setPickerKind(null)} aria-label="Close" className="text-gray-400 hover:text-gray-700 text-xl leading-none w-8 h-8 rounded-md flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1">✕</button>
             </div>
             <div className="p-4 border-b">
-              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search inventory" placeholder="Search inventory by name…" className="w-full border rounded-lg px-3 py-2 text-sm" />
+              <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search inventory" placeholder="Search inventory by name…" className="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-4">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 auto-rows-max">
                 {(inventory || []).length === 0 ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">Inventory not loaded.</div>
-                 : results.length === 0 && !q ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No Structure items yet - add one in Inventory first.</div>
+                 : results.length === 0 && !q ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No Structure items yet — add one in Inventory first.</div>
                  : results.length === 0 ? <div className="col-span-full text-center text-gray-400 text-sm py-8 italic">No Structure items match "{search}".</div>
                  : results.map((it) => {
                     const p = photoOf(it);
                     return (
-                      <button type="button" key={it.id} onClick={() => { setKind(pickerKind, it.id); setPickerKind(null); setSearch(""); }} className="text-left border rounded-xl p-2 hover:border-indigo-400 hover:bg-indigo-50 transition-colors">
+                      <button type="button" key={it.id} onClick={() => { setKind(pickerKind, it.id); setPickerKind(null); setSearch(""); }} className="text-left border rounded-xl p-2 hover:border-indigo-400 hover:bg-indigo-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1">
                         {p ? <img src={p} alt="" className="w-full h-20 object-cover rounded-lg border mb-1.5" /> : <div className="w-full h-20 rounded-lg bg-gray-100 border mb-1.5" />}
                         <p className="text-xs font-semibold text-gray-700 truncate">{it.name}</p>
-                        <p className="text-[11px] text-gray-400">stock {Number(it.qty) || 0}</p>
+                        <p className="text-[11px] text-gray-500 tabular-nums">stock {Number(it.qty) || 0}</p>
                       </button>
                     );
                   })}
