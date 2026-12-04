@@ -8,7 +8,7 @@ import { calcZoneFabric } from "../studio/pricing.js";
 import { INIT_TRUSS_INV } from "./constants.js";
 
 // Testing-agent probes 2026-12-04 for the kit-cloth feature (5e7971f0..7bc5504e) + typed-size ceiling (5c17f88a).
-// "FIXED:" tests were "BUG:" probes, now asserting the fixed behaviour. "KNOWN:" ones still assert a known low issue.
+// "FIXED:" tests were "BUG:" / "LOW:" probes, now asserting the fixed behaviour.
 
 const kit = { id: "KIT", name: "Buffet table Masking", category: "Fabric", subItems: [{ itemId: "TBL", qty: 1 }, { itemId: "BAT", qty: 15 }], kitFabric: [{ qty: 1.25 }] };
 const inv = [kit, { id: "TBL", name: "Buffee Table", category: "Furniture" }, { id: "BAT", name: "Batta", category: "Tenting" }];
@@ -81,17 +81,17 @@ describe("kit cloth - problems found", () => {
     expect(g.zones.find((z) => /kit cloth/.test(z.name)).qty).toBe(12.5); // the card shows it ...
     expect(g.colours.map((c) => c.colour).sort()).toEqual(["Ivory", "Red"]); // ... and Ivory is pulled / bought
   });
-  it("KNOWN (low, re-run Deal Check): a plan Deal Check recorded while 5e7971f0/76d34fdd were live (kit cloth under the truss row ri 0) is counted twice", () => {
+  it("FIXED: a plan Deal Check recorded while 76d34fdd was live (kit cloth under the zone row ri 0) is not counted twice", () => {
     const fabricPlan = { liza: [{ colour: "Ivory", qty: 13, qtyOld: 13, qtyNew: 0 }], masking: [], curtain: [], rows: [{ fi: 0, zk: "stage", ri: 0, kind: "liza", colour: "Ivory", qty: 12.5, tier: "old" }] };
     const sel = { id: "E", fabricPlan, functionsDetail: [{ type: "Wedding", enabledEls: { stage: true }, zones: { stage: {} }, elements: { stage: [kitEl()] } }] };
     const need = fabricNeedOf(sel, { inventory: inv, eventOrders: [], settings: {}, trussInv });
-    expect(need.liza).toEqual([{ colour: "Ivory", qty: 26, qtyOld: 26, qtyNew: 0 }]); // real need 13
+    expect(need.liza).toEqual([{ colour: "Ivory", qty: 13, qtyOld: 13, qtyNew: 0 }]);
   });
-  it("LOW: pre-kit record + kit cloth in the same colour is rounded up twice (ceil(ceil(a)+b))", () => {
+  it("FIXED: pre-kit record + kit cloth in the same colour is rounded up once (ceil(a+b))", () => {
     // recorded Ivory 10.2 kg -> stored 11; + kit 12.5 -> 24, while ceil(10.2 + 12.5) = 23
     const fabricPlan = { liza: [{ colour: "Ivory", qty: 11, qtyOld: 11, qtyNew: 0 }], masking: [], curtain: [], rows: [{ fi: 0, zk: "stage", ri: 0, kind: "liza", colour: "Ivory", qty: 10.2, tier: "old" }] };
     const g = liza(buildFabricGroups({ entries: [{ ...trussEntry(), fab: { lizaKg: 10.2 } }, kitEntry()], lines: [], fabricPlan, stock: trussInv }));
-    expect(g.colours[0]).toMatchObject({ colour: "Ivory", qty: 24 });
+    expect(g.colours[0]).toMatchObject({ colour: "Ivory", qty: 23 });
   });
   it("FIXED: Fabric list keeps a cloth kit's line Deal Check kept under Fabric", () => {
     const fabKit = { ...kit, id: "FK", subItems: [{ itemId: "DRAPE", qty: 1 }] };
@@ -127,5 +127,11 @@ describe("ceiling drape on typed L x W (5c17f88a)", () => {
   });
   it("string dims typed as text work ('24', '10')", () => {
     expect(calcZoneFabric({ trT: "box", dims: { L: "24", W: "10", H: "12" } }, ti, "dense").lizaCeilingKg).toBe(6.41);
+  });
+  it("legacy guard: a zone whose recorded row holds only its own truss fabric still gets the kit cloth added", () => {
+    const fabricPlan = { liza: [{ colour: "Ivory", qty: 20, qtyOld: 20, qtyNew: 0 }], masking: [], curtain: [], rows: [{ fi: 0, zk: "stage", ri: 0, kind: "liza", colour: "Ivory", qty: 20, tier: "old" }] };
+    expect(liza(buildFabricGroups({ entries: [trussEntry(), kitEntry()], lines: [], fabricPlan, stock: trussInv })).colours[0]).toMatchObject({ colour: "Ivory", qty: 33 });
+    const legacy = { ...fabricPlan, liza: [{ colour: "Ivory", qty: 33, qtyOld: 33, qtyNew: 0 }], rows: [{ ...fabricPlan.rows[0], qty: 32.5 }] };
+    expect(liza(buildFabricGroups({ entries: [trussEntry(), kitEntry()], lines: [], fabricPlan: legacy, stock: trussInv })).colours[0]).toMatchObject({ colour: "Ivory", qty: 33 });
   });
 });

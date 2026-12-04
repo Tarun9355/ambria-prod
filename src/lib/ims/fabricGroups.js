@@ -108,6 +108,25 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     // auto-PO buy against (lib/ims/fabricNeed.js) - would leave it out while the zone card shows it
     const kitExtra = new Map(); // colourKey -> { colour, qty }
     let allLive = true, anyEntry = false;
+    const recRows = (Array.isArray(fabricPlan?.rows) ? fabricPlan.rows : []).filter((r) => r.kind === kind.key);
+    // Is this kit entry's cloth already in Deal Check's recorded plan? Yes when recorded under ri "kit"; ALSO when the plan was
+    // recorded on 2026-12-04 between 76d34fdd and 0e1cfeee, which filed the kit's cloth under the zone's own row (ri 0): then
+    // the zone's recorded rows hold the zone's own fabric AND the kit's (within the per-row rounding up), in the kit's colour -
+    // adding it again counted it twice (testing agent 2026-12-04)
+    const kitRecorded = (e, kitQ) => {
+      const zoneRec = recRows.filter((r) => r.fi === e.fi && r.zk === e.zk);
+      if (zoneRec.some((r) => r.ri === "kit")) return true;
+      const legacy = zoneRec.filter((r) => r.ri !== "kit");
+      if (!legacy.length || !(kitQ > 0)) return false;
+      const kitCols = new Set(looseFabricRows(e.row).filter((lf) => lf?.kind === kind.key && lf.inKit).map((lf) => colourKey(String(lf.colour || "").trim() || "(unassigned)")));
+      if (!legacy.some((r) => kitCols.has(colourKey(r.colour)))) return false;
+      const own = entries.filter((x) => !x.kit && x.fi === e.fi && x.zk === e.zk)
+        .reduce((t, x) => t + (num(kind.qtyOf(x.fab || {})) || 0) + looseFabricRows(x.row).filter((lf) => lf?.kind === kind.key).reduce((s, lf) => s + num(lf.qty), 0), 0);
+      const kitAll = entries.filter((x) => x.kit && x.fi === e.fi && x.zk === e.zk)
+        .reduce((t, x) => t + looseFabricRows(x.row).filter((lf) => lf?.kind === kind.key && lf.inKit).reduce((s, lf) => s + num(lf.qty), 0), 0);
+      const recSum = legacy.reduce((t, r) => t + num(r.qty), 0);
+      return recSum >= own + kitAll - 0.01;
+    };
     entries.forEach((e) => {
       const q = Number(kind.qtyOf(e.fab || {})) || 0;
       // Build's own "Loose fabric" rows on this truss (row.looseFabric: [{ kind, colour, qty }], the salesperson's colour) - priced
@@ -171,7 +190,7 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       }
       // collected in BOTH branches: when only some functions have a live palette the colours come from the recorded plan,
       // which a live function's kit cloth is not in either (testing agent 2026-12-04)
-      if (e.kit && inScope && !(Array.isArray(fabricPlan?.rows) ? fabricPlan.rows : []).some((r) => r.kind === kind.key && r.fi === e.fi && r.zk === e.zk && r.ri === "kit")) looseCols.forEach((c) => {
+      if (e.kit && inScope && !kitRecorded(e, looseQ)) looseCols.forEach((c) => {
         const ck = colourKey(c.colour);
         const g = kitExtra.get(ck) || { colour: c.colour, qty: 0 };
         g.qty += c.qty;
@@ -236,8 +255,12 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       const merged = new Map(planColours.map((c) => [colourKey(c.colour), { ...c }]));
       kitExtra.forEach((k, ck) => {
         const cur = merged.get(ck) || { colour: k.colour, qty: 0, qtyOld: 0, qtyNew: 0 };
-        const old = (Number(cur.qtyOld) || 0) + k.qty;
-        merged.set(ck, { ...cur, qtyOld: Math.ceil(old), qty: Math.ceil(old + (Number(cur.qtyNew) || 0)) });
+        // rounded up once: on the recorded rows' own (unrounded) old qty of this colour when the plan has them, not on its
+        // already-rounded total (ceil(ceil(10.2) + 12.5) = 24 where 23 is the need)
+        const rawRows = recRows.filter((r) => r.tier !== "new" && colourKey(r.colour) === ck);
+        const base = rawRows.length ? rawRows.reduce((t, r) => t + num(r.qty), 0) : (Number(cur.qtyOld) || 0);
+        const old = Math.max(Number(cur.qtyOld) || 0, Math.ceil(base + k.qty));
+        merged.set(ck, { ...cur, qtyOld: old, qty: old + (Number(cur.qtyNew) || 0) });
       });
       planColours = [...merged.values()];
     }
