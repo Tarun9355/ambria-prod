@@ -9,8 +9,8 @@ const setTruck = s.slice(s.indexOf("const setTruck = (id, patch) => {"), s.index
 describe("an empty truck can still change its vehicle", () => {
   it("picking another truck's vehicle on an EMPTY truck swaps over (removes it, next trip / open that truck)", () => {
     expect(setTruck).toContain("if (cur && !truckLoadedOf(cur)) {");
-    expect(setTruck).toContain("saveEventTrucks(list => list.filter(t => t.id !== id));");
-    expect(setTruck).toContain("if (goingAgain) addTrip(dup.id);");
+    expect(setTruck).toContain("saveEventTrucks(list => list.filter(x => x.id !== id).map(x => {");
+    expect(setTruck).not.toContain("addTrip(dup.id)"); // one save, not remove + addTrip (see truckSwapEmpty.behaviour.test.js)
     expect(setTruck).toContain("setOpenTruck(dup.id);");
   });
   it("a loaded truck is still locked, and a loaded one is still refused a duplicate vehicle", () => {

@@ -3115,14 +3115,24 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           const curNo = truckNumById.get(id);
           const goingAgain = !truckStillLoading(dup);
           const nextNo = (Array.isArray(dup.trips) && dup.trips.length ? dup.trips.length : 1) + 1;
+          // a new trip needs that truck's own driver / phone in (addTrip's rule) - say so instead of removing this one for nothing
+          if (goingAgain && truckMissingOf(dup).length) { notice(`Truck ${no} needs its ${truckMissingOf(dup).join(" and ").toLowerCase()} first`, `Fill it on Truck ${no}, then pick it here again.`); return; }
           confirm({ title: `Use Truck ${no} (${dup.vehicle}) instead?`,
             body: `Truck ${curNo} has nothing loaded, so it is removed${goingAgain ? ` and Trip ${nextNo} starts on Truck ${no}` : ` and you load on Truck ${no}`}.`,
             confirmLabel: goingAgain ? `Start Trip ${nextNo}` : `Open Truck ${no}`, danger: false })
             .then(ok => {
               if (!ok) return;
-              saveEventTrucks(list => list.filter(t => t.id !== id));
-              // eslint-disable-next-line no-use-before-define -- runs on a click, long after addTrip (below) is defined
-              if (goingAgain) addTrip(dup.id);
+              // ONE save: saveEventTrucks builds from this render's list, so a remove followed by addTrip would have the second save
+              // put the removed truck back. The new trip is added here the way addTrip does it (the last trip, if still loading,
+              // marked dispatched; a legacy single-trip truck migrated to `trips`, as setTrips does).
+              const trip = goingAgain ? newTrip() : null;
+              saveEventTrucks(list => list.filter(x => x.id !== id).map(x => {
+                if (!trip || x.id !== dup.id) return x;
+                const trips = tripsOf(x);
+                const { loads: _l, extra: _e, custom: _c, status: _s, ...rest } = x;
+                return { ...rest, trips: [...trips.map((tr, i) => (i === trips.length - 1 && (tr.status || "loading") === "loading" ? { ...tr, status: "dispatched" } : tr)), trip] };
+              }));
+              if (trip) setActiveTrip(p => ({ ...p, [dup.id]: trip.id }));
               setOpenTruck(dup.id);
             });
           return;

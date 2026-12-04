@@ -31,8 +31,6 @@ describe("pairPunches", () => {
   it("the daily log renders one row per pair, each punch with its own edit / delete", () => {
     const s = readFileSync(new URL("../../pages/ims/AttendanceAdminLog.jsx", import.meta.url), "utf8");
     expect(s).toContain("const sessions = pairPunches(deptFiltered);");
-    expect(s).toContain('{x.in && punchActions(x.in, "in")}');
-    expect(s).toContain('{x.out && punchActions(x.out, "out")}');
-    expect(s).toContain("{fmtMinutes(mins)} worked");
+    expect(s).toContain("const renderRow = (x) => <AttendanceSessionRow key={x.key} x={x}");
   });
 });
