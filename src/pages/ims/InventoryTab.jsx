@@ -2347,7 +2347,8 @@ Rules:
                               : <div className="w-7 h-7 rounded bg-gray-100 flex-shrink-0" />}
                             <span className="flex-1 text-xs font-medium text-gray-700 truncate">{child ? child.name : `⚠ ${si.itemId} (missing)`}{childIsKit && <span className="ml-1 text-[10px] text-indigo-600 font-semibold">📦 kit</span>}</span>
                             <span className="text-xs text-gray-400">₹{childRental.toLocaleString("en-IN")} ea</span>
-                            <input type="number" min="1" value={si.qty} onChange={(e) => { const q = e.target.value; setEditForm((f) => ({ ...f, subItems: f.subItems.map((s, i) => i === idx ? { ...s, qty: q } : s) })); }}
+                            {/* step any: a part measured in kg / metre can go in at 1.25 a kit (owner ask 2026-12-04, masking kapda) */}
+                            <input type="number" min="0" step="any" value={si.qty} onChange={(e) => { const q = e.target.value; setEditForm((f) => ({ ...f, subItems: f.subItems.map((s, i) => i === idx ? { ...s, qty: q } : s) })); }}
                               className="w-14 border rounded-md px-2 py-1 text-xs text-center" />
                             <span className="text-xs font-semibold text-indigo-700 w-20 text-right">₹{lineTotal.toLocaleString("en-IN")}</span>
                             <button onClick={() => setEditForm((f) => ({ ...f, subItems: f.subItems.filter((_, i) => i !== idx) }))}
