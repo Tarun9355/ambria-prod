@@ -173,11 +173,13 @@ describe("buildFabricGroups — each zone's truss dimensions and fabric colour",
     const many = buildFabricGroups({ entries: [mk("stage", "Stage", 5, row())], lines: [], fabricPlan: { liza: [{ colour: "Ivory", qty: 3 }, { colour: "Rani", qty: 2 }] }, stock: stockC }).groups[0];
     expect(many.zones[0].colours).toEqual([]);
   });
-  it("two trusses in one zone: both dimensions, colours added together", () => {
+  it("two trusses in one zone: each its own entry with its own size and colours (no longer added together)", () => {
     const entries3 = [mk("stage", "Stage", 3, row({ lizaAllocation: [{ colour: "Ivory", qty: 3 }] })), mk("stage", "Stage", 2, row({ dims: { W: 8, H: 10 }, lizaAllocation: [{ colour: "Ivory", qty: 2 }] }), 0, 1)];
-    const z = buildFabricGroups({ entries: entries3, lines: [], stock: stockC }).groups[0].zones[0];
-    expect(z.dims).toBe("16 × 12 ft U truss + 8 × 10 ft U truss");
-    expect(z.colours.map((c) => [c.colour, c.qty])).toEqual([["Ivory", 5]]);
+    const zs = buildFabricGroups({ entries: entries3, lines: [], stock: stockC }).groups[0].zones;
+    expect(zs.map((x) => x.name)).toEqual(["Stage (truss #1)", "Stage (truss #2)"]);
+    expect(zs.map((x) => x.dims)).toEqual(["16 × 12 ft U truss", "8 × 10 ft U truss"]);
+    expect(zs.map((x) => x.qty)).toEqual([3, 2]);
+    expect(zs.map((x) => x.colours.map((c) => [c.colour, c.qty]))).toEqual([[["Ivory", 3]], [["Ivory", 2]]]);
   });
 });
 

@@ -61,6 +61,29 @@ export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, set
       // apart, so each fabric kind can follow its own Repeat button (lib/ims/fabricGroups - fabricKindRepeatOn)
       repeatBacked: repeatBacked.has(e.fi), foc: isTrussFoc(e.row) || isTrussFoc(e.fn?.zones?.[e.zk]),
     }));
+    // A truss row at Truss Qty 0 (a dims-only placeholder: no frame to build, so the truss plan above skips it) can still carry fabric -
+    // the Liza wrap, curtains and masking worked out from its size, colours picked in Build. Left out here it vanished from the Fabric block
+    // while Deal Check still counted it (owner report 2026-12-04: a zone's first truss at Qty 0 with Liza, a second truss beside it - only
+    // the second one's fabric reached the book).
+    const haveRow = new Set(out.map((e) => `${e.fi}|${e.zk}|${e.ri}`));
+    (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).forEach((fn, fi) => {
+      const en = fn?.enabledEls || {}, zones = fn?.zones || {};
+      Object.keys(zones).forEach((zk) => {
+        const zc = zones[zk]; if (!en[zk] || !zc) return;
+        [zc, ...(Array.isArray(zc.extraTrussRows) ? zc.extraTrussRows : [])].forEach((row, ri) => {
+          if (!row || row.trussQty !== 0 || !((trussBaseArea(row).area || 0) > 0) || haveRow.has(`${fi}|${zk}|${ri}`) || isTrussFoc(row) || isTrussFoc(zc) || !trussInv) return;
+          let fab = null; try { fab = calcZoneFabric(row, trussInv, row.drapeDensity || "moderate"); } catch { fab = null; }
+          if (!fab) return;
+          const zl = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+          const entry = { fi, zk, ri, zLabel: ri > 0 ? `${zl} (truss #${ri + 1})` : zl, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "", fab, row,
+            repeat: (!!repeatCatFor(zc, "truss") && repeatBacked.has(fi)), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false };
+          // keep a zone's trusses together and in order (#1, #2 ...)
+          let at = out.findIndex((x) => x.fi === fi && x.zk === zk && x.ri > ri);
+          if (at < 0) { const last = out.map((x, i) => (x.fi === fi && x.zk === zk ? i : -1)).filter((i) => i >= 0).pop(); at = last === undefined ? out.length : last + 1; }
+          out.splice(at, 0, entry);
+        });
+      });
+    });
     // A zone with loose fabric but no truss (Build's Elements "🧵 Loose fabric", owner ask 2026-11-17) is not a truss row, so
     // the truss plan skips it - added here with no drape of its own, or its Liza / masking / curtains never reach the Fabric
     // block or the Dept Book. Deal Check's fabric plan already counts it (it walks every zone's own row).

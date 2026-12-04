@@ -9,8 +9,12 @@ const axis = (v) => (num(v) ? String(num(v)) : "—");
 export function zoneDimLabel(zc) {
   if (!zc) return "";
   const rows = [zc, ...(Array.isArray(zc.extraTrussRows) ? zc.extraTrussRows : [])];
-  const row = rows.find((r) => { const d = r?.dims || {}; return num(d.W || d.S) || num(d.L) || num(d.H); });
-  if (row) { const d = row.dims; return `${axis(d.W || d.S)} × ${axis(d.L)} × ${axis(d.H)} ft`; }
+  const sized = rows.filter((r) => { const d = r?.dims || {}; return num(d.W || d.S) || num(d.L) || num(d.H); });
+  const one = (r) => { const d = r.dims; return `${axis(d.W || d.S)} × ${axis(d.L)} × ${axis(d.H)} ft`; };
+  // More than one sized truss in the zone: each one's own size, named - not the first truss's alone next to the whole zone's figures
+  // (owner report 2026-12-04: Qty-0 first truss's size shown with the second truss's working).
+  if (sized.length > 1) return sized.map((r) => `Truss ${rows.indexOf(r) + 1}: ${one(r)}`).join(" · ");
+  if (sized.length === 1) return one(sized[0]);
   const fd = zc.floorDims || {};
   if (num(fd.L || fd.S) || num(fd.W || fd.S)) return `${axis(fd.L || fd.S)} × ${axis(fd.W || fd.S)} ft`;
   return "";

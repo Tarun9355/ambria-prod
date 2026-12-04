@@ -128,8 +128,13 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       if (inScope) anyEntry = true;
       const isLive = !!fnPalettes && typeof fnPalettes[e.fi] === "string";
       if (inScope && !isLive) allLive = false;
-      const k = `${e.fi}|${e.zk}`;
-      const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: e.zLabel, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
+      // Two or more trusses in a zone, each with fabric, each get their own entry - own size, own colours, own working, named #1, #2 -
+      // not added into one (owner report 2026-12-04: a zone showed the first truss's size next to the second truss's quantities)
+      const hasFabric = (x) => num(kind.qtyOf(x.fab || {})) > 0 || looseFabricRows(x.row).some((lf) => lf?.kind === kind.key && num(lf.qty) > 0);
+      const multiRows = entries.filter((x) => x.fi === e.fi && x.zk === e.zk && hasFabric(x)).length > 1;
+      const k = multiRows ? `${e.fi}|${e.zk}|${e.ri || 0}` : `${e.fi}|${e.zk}`;
+      const zName = multiRows && !/\(truss #\d+\)/.test(String(e.zLabel || "")) ? `${e.zLabel} (truss #${(e.ri || 0) + 1})` : e.zLabel;
+      const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: zName, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
       z.qty += q + looseQ;
       // THIS kind's Repeat, not the zone chip's alone: Build's Fabric card can take masking (or Liza / curtains) off Repeat on a
       // Repeat zone (mkRep / fabLizaRep / fabCurtainRep = false) - that part is new fabric (owner report 2026-12-03).
