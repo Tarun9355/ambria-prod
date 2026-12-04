@@ -83,7 +83,7 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
         <div className="flex h-2.5 rounded-full overflow-hidden bg-gray-100" role="img"
           aria-label={cur.zones.map((z) => `${z.name} ${qtyShown(z.qty, cur.unit)} ${cur.unit}`).join(", ")}>
           {cur.zones.map((z, i) => (
-            <span key={`${z.fi}|${z.zoneKey}`} className={ZONE_TONES[i % ZONE_TONES.length]}
+            <span key={`${z.fi}|${z.zoneKey}|${z.name}`} className={ZONE_TONES[i % ZONE_TONES.length]}
               style={{ width: `${cur.qty > 0 ? (z.qty / cur.qty) * 100 : 0}%` }} title={`${z.name} · ${qtyShown(z.qty, cur.unit)} ${cur.unit}`} />
           ))}
         </div>
@@ -114,7 +114,7 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
             const renderZone = (z, i) => {
               const share = cur.qty > 0 ? Math.round((z.qty / cur.qty) * 100) : 0;
               return (
-                <div key={`${z.fi}|${z.zoneKey}`} className="flex items-stretch gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2 overflow-hidden">
+                <div key={`${z.fi}|${z.zoneKey}|${z.name}`} className="flex items-stretch gap-2.5 rounded-xl ring-1 ring-gray-100 bg-white p-2 overflow-hidden">
                   <Thumb photo={z.photo} emoji="📍" size={48} onZoom={onZoom} label={`${z.name} photo`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">

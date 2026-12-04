@@ -739,16 +739,25 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
           // Each colour with its quantity, as Planning's Fabric block shows it (owner ask 2026-11-02: one colour used to print with no
           // quantity, so the crew could not tell how much Liza / Velvet the zone takes); no colour picked yet: the zone's own quantity.
           const qtyTxt = (q) => Number(q) > 0 ? ` ${esc(g.unit === "kg" ? kgR(q) : q)} ${esc(hu(g.unit))}` : "";
-          const html = cols.length
-            ? cols.map(c => `<b class="fpc">${colourMark(c.colour, c.hex, c.photo)}${esc(hn(c.colour))}${qtyTxt(c.qty)}</b>`).join("") + (z.standing ? `<b class="fpc">♻ ${t("Repeat")}</b>` : "")
+          const colHtml = cols.length
+            ? cols.map(c => `<b class="fpc">${colourMark(c.colour, c.hex, c.photo)}${esc(hn(c.colour))}${qtyTxt(c.qty)}</b>`).join("")
             : esc(t("Colour not picked")) + (Number(z.qty) > 0 ? ` · <b>${qtyTxt(z.qty).trim()}</b>` : "");
+          const repHtml = cols.length && z.standing ? `<b class="fpc">♻ ${t("Repeat")}</b>` : "";
           const key = `${z.fi}|${z.zoneKey}`;
           // Wall Masking: which walls the pieces go on (owner report 2026-11-13: the pieces printed with no wall, so the crew could not
           // tell where they go) - only the walls masked in fabric, the rule the pieces are counted by.
           const wallsTxt = g.key === "masking" ? maskWallsOf(z.fi, z.zoneKey, wallsRi).fabric.map(w => t(WALL_LBL[w])).join(" + ") : "";
-          out.set(key, [...(out.get(key) || []), { k: t(g.label), html: html + (wallsTxt ? ` <b class="fpc">${esc(wallsTxt)}</b>` : "") }]);
+          // Two trusses in one zone come back as two zone entries (Planning's Fabric block shows each on its own); this is the
+          // zone's chip line, so they are folded into ONE chip per fabric kind - both trusses' colours, the walls and Repeat once.
+          const list = out.get(key) || [];
+          const label = t(g.label);
+          const prev = list.find((x) => x.k === label);
+          if (prev) { prev.col += colHtml; prev.rep = prev.rep || repHtml; if (!prev.walls && wallsTxt) prev.walls = ` <b class="fpc">${esc(wallsTxt)}</b>`; }
+          else list.push({ k: label, col: colHtml, rep: repHtml, walls: wallsTxt ? ` <b class="fpc">${esc(wallsTxt)}</b>` : "" });
+          out.set(key, list);
         });
       });
+      out.forEach((list, key) => out.set(key, list.map(({ k, col, rep, walls }) => ({ k, html: col + rep + walls }))));
       return out;
     };
     let fabricEntriesAll = [];

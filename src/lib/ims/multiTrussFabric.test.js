@@ -43,3 +43,18 @@ describe("zoneDimLabel with two trusses", () => {
     expect(zoneDimLabel({ dims: {}, extraTrussRows: [second] })).toBe("20 × 8 × 12 ft");
   });
 });
+
+// Wiring: two trusses of one zone share fi|zoneKey and differ only in name, so every list of zones is keyed with the name too
+// (test agent, 2026-12-04: duplicate React keys in the Fabric block), and the Setup Book's chip line folds them back into one chip a kind.
+import { readFileSync } from "node:fs";
+describe("two-truss zones: keys and chips", () => {
+  const block = readFileSync(new URL("../../pages/ims/FabricBlock.jsx", import.meta.url), "utf8");
+  const book = readFileSync(new URL("./deptBookHtml.js", import.meta.url), "utf8");
+  it("the Fabric block keys each zone card and share bar by zone and truss name", () => {
+    expect(block).not.toMatch(/key=\{`\$\{z\.fi\}\|\$\{z\.zoneKey\}`\}/);
+    expect((block.match(/key=\{`\$\{z\.fi\}\|\$\{z\.zoneKey\}\|\$\{z\.name\}`\}/g) || []).length).toBe(2);
+  });
+  it("the Setup Book's fabric chips fold a zone's trusses into one chip per kind", () => {
+    expect(book).toMatch(/const prev = list\.find\(\(x\) => x\.k === label\)/);
+  });
+});
