@@ -169,6 +169,7 @@ import { reqByDateFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD }
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
 import { applyBlockOps, shortfallsOf } from "../../lib/ims/blocksRpc.js";
 import { mergeManualSwaps } from "../../lib/studio/dealCheckCardMerge.js";
+import { syncKitFabricIntoZoneConfig } from "../../lib/studio/kitFabric.js";
 import { isFoc, isTrussFoc, isPlatformFoc, withoutTrussFoc, buildWithoutTrussFoc, cardIsFoc as sharedCardIsFoc, parseCardKeyLite } from "../../lib/studio/foc.js";
 import { reindexFnIdxObject, reindexFnIdxArray, reindexCompositeKeyObject, ZONE_PIPE_KEY, TRUSS_ZONE_PIPE_KEY, TRANSPORT_COLLAPSE_KEY, FLORAL_CALC_OPEN_KEY } from "../../lib/studio/dealCheckReindex.js";
 import { removeFnFromEventOrderData } from "../../lib/studio/eventOrderFnRemoval.js";
@@ -2437,6 +2438,13 @@ export default function StudioApp() {
   // IMS inventory, always-on (not deal-scoped like dealCheckData.inventory) — needed by Library's
   // "+Add element" search, which sources directly from inventory now, not the Rate Card.
   const [imsInventory, setImsInventory] = useState([]);
+  // A kit's own Fabric Stock cloth (IMS kit editor's "Fabric Stock cloth", lib/studio/kitFabric.js) kept in each zone's
+  // zoneConfig.kitFabric, so Deal Check's fabric plan and IMS's Fabric block / shortfall count it (not billed - in the
+  // kit's rate). Waits for the inventory: an empty list would wrongly clear a saved deal's rows.
+  useEffect(() => {
+    if (!imsInventory.length) return;
+    setZoneConfig((prev) => syncKitFabricIntoZoneConfig(prev, zoneElements, imsInventory));
+  }, [zoneElements, imsInventory]);
   // Blocks for just the active function's date — warms once loadAvailability/activeFnMeta exist
   // below. Powers Build view's availability-aware pricing for invId-sourced elements only.
   const [activeBlocksForDate, setActiveBlocksForDate] = useState({});

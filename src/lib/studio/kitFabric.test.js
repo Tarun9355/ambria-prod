@@ -1,0 +1,64 @@
+import { describe, it, expect } from "vitest";
+import { kitFabricOf, kitFabricRowsOfZone, kitFabricPartsOf, syncKitFabricIntoZoneConfig } from "./kitFabric.js";
+import { looseFabricQty, looseFabricRows } from "./pricing.js";
+import { buildDealFabricPlan } from "./dealFabricPlan.js";
+
+// Owner ask 2026-12-04: "Buffet table Masking" kit takes 1.25 kg of masking cloth from Fabric Stock; Studio picks the
+// colour; counted in Fabric Stock / planning; NOT priced ("Rate mein shamil").
+const masking = { id: "FUR-01231", name: "Buffet table Masking", subItems: [{ itemId: "B", qty: 1 }], kitFabric: [{ kind: "liza", colour: "Ivory", qty: 1.25 }] };
+const table = { id: "B", name: "Buffee Table" };
+const buffetSet = { id: "SET", name: "Buffet set", subItems: [{ itemId: "FUR-01231", qty: 2 }] };
+const inv = [masking, table, buffetSet];
+
+describe("kit cloth from Fabric Stock", () => {
+  it("cleans the kit's own parts", () => {
+    expect(kitFabricOf({ kitFabric: [{ kind: "liza", qty: "1.25" }, { kind: "x", qty: 2 }, { kind: "masking", qty: 0 }] })).toEqual([{ kind: "liza", colour: "", qty: 1.25 }]);
+    expect(kitFabricOf(null)).toEqual([]);
+  });
+  it("× element qty, the salesperson's colour wins over the default, merged by kind + colour", () => {
+    const rows = kitFabricRowsOfZone([
+      { invId: "FUR-01231", qty: 4 },
+      { invId: "FUR-01231", qty: 2, kitFabricColour: { 0: "Gold" } },
+      { invId: "FUR-01231", qty: 1 },
+    ], inv);
+    expect(rows).toEqual([
+      { kind: "liza", colour: "Ivory", qty: 6.25, inKit: true, fromKit: "Buffet table Masking" },
+      { kind: "liza", colour: "Gold", qty: 2.5, inKit: true, fromKit: "Buffet table Masking" },
+    ]);
+  });
+  it("skips FOC and qty 0, and items without cloth", () => {
+    expect(kitFabricRowsOfZone([{ invId: "FUR-01231", qty: 3, foc: true }, { invId: "FUR-01231", qty: 0 }, { invId: "B", qty: 5 }], inv)).toEqual([]);
+  });
+  it("a kit nested inside another kit brings its cloth (× the part qty); a cycle does not loop", () => {
+    const byId = new Map(inv.map((i) => [i.id, i]));
+    expect(kitFabricPartsOf(buffetSet, byId)).toEqual([{ kind: "liza", colour: "Ivory", qty: 2.5, kitName: "Buffet table Masking" }]);
+    const a = { id: "A", subItems: [{ itemId: "C", qty: 1 }], kitFabric: [{ kind: "liza", qty: 1 }] }, c = { id: "C", subItems: [{ itemId: "A", qty: 1 }] };
+    expect(kitFabricPartsOf(a, new Map([["A", a], ["C", c]]))).toHaveLength(1);
+    expect(kitFabricRowsOfZone([{ invId: "SET", qty: 3 }], inv)[0].qty).toBe(7.5);
+  });
+  it("a deal's own kit parts (kitOverrides) stand in for the kit's", () => {
+    expect(kitFabricRowsOfZone([{ invId: "SET", qty: 1, kitOverrides: [{ itemId: "FUR-01231", qty: 1 }] }], inv)[0].qty).toBe(1.25);
+  });
+  it("sync writes zoneConfig[zone].kitFabric, returns the same object when nothing changed, clears when the kit goes", () => {
+    const zc0 = { stage: { trT: "box" } };
+    const zc1 = syncKitFabricIntoZoneConfig(zc0, { stage: [{ invId: "FUR-01231", qty: 2 }] }, inv);
+    expect(zc1.stage.kitFabric[0].qty).toBe(2.5);
+    expect(zc1.stage.trT).toBe("box");
+    expect(syncKitFabricIntoZoneConfig(zc1, { stage: [{ invId: "FUR-01231", qty: 2 }] }, inv)).toBe(zc1);
+    const zc2 = syncKitFabricIntoZoneConfig(zc1, { stage: [] }, inv);
+    expect(zc2.stage).toEqual({ trT: "box" });
+    expect(syncKitFabricIntoZoneConfig(zc0, {}, inv)).toBe(zc0);
+  });
+});
+
+describe("counted in planning, not priced", () => {
+  const zone = { kitFabric: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }], elLooseFabric: [{ kind: "liza", colour: "Red", qty: 3 }] };
+  it("looseFabricRows carries it (Fabric Stock plans), looseFabricQty leaves it out (bill)", () => {
+    expect(looseFabricRows(zone)).toHaveLength(2);
+    expect(looseFabricQty(zone).liza).toBe(3);
+  });
+  it("Deal Check's fabric plan (pushed to IMS) asks Fabric Stock for it under the picked colour", () => {
+    const plan = buildDealFabricPlan({ fns: [{ zoneConfig: { buffet: { kitFabric: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }] } }, enabledEls: { buffet: true } }], trussInv: { rates: {}, lizaStock: [], maskingStock: [], curtainStock: [] }, libItems: [], paletteCatalogue: [] });
+    expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
+  });
+});

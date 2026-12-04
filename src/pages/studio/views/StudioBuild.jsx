@@ -40,6 +40,7 @@ import { groupIdsForZones } from "../../../lib/studio/zoneGroups";
 import { CUSTOM_ZONE_TAG_PREFIX } from "../../../lib/studio/keys.js";
 import { thumbUrl, fitUrl } from "../../../lib/studio/thumb.js";
 import LooseFabricEditor from "../../../components/studio/LooseFabricEditor.jsx";
+import KitFabricPicker from "../../../components/studio/KitFabricPicker.jsx";
 import ColourSelect from "../../../components/studio/ColourSelect.jsx";
 import { isPastFunction, reducedItems } from "../../../lib/studio/pastFunctionLock.js";
 import { prefetchImages } from "../../../lib/studio/prefetchImages.js";
@@ -6051,6 +6052,10 @@ undefined
                       targetUnitPrice={_effUp}
                       textP={textP} textS={textS} border={border} cardBg={cardBg} accent={accent} isDark={isDark} fmt={fmt}
                     />}
+                    {/* the cloth this kit takes from Fabric Stock (IMS kit editor) - the salesperson picks its colour here */}
+                    {invItem&&!isFoc(el)&&<KitFabricPicker el={el} inventory={imsInventory} fabricInv={structRates?.trussInv}
+                      onPick={(pi,colour)=>setZoneElements(p=>{const cur=[...(p[k]||[])];if(!cur[idx])return p;cur[idx]={...cur[idx],kitFabricColour:{...(cur[idx].kitFabricColour||{}),[pi]:colour}};return {...p,[k]:cur};})}
+                      border={border} textP={textP} textS={textS} accent={accent} isDark={isDark}/>}
                   </div>);
                 });
                 })()}
