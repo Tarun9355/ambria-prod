@@ -68,6 +68,11 @@ Details needed ¦ जानकारी भरें
 still has space ¦ में अभी जगह है
 fill it before adding another truck. ¦ दूसरा ट्रक जोड़ने से पहले इसे भरें।
 Fill this truck ¦ यह ट्रक भरें
+is still empty ¦ अभी खाली है
+load it, or change its vehicle if a different truck is going. ¦ इसे लोड करें, या कोई दूसरा ट्रक जा रहा है तो इसकी गाड़ी बदलें।
+Change its vehicle ¦ इसकी गाड़ी बदलें
+Nothing loaded yet - tap another vehicle to change this truck. ¦ अभी कुछ लोड नहीं हुआ - ट्रक बदलने के लिए दूसरी गाड़ी पर टैप करें।
+It leaves the loading list - its challan stays in 📜 Challan History. ¦ यह लोडिंग लिस्ट से हट जाएगा - इसका चालान 📜 चालान हिस्ट्री में रहेगा।
 Fill this first ¦ पहले इसे भरें
 Add new truck anyway ¦ फिर भी नया ट्रक जोड़ें
 Save this truck first, then add the next one. ¦ पहले यह ट्रक सेव करें, फिर अगला जोड़ें।

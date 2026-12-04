@@ -3106,7 +3106,30 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     if (patch.vehicle != null && String(patch.vehicle).trim()) {
       const plateKey = String(patch.vehicle).trim().toLowerCase();
       const dupIdx = eventTruckList.findIndex(t => t.id !== id && String(t.vehicle || "").trim().toLowerCase() === plateKey);
-      if (dupIdx >= 0) { const no = truckNumById.get(eventTruckList[dupIdx].id); notice(`${patch.vehicle} is already Truck ${no}`, `Use "+ Add trip" on Truck ${no} instead of a second truck.`); return; }
+      if (dupIdx >= 0) {
+        const dup = eventTruckList[dupIdx], no = truckNumById.get(dup.id);
+        // Nothing loaded on THIS truck yet (owner report 2026-12-04: Pushpender's truck was added, nothing on it, but Lalu's truck -
+        // already Truck 2 and dispatched - had to go instead, and the app kept the first pick): swap over. This empty truck is removed
+        // and the load goes on that truck - its next trip if every trip of it has left, else straight onto it.
+        if (cur && !truckLoadedOf(cur)) {
+          const curNo = truckNumById.get(id);
+          const goingAgain = !truckStillLoading(dup);
+          const nextNo = (Array.isArray(dup.trips) && dup.trips.length ? dup.trips.length : 1) + 1;
+          confirm({ title: `Use Truck ${no} (${dup.vehicle}) instead?`,
+            body: `Truck ${curNo} has nothing loaded, so it is removed${goingAgain ? ` and Trip ${nextNo} starts on Truck ${no}` : ` and you load on Truck ${no}`}.`,
+            confirmLabel: goingAgain ? `Start Trip ${nextNo}` : `Open Truck ${no}`, danger: false })
+            .then(ok => {
+              if (!ok) return;
+              saveEventTrucks(list => list.filter(t => t.id !== id));
+              // eslint-disable-next-line no-use-before-define -- runs on a click, long after addTrip (below) is defined
+              if (goingAgain) addTrip(dup.id);
+              setOpenTruck(dup.id);
+            });
+          return;
+        }
+        notice(`${patch.vehicle} is already Truck ${no}`, `Use "+ Add trip" on Truck ${no} instead of a second truck.`);
+        return;
+      }
     }
     saveEventTrucks(list => list.map(t => t.id === id ? { ...t, ...patch } : t));
   };
@@ -3425,7 +3448,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // "Add new truck anyway". A truck with no details can't be loaded yet, so it is never the one named.
     const roomy = eventTruckList.filter(t => !truckMissing(t).length).map(t => ({ t, used: truckRoomOf(t) })).find(x => x.used != null);
     if (!roomy) { addTruckNow(); return; }
-    pointAtTruck({ kind: "space", id: roomy.t.id, no: truckNumById.get(roomy.t.id), freePct: Math.max(1, Math.round((1 - roomy.used) * 100)) });
+    pointAtTruck({ kind: "space", id: roomy.t.id, no: truckNumById.get(roomy.t.id), freePct: Math.max(1, Math.round((1 - roomy.used) * 100)), empty: !truckLoadedOf(roomy.t) });
   };
   // the note goes as soon as it no longer holds: its truck gone, or (details) all three filled in, or (space) full / its trip left
   const hintTruckNow = truckSpaceHint ? eventTruckList.find(t => t.id === truckSpaceHint.id) : null;
@@ -7965,11 +7988,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <div role="status" className="ui-reveal-in mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-amber-50 ring-1 ring-amber-300 px-3 py-2">
                     <span aria-hidden="true" className="text-base leading-none">⚠️</span>
                     <div className="min-w-[13rem] flex-1 text-xs text-amber-900">
-                      <b>{`Truck ${truckSpaceHint.no}`} {"still has space"}</b>{` (~${truckSpaceHint.freePct}%)`}{" — "}{"fill it before adding another truck."}
+                      {truckSpaceHint.empty
+                        // nothing on it yet: its vehicle can still be changed - say so, rather than only "fill it" (owner report 2026-12-04)
+                        ? <><b>{`Truck ${truckSpaceHint.no}`} {"is still empty"}</b>{" — "}{"load it, or change its vehicle if a different truck is going."}</>
+                        : <><b>{`Truck ${truckSpaceHint.no}`} {"still has space"}</b>{` (~${truckSpaceHint.freePct}%)`}{" — "}{"fill it before adding another truck."}</>}
                     </div>
                     <div className="flex items-center gap-2">
                       <button onClick={() => { setTruckSpaceHint(null); truckRefs.current[truckSpaceHint.id]?.scrollIntoView({ behavior: "smooth", block: "center" }); }}
-                        className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors">{"Fill this truck"}</button>
+                        className="h-7 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors">{truckSpaceHint.empty ? "Change its vehicle" : "Fill this truck"}</button>
                       <button onClick={addTruckNow}
                         className="h-7 px-2.5 rounded-lg bg-white ring-1 ring-amber-300 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition-colors">Add new truck anyway</button>
                     </div>
@@ -8174,7 +8200,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       ) : (<>
                       {eventTrucks.length > 0 && (
                         <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick from fleet</div>
+                          <div className="flex flex-wrap items-baseline gap-x-2">
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick from fleet</span>
+                            {String(t.vehicle || "").trim() && <span className="text-[11px] text-gray-500">{"Nothing loaded yet - tap another vehicle to change this truck."}</span>}
+                          </div>
                           <div className="mt-1 flex flex-wrap gap-1.5">
                             {eventTrucks.map(f => { const on = t.vehicle === f.vehicle && t.driver === f.driver; return (
                               <button key={f.id} onClick={() => setTruck(t.id, { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" })} aria-pressed={on}
@@ -8362,7 +8391,20 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : undefined}
                                   onClick={async () => {
                                     const n = truckNumById.get(t.id), tripTxt = t.trips.length > 1 ? ` · Trip ${tripI + 1}` : "";
-                                    if (!(await confirm({ title: `Dispatch Truck ${n}${tripTxt}?`, body: tripHasLoads ? "It leaves the loading list - its challan stays in 📜 Challan History." : "Nothing is loaded on it. It leaves the loading list - its challan stays in 📜 Challan History.", confirmLabel: "Dispatch", danger: false }))) return;
+                                    // the truck's own details in the dialog (owner report 2026-12-04: "Dispatch pe click krke truck details dikhni chaiye")
+                                    const nLines = challanLinesOfTrip(trip, inventory, trussInv).length + challanToolsOfTrip(trip).length;
+                                    const fillPct = Math.round(((truckOccs[trip.id] || {}).used || 0) * 100);
+                                    const body = (
+                                      <span className="block space-y-2">
+                                        <span className="block rounded-lg bg-gray-50 ring-1 ring-gray-200 px-3 py-2 text-gray-800">
+                                          <span className="block text-sm font-semibold tabular-nums text-gray-900">🚚 {t.vehicle || "-"}</span>
+                                          <span className="block text-xs capitalize">{String(t.driver || "-").toLowerCase()}{t.phone ? <span className="normal-case tabular-nums"> · 📞 {t.phone}</span> : null}</span>
+                                          <span className="block mt-1 text-xs text-gray-600 tabular-nums">{nLines ? `${nLines} line${nLines === 1 ? "" : "s"} on this trip` : "Nothing loaded on this trip"} · {fillPct}% full</span>
+                                        </span>
+                                        <span className="block">{"It leaves the loading list - its challan stays in 📜 Challan History."}</span>
+                                      </span>
+                                    );
+                                    if (!(await confirm({ title: `Dispatch Truck ${n}${tripTxt}?`, body, confirmLabel: "Dispatch", danger: false }))) return;
                                     setTripStatus(t.id, trip.id, "dispatched");
                                   }}
                                   className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors">
