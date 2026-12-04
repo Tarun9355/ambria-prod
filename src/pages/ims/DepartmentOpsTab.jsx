@@ -1775,13 +1775,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // instead of only explaining whichever source happened to come first.
   const addFabricCalc = (a, b) => (!b ? a : !a ? { ...b, dms: [...(b.dms || [])] }
     : { full: a.full + b.full, dateAdj: a.dateAdj + b.dateAdj, disc: a.disc + b.disc, short: a.short + b.short, dms: [...new Set([...(a.dms || []), ...(b.dms || [])])] });
-  const mergeFabricChoiceRows = (rows) => {
+  // Widened to EVERY item in every department but Tenting (owner report 2026-12-04: Lighting showed "Medium silver chandelier ×14 / ×6"
+  // and again "Medium silver chandelier · part of Tree ×3 / ×2" - one item, two lines). A row that came from a kit keeps saying so on the
+  // merged line ("incl. 8 as part of Tree", kitShares). Rows that must stay apart still do: a kit itself, FOC, Production/Buying, a
+  // different unit, a Mapping flower's stock row, a riser, a block not in Deal Check, a swapped line.
+  const mergeFabricChoiceRows = (rows, choicesOnly = false) => {
     const invById = new Map((inventory || []).map((it) => [String(it.id), it]));
     const groups = new Map(); // group key -> the merged row already pushed into `out`
     const out = [];
     rows.forEach((r) => {
       const item = r.invId != null ? invById.get(String(r.invId)) : null;
-      if (r.isKit || !item || !itemTakesChoices(item)) { out.push(r); return; }
+      if (r.isKit || !item || (choicesOnly && !itemTakesChoices(item)) || r.mappedPart || r.mappedFor || r.platformRiser || r.stockOnly) { out.push(r); return; }
       // Deal Check's own cost-rollup never merges rows across these three flags either (its own
       // merge key is name|sub|imsId|prodOrBuy|foc|fromKit) — an FOC piece (left at the venue from a
       // past event, billed ₹0, never loaded) or a Production/Buying piece (arranged outside stock,
@@ -1790,12 +1794,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       // load" figure and hide the 🎁 FOC badge; merging a prodOrBuy share in would drop its
       // BUYING/PRODUCTION badge and make choiceNotesForRows/preferenceNotesForRows skip its notes,
       // since both explicitly exclude prodOrBuy lines).
-      const k = String(r.invId) + "|" + (r.prodOrBuy || "") + "|" + (r.foc ? "foc" : "");
+      const k = String(r.invId) + "|" + (r.prodOrBuy || "") + "|" + (r.foc ? "foc" : "") + "|" + (r.qtyUnit || "") + "|" + (r.blockedOnly ? "bo" : "") + "|" + (r.isSwapped ? "sw:" + (r.swappedFrom || "") : "");
+      // how much of the line a kit brought in (r.fromKit) - said on the merged line, since fromKit itself can only name one source
+      const kitShare = r.fromKit ? [{ kit: r.fromKit, qty: Number(r.rentalQty ?? r.qty) || 0 }] : [];
       const g = groups.get(k);
       if (!g) {
-        const copy = { ...r, byFn: r.byFn ? { ...r.byFn } : null };
+        const copy = { ...r, byFn: r.byFn ? { ...r.byFn } : null, kitShares: kitShare, mergedCount: 1 };
         groups.set(k, copy); out.push(copy); return;
       }
+      g.mergedCount += 1;
+      kitShare.forEach((ks) => {
+        const same = g.kitShares.find((x) => x.kit === ks.kit);
+        g.kitShares = same ? g.kitShares.map((x) => (x === same ? { ...x, qty: x.qty + ks.qty } : x)) : [...g.kitShares, ks];
+      });
       g.qty = (Number(g.qty) || 0) + (Number(r.qty) || 0);
       g.rentalQty = (Number(g.rentalQty) || 0) + (Number(r.rentalQty) || 0);
       g.total = (Number(g.total) || 0) + (Number(r.total) || 0);
@@ -1842,7 +1853,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const blockedItemsGrouped = useMemo(() => blockedGroupedOf(dept, swapInfo), [sel, blocks, inventory, dept, swapInfo, mappedStockRows, trussInv]);
   // Inventory Blocked's OWN display list only (trucks/PDF/receiving/dismantle all keep reading
   // blockedItemsGrouped/blockedItems directly, untouched — see splitPlatformRows above).
-  const invBase = useMemo(() => dept === "Tenting" ? splitPlatformRows(blockedItemsGrouped) : dept === "Fabric" ? mergeFabricChoiceRows(blockedItemsGrouped) : blockedItemsGrouped, [blockedItemsGrouped, trussInv, dept, inventory]);
+  const invBase = useMemo(() => dept === "Tenting" ? splitPlatformRows(blockedItemsGrouped) : mergeFabricChoiceRows(blockedItemsGrouped), [blockedItemsGrouped, trussInv, dept, inventory]);
   // What this department is short of (owner ask 2026-11-15): named in red on the Inventory blocked tile and atop its panel.
   const invShortItems = useMemo(() => blockedItemsGrouped.filter(it => Number(it.shortQty) > 0), [blockedItemsGrouped]);
   const shortNames = (list, max) => list.slice(0, max).map(it => `${it.name} ×${it.shortQty}`).join(", ") + (list.length > max ? ` +${list.length - max} more` : "");
@@ -6836,7 +6847,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               <div className="text-xs text-gray-500 mt-0.5">
                                 <div className="truncate" title={it.sub || ""}>{it.sub || "—"}</div>
                                 {/* A part of a kit another department owns (Deal Check files it here by its own category): say which kit */}
-                                {it.fromKit && <div className="truncate text-gray-400" title={`Part of ${it.fromKit}`}>part of {it.fromKit}</div>}
+                                {it.fromKit && !(it.mergedCount > 1) && <div className="truncate text-gray-400" title={`Part of ${it.fromKit}`}>part of {it.fromKit}</div>}
+                                {/* the same item from several places is one line (mergeFabricChoiceRows): say how much of it came inside a kit */}
+                                {it.mergedCount > 1 && (it.kitShares || []).map((ks, ki) => (
+                                  <div key={ki} className="truncate text-gray-400 tabular-nums" title={`${ks.qty} of this line are part of ${ks.kit}`}>incl. {ks.qty} as part of {ks.kit}</div>
+                                ))}
                                 {/* A truss pillar or beam is named by its length ("Truss pillar 12ft"): say how long each is and how much running length all of them make, which is what a Tenting head loads */}
                                 {(() => {
                                   const m = /(pillar|beam)/i.test(String(it.name || "")) ? /(\d+(?:\.\d+)?)\s*(?:ft|feet|')/i.exec(String(it.name || "")) : null;
