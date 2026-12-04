@@ -4118,10 +4118,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const sourceRows = useMemo(() => {
     if (incomingTransfers.length === 0 && trucks.length === 0) return [];
     const rows = [], used = new Set();
-    // A pooled-Platform event stays pooled here too (one "Platform" row, sqft) - only once the event
-    // is actually loading by piece (or both at once) does reconciliation need the expanded list, same
-    // mode every other Platform-aware consumer in this file already agrees on.
-    const items = platMode.mode === "pooled" ? blockedItems : expandPlatformLoadList(blockedItems, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode });
+    // Platform always expands to real piece rows here too, same as every other Platform-aware
+    // consumer in this file (owner ask, 2026-12-04: "pooled" no longer means "never expand").
+    const items = expandPlatformLoadList(blockedItems, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode });
     items.forEach(it => {
       if (it.foc) return; // left at the venue — never trucked in, so never a Receiving shortfall
       if (it.grandfathered && !(Number(it.qty) > 0) && !(Number(it.fullQty) > 0)) return; // a retired pooled row with nothing left to reconcile either way

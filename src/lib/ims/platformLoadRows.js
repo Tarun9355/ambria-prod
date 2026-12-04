@@ -10,9 +10,11 @@
 // Site Receiving specifically: a NEW load-key namespace ("plat:<Platform Config row id>") that
 // stands beside "nm:platform", never replacing it in already-saved data. Which one an EVENT uses is
 // worked out live from what's actually saved on its own trucks (platformLoadMode below) — nothing
-// already logged on a real truck is ever rewritten, split or reinterpreted; a deal that already has
-// sqft loaded just keeps working exactly as it always has, pooled, forever (or until every sqft
-// entry on it is cleared, at which point it naturally becomes a "pieces" deal on its own).
+// already logged on a real truck is ever rewritten, split or reinterpreted; a deal with old sqft
+// already loaded keeps that figure exactly as it was, forever, frozen as a `grandfathered` remnant —
+// but (owner ask, 2026-12-04) EVERY event, "pooled" included, is always offered the real piece rows
+// too, so an event stuck on old sqft data isn't stuck loading Platform in sqft forever: new loading
+// goes by piece from here on, on every event, with nothing migrated or reinterpreted to get there.
 import { platformPullPlansByFn, PLATFORM_MATERIAL_LABEL, platformMaterialOf } from "./platformEngine.js";
 import { isStandingPart } from "../repeatGuard.js";
 import { tripsOf } from "./eventTrucks.js";
@@ -113,17 +115,23 @@ export function expandPooledPlatformRow(row, trussInv, { repeatBacked = null } =
 }
 
 // A whole list of load-candidate rows (DepartmentOpsTab.jsx's `loadItems`/`fnLoadItemsByFn`), with
-// every pooled Platform row expanded to piece rows — except when `mode === "pooled"`, where the list
-// is returned untouched (a deal that's already loading Platform in sqft stays exactly as it was).
-// `mode === "mixed"` keeps the pooled row too (qty forced to 0, `fullQty`/`grandfathered` set, so it
-// can only ever be reduced from here on, never re-grown) alongside the real piece rows, matching
-// platformLoadMode's own "both forms currently count toward fill" finding.
+// every pooled Platform row expanded to piece rows — for EVERY mode, "pooled" included (owner ask,
+// 2026-12-04: a deal that already has old sqft loaded on "nm:platform" was stuck showing Platform in
+// sqft forever, with no way to ever start loading it by piece — "pooled" used to bypass expansion
+// entirely here, the one case platformLoadMode can never climb out of on its own, since the only way
+// OUT of "pooled" is a real "plat:" load existing somewhere, and the UI never offered one while stuck
+// here). Now "pooled" is handled exactly like "mixed": the real catalog piece rows are always on offer
+// (so new loading goes by piece, immediately, on every event, no migration needed), and the pooled
+// row's own past total rides along as a frozen `grandfathered` remnant (qty forced to 0, `fullQty` set,
+// so it can only ever be reduced from here on, never re-grown) — nothing already saved on a real truck
+// is touched, reinterpreted or lost; it just stops being the only way to load Platform going forward.
+// `mode === "pieces"` (nothing pooled ever existed) needs no remnant at all, so it's the only case that
+// skips pushing one.
 // While trussInv hasn't loaded yet, a pooled row is marked `platPending` rather than either expanded
-// (wrong data) or silently left pooled (which would let someone start typing an sqft figure that then
-// immediately flips the event into "pooled" mode the moment trussInv arrives, see platformLoadMode).
+// (wrong data) or silently left pooled (which would let someone start typing an sqft figure in that
+// window, see the INIT_TRUSS_INV check below).
 export function expandPlatformLoadList(list, trussInv, { repeatBacked = null, mode = "pieces" } = {}) {
   const rows = Array.isArray(list) ? list : [];
-  if (mode === "pooled") return rows;
   const out = [];
   rows.forEach((row) => {
     if (!isPooledPlatformRow(row)) { out.push(row); return; }
@@ -139,7 +147,7 @@ export function expandPlatformLoadList(list, trussInv, { repeatBacked = null, mo
     const pieces = expandPooledPlatformRow(row, trussInv, { repeatBacked });
     if (!pieces) { out.push(row); return; }
     out.push(...pieces);
-    if (mode === "mixed") out.push({ ...row, qty: 0, rentalQty: 0, fullQty: row.qty, grandfathered: true });
+    if (mode !== "pieces") out.push({ ...row, qty: 0, rentalQty: 0, fullQty: row.qty, grandfathered: true });
   });
   return out;
 }
