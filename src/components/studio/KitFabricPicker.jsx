@@ -26,7 +26,9 @@ export default function KitFabricPicker({ el, inventory, fabricInv, onPick, bord
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   };
   const fmtQ = (q) => String(Math.round(q * 100) / 100);
-  const chip = (on) => ({ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 30, padding: "0 10px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: "inherit",
+  // amber reads on both grounds: the light one keeps the darker shade, dark mode the lighter (contrast)
+  const warn = isDark ? "#FBBF24" : "#B45309";
+  const chip = (on) => ({ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 10px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: "inherit",
     border: `1px solid ${on ? accent : border}`, background: on ? `${accent}1F` : "transparent", color: on ? accent : textP });
   return (
     <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, border: `1px dashed ${border}`, background: isDark ? "rgba(255,255,255,0.03)" : "#FAFAFC" }}>
@@ -47,18 +49,18 @@ export default function KitFabricPicker({ el, inventory, fabricInv, onPick, bord
             </div>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
               <button type="button" aria-expanded={open} onClick={() => setOpenIdx(open ? null : i)}
-                style={{ ...chip(false), fontWeight: 600, border: `1px solid ${colour ? accent : "#F59E0B"}`, color: colour ? accent : "#B45309" }}>
+                style={{ ...chip(false), fontWeight: 600, border: `1px solid ${colour ? accent : "#F59E0B"}`, color: colour ? accent : warn }}>
                 {sel?.photo ? <img src={thumbUrl(sel.photo, 16)} alt="" loading="lazy" decoding="async" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover" }} /> : null}
                 {colour || "Pick the colour"} <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
               </button>
             </div>
-            {colour && !sel && opts.length ? <div style={{ fontSize: 11.5, color: "#B45309", marginTop: 4 }}>{colour} is not in Fabric Stock for {meta.label}; pick one that is.</div> : null}
+            {colour && !sel && opts.length ? <div style={{ fontSize: 11.5, color: warn, marginTop: 4 }}>{colour} is not in Fabric Stock for {meta.label}; pick one that is.</div> : null}
             {open && (
               <div role="radiogroup" aria-label={`${meta.label} colour`} style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
                 {opts.length ? opts.map((o) => {
                   const on = o.name.toLowerCase() === colour.toLowerCase();
                   return (
-                    <button key={o.name} type="button" role="radio" aria-checked={on} onClick={() => { onPick(i, { kind, colour: o.name }); setOpenIdx(null); }} style={chip(on)}>
+                    <button key={o.name} type="button" role="radio" aria-checked={on} title={`${fmtQ(o.have)} ${KIT_FABRIC_UNIT} in Fabric Stock`} onClick={() => { onPick(i, { kind, colour: o.name }); setOpenIdx(null); }} style={chip(on)}>
                       {o.photo ? <img src={thumbUrl(o.photo, 16)} alt="" loading="lazy" decoding="async" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover" }} /> : null}
                       {o.name}
                     </button>

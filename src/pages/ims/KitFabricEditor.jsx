@@ -12,12 +12,12 @@ export default function KitFabricEditor({ rows: rowsIn, onChange }) {
     <div className="border-t border-indigo-200 pt-2 mt-1">
       <label className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-bold text-indigo-800">🧵 Liza cloth from Fabric Stock</span>
-        <input type="number" min="0" step="any" value={qty} placeholder="0"
+        <input type="number" inputMode="decimal" min="0" step="any" value={qty} placeholder="0"
           onChange={(e) => onChange(e.target.value === "" ? [] : [{ ...(rows[0] || {}), qty: e.target.value }])}
           className="w-20 px-2 py-1 text-xs text-right border border-indigo-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300" />
         <span className="text-xs text-gray-600">{KIT_FABRIC_UNIT} per kit</span>
       </label>
-      <p className="text-xs text-gray-500 italic mt-1">Always Liza; the salesperson picks its colour in Studio Build. Counted in Fabric Stock and planning, not priced.</p>
+      <p className="text-xs text-gray-600 italic mt-1">Always Liza; the salesperson picks its colour in Studio Build. Counted in Fabric Stock and planning, not priced.</p>
     </div>
   );
 }
