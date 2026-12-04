@@ -103,13 +103,19 @@ export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, set
     // above): its own entry, ri "kit" (the same key Deal Check's fabricPlan records it under), never the truss's - a FOC
     // or ♻ Repeat truss in the zone must not hide a kit that brings its cloth new. row.looseFabric carries the rows so
     // fabricGroups reads them like hand-added loose fabric (named "in kit"), Old stock, nothing standing.
+    // the kit's own photo (Buffet table Masking), not the zone's - its card reads as the kit, apart from the stage (owner ask 2026-12-04)
+    const invById = new Map((inventory || []).map((i) => [i?.id, i]));
+    const kitPhoto = (rows) => {
+      const it = invById.get(rows.flatMap((r) => (Array.isArray(r?.kitIds) ? r.kitIds : []))[0]);
+      return (Array.isArray(it?.photoUrls) && it.photoUrls[0]) || it?.img || "";
+    };
     (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).forEach((fn, fi) => {
       const en = fn?.enabledEls || {}, zones = fn?.zones || {};
       Object.keys(zones).forEach((zk) => {
         const rows = Array.isArray(zones[zk]?.kitCloth) ? zones[zk].kitCloth.filter((lf) => (Number(lf?.qty) || 0) > 0) : [];
         if (!en[zk] || !rows.length) return;
         const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-        out.push({ fi, zk, ri: "kit", kit: true, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
+        out.push({ fi, zk, ri: "kit", kit: true, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: kitPhoto(rows) || fn?.elSelectedPhoto?.[zk]?.src || "",
           fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: { looseFabric: rows }, repeat: false, repeatMarked: false, repeatBacked: false, foc: false });
       });
     });

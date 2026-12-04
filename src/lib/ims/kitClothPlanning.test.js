@@ -11,10 +11,17 @@ const eo = (extra = {}) => ({ id: "E", status: "blocked", functionsDetail: [{ ty
   elements: { stage: [{ invId: kit.id, name: kit.name, qty: 10, kitFabricKind: { 0: "liza" }, kitFabricColour: { 0: "Ivory" } }] } }], ...extra });
 
 describe("kit cloth in Planning", () => {
+  it("its own card, apart from the zone: the kit's own photo and name first (owner ask 2026-12-04)", () => {
+    const withPhoto = { ...kit, photoUrls: ["kit.jpg"] };
+    const sel = eo(); sel.functionsDetail[0].elSelectedPhoto = { stage: { src: "stage.jpg" } };
+    const entries = makeEventPlans({ sel, inventory: [withPhoto, { id: "B" }], blocks: {}, eventOrders: null, settings: {}, trussInv }).fabricEntriesOf();
+    const z = buildFabricGroups({ entries, lines: [], fabricPlan: null, stock: trussInv }).groups.find((x) => x.key === "liza").zones[0];
+    expect(z).toMatchObject({ name: "Buffet table Masking (kit cloth) · in Stage", photo: "kit.jpg" });
+  });
   it("zone card: own card, unit, kit name, colour with its stock photo, ₹0, new", () => {
     const pl = makeEventPlans({ sel: eo(), inventory: [kit, { id: "B" }], blocks: {}, eventOrders: null, settings: {}, trussInv });
     const g = buildFabricGroups({ entries: pl.fabricEntriesOf(), lines: [], fabricPlan: null, stock: trussInv }).groups.find((x) => x.key === "liza");
-    expect(g.zones[0]).toMatchObject({ name: "Stage · Buffet table Masking (kit cloth)", qty: 12.5, application: "12.5 kg in kit (Buffet table Masking)", amount: 0, standing: false });
+    expect(g.zones[0]).toMatchObject({ name: "Buffet table Masking (kit cloth) · in Stage", qty: 12.5, application: "12.5 kg in kit (Buffet table Masking)", amount: 0, standing: false });
     expect(g.zones[0].colours[0]).toMatchObject({ colour: "Ivory", qty: 12.5, photo: "x.jpg" });
     expect(g.colours).toEqual([]); // nothing recorded yet: pull falls back to the fresh total
     expect(g.pullQty).toBe(12.5);
