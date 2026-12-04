@@ -10,9 +10,11 @@ import SiteCrewPanel from "./SiteCrewPanel.jsx";
 import SitePdfButton from "./SitePdfButton.jsx";
 import { addedSupervisorsOf, isMyEvent, fixedAtVenue, supervisorIdsOfUser, samePerson } from "../../lib/ims/mySupervisorEvents";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
+import useHindiDom from "../../lib/ims/useHindiDom";
 
 const PICK_KEY = "ambria-ims-site-event";
 const MY_ONLY_KEY = "ambria-ims-site-my-events";
+const SITE_LANG_KEY = "ims.deptOps.pdfLang"; // the key Dept Ops uses, so the choice follows the person, not the screen
 const SECTIONS = [
   { id: "receiving", label: "🚛 Receiving" },
   { id: "crew", label: "👷 Crew" },
@@ -47,6 +49,11 @@ const fnDate = (eo) => {
 // of IMS uses. Built for the Site Supervisor role: a narrow login that only needs "what's arriving
 // on each truck, right now" and "who's actually on site", not the dept-head planning screens.
 export default function SiteSupervisorTab({ eventOrders, setEventOrders, inventory, settings, blocks, trussInv, rateCardCategories, authUser, supervisors = [], rcItems = [] }) {
+  // The EN | हिं toggle by Download PDF turns this screen Hindi too, not only the PDF (owner report 2026-12-04: Site Supervisors tapped Hindi
+  // here and the page stayed English). Same remembered choice Dept Ops uses (lib/ims/useHindiDom rewrites the text inside data-hi-scope).
+  const [pdfLang, setPdfLangState] = useState(() => { try { return localStorage.getItem(SITE_LANG_KEY) === "hi" ? "hi" : "en"; } catch { return "en"; } });
+  const setPdfLang = (l) => { const v = l === "hi" ? "hi" : "en"; setPdfLangState(v); try { localStorage.setItem(SITE_LANG_KEY, v); } catch { /* private window: this session only */ } };
+  useHindiDom(pdfLang === "hi");
   const [selId, setSelId] = useState(() => { try { return sessionStorage.getItem(PICK_KEY) || ""; } catch { return ""; } });
   // Was a Planned/Actual toggle — Actual already starts out showing exactly what was planned until
   // someone edits a figure, so a separate read-only "Planned" view never showed anything the Actual
@@ -106,7 +113,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
   if (!sel) return <EventPicker eventOrders={eventOrders} settings={settings} onPick={pick} authUser={authUser} supervisors={supervisors} />;
 
   return (
-    <div className="space-y-4 w-full min-w-0">
+    <div data-hi-scope className="space-y-4 w-full min-w-0">
       {/* The Planning (Dept Ops) event header's look (owner ask 2026-11-25): a raised card, the name as the title, when and where
           in words ("3 Nov 2026 · Others"), who booked it on a quieter line, and the event's supervisors on their own line. */}
       <div className="bg-white rounded-2xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] p-4 sm:p-5">
@@ -153,7 +160,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
 
         <div className="mt-3 pt-3 border-t border-gray-100">
           <SitePdfButton sel={sel} settings={settings} inventory={inventory} blocks={blocks} trussInv={trussInv}
-            rateCardCategories={rateCardCategories} eventOrders={eventOrders} authUser={authUser} catToDept={catToDept} />
+            rateCardCategories={rateCardCategories} eventOrders={eventOrders} authUser={authUser} catToDept={catToDept} lang={pdfLang} onLangChange={setPdfLang} />
         </div>
       </div>
 
@@ -296,7 +303,7 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
   const dayLabel = pickDay ? new Date(pickDay + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "";
 
   return (
-    <div className="space-y-3 w-full min-w-0">
+    <div data-hi-scope className="space-y-3 w-full min-w-0">
       <input value={q} onChange={(e) => { setQ(e.target.value); setPickDay(null); }} placeholder="🔍 Search by client or venue…"
         className="w-full h-10 rounded-xl border border-gray-200 px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" />
       <div className="bg-white rounded-2xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden">

@@ -16,9 +16,11 @@ const PDF_LANG_KEY = "ims.deptOps.pdfLang"; // same key DepartmentOpsTab.jsx use
 // deptBookPdf.js) rather than a second copy of that ~2000-line template + renderer. This page has
 // no per-department tabs, so there is no "this department only" option — only the combined book
 // makes sense here, which is also the one every zone page already tags each item's department on.
-export default function SitePdfButton({ sel, settings, inventory, blocks, trussInv, rateCardCategories, eventOrders, authUser, catToDept }) {
+export default function SitePdfButton({ sel, settings, inventory, blocks, trussInv, rateCardCategories, eventOrders, authUser, catToDept, lang, onLangChange }) {
   const [exporting, setExporting] = useState(null); // "download" | "view" | null
-  const [pdfLang, setPdfLang] = useState(() => { try { return localStorage.getItem(PDF_LANG_KEY) || "en"; } catch { return "en"; } });
+  const [ownLang, setOwnLang] = useState(() => { try { return localStorage.getItem(PDF_LANG_KEY) || "en"; } catch { return "en"; } });
+  // the Site page owns the choice (it turns the screen Hindi too); a caller with no `lang` keeps the button's own, as before
+  const pdfLang = lang ?? ownLang;
   const [deckView, setDeckView] = useState(null); // {url, name} — the in-page viewer
   const deckUrlRef = useRef(null); // the blob URL behind deckView, so it can be revoked on close/replace
   const [confirm, confirmDialog] = useConfirm();
@@ -38,7 +40,7 @@ export default function SitePdfButton({ sel, settings, inventory, blocks, trussI
   useEffect(() => () => { if (deckUrlRef.current) URL.revokeObjectURL(deckUrlRef.current); }, []);
   const closeDeck = () => { if (deckUrlRef.current) URL.revokeObjectURL(deckUrlRef.current); deckUrlRef.current = null; setDeckView(null); };
 
-  const setLang = (v) => { setPdfLang(v); try { localStorage.setItem(PDF_LANG_KEY, v); } catch { /* private window — just won't be remembered */ } };
+  const setLang = (v) => { if (onLangChange) { onLangChange(v); return; } setOwnLang(v); try { localStorage.setItem(PDF_LANG_KEY, v); } catch { /* private window — just won't be remembered */ } };
 
   const flowerPatterns = Array.isArray(settings?.flowerPatterns) ? settings.flowerPatterns : [];
   const mandiCatalogue = Array.isArray(settings?.mandiCatalogue) ? settings.mandiCatalogue : [];
