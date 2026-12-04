@@ -99,6 +99,20 @@ export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, set
           fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false });
       });
     });
+    // A kit element's own Fabric Stock cloth (lib/studio/kitFabric.js - zones[zk].kitCloth, worked out from the elements
+    // above): its own entry, ri "kit" (the same key Deal Check's fabricPlan records it under), never the truss's - a FOC
+    // or ♻ Repeat truss in the zone must not hide a kit that brings its cloth new. row.looseFabric carries the rows so
+    // fabricGroups reads them like hand-added loose fabric (named "in kit"), Old stock, nothing standing.
+    (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).forEach((fn, fi) => {
+      const en = fn?.enabledEls || {}, zones = fn?.zones || {};
+      Object.keys(zones).forEach((zk) => {
+        const rows = Array.isArray(zones[zk]?.kitCloth) ? zones[zk].kitCloth.filter((lf) => (Number(lf?.qty) || 0) > 0) : [];
+        if (!en[zk] || !rows.length) return;
+        const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        out.push({ fi, zk, ri: "kit", kit: true, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
+          fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: 0 }, row: { looseFabric: rows }, repeat: false, repeatMarked: false, repeatBacked: false, foc: false });
+      });
+    });
     return out;
   };
   // Each function's Fabric Palette as Build last synced it (only functions where Build keeps it live): the Fabric block works the colours out from it, so a

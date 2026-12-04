@@ -41,58 +41,70 @@ describe("IMS saveEdit kitFabric expression (extracted from InventoryTab.jsx)", 
 
 describe("never billed", () => {
   const zc = { dims: { W: 12, L: 12, H: 12 }, trT: "box", trussQty: 1, mkOn: true, mkT: "fabric", mkWalls: { back: true } };
-  it("calcZoneFabricCost identical with / without kitFabric (all kinds)", () => {
+  it("calcZoneFabricCost identical with / without kit cloth (all kinds)", () => {
     for (const kind of ["liza", "masking", "curtain"]) {
-      const withKit = { ...zc, kitFabric: [{ ...kitRows[0], kind, qty: 40 }] };
+      const withKit = { ...zc, kitCloth: [{ ...kitRows[0], kind, qty: 40 }] };
       expect(calcZoneFabricCost(withKit, trussInv, [], "moderate")).toBe(calcZoneFabricCost(zc, trussInv, [], "moderate"));
       expect(calcZoneFabricCost({ ...withKit, useNewFabric: true }, trussInv, [], "moderate")).toBe(calcZoneFabricCost({ ...zc, useNewFabric: true }, trussInv, [], "moderate"));
     }
-    expect(looseFabricQty({ kitFabric: kitRows })).toEqual({ liza: 0, masking: 0, curtain: 0 });
+    expect(looseFabricQty({ kitCloth: kitRows })).toEqual({ liza: 0, masking: 0, curtain: 0 });
   });
-  it("calcStructCost identical with / without kitFabric (truss zone and no-truss zone)", () => {
+  it("calcStructCost identical with / without kit cloth (truss zone and no-truss zone)", () => {
     const rates = { trussInv };
-    expect(calcStructCost("z", { ...zc, kitFabric: kitRows }, rates, false)).toEqual(calcStructCost("z", zc, rates, false));
-    expect(calcStructCost("z", { kitFabric: kitRows }, rates, false)).toEqual(calcStructCost("z", {}, rates, false));
+    expect(calcStructCost("z", { ...zc, kitCloth: kitRows }, rates, false)).toEqual(calcStructCost("z", zc, rates, false));
+    expect(calcStructCost("z", { kitCloth: kitRows }, rates, false)).toEqual(calcStructCost("z", {}, rates, false));
   });
 });
 
 describe("planning", () => {
   const plan = (zone) => buildDealFabricPlan({ fns: [{ zoneConfig: { buffet: zone }, enabledEls: { buffet: true } }], trussInv, libItems: [], paletteCatalogue: [] });
   it("no-truss zone: kit cloth reaches the Deal Check fabric plan under picked kind/colour", () => {
-    expect(plan({ kitFabric: kitRows }).masking).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
+    expect(plan({ kitCloth: kitRows }).masking).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
   });
-  it("FINDING: a zone whose TRUSS is FOC drops the kit cloth of a non-FOC element", () => {
-    expect(plan({ trussFoc: true, kitFabric: kitRows }).masking).toEqual([]);
+  it("a FOC truss in the zone does not hide a (non-FOC) kit's cloth", () => {
+    expect(plan({ trussFoc: true, kitCloth: kitRows }).masking).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
   });
-  it("FINDING: the truss chip Repeat / masking Repeat drops kit cloth (kit elements repeat independently)", () => {
-    expect(plan({ repeatCats: { truss: true }, kitFabric: kitRows }).masking).toEqual([]);
-    expect(plan({ mkRep: true, kitFabric: kitRows }).masking).toEqual([]);
+  it("the truss chip Repeat / masking Repeat does not hide kit cloth", () => {
+    expect(plan({ repeatCats: { truss: true }, kitCloth: kitRows }).masking).toHaveLength(1);
+    expect(plan({ mkRep: true, kitCloth: kitRows }).masking).toHaveLength(1);
+  });
+  it("Deal Check records it under ri 'kit', so IMS's kit entry finds its own colours", () => {
+    expect(plan({ kitCloth: kitRows }).rows).toEqual([{ fi: 0, zk: "buffet", ri: "kit", kind: "masking", colour: "Ivory", qty: 2.5, tier: "old", inKit: true }]);
   });
 
-  it("IMS eventPlans: a no-truss zone with only kit cloth becomes a Fabric entry; fabricGroups shows it at ₹0", () => {
-    const sel = { id: "E", functionsDetail: [{ type: "Wedding", enabledEls: { buffet: true }, zones: { buffet: { kitFabric: kitRows } } }] };
+  it("IMS eventPlans: a zone's kit cloth becomes its own Fabric entry; fabricGroups shows it at ₹0, named 'kit cloth'", () => {
+    const sel = { id: "E", functionsDetail: [{ type: "Wedding", enabledEls: { buffet: true }, zones: { buffet: { kitCloth: kitRows } } }] };
     const pl = makeEventPlans({ sel, inventory: [], blocks: {}, eventOrders: null, settings: {}, trussInv });
     const entries = pl.fabricEntriesOf();
     expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ ri: "kit", kit: true, foc: false, repeat: false });
     const { groups } = buildFabricGroups({ entries, lines: [], fabricPlan: null, stock: trussInv });
     const g = groups.find((x) => x.key === "masking");
     expect(g.qty).toBe(2.5);
     expect(g.amount).toBe(0);
+    expect(g.zones[0].name).toMatch(/kit cloth/);
+    expect(g.zones[0].standing).toBe(false);
+  });
+  it("IMS: a FOC truss zone still lists the kit's cloth as new", () => {
+    const sel = { id: "E", functionsDetail: [{ type: "Wedding", enabledEls: { buffet: true }, zones: { buffet: { trussFoc: true, kitCloth: kitRows } } }] };
+    const entries = makeEventPlans({ sel, inventory: [], blocks: {}, eventOrders: null, settings: {}, trussInv }).fabricEntriesOf();
+    expect(entries.filter((e) => e.kit)).toHaveLength(1);
   });
 
-  it("FINDING (low): fabricGroups splits a shared zone-name's billed money by qty, so kit cloth in one function pulls money from the other", () => {
+  it("fabricGroups splits a shared zone-name's billed money by BILLED qty only - kit cloth takes no share", () => {
     const zc = { dims: { W: 12, L: 12, H: 12 }, trT: "box", trussQty: 1, mkOn: true, mkT: "fabric", mkWalls: { back: true } };
     const fab = { maskingPieces: 10, lizaKg: 0, curtainPieces: 0 };
     const entries = [
       { fi: 0, zk: "stage", ri: 0, zLabel: "Stage", fab, row: zc },
-      { fi: 1, zk: "stage", ri: 0, zLabel: "Stage", fab, row: { ...zc, kitFabric: [{ ...kitRows[0], qty: 10 }] } },
+      { fi: 1, zk: "stage", ri: 0, zLabel: "Stage", fab, row: zc },
+      { fi: 1, zk: "stage", ri: "kit", kit: true, zLabel: "Stage", fab: { maskingPieces: 0 }, row: { looseFabric: [{ ...kitRows[0], qty: 10 }] } },
     ];
     const lines = [{ id: 1, name: "Wall Masking (Old)", sub: "pc · stage", qty: 20, total: 1000 }];
     const { groups } = buildFabricGroups({ entries, lines, stock: trussInv, multiFn: true });
     const g = groups.find((x) => x.key === "masking");
-    const amt = Object.fromEntries(g.zones.map((z) => [z.fi, z.amount]));
-    expect(amt[0] + amt[1]).toBe(1000); // total unchanged
-    expect(amt[1]).toBeGreaterThan(amt[0]); // but split skewed toward the function with unbilled kit cloth
+    const truss = g.zones.filter((z) => !/kit cloth/.test(z.name));
+    expect(truss.map((z) => z.amount)).toEqual([500, 500]);
+    expect(g.zones.find((z) => /kit cloth/.test(z.name)).amount).toBe(0);
   });
 });
 
@@ -100,12 +112,12 @@ describe("sync edge cases", () => {
   const kit = { id: "K", name: "Kit", kitFabric: [{ qty: 1.25 }] };
   it("creates a zone config for a zone that only has elements; removing the element leaves {} behind", () => {
     const zc1 = syncKitFabricIntoZoneConfig({}, { buffet: [{ invId: "K", qty: 1 }] }, [kit]);
-    expect(zc1.buffet.kitFabric[0].qty).toBe(1.25);
+    expect(zc1.buffet.kitCloth[0].qty).toBe(1.25);
     expect(syncKitFabricIntoZoneConfig(zc1, { buffet: [] }, [kit]).buffet).toEqual({});
   });
   it("inventory without the kit (deleted item) clears the rows", () => {
     const zc1 = syncKitFabricIntoZoneConfig({}, { buffet: [{ invId: "K", qty: 1 }] }, [kit]);
-    expect(syncKitFabricIntoZoneConfig(zc1, { buffet: [{ invId: "K", qty: 1 }] }, [{ id: "other" }]).buffet.kitFabric).toBeUndefined();
+    expect(syncKitFabricIntoZoneConfig(zc1, { buffet: [{ invId: "K", qty: 1 }] }, [{ id: "other" }]).buffet.kitCloth).toBeUndefined();
   });
   it("colour picked for one kind is dropped on kind switch; default colour only applies to the default kind", () => {
     const k2 = { id: "K", name: "Kit", kitFabric: [{ kind: "masking", colour: "Ivory", qty: 1 }] };

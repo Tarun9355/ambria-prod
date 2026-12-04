@@ -1440,8 +1440,6 @@ export const dcFabricMultOf = (row, part) => {
 export const looseFabricRows = (zCfg) => [
   ...(Array.isArray(zCfg?.looseFabric) ? zCfg.looseFabric : []),
   ...(Array.isArray(zCfg?.elLooseFabric) ? zCfg.elLooseFabric : []),
-  // a kit's own cloth (lib/studio/kitFabric.js, rows inKit: true): counted against Fabric Stock and planning, NOT billed
-  ...(Array.isArray(zCfg?.kitFabric) ? zCfg.kitFabric : []),
 ];
 export const looseFabricQty = (zCfg) => {
   // the kit's cloth is in the kit's own rate (owner pick 2026-12-04), so it never adds to the fabric bill

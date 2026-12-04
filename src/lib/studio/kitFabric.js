@@ -2,10 +2,10 @@
 // cloth). IMS's kit editor sets only HOW MUCH, per ONE kit (item.kitFabric: [{ qty }], owner pick: one qty, in kg).
 // Which cloth (Liza / Masking / Curtain) and its colour are the salesperson's choice in Studio Build, per element
 // (el.kitFabricKind / el.kitFabricColour: { [partIndex]: value }); the same number is counted whichever cloth is
-// picked. withKitFabricFns works out each zone's kitFabric (rows tagged inKit: true) when a plan is READ. That list rides
-// through pricing.js looseFabricRows into every Fabric Stock plan (Deal Check fabricPlan, IMS Fabric block /
-// shortfall / auto-PO), and pricing.js looseFabricQty leaves it out, so the cloth is in the kit's own rate (owner
-// pick: "Rate mein shamil") and never adds money to the quote.
+// picked. withKitFabricFns works out each zone's kitCloth (rows tagged inKit: true) when a plan is READ. The plans
+// (dealFabricPlan, IMS eventPlans fabricEntriesOf -> fabricGroups: Fabric block / shortfall / auto-PO / Dept Book) read
+// it as its OWN entry, apart from the zone's truss: a FOC or ♻ Repeat truss never hides a kit's cloth, and it is never
+// billed (not in pricing.js looseFabricRows) - the cloth is in the kit's own rate (owner pick: "Rate mein shamil").
 
 import { isFoc } from "./foc.js";
 
@@ -82,12 +82,12 @@ export function syncKitFabricIntoZoneConfig(zoneConfig, zoneElements, inventory)
   let next = null;
   keys.forEach((zk) => {
     const rows = kitFabricRowsOfZone(zoneElements?.[zk], inventory);
-    const have = Array.isArray(zc[zk]?.kitFabric) ? zc[zk].kitFabric : [];
+    const have = Array.isArray(zc[zk]?.kitCloth) ? zc[zk].kitCloth : [];
     if (!rows.length && !have.length) return;
     if (JSON.stringify(rows) === JSON.stringify(have)) return;
     if (!next) next = { ...zc };
-    if (rows.length) next[zk] = { ...(zc[zk] || {}), kitFabric: rows };
-    else { const { kitFabric: _drop, ...rest } = zc[zk] || {}; next[zk] = rest; }
+    if (rows.length) next[zk] = { ...(zc[zk] || {}), kitCloth: rows };
+    else { const { kitCloth: _drop, ...rest } = zc[zk] || {}; next[zk] = rest; }
   });
   return next || zc;
 }

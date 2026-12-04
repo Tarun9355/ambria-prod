@@ -45,10 +45,10 @@ describe("kit cloth from Fabric Stock", () => {
   it("a deal's own kit parts (kitOverrides) stand in for the kit's", () => {
     expect(kitFabricRowsOfZone([{ invId: "SET", qty: 1, kitOverrides: [{ itemId: "FUR-01231", qty: 1 }] }], inv)[0].qty).toBe(1.25);
   });
-  it("sync writes zoneConfig[zone].kitFabric, returns the same object when nothing changed, clears when the kit goes", () => {
+  it("sync writes zoneConfig[zone].kitCloth, returns the same object when nothing changed, clears when the kit goes", () => {
     const zc0 = { stage: { trT: "box" } };
     const zc1 = syncKitFabricIntoZoneConfig(zc0, { stage: [{ invId: "FUR-01231", qty: 2 }] }, inv);
-    expect(zc1.stage.kitFabric[0].qty).toBe(2.5);
+    expect(zc1.stage.kitCloth[0].qty).toBe(2.5);
     expect(zc1.stage.trT).toBe("box");
     expect(syncKitFabricIntoZoneConfig(zc1, { stage: [{ invId: "FUR-01231", qty: 2 }] }, inv)).toBe(zc1);
     const zc2 = syncKitFabricIntoZoneConfig(zc1, { stage: [] }, inv);
@@ -58,13 +58,13 @@ describe("kit cloth from Fabric Stock", () => {
 });
 
 describe("counted in planning, not priced", () => {
-  const zone = { kitFabric: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }], elLooseFabric: [{ kind: "liza", colour: "Red", qty: 3 }] };
-  it("looseFabricRows carries it (Fabric Stock plans), looseFabricQty leaves it out (bill)", () => {
-    expect(looseFabricRows(zone)).toHaveLength(2);
+  const zone = { kitCloth: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }], elLooseFabric: [{ kind: "liza", colour: "Red", qty: 3 }] };
+  it("not a loose-fabric row (never billed, read by the plans as its own entry); looseFabricQty unchanged", () => {
+    expect(looseFabricRows(zone)).toHaveLength(1);
     expect(looseFabricQty(zone).liza).toBe(3);
   });
   it("Deal Check's fabric plan (pushed to IMS) asks Fabric Stock for it under the picked colour", () => {
-    const plan = buildDealFabricPlan({ fns: [{ zoneConfig: { buffet: { kitFabric: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }] } }, enabledEls: { buffet: true } }], trussInv: { rates: {}, lizaStock: [], maskingStock: [], curtainStock: [] }, libItems: [], paletteCatalogue: [] });
+    const plan = buildDealFabricPlan({ fns: [{ zoneConfig: { buffet: { kitCloth: [{ kind: "liza", colour: "Ivory", qty: 2.5, inKit: true }] } }, enabledEls: { buffet: true } }], trussInv: { rates: {}, lizaStock: [], maskingStock: [], curtainStock: [] }, libItems: [], paletteCatalogue: [] });
     expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
   });
 });
@@ -76,14 +76,14 @@ describe("worked out when read, never saved into the deal", () => {
   it("Deal Check's fabric plan counts a kit's cloth from the elements + inventory (an old deal with nothing saved too)", () => {
     const plan = buildDealFabricPlan({ fns: fnsStudio, trussInv: tInv, libItems: [], paletteCatalogue: [], inventory: [kit] });
     expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
-    expect(fnsStudio[0].zoneConfig.buffet.kitFabric).toBeUndefined(); // the deal itself is not written
+    expect(fnsStudio[0].zoneConfig.buffet.kitCloth).toBeUndefined(); // the deal itself is not written
   });
   it("no inventory loaded: the functions come back untouched", async () => {
     const { withKitFabricFns, withKitFabricEvent } = await import("./kitFabric.js");
     expect(withKitFabricFns(fnsStudio, [])).toBe(fnsStudio);
     const sel = { functionsDetail: [{ zones: { buffet: {} }, elements: { buffet: [{ invId: "K", qty: 1 }] } }] };
-    expect(withKitFabricEvent(sel, [kit]).functionsDetail[0].zones.buffet.kitFabric[0].qty).toBe(1.25);
-    expect(sel.functionsDetail[0].zones.buffet.kitFabric).toBeUndefined();
+    expect(withKitFabricEvent(sel, [kit]).functionsDetail[0].zones.buffet.kitCloth[0].qty).toBe(1.25);
+    expect(sel.functionsDetail[0].zones.buffet.kitCloth).toBeUndefined();
   });
   it("Studio no longer writes zoneConfig.kitFabric (that marked booked deals as edited)", async () => {
     const { readFileSync } = await import("node:fs");

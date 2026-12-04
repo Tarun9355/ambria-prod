@@ -131,11 +131,14 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       // Two or more trusses in a zone, each with fabric, each get their own entry - own size, own colours, own working, named #1, #2 -
       // not added into one (owner report 2026-12-04: a zone showed the first truss's size next to the second truss's quantities)
       const hasFabric = (x) => num(kind.qtyOf(x.fab || {})) > 0 || looseFabricRows(x.row).some((lf) => lf?.kind === kind.key && num(lf.qty) > 0);
-      const multiRows = entries.filter((x) => x.fi === e.fi && x.zk === e.zk && hasFabric(x)).length > 1;
-      const k = multiRows ? `${e.fi}|${e.zk}|${e.ri || 0}` : `${e.fi}|${e.zk}`;
-      const zName = multiRows && !/\(truss #\d+\)/.test(String(e.zLabel || "")) ? `${e.zLabel} (truss #${(e.ri || 0) + 1})` : e.zLabel;
-      const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: zName, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
+      const multiRows = entries.filter((x) => !x.kit && x.fi === e.fi && x.zk === e.zk && hasFabric(x)).length > 1;
+      // a kit element's cloth (eventPlans, ri "kit") is its own card: a FOC / ♻ Repeat truss beside it stays standing, the kit's cloth goes new
+      const k = e.kit ? `${e.fi}|${e.zk}|kit` : multiRows ? `${e.fi}|${e.zk}|${e.ri || 0}` : `${e.fi}|${e.zk}`;
+      const zName = e.kit ? `${e.zLabel} · kit cloth` : multiRows && !/\(truss #\d+\)/.test(String(e.zLabel || "")) ? `${e.zLabel} (truss #${(e.ri || 0) + 1})` : e.zLabel;
+      const z = byZone.get(k) || { fi: e.fi, zoneKey: e.zk, name: zName, fnLabel: e.fnLabel || "", photo: e.photo || "", qty: 0, billQty: 0, notes: [], tier: new Set(), dims: [], colours: new Map(), standing: true };
       z.qty += q + looseQ;
+      // the part of it that is billed - a kit's cloth is in the kit's rate, so it takes no share of the zone's fabric money
+      z.billQty += q + looseQ - kitQ;
       // THIS kind's Repeat, not the zone chip's alone: Build's Fabric card can take masking (or Liza / curtains) off Repeat on a
       // Repeat zone (mkRep / fabLizaRep / fabCurtainRep = false) - that part is new fabric (owner report 2026-12-03).
       const kindMarked = fabricKindRepeatOn(e.row, kind.key, typeof e.repeatMarked === "boolean" ? e.repeatMarked : !!e.repeat);
@@ -178,9 +181,9 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     // A priced line is per ZONE NAME, so a zone that exists in two functions ("stage" in Wedding and Mehendi) shares
     // one line. Each function's zone takes its share of that money by quantity — never the whole line twice.
     const qtyByZoneKey = new Map();
-    byZone.forEach((z) => qtyByZoneKey.set(z.zoneKey, (qtyByZoneKey.get(z.zoneKey) || 0) + z.qty));
+    byZone.forEach((z) => qtyByZoneKey.set(z.zoneKey, (qtyByZoneKey.get(z.zoneKey) || 0) + z.billQty));
     let zones = [...byZone.values()].map((z) => {
-      const share = qtyByZoneKey.get(z.zoneKey) > 0 ? z.qty / qtyByZoneKey.get(z.zoneKey) : 0;
+      const share = qtyByZoneKey.get(z.zoneKey) > 0 ? z.billQty / qtyByZoneKey.get(z.zoneKey) : 0;
       const exact = (moneyByZone.get(z.zoneKey) || 0) * share;
       return {
         fi: z.fi, zoneKey: z.zoneKey, name: z.name, fnLabel: multiFn ? z.fnLabel : "", photo: z.photo,

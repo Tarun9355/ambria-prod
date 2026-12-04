@@ -75,6 +75,17 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
               byRow.push({ fi: fnI, zk, ri, kind, colour, qty, tier });
             });
           });
+          // A kit element's own cloth (lib/studio/kitFabric.js, zc.kitCloth worked out above): its own entry (ri "kit"), so
+          // the zone's FOC or ♻ Repeat truss never hides it - the kit element itself is not FOC (those are left out) and
+          // brings its cloth new. Old stock: it is in the kit's rate, no New-fabric tier was ever priced for it.
+          (Array.isArray(zc[zk].kitCloth) ? zc[zk].kitCloth : []).forEach((lf) => {
+            const kind = lf?.kind, qty = Number(lf?.qty) || 0;
+            if (!kind || qty <= 0 || !agg[kind]) return;
+            const colour = String(lf.colour || "").trim() || "(unassigned)";
+            if (!agg[kind][colour]) agg[kind][colour] = { old: 0, new: 0 };
+            agg[kind][colour].old += qty;
+            byRow.push({ fi: fnI, zk, ri: "kit", kind, colour, qty, tier: "old", inKit: true });
+          });
         });
       });
       const toRows = (o) => Object.entries(o).map(([colour, t]) => ({ colour, qty: Math.ceil((t.old || 0) + (t.new || 0)), qtyOld: Math.ceil(t.old || 0), qtyNew: Math.ceil(t.new || 0) })).filter(r => r.qty > 0);

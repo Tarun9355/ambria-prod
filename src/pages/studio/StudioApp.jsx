@@ -13380,7 +13380,8 @@ export default function StudioApp() {
       // carry one; stripped here too so picking that photo into a brand-new deal never inherits it.
       // foc is the same class — "already at THIS venue from a previous event" is specific to one
       // client's deal and must never ride along into a different client's brand-new build.
-      const rawEls = JSON.parse(JSON.stringify(photo.elements)).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, ...e }) => e); // eslint-disable-line no-unused-vars
+      // kitFabricKind / kitFabricColour (a kit's cloth pick, lib/studio/kitFabric.js) are one client's choice too - the new deal picks its own.
+      const rawEls = JSON.parse(JSON.stringify(photo.elements)).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, kitFabricKind: _kk, kitFabricColour: _kc, ...e }) => e); // eslint-disable-line no-unused-vars
       finalEls = curScale > 1
         ? rawEls.map(e => { const base = Number(e.qty) || 0; return { ...e, baseQty: base, qty: Math.max(0, Math.round(base * curScale)) }; })
         : rawEls;
