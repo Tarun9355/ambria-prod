@@ -68,3 +68,25 @@ describe("counted in planning, not priced", () => {
     expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
   });
 });
+
+describe("worked out when read, never saved into the deal", () => {
+  const kit = { id: "K", name: "Buffet table Masking", subItems: [{ itemId: "B", qty: 1 }], kitFabric: [{ qty: 1.25 }] };
+  const fnsStudio = [{ zoneConfig: { buffet: {} }, zoneElements: { buffet: [{ invId: "K", qty: 2, kitFabricKind: { 0: "liza" }, kitFabricColour: { 0: "Ivory" } }] }, enabledEls: { buffet: true } }];
+  const tInv = { rates: {}, lizaStock: [], maskingStock: [], curtainStock: [] };
+  it("Deal Check's fabric plan counts a kit's cloth from the elements + inventory (an old deal with nothing saved too)", () => {
+    const plan = buildDealFabricPlan({ fns: fnsStudio, trussInv: tInv, libItems: [], paletteCatalogue: [], inventory: [kit] });
+    expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
+    expect(fnsStudio[0].zoneConfig.buffet.kitFabric).toBeUndefined(); // the deal itself is not written
+  });
+  it("no inventory loaded: the functions come back untouched", async () => {
+    const { withKitFabricFns, withKitFabricEvent } = await import("./kitFabric.js");
+    expect(withKitFabricFns(fnsStudio, [])).toBe(fnsStudio);
+    const sel = { functionsDetail: [{ zones: { buffet: {} }, elements: { buffet: [{ invId: "K", qty: 1 }] } }] };
+    expect(withKitFabricEvent(sel, [kit]).functionsDetail[0].zones.buffet.kitFabric[0].qty).toBe(1.25);
+    expect(sel.functionsDetail[0].zones.buffet.kitFabric).toBeUndefined();
+  });
+  it("Studio no longer writes zoneConfig.kitFabric (that marked booked deals as edited)", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8")).not.toContain("syncKitFabricIntoZoneConfig");
+  });
+});

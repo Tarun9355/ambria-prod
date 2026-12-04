@@ -111,6 +111,10 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       // curtains never reached the Setup Book or the Fabric block (owner report 2026-11-03).
       const looseRows = looseFabricRows(e.row).filter((lf) => lf?.kind === kind.key && num(lf.qty) > 0);
       const looseQ = looseRows.reduce((t, lf) => t + num(lf.qty), 0);
+      // how much of it is a kit's own cloth (lib/studio/kitFabric.js) - named after the kit, not as cloth added by hand
+      const kitQ = looseRows.filter((lf) => lf.inKit).reduce((t, lf) => t + num(lf.qty), 0);
+      const kitNames = [...new Set(looseRows.filter((lf) => lf.inKit && lf.fromKit).map((lf) => lf.fromKit))].join(", ");
+      const extraTxt = kitQ > 0 ? (kitQ < looseQ ? `${r2(looseQ - kitQ)} ${kind.unit} extra (added) + ${r2(kitQ)} in kit (${kitNames})` : `${r2(kitQ)} in kit (${kitNames})`) : `${r2(looseQ)} ${kind.unit} extra (added)`;
       const looseCols = looseRows.map((lf) => ({ colour: String(lf.colour || "").trim() || "(unassigned)", qty: num(lf.qty) }));
       if (!(q > 0) && !(looseQ > 0)) return;
       // The event-wide colour summary (liveGroup below) must obey the SAME onlyFi scoping `zones` is
@@ -160,9 +164,9 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       // ADDED on top of the calculated amount (owner ask 2026-12-01: spell out the maths, then add
       // the loose amount to it, then show the real total). Folded into one note when both exist, so
       // the whole chain (base math -> what's added -> the true total) reads left to right.
-      if (note && looseQ > 0) z.notes.push(`${note} + ${r2(looseQ)} ${kind.unit} extra (added) = ${r2(q + looseQ)} ${kind.unit} total`);
+      if (note && looseQ > 0) z.notes.push(`${note} + ${extraTxt} = ${r2(q + looseQ)} ${kind.unit} total`);
       else if (note) z.notes.push(note);
-      else if (looseQ > 0) z.notes.push(`${r2(looseQ)} ${kind.unit} extra (added)`);
+      else if (looseQ > 0) z.notes.push(extraTxt);
       z.tier.add(e.row?.useNewFabric ? "New" : "Old");
       byZone.set(k, z);
     });

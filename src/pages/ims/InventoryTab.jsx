@@ -861,7 +861,7 @@ Rules:
         paintable: f.paintable === true, // OFF unless ticked (2026-10-31) - never inferred from the category
         subItems: cleanSubItems,
         // cloth this item takes from Fabric Stock, per one (lib/studio/kitFabric.js) - counted in Fabric Stock / planning, not priced
-        kitFabric: (() => { const rows = (Array.isArray(f.kitFabric) ? f.kitFabric : []).map((p) => ({ qty: Number(p.qty) || 0 })).filter((p) => p.qty > 0); return rows.length ? rows : undefined; })(),
+        kitFabric: !isKit ? undefined : (() => { const rows = (Array.isArray(f.kitFabric) ? f.kitFabric : []).map((p) => ({ qty: Number(p.qty) || 0 })).filter((p) => p.qty > 0); return rows.length ? rows : undefined; })(),
         kitName: isKit && allKits.length > 1 ? (String(allKits[0].name || "").trim() || undefined) : undefined,
         altKits: isKit ? (() => { const alts = allKits.slice(1).map((k, j) => ({ id: k.id, name: String(k.name || "").trim() || `Kit ${j + 2}`, subItems: normKitParts(k.subItems) })).filter((k) => k.subItems.length); return alts.length ? alts : undefined; })() : undefined,
         kitBase: kitBaseNum,

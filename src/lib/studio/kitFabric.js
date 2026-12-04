@@ -2,7 +2,7 @@
 // cloth). IMS's kit editor sets only HOW MUCH, per ONE kit (item.kitFabric: [{ qty }], owner pick: one qty, in kg).
 // Which cloth (Liza / Masking / Curtain) and its colour are the salesperson's choice in Studio Build, per element
 // (el.kitFabricKind / el.kitFabricColour: { [partIndex]: value }); the same number is counted whichever cloth is
-// picked. Build writes the zone's total into zoneConfig[zone].kitFabric, rows tagged inKit: true. That list rides
+// picked. withKitFabricFns works out each zone's kitFabric (rows tagged inKit: true) when a plan is READ. That list rides
 // through pricing.js looseFabricRows into every Fabric Stock plan (Deal Check fabricPlan, IMS Fabric block /
 // shortfall / auto-PO), and pricing.js looseFabricQty leaves it out, so the cloth is in the kit's own rate (owner
 // pick: "Rate mein shamil") and never adds money to the quote.
@@ -90,4 +90,23 @@ export function syncKitFabricIntoZoneConfig(zoneConfig, zoneElements, inventory)
     else { const { kitFabric: _drop, ...rest } = zc[zk] || {}; next[zk] = rest; }
   });
   return next || zc;
+}
+
+// Worked out when READ, never saved into the deal (a write to zoneConfig marked booked deals as edited and missed every
+// function not opened in Build since - testing agent 2026-12-04). Every function's zones get their kitFabric from its own
+// elements + the live inventory; with no inventory loaded the functions are returned untouched.
+// zonesKey / elementsKey: "zoneConfig"/"zoneElements" in Studio (collectAllFunctionData), "zones"/"elements" in IMS (functionsDetail).
+export function withKitFabricFns(fns, inventory, zonesKey = "zoneConfig", elementsKey = "zoneElements") {
+  if (!Array.isArray(fns) || !Array.isArray(inventory) || !inventory.length) return fns;
+  return fns.map((fn) => {
+    if (!fn || typeof fn !== "object") return fn;
+    const zones = syncKitFabricIntoZoneConfig(fn[zonesKey], fn[elementsKey], inventory);
+    return zones === fn[zonesKey] ? fn : { ...fn, [zonesKey]: zones };
+  });
+}
+// The same for an IMS event order (sel.functionsDetail).
+export function withKitFabricEvent(sel, inventory) {
+  const fd = sel?.functionsDetail;
+  const next = withKitFabricFns(fd, inventory, "zones", "elements");
+  return next === fd ? sel : { ...sel, functionsDetail: next };
 }

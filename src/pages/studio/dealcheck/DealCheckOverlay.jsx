@@ -2423,7 +2423,7 @@ export default function DealCheckOverlay({ ctx }) {
           const tInv = dealCheckData?.trussInv;
           if (!tInv) return { plan: emptyPlan, lines: [], unassigned: [] };
           let plan = emptyPlan;
-          try { plan = buildDealFabricPlan({ fns: dcCostRollup.fns || [], trussInv: tInv, libItems, paletteCatalogue: imsPaletteCatalogue }); }
+          try { plan = buildDealFabricPlan({ fns: dcCostRollup.fns || [], trussInv: tInv, libItems, paletteCatalogue: imsPaletteCatalogue, inventory: dcInventoryCache }); }
           catch { return { plan: emptyPlan, lines: [], unassigned: [] }; }
           try { return { plan, ...fabricBuyLinesFromNeed(plan, fabricStockIndex(tInv)) }; }
           catch { return { plan, lines: [], unassigned: [] }; }
