@@ -281,7 +281,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Settings → Zones' own drag-ordered priority (Object.keys(zoneMeta), same list Build sorts by)
     zoneKeys, zoneLabelsD,
     // misc
-    showMsg, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, amendRequests,
+    showMsg, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses, amendRequests,
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
@@ -533,7 +533,7 @@ export default function DealCheckOverlay({ ctx }) {
     return () => { document.body.style.overflow = prev; };
   }, []);
 
-  useEffect(() => { refreshDcEoActuals && refreshDcEoActuals(); }, [activeClientId]);
+  useEffect(() => { refreshDcEoActuals && refreshDcEoActuals(); refreshDcOpsExpenses && refreshDcOpsExpenses(); }, [activeClientId]);
 
   // Truss/masking calcs across every function look up a zone's selected photo by URL to read its
   // drapeDensity tag (libItems.find(l => l.url === photoUrl), in DCTrussTab and the rollup below).
@@ -2199,8 +2199,16 @@ export default function DealCheckOverlay({ ctx }) {
           // projected florals; on-site expenses are added. Margin recomputes on the exact figure. ──
           const aDeptOps = dcEoActuals?.deptOps || {};
           const actualMandi = Number(aDeptOps?.Floral?.realMandi) || 0;
+          // Real on-site spend from the separate Ambria Ops app (fuel/labour/vendor/mandi, with
+          // receipts/approvals) — grouped by department so it folds into each department's own
+          // actuals below, the same way the hand-typed IMS expense rows already do. Previously this
+          // never reached Deal Check at all: IMS only pulled it in for its own on-screen display
+          // (owner report 2026-12-04: "ops expenses not syncing to actuals").
+          const opsExpByDept = {};
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
+          (dcOpsExpenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; });
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
@@ -2238,7 +2246,7 @@ export default function DealCheckOverlay({ ctx }) {
             const florals = realMandi > 0 ? realMandi : planned.florals;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length)));
             const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd) : planned.manpower;
-            const expenses = Array.isArray(dd?.expenses) ? dd.expenses : [];
+            const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;

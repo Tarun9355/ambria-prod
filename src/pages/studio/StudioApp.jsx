@@ -31,9 +31,10 @@ import StudioBrowse from "./views/StudioBrowse.jsx";
 import StudioBuild from "./views/StudioBuild.jsx";
 import StudioSummary from "./views/StudioSummary.jsx";
 import { kvGet, kvTryGet, kvSet, reliableSave } from "../../lib/ims/kv";
+import { fetchOpsExpenses } from "../../lib/ims/opsExpenses";
 import { hasTabPerm, userTabOn, userSubTabs } from "../../lib/ims/tabAccess";
 import { makeAmendRequest } from "../../lib/ims/amend";
-import { catToDept } from "../../lib/ims/deptClassify";
+import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor } from "../../lib/ims/fixedVenueSharing";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
@@ -4977,6 +4978,33 @@ export default function StudioApp() {
     if (!eo) { setDcEoActuals(null); return; }
     try { const { data } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle(); const d = data?.data; setDcEoActuals(d ? { deptOps: d.deptOps || {}, floralPlan: d.floralPlan || null } : null); }
     catch { setDcEoActuals(null); }
+  }, [eventOrders, activeClientId, clientName]);
+  // Real on-site spend logged in the separate Ambria Ops app (fuel/labour/vendor/mandi, with
+  // receipts/approvals) — pulled in live, read-only, the same join IMS's own DepartmentOpsTab.jsx
+  // already uses (lib/ims/opsExpenses.js: both apps share the deal's LMS entry number). Previously
+  // only fetched inside IMS for its own on-screen display, never reaching Deal Check — the hand-typed
+  // IMS expense rows synced fine, but this real spend had nowhere to land on the Studio side at all
+  // (owner report 2026-12-04: "ops expenses not syncing to actuals"). Never writes this back
+  // anywhere; Ambria Ops stays the one source of truth for it.
+  // Fetched once per DEPTS value (same per-department call IMS's own DepartmentOpsTab.jsx already
+  // makes), each row stamped with the department it was asked for — NOT the `department` field the
+  // endpoint happens to return, which is untested without a department filter and isn't guaranteed to
+  // spell each name exactly like DEPTS (regression review, 2026-12-04). Request-id guard + clearing
+  // state up front: switching clients while a slow cross-app fetch is still in flight must not leave
+  // the PREVIOUS client's spend sitting in dcOpsExpenses (same race dcEoActuals already has, worse
+  // here since this hop goes through an edge function into another Supabase project).
+  const [dcOpsExpenses, setDcOpsExpenses] = useState([]);
+  const dcOpsExpensesReqRef = useRef(0);
+  const refreshDcOpsExpenses = useCallback(async () => {
+    const reqId = ++dcOpsExpensesReqRef.current;
+    setDcOpsExpenses([]);
+    const eo = eventOrderFor(eventOrders, activeClientId, clientName);
+    const contractNo = eo?.lmsLeadId;
+    if (!contractNo) return;
+    const byDept = await Promise.all(OPS_DEPTS.map((d) =>
+      fetchOpsExpenses(contractNo, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
+    if (dcOpsExpensesReqRef.current !== reqId) return; // a newer request already landed — this one is stale
+    setDcOpsExpenses(byDept.flat());
   }, [eventOrders, activeClientId, clientName]);
   const saveScanHistory = useCallback(async (nh) => { setScanHistory(nh); await reliableSave(SCAN_HIST_SK, JSON.stringify(nh), "Scan history"); }, []);
   // Merge-on-save — fetches the LATEST server copy right before writing, so a save from this tab
@@ -16897,7 +16925,7 @@ export default function StudioApp() {
     // pricing helpers
     rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
     calcPhotoCost, calcStructCost, calcFullEventCost, getFullCost, totalCost, transportCalc, grandTotal, lastSavedFnTotal, agencyFeeAmt, houseAgencyFeePct, carpetReuseHere, pricingReady,
-    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals,
+    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses,
     // deal check orchestration + persistence (overlay)
     openDealCheck, runDealCheckGenerate, getStudioAvailable, loadAvailability, reliableSave, DC_CACHE_SK,
     flushDcAutosaveRef,
