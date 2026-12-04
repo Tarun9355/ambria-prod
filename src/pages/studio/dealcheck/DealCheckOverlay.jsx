@@ -119,6 +119,7 @@ import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussE
 import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
 import { platformRisersOf, riserDemandOfParts, PLATFORM_SUPPORT_NAME, PLATFORM_RISER_SUB, LEGACY_PLATFORM_SUPPORT_SUB } from "../../../lib/ims/platformRisers";
 import { carpetPricingFor, CARPET_OFF, carpetTakesStockPick, trussBaseArea } from "../../../lib/studio/taxonomy";
+import { structureFloorOfRow, structureFloorItemsOf } from "../../../lib/ims/structureFloor.js";
 import { qtyUsedElsewhereInDealCheck } from "../../../lib/studio/dealAvailability";
 import { isHiddenSubcat, oosCostPctFor, canFulfillShortfall } from "../../../lib/rateCard";
 import { matchKit } from "../../../lib/studio/kitVariants";
@@ -1537,11 +1538,29 @@ export default function DealCheckOverlay({ ctx }) {
                   const cc = area * cRate;
                   if (!(cc > 0)) return;
                   rental += cc; byFn[fi].rental += cc;
+                  // Acrylic / Flex floor (owner ask 2026-12-04, lib/ims/structureFloor.js): a Structure item, not carpet.
+                  // Same cost as before (cc, untouched) - only its department and its ops line change: Acrylic in 8×4
+                  // sheets, Flex in sqft, against the Structure item mapped in Platform Config (none mapped: named by
+                  // the material, nothing reserved). Replaces the 2026-12-02 rule that left a Flex floor off the list.
+                  const sFloor = structureFloorOfRow(row, imsCarpetMaterials);
+                  if (sFloor) {
+                    addD("Structure", "rental", cc);
+                    const sInvId = structureFloorItemsOf(dealCheckData?.trussInv)[sFloor.kind];
+                    const sItem = sInvId ? dcInventoryCache.find(x => x.id === sInvId) : null;
+                    if (deptInv["Structure"]) deptInv["Structure"].push({
+                      name: sItem?.name || (sFloor.kind === "acrylic" ? `${cpInfo.label || "Acrylic"} sheet 8×4` : (cpInfo.label || "Flex")),
+                      photo: sItem ? imsField.photos(sItem)[0] || "" : "",
+                      qty: sFloor.qty, rentalQty: sFloor.qty, qtyUnit: sFloor.unit,
+                      unit: sFloor.qty > 0 ? Math.round(cc / sFloor.qty) : 0, total: Math.round(cc),
+                      parts: [{ zone: rows.length > 1 ? `${zoneLbl} · floor ${rIdx + 1}` : zoneLbl, fn: fns.length > 1 ? (fn.fnType || "") : "", fnIdx: fi, dims: `${sFloor.L} × ${sFloor.W}${sFloor.n > 1 ? ` × ${sFloor.n}` : ""}`, qty: sFloor.qty, rate: sFloor.qty > 0 ? Math.round(cc / sFloor.qty) : 0, total: Math.round(cc), ...(repeatCatFor(zcz, "platform") ? { repeat: true } : {}) }],
+                      sub: sFloor.kind === "acrylic" ? "acrylic floor · 8×4 sheets" : "flex floor",
+                      imsId: sItem?.id,
+                      fnIdx: fi,
+                    });
+                    return;
+                  }
                   addD("Tenting", "rental", cc);
-                  // A Flex floor is not a carpet from stock, so ops has nothing to pull or load. It stays in the cost above,
-                  // but gets no line in IMS Planning's inventory list (owner ask 2026-12-02).
-                  const isFlexFloor = !carpetItem && /flex/i.test(cpInfo.label || "");
-                  if (deptInv["Tenting"] && !isFlexFloor) deptInv["Tenting"].push({
+                  if (deptInv["Tenting"]) deptInv["Tenting"].push({
                     name: carpetItem?.name || cpInfo.label || "Carpet",
                     // A stock carpet's own photo, else - only for a Carpet New floor - the one uploaded in Build. A zone
                     // switched away from Carpet New to another material keeps cpPhoto set (Build never clears it), so

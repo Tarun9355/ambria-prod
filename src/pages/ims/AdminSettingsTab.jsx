@@ -22,6 +22,7 @@ import FixedVenuesEditor from "./FixedVenuesEditor.jsx";
 import VenuesEditor from "./VenuesEditor.jsx";
 import SupervisorVenuePicker, { useInhouseVenues } from "./SupervisorVenues.jsx";
 import PlatformRiserConfig from "./PlatformRiserConfig.jsx";
+import StructureFloorConfig from "./StructureFloorConfig.jsx";
 import { getFloralMode } from "../../lib/rateCard";
 import { RC_UNITS } from "../../lib/studio/constants";
 import { DEFAULT_TRUSS_RATES, DEFAULT_MASKING_RATES, DEFAULT_PLATFORM_RATES, TRUSS_SHAPES, TRUSS_MATERIALS, DRAPE_DENSITIES } from "../../lib/studio/taxonomy";
@@ -2466,6 +2467,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
             </div>
 
             <PlatformRiserConfig trussInv={trussInv} setTrussInv={setTrussInv} inventory={inventory} canEdit={canEdit} />
+            <StructureFloorConfig trussInv={trussInv} setTrussInv={setTrussInv} inventory={inventory} canEdit={canEdit} />
           </div>
         );
       })()}

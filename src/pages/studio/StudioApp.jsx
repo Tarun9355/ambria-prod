@@ -60,6 +60,7 @@ import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSw
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
 import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
 import { riserDemandOfZone, platformRisersOf, zoneNeedsRisers } from "../../lib/ims/platformRisers";
+import { structureFloorDemandOfZone, structureFloorItemsOf } from "../../lib/ims/structureFloor.js";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
 import { rowToClient } from "../../lib/studio/clientRow";
@@ -15451,6 +15452,7 @@ export default function StudioApp() {
     // changes were reaching changesByDept and lateChanges.js priced them at the item's own real rental
     // rate, though risers themselves stay ₹0 to the client always).
     const riserMappedInvIds = new Set();
+    const floorMappedInvIds = new Set(Object.values(structureFloorItemsOf(reconcileTrussInv)).filter(Boolean));
     if (reconcileTrussInv) {
       const riserCfgNow = platformRisersOf(reconcileTrussInv);
       Object.values(riserCfgNow.byHeight || {}).forEach((r) => { if (r?.invId) riserMappedInvIds.add(r.invId); });
@@ -15460,6 +15462,14 @@ export default function StudioApp() {
           if (!fn.enabledEls?.[zoneKey]) return;
           riserDemandOfZone(fn.zoneConfig, zoneKey, riserCfgNow, inventoryList, reconcileTrussInv).forEach(({ invId, qty }) => {
             if (!(inventoryList || []).some((x) => x.id === invId)) return;
+            requiredByFn[fnIdx][invId] = (requiredByFn[fnIdx][invId] || 0) + qty;
+            directByFn[fnIdx].add(invId);
+          });
+          // Acrylic / Flex floor (owner ask 2026-12-04, lib/ims/structureFloor.js): the Structure item mapped in
+          // Platform Config - Acrylic in 8×4 sheets, Flex in sqft - reserved like the risers just above. Nothing
+          // mapped yet: nothing reserved (the Deal Check line still shows it by name).
+          structureFloorDemandOfZone(fn.zoneConfig, zoneKey, imsCarpetMaterials, reconcileTrussInv).forEach(({ invId, qty }) => {
+            if (!invId || !(inventoryList || []).some((x) => x.id === invId)) return;
             requiredByFn[fnIdx][invId] = (requiredByFn[fnIdx][invId] || 0) + qty;
             directByFn[fnIdx].add(invId);
           });
@@ -15839,8 +15849,10 @@ export default function StudioApp() {
         // the deal itself (a remap, a zone edit, or a deleted item moved its qty, including to 0), and
         // it must never price as a late change (risers stay ₹0 always). Same "System, not a human" log
         // as the kit-part recount above, just a different source of non-card demand.
-        if (riserMappedInvIds.has(id)) {
-          (recountByDept[dept] || (recountByDept[dept] = [])).push({ name: `${item?.name || id} (platform riser)`, qty: now || was, change, from: was, to: now, fn: fnLabel, zones: [...(zonesOfItem[id] || [])], sub: item?.subCat || item?.subcategory || "" });
+        // Acrylic / Flex floor items the same way: their qty follows the floor size, already billed through the
+        // platform's carpet ₹/sqft - pricing the item again as a late change would charge twice.
+        if (riserMappedInvIds.has(id) || floorMappedInvIds.has(id)) {
+          (recountByDept[dept] || (recountByDept[dept] = [])).push({ name: `${item?.name || id} (${floorMappedInvIds.has(id) ? "floor" : "platform riser"})`, qty: now || was, change, from: was, to: now, fn: fnLabel, zones: [...(zonesOfItem[id] || [])], sub: item?.subCat || item?.subcategory || "" });
           return;
         }
         if (!changesByDept[dept]) changesByDept[dept] = [];
@@ -16007,7 +16019,7 @@ export default function StudioApp() {
         requestedBy: "System (stock re-count)",
       }), status: "logged" });
     }
-  }, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings]);
+  }, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings, imsCarpetMaterials]);
 
   // ═══ DEAL CHECK REBUILD — Generate orchestrator (§7.9 · Deploy 1) — VERBATIM ═══
   // `skipAi` runs the matcher deterministically — knowledge + name-match only, no vision calls.
