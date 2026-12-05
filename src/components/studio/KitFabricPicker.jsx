@@ -32,7 +32,7 @@ export default function KitFabricPicker({ el, inventory, fabricInv, defaultColou
   const chip = (on) => ({ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 10px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: "inherit",
     border: `1px solid ${on ? accent : border}`, background: on ? `${accent}1F` : "transparent", color: on ? accent : textP });
   return (
-    <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${accent}66`, borderLeft: `4px solid ${accent}`, background: `${accent}${isDark ? "1A" : "12"}` }}>
+    <div style={{ marginTop: 10, padding: "12px 14px", borderRadius: 12, border: `1.5px solid ${accent}`, borderLeft: `6px solid ${accent}`, background: `${accent}${isDark ? "2E" : "26"}`, boxShadow: `0 2px 8px ${accent}33` }}>
       {parts.map((part, i) => {
         const kind = KIT_FABRIC_KIND;
         const meta = kitFabricKindMeta(kind);
@@ -48,8 +48,10 @@ export default function KitFabricPicker({ el, inventory, fabricInv, defaultColou
         return (
           <div key={i} style={{ marginTop: i ? 10 : 0 }}>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 13, color: textP }}>
-              <span aria-hidden="true" style={{ fontSize: 15 }}>🧵</span>
-              <span><b style={{ color: accent, fontSize: 13.5 }}>{meta.label} cloth</b> {fmtQ(total)} {KIT_FABRIC_UNIT}{n > 1 ? <span style={{ color: textS }}> ({fmtQ(part.qty)} × {n})</span> : null}
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 10px", borderRadius: 999, background: accent, color: isDark ? "#1a1a2e" : "#FFFFFF", fontSize: 11.5, fontWeight: 800, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+                <span aria-hidden="true">🧵</span>Kit cloth
+              </span>
+              <span><b style={{ color: textP, fontSize: 14 }}>{meta.label} cloth</b> <b style={{ color: accent, fontSize: 14 }}>{fmtQ(total)} {KIT_FABRIC_UNIT}</b>{n > 1 ? <span style={{ color: textS }}> ({fmtQ(part.qty)} × {n})</span> : null}
                 <span style={{ color: textS }}> · from Fabric Stock, in the kit's rate{part.kitName && part.kitName !== byId.get(el?.invId)?.name ? ` · ${part.kitName}` : ""}</span></span>
             </div>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
