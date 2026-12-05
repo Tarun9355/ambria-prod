@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventPagesFor } from "../../lib/ims/eventTrucks";
+import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
 import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
@@ -434,12 +434,8 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     const fullTruck = plan.trucks.find((x) => x.id === truck.id) || truck;
     const ownGroup = challanGroupOf(fullTruck.id, refTrip);
     const ownPages = ownGroup.map((tr) => ({ eo: sel, truck: fullTruck, trip: tr, own: true }));
-    if (allowedFns) return ownPages;
-    // Every candidate day for this trip (lib/ims/eventTrucks' crossEventPagesFor — the one place
-    // that decides which day(s) to search, including when no function is picked for this truck),
-    // same rule DepartmentOpsTab.jsx's own combinedChallanPages uses, so the two can never disagree.
-    const crossPages = crossEventPagesFor(eventOrders, fullTruck.vehicle, refTrip, fnsOfSel, sel?.id).map((p) => ({ ...p, own: false }));
-    return [...ownPages, ...crossPages];
+    // this booking's own pages only, as Planning (owner ask 2026-12-05) - another booking's trip on the same vehicle is not added
+    return ownPages;
   };
   const when = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => [f?.date, f?.venue].filter(Boolean).join(" · ")).filter(Boolean).join(" + ") || sel?.date || "-";
   // A trip's combined challan in a new window, as Planning prints it (item, department, qty), with the design Planning chose.

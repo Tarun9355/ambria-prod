@@ -57,7 +57,7 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, crossEventPagesFor } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -3593,8 +3593,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const isLoading = (tr) => (tr?.status || "loading") === "loading";
     const ownGroup = sameDayTripGroup(allTrips, refTrip, mpFns).filter(isLoading);
     const ownPages = ownGroup.map(tr => ({ eo: sel, truck, trip: tr, own: true }));
-    const crossPages = crossEventPagesFor(eventOrders, truck.vehicle, refTrip, mpFns, sel?.id).filter(p => isLoading(p.trip)).map(p => ({ ...p, own: false }));
-    return [...ownPages, ...crossPages];
+    // THIS booking's own pages only (owner ask 2026-12-05: "2 challan aare hai ... jis truck ka mai kholra hu bs uska") - the
+    // same vehicle's trip for ANOTHER booking prints from that booking's own Planning, no longer added here
+    return ownPages;
   };
   // Combined across every department sharing a trip (owner ask, 2026-11-23). A page from THIS event
   // reads the rich, Deal-Check-aware item list (combinedTruckItems — Fabric/carpet design choices,
