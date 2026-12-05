@@ -1312,10 +1312,14 @@ function rowsToSessions(rows, keep = SESSION_KEEP) {
 // rest away. The function does that same capping server-side; nothing here reads or deletes any
 // row this app doesn't already keep. Falls back to the old whole-table scan if the function isn't
 // there yet (a fresh environment before the migration has run) so this never hard-fails.
-async function loadSessionRows() {
+// keep: sessions kept per client. The boot asks for 1 first (each client's newest session - all Load / the
+// "has saved work" checks need; ~1/7 of the full download, which had grown to ~21 MB compressed), then the
+// full SESSION_KEEP history in the background (owner report 2026-12-05: Load waited a long time on "Loading
+// saved work").
+async function loadSessionRows(keep = SESSION_KEEP) {
   const all = []; const SIZE = 1000;
   for (let from = 0; ; from += SIZE) {
-    const { data, error } = await supabase.rpc("recent_studio_sessions").range(from, from + SIZE - 1);
+    const { data, error } = await supabase.rpc("recent_studio_sessions", { keep_per_client: keep }).range(from, from + SIZE - 1);
     if (error) {
       if (from === 0) return loadAllSessionRowsFallback();
       throw error;
@@ -3331,7 +3335,10 @@ export default function StudioApp() {
         // warning. Letting it throw here instead routes to the same catch as loadClientRows() below:
         // ledgerLoadError shows the existing retry banner, and clientLedger is never set from a
         // ledger that quietly forgot everyone's history.
-        const srows = await loadSessionRows();
+        // Each client's NEWEST session only, so Load opens without waiting for everyone's whole history; the
+        // rest arrives below, after ledgerReady (mergeFullSessionHistory). Session rows are never deleted
+        // (saveSession's dropIds stay unused), so a save made before the history lands cannot lose a row.
+        const srows = await loadSessionRows(1);
         if (Array.isArray(rows) && !cancelled) {
           const list = rows.map(rowToClient).filter(Boolean);
           // THE TABLE IS THE SOURCE OF TRUTH. Unconditionally — a client with no rows gets an empty
@@ -3366,6 +3373,44 @@ export default function StudioApp() {
       // and treating that as "still loading" would hold the skeleton up for the rest of the session
       // with nothing on the way to replace it. Ready means "we have asked", not "we found work".
       if (!cancelled) setLedgerReady(true);
+      // The full history (SESSION_KEEP per client) in the background - Browse's older saves. Merged per
+      // client the same way the active-client refresh does: this tab's own saves newer than what the
+      // fetch saw stay on top; a failure just leaves the newest-session ledger as it is.
+      (async () => {
+        try {
+          const full = await loadSessionRows(SESSION_KEEP);
+          if (cancelled || !Array.isArray(full) || !full.length) return;
+          const byClient = new Map();
+          for (const r of full) {
+            if (!r?.client_id) continue;
+            let g = byClient.get(r.client_id);
+            if (!g) { g = []; byClient.set(r.client_id, g); }
+            g.push(r);
+          }
+          setClientLedger((prev) => {
+            let changed = false;
+            const next = prev.map((c) => {
+              const mine = c?.id ? byClient.get(c.id) : null;
+              if (!mine || !mine.length) return c;
+              const fresh = rowsToSessions(mine);
+              const freshTop = Number(fresh[0]?.savedAt) || 0;
+              const local = Array.isArray(c.sessions) ? c.sessions : [];
+              const unconfirmedLocal = local.filter((x) => (Number(x?.savedAt) || 0) > freshTop);
+              const keepIds = new Set(unconfirmedLocal.map((x) => x?.id));
+              const merged = [...unconfirmedLocal, ...fresh.filter((x) => !keepIds.has(x?.id))].slice(0, SESSION_KEEP);
+              if (JSON.stringify(merged) === JSON.stringify(local)) return c;
+              changed = true;
+              const nextClient = { ...c, sessions: merged };
+              // a purely server-driven fill must not read as a local edit on the next saveClientLedger
+              if (clientJsonRef.current?.[c.id] === JSON.stringify(c)) clientJsonRef.current[c.id] = JSON.stringify(nextClient);
+              return nextClient;
+            });
+            if (!changed) return prev;
+            clientLedgerRef.current = next;
+            return next;
+          });
+        } catch { /* best-effort: the newest-session ledger already loaded stays in place */ }
+      })();
       // Events/Venues/Rate Card/Sub-category factors/Inventory/Rate-Card-Categories/Transport — 8
       // independent reads that used to run one at a time, in series, none reading another's result
       // (the two soft cross-references — venue migration checking its own flag, rate-card-category
