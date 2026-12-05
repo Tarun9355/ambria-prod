@@ -80,7 +80,7 @@ describe("runDealCheckGenerate's fixed-venue lookup reads the boot-loaded copy, 
 });
 
 describe("reconcileSoldInventoryBlocks reads readiness + manual items together, once, before its first await", () => {
-  const start = src.indexOf("const reconcileSoldInventoryBlocks = useCallback(async (fnsToProcess, newCards, inventoryList, cli) => {");
+  const start = src.indexOf("const reconcileSoldInventoryBlocks = useCallback(async (fnsToProcess, newCards, inventoryList, cli, seededKitEdits = null) => {");
   const end = src.indexOf("}, [eventOrders, dealCheckData, clientLedger, saveClientLedger, submitAmendRequest, authUser, showMsg, sharedFloralSettings, imsCarpetMaterials]);");
 
   it("is where we think it is", () => {

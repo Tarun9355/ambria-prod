@@ -54,6 +54,7 @@ import { pairSwaps, fnLabelOf } from "../../lib/studio/changeLog";
 import { printSqftOf, smallPrintFlat, printFlatForZone, PRINT_TRUCK_SUB } from "../../lib/studio/truckPrint";
 import { zoneDimLabel } from "../../lib/studio/zoneDims";
 import { withKitEdit } from "../../lib/studio/dealCheckSync";
+import { mergeSeededKitEdits } from "../../lib/studio/kitEditsSeed";
 import { autoFillDecision, bookedSyncAction } from "../../lib/studio/dealCheckAutoFill";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs";
 import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity } from "../../lib/studio/crossFnReuse";
@@ -15318,7 +15319,7 @@ export default function StudioApp() {
   // ever adds/updates/removes block rows tagged with THIS event's own id — it can never touch
   // another event's reservation. It also never expands a kit into its component items, matching
   // executeConfirmBlocks/ApprovalsTab's own real-block behavior (only the kit shell gets a row).
-  const reconcileSoldInventoryBlocks = useCallback(async (fnsToProcess, newCards, inventoryList, cli) => {
+  const reconcileSoldInventoryBlocks = useCallback(async (fnsToProcess, newCards, inventoryList, cli, seededKitEdits = null) => {
     // eventOrderFor, not a plain .find() — a client can carry several event_orders (a duplicate
     // push, a cancelled-and-rebooked deal), and a plain "first clientId match" can land on a
     // CANCELLED one regardless of a newer live order existing (confirmed live, 2026-11-02:
@@ -15394,6 +15395,10 @@ export default function StudioApp() {
       try { const k = await fetchKitEdits(cli.id); if (k !== undefined) kitEditsNow = k; else kitEditsUnknown = true; }
       catch (e) { kitEditsUnknown = true; console.warn("[reconcile] kit edits read failed - this run logs no change:", e?.message || e); }
     }
+    // The swaps Deal Check's generate has JUST read out of Build for this client: not committed to dcStateRef yet and not in the
+    // row either, so without them this run counted every kit with its plain defaults and the next one (seeded) with the swapped
+    // parts - logged as "Removed X / Added X (part of Y)" and back on each open, nobody editing (Praveen, 4-5 Dec 2026).
+    if (seededKitEdits) kitEditsNow = mergeSeededKitEdits(kitEditsNow, seededKitEdits);
 
     // KNOWN SCOPE LIMIT: this only diffs functions still present in fnsToProcess. Deleting an
     // entire function from a sold deal (not just items within one) leaves that function's prior
@@ -16208,6 +16213,8 @@ export default function StudioApp() {
     // spec object in getCardSpecsForZone.
     const newKitEdits = { ...dcKitEdits };
     let kitEditsSeeded = false;
+    // Only the entries seeded THIS run (this client's Build cards) - handed to the stock reconcile, see mergeSeededKitEdits.
+    const seededKitEdits = {};
     // Every fnIdx actually processed this run gets its current valid cardKey set recorded here —
     // read by the final merge below to stop it resurrecting a manual-swap card whose underlying
     // Build element is genuinely gone/renamed/reindexed (a real prune), not just protecting it from
@@ -16362,6 +16369,7 @@ export default function StudioApp() {
               // A real Deal-Check edit (`edited`) always wins and is never touched here.
               if (!edited && Array.isArray(spec.kitOverrides) && spec.kitOverrides.length) {
                 newKitEdits[fnIdx][spec.cardKey] = spec.kitOverrides;
+                (seededKitEdits[fnIdx] || (seededKitEdits[fnIdx] = {}))[spec.cardKey] = spec.kitOverrides;
                 kitEditsSeeded = true;
               }
             }
@@ -16434,7 +16442,7 @@ export default function StudioApp() {
       // as before this gate existed.
       const eoForGate = eventOrderFor(eventOrders, cli.id, cli.name);
       if (!eoForGate || eoForGate.status === "cancelled") {
-        try { await reconcileSoldInventoryBlocks(fnsToProcess, mergedForReconcile, inventory, cli); } catch (e) { console.warn("[reconcile] sold-deal block reconcile failed:", e?.message || e); }
+        try { await reconcileSoldInventoryBlocks(fnsToProcess, mergedForReconcile, inventory, cli, kitEditsSeeded ? seededKitEdits : null); } catch (e) { console.warn("[reconcile] sold-deal block reconcile failed:", e?.message || e); }
       } else {
         const rawOosFlagged = scanOutOfStockElements();
         // A shortage already fixed by swapping the CARD inside Deal Check itself (the documented way
@@ -16506,7 +16514,7 @@ export default function StudioApp() {
             }
           }
         } else {
-          try { await reconcileSoldInventoryBlocks(fnsToProcess, mergedForReconcile, inventory, cli); } catch (e) { console.warn("[reconcile] sold-deal block reconcile failed:", e?.message || e); }
+          try { await reconcileSoldInventoryBlocks(fnsToProcess, mergedForReconcile, inventory, cli, kitEditsSeeded ? seededKitEdits : null); } catch (e) { console.warn("[reconcile] sold-deal block reconcile failed:", e?.message || e); }
         }
       }
     }
