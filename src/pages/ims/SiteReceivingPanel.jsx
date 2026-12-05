@@ -612,6 +612,15 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     // single joined "label|dept" string sorts differently under ICU collation (regression review,
     // 2026-11-25: e.g. "Chair" vs "Chair Cover" can interleave wrongly against the joined form).
   ].sort((a, b) => String(a.label || "").localeCompare(String(b.label || "")) || String(a.dept || "").localeCompare(String(b.dept || "")));
+  // Short items first, the rest after, each part still by label / dept (owner ask 2026-12-05: "site wale ko pehle sare short
+  // dikhenge uske baad baaki items"). Short = the same test the card's "N short" count uses below: never loaded, or less
+  // loaded than needed.
+  const rowIsShort = (row) => {
+    if (row.kind === "missing") return true;
+    const nd = needOf(row.ln.dept, row.ln.key);
+    return !!nd && nd.qty > (loadedByKey.get(row.ln.dept + "|" + row.ln.key) || 0);
+  };
+  combinedRows.sort((a, b) => Number(rowIsShort(b)) - Number(rowIsShort(a)));
 
   return (
     <div className="space-y-3">
