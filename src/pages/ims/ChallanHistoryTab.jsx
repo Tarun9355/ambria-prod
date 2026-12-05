@@ -20,6 +20,8 @@ const fmtDay = (d) => {
   return dt.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 };
 const fmtTime = (ms) => (ms ? new Date(ms).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "");
+// when it left: the time, and the date too when that is not the day the trip was started (it is listed under that day)
+const fmtLeft = (ms, day) => (ms ? (dayOf(ms) === day ? fmtTime(ms) : `${new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}, ${fmtTime(ms)}`) : "");
 
 // eventId: Dept Ops' own "📜 Challan History" tab beside Going / Dismantle - only that event's trips, every date by default.
 // One action per trip: Download PDF (owner ask 2026-12-02: "open truck hata do, sirf download").
@@ -100,7 +102,7 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client, vehicle no., driver, phone…" aria-label="Search challans"
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client, vehicle no., driver, phone, dispatched by…" aria-label="Search challans"
             className="h-9 w-full sm:w-80 px-3 border border-gray-300 rounded-lg text-sm" />
           {TRUCK_STATUS.map((s) => <button key={s} type="button" onClick={() => toggleStatus(s)} aria-pressed={statuses.includes(s)} className={chip(statuses.includes(s))}>{TRUCK_STATUS_LABEL[s]}</button>)}
           <label className="inline-flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none">
@@ -142,6 +144,8 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
               <li key={r.key} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {/* the dispatch's number among this event's dispatches: 1, 2, 3 in the order they left (a trip still loading has none yet) */}
+                    {r.serial != null && <span title={`Dispatch no. ${r.serial} of this event`} className="min-w-7 h-6 px-1.5 inline-flex items-center justify-center rounded-md bg-gray-900 text-white text-xs font-bold tabular-nums">{r.serial}</span>}
                     <span className="text-sm font-semibold text-gray-900">{r.client || "Event"}</span>
                     <span className="text-xs text-gray-500">Truck {r.truckNo} · Trip {Number(r.tripNo) || 1}</span>
                     <span className={"text-[11px] font-semibold px-2 py-0.5 rounded-full ring-1 " + (STATUS_PILL[r.status] || "bg-gray-50 text-gray-700 ring-gray-200")}>{r.statusLabel}</span>
@@ -154,6 +158,13 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
                     {r.eventDate && <span>Event {fmtDay(r.eventDate)}</span>}
                     {r.at && <span className="text-gray-400">started {fmtTime(r.at)}</span>}
                   </div>
+                  {r.status !== "loading" && (
+                    <div className="mt-0.5 text-xs text-gray-600">
+                      {r.dispatchedBy
+                        ? <>Dispatched by <span className="font-semibold text-gray-900">{r.dispatchedBy}</span>{r.dispatchedAt ? <span className="text-gray-400 tabular-nums"> · {fmtLeft(r.dispatchedAt, r.day)}</span> : null}</>
+                        : <span title="Dispatches before 5 Dec did not record who sent them" className="text-gray-400">Dispatched by —</span>}
+                    </div>
+                  )}
                   <div className="mt-1 text-[11px] text-gray-500 tabular-nums">
                     {r.lines ? <>{r.lines} line{r.lines === 1 ? "" : "s"} · {r.pieces} pcs · {r.depts.join(", ")}</> : "Nothing loaded"}
                   </div>

@@ -37,6 +37,40 @@ export function tripsOf(t) {
   return [{ id: (t?.id || "trip") + "_trip1", status: t?.status || "loading", loads: t?.loads || {}, extra: t?.extra || {}, custom: t?.custom || {} }];
 }
 
+// ── WHO DISPATCHED A TRIP, AND ITS SERIAL ── (owner ask 2026-12-05: "dispatch mai serial number daaldo and dispatched by krke naam
+// bhi dikhayega kisne kra") A trip that leaves Loading is stamped once, on the trip itself (trip.dispatchedBy / dispatchedAt /
+// serial) - so it rides along with the truck in event_orders.data.trucks, no new column. The serial counts the dispatches of ONE
+// event, 1, 2, 3 in the order they left. Trips that left before this existed carry no stamp: the Challan History list numbers them
+// 1..k by start time, and the first stamped serial continues from there (nextDispatchSerial), so nothing repeats.
+export const tripLeft = (tr) => (tr?.status || "loading") !== "loading";
+
+// The serial the next trip to leave on this event takes. `skip`: trip ids to leave out of the count (trips leaving right now).
+export function nextDispatchSerial(trucks, skip = null) {
+  let legacy = 0, max = 0;
+  (Array.isArray(trucks) ? trucks : []).forEach((t) => tripsOf(t).forEach((tr) => {
+    if (!tripLeft(tr) || skip?.has(tr.id)) return;
+    const s = Number(tr.serial) || 0;
+    if (s > 0) max = Math.max(max, s); else legacy += 1;
+  }));
+  return Math.max(legacy, max) + 1;
+}
+
+// `next` = the event's trucks after a change, `prev` = before it. Every trip that went from Loading to any other status in that
+// change is stamped with who did it, when, and the next serial; nothing else is touched. Returns `next` itself when no trip left.
+// who: { name }  ·  now: ms (a test passes its own)
+export function stampDispatches(prev, next, who = {}, now = Date.now()) {
+  const list = Array.isArray(next) ? next : [];
+  const wasLoading = new Set();
+  (Array.isArray(prev) ? prev : []).forEach((t) => tripsOf(t).forEach((tr) => { if (!tripLeft(tr)) wasLoading.add(tr.id); }));
+  const leaving = new Set();
+  list.forEach((t) => { if (!Array.isArray(t?.trips)) return; t.trips.forEach((tr) => { if (tripLeft(tr) && wasLoading.has(tr.id) && !tr.dispatchedAt) leaving.add(tr.id); }); });
+  if (!leaving.size) return next;
+  let serial = nextDispatchSerial(list, leaving);
+  const by = String(who?.name || "").trim();
+  return list.map((t) => (!Array.isArray(t?.trips) || !t.trips.some((tr) => leaving.has(tr.id)) ? t
+    : { ...t, trips: t.trips.map((tr) => (leaving.has(tr.id) ? { ...tr, dispatchedBy: by, dispatchedAt: now, serial: serial++ } : tr)) }));
+}
+
 // A truck's creation order from its id, for "Truck N" (oldest = Truck 1). Ids are "trk_" + Date.now() in base 36 (8 characters) + 4 random
 // ones; older ones were "trk_" + the plain decimal time. Reading the base-36 kind as a decimal number gave NaN -> 0 for every truck, so
 // the number followed the list order instead and a truck added later (it goes to the top) took "Truck 1" from the first one (owner report

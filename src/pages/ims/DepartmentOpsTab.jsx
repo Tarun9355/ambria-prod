@@ -57,7 +57,7 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches } from "../../lib/ims/eventTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -2857,7 +2857,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const truckLoadItems = useMemo(() => expandPlatformLoadList(loadItems, trussInv, { repeatBacked: atVenueOf.repeatBacked, mode: platMode.mode }), [loadItems, trussInv, atVenueOf, platMode.mode]);
   const saveEventTrucks = (fn) => {
     if (!sel || !canEditPlanning) return;
-    const next = fn(eventTruckList);
+    // a trip leaving Loading in this change is stamped with who sent it, when, and its serial (owner ask 2026-12-05)
+    const next = stampDispatches(eventTruckList, fn(eventTruckList), { name: authUser?.name || authUser?.username || "" });
     setEventOrders(prev => prev.map(e => e.id === sel.id ? { ...e, trucks: next } : e));
   };
   // Every item in THIS department's own inventory (not just what Build/Deal Check blocked for this

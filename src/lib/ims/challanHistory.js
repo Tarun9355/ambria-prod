@@ -3,7 +3,7 @@
 // A challan is not stored anywhere: it is built live, per trip, by Dept Ops' own "Print challan" / "Download PDF" (every
 // department's lines on that trip). This list only FINDS a trip; opening it takes you to that trip in Dept Ops, so there is
 // one challan builder and the two can never disagree.
-import { tripsOf, tripFnOf, truckOrderOf, TRUCK_STATUS_LABEL } from "./eventTrucks.js";
+import { tripsOf, tripFnOf, truckOrderOf, tripLeft, TRUCK_STATUS_LABEL } from "./eventTrucks.js";
 
 // Creation time from an id made as prefix + Date.now() in base 36 (8 chars) + random, or the older prefix + decimal time.
 export function timeFromId(id, prefix) {
@@ -49,6 +49,7 @@ export function challanTrips(eventOrders) {
     const evDate = eventDateOf(eo);
     // Truck N = creation order (oldest = Truck 1), the same numbering Dept Ops shows
     const numById = new Map([...trucks].sort((a, b) => truckOrderOf(a?.id) - truckOrderOf(b?.id)).map((t, i) => [t?.id, i + 1]));
+    const first = rows.length;
     trucks.forEach((t) => {
       if (!t) return;
       const truckAt = timeFromId(t.id, /^trk_/);
@@ -65,17 +66,25 @@ export function challanTrips(eventOrders) {
           status: trip?.status || "loading", statusLabel: TRUCK_STATUS_LABEL[trip?.status || "loading"] || trip?.status || "Loading",
           goesTo: fd ? [fd.type || fd.fnType, fd.venue].filter(Boolean).join(" · ") : "",
           at, day: at ? dayOf(at) : evDate,
+          // who sent it, when, and its number among this event's dispatches (lib/ims/eventTrucks stampDispatches); null on a trip still loading
+          serial: tripLeft(trip) ? (Number(trip?.serial) || 0) || null : null,
+          dispatchedBy: String(trip?.dispatchedBy || "").trim(), dispatchedAt: Number(trip?.dispatchedAt) || null,
           restored: /\(restored\)\s*$/i.test(String(t.vehicle || "")),
           ...c,
         });
       });
     });
+    // A trip that left before dispatches were stamped has no serial of its own: numbered 1..k by when it started, which is where
+    // the first stamped serial carries on from (eventTrucks nextDispatchSerial)
+    rows.slice(first).filter((r) => r.status !== "loading" && !r.serial)
+      .sort((a, b) => (a.at || 0) - (b.at || 0) || a.truckNo - b.truckNo || a.tripNo - b.tripNo)
+      .forEach((r, i) => { r.serial = i + 1; });
   });
   // newest first; within a day, by event then truck/trip number
   return rows.sort((a, b) => (b.day || "").localeCompare(a.day || "") || (b.at || 0) - (a.at || 0) || a.client.localeCompare(b.client) || a.truckNo - b.truckNo || a.tripNo - b.tripNo);
 }
 
-/** Filter: a day range (inclusive, YYYY-MM-DD, either end may be empty), free text (client / vehicle / driver / phone), and statuses. */
+/** Filter: a day range (inclusive, YYYY-MM-DD, either end may be empty), free text (client / vehicle / driver / phone / who dispatched it), and statuses. */
 export function filterChallanTrips(rows, { from = "", to = "", q = "", statuses = null, hideEmpty = false } = {}) {
   const needle = String(q || "").trim().toLowerCase();
   const compact = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -86,7 +95,7 @@ export function filterChallanTrips(rows, { from = "", to = "", q = "", statuses 
     if (statuses && statuses.length && !statuses.includes(r.status)) return false;
     if (hideEmpty && !r.lines) return false;
     if (!needle) return true;
-    const hay = [r.client, r.vehicle, r.driver, r.phone, r.goesTo].join(" ").toLowerCase();
+    const hay = [r.client, r.vehicle, r.driver, r.phone, r.goesTo, r.dispatchedBy].join(" ").toLowerCase();
     // vehicle numbers are typed every which way ("DL 1LAR 6642", "dl1lar6642") - compare them without spaces/punctuation too
     return hay.includes(needle) || (needleC.length >= 3 && compact(r.vehicle).includes(needleC));
   });
