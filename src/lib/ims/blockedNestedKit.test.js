@@ -31,7 +31,9 @@ describe("blockedNotInSnapshot — a kit inside a kit", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     const site = readFileSync(new URL("../../pages/ims/SiteReceivingPanel.jsx", import.meta.url), "utf8");
     expect(ops).toMatch(/it\.blockedOnly && it\.partOfKit && <span[^>]*>PART OF \{String\(it\.partOfKit\)\.toUpperCase\(\)\}/);
-    expect(ops).toMatch(/it\.blockedOnly && !it\.partOfKit && <span[^>]*>BLOCKED · NOT IN DEAL CHECK/);
-    expect(site).toMatch(/it\.partOfKit \? `Part of \$\{it\.partOfKit\}`/);
+    // owner ask 2026-12-05 ("mat dikhao aese"): a stray block carries no "not in Deal Check" tag / note any more - still listed
+    expect(ops).not.toContain("BLOCKED · NOT IN DEAL CHECK");
+    expect(site).not.toContain("not in Deal Check's list");
+    expect(site).toMatch(/it\.blockedOnly && it\.partOfKit \? \[`Part of \$\{it\.partOfKit\}`\]/);
   });
 });
