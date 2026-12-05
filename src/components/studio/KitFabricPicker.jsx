@@ -32,7 +32,7 @@ export default function KitFabricPicker({ el, inventory, fabricInv, defaultColou
   const chip = (on) => ({ display: "inline-flex", alignItems: "center", gap: 6, minHeight: 32, padding: "0 10px", borderRadius: 999, cursor: "pointer", fontSize: 12.5, fontWeight: on ? 700 : 500, fontFamily: "inherit",
     border: `1px solid ${on ? accent : border}`, background: on ? `${accent}1F` : "transparent", color: on ? accent : textP });
   return (
-    <div style={{ marginTop: 6, padding: "8px 10px", borderRadius: 8, border: `1px dashed ${border}`, background: isDark ? "rgba(255,255,255,0.03)" : "#FAFAFC" }}>
+    <div style={{ marginTop: 8, padding: "10px 12px", borderRadius: 10, border: `1px solid ${accent}66`, borderLeft: `4px solid ${accent}`, background: `${accent}${isDark ? "1A" : "12"}` }}>
       {parts.map((part, i) => {
         const kind = KIT_FABRIC_KIND;
         const meta = kitFabricKindMeta(kind);
@@ -47,15 +47,16 @@ export default function KitFabricPicker({ el, inventory, fabricInv, defaultColou
         const open = openIdx === i;
         return (
           <div key={i} style={{ marginTop: i ? 10 : 0 }}>
-            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12.5, color: textP }}>
-              <span aria-hidden="true">🧵</span>
-              <span><b>{meta.label} cloth</b> {fmtQ(total)} {KIT_FABRIC_UNIT}{n > 1 ? <span style={{ color: textS }}> ({fmtQ(part.qty)} × {n})</span> : null}
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 13, color: textP }}>
+              <span aria-hidden="true" style={{ fontSize: 15 }}>🧵</span>
+              <span><b style={{ color: accent, fontSize: 13.5 }}>{meta.label} cloth</b> {fmtQ(total)} {KIT_FABRIC_UNIT}{n > 1 ? <span style={{ color: textS }}> ({fmtQ(part.qty)} × {n})</span> : null}
                 <span style={{ color: textS }}> · from Fabric Stock, in the kit's rate{part.kitName && part.kitName !== byId.get(el?.invId)?.name ? ` · ${part.kitName}` : ""}</span></span>
             </div>
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
               <button type="button" aria-expanded={open} onClick={() => setOpenIdx(open ? null : i)}
-                style={{ ...chip(false), fontWeight: 600, border: `1px solid ${colour ? accent : "#F59E0B"}`, color: colour ? accent : warn }}>
-                {sel?.photo ? <img src={thumbUrl(sel.photo, 16)} alt="" loading="lazy" decoding="async" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover" }} /> : null}
+                style={{ ...chip(false), minHeight: 36, padding: "0 12px", fontSize: 13, fontWeight: 700, border: `1.5px solid ${colour ? accent : "#F59E0B"}`, color: colour ? accent : warn,
+                  background: colour ? (isDark ? "rgba(0,0,0,0.25)" : "#FFFFFF") : (isDark ? "rgba(245,158,11,0.15)" : "#FFFBEB"), boxShadow: isDark ? "none" : "0 1px 2px rgba(0,0,0,0.06)" }}>
+                {sel?.photo ? <img src={thumbUrl(sel.photo, 20)} alt="" loading="lazy" decoding="async" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }} /> : null}
                 {colour || "Pick the colour"}{auto ? <span style={{ fontSize: 11, fontWeight: 500, color: textS }}>· from Master</span> : null} <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
               </button>
             </div>
