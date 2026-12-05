@@ -13,7 +13,7 @@ import { withKitFabricEvent } from "../studio/kitFabric.js";
 
 export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, settings, trussInv }) {
   // a kit element's Fabric Stock cloth, worked out from its elements + the live inventory (lib/studio/kitFabric.js)
-  const sel = withKitFabricEvent(selIn, inventory);
+  const sel = withKitFabricEvent(selIn, inventory, trussInv?.lizaStock);
   // which functions' ♻ Repeat has a setup standing at the venue (lib/repeatGuard) - an unbacked one takes new fabric
   const repeatBacked = eventOrders ? repeatBackedOfEvent(sel, eventOrders) : { has: () => true };
   // ── TRUSS PLAN ── (the Truss tab of Deal Check, for the people who build it)

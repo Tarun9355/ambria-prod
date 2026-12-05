@@ -8,6 +8,7 @@
 // billed (not in pricing.js looseFabricRows) - the cloth is in the kit's own rate (owner pick: "Rate mein shamil").
 
 import { isFoc } from "./foc.js";
+import { anchorsForPaletteByMaterial, fuzzyColourMatch } from "./pricing.js";
 
 export const KIT_FABRIC_KINDS = [
   { key: "liza", label: "Liza", stockKey: "lizaStock", qtyField: "stockKg" },
@@ -50,15 +51,35 @@ export const kitFabricPartsOfElement = (el, byId) =>
 // Which cloth / colour this element uses for part i: always Liza; the salesperson's colour, else the stored default. A
 // colour picked back when a kit's cloth could be Masking / Curtain belongs to that cloth's stock, so it is not reused.
 export const kitFabricKindOf = () => KIT_FABRIC_KIND;
-export const kitFabricColourOf = (el, part, i) => {
+// The kit cloth's default colour: the function's Fabric Palette (the "Master" fabric colours) - its first colour used for
+// Liza, as the Liza Fabric Stock names it (owner ask 2026-12-05: a Buffet table Masking added gets a Master Liza colour
+// on its own; with two Master Liza colours, either one - the first). "" when no Master Liza colour is in Liza stock.
+// palette: the function's palette string (Studio fn.fnPalette / clientPalette, IMS functionsDetail[].fabricPalette);
+// catalogue: named palette presets (imsPaletteCatalogue; [] where not loaded); lizaStock: trussInv.lizaStock.
+export function kitDefaultColour(palette, catalogue, lizaStock) {
+  if (!palette) return "";
+  const anchors = (anchorsForPaletteByMaterial(catalogue || [], palette, KIT_FABRIC_KIND) || [])
+    .map((a) => String(a && typeof a === "object" ? a.name || "" : a || "").trim()).filter(Boolean);
+  if (!anchors.length) return "";
+  const stock = (Array.isArray(lizaStock) ? lizaStock : []).filter((r) => r?.colour && !r.hideInBuild);
+  for (const a of anchors) {
+    const hit = stock.find((r) => String(r.colour).trim().toLowerCase() === a.toLowerCase()) || stock.find((r) => fuzzyColourMatch(a, r.colour));
+    if (hit) return String(hit.colour).trim();
+  }
+  return ""; // no Master colour IMS stocks as Liza (or a bare "Custom" palette): left for the salesperson to pick
+}
+
+// The colour of cloth part i: the salesperson's pick, else the function's Master (Fabric Palette) Liza colour, else a
+// colour IMS stored on the kit. dflt: kitDefaultColour(...) for the element's function.
+export const kitFabricColourOf = (el, part, i, dflt = "") => {
   const oldKind = el?.kitFabricKind?.[i];
-  if (oldKind && oldKind !== KIT_FABRIC_KIND) return part.colour || "";
-  return String(el?.kitFabricColour?.[i] || "").trim() || part.colour || "";
+  if (oldKind && oldKind !== KIT_FABRIC_KIND) return dflt || part.colour || "";
+  return String(el?.kitFabricColour?.[i] || "").trim() || dflt || part.colour || "";
 };
 
 // One zone's kit cloth: every element whose inventory item carries kitFabric, × the element's qty, merged by kind + colour.
 // FOC elements (already at the venue) and qty 0 are skipped. Returns [{ kind, colour, qty, inKit: true, fromKit }].
-export function kitFabricRowsOfZone(elements, inventory) {
+export function kitFabricRowsOfZone(elements, inventory, dflt = "") {
   const byId = new Map((inventory || []).map((i) => [i?.id, i]));
   const out = new Map();
   (Array.isArray(elements) ? elements : []).forEach((el) => {
@@ -68,7 +89,7 @@ export function kitFabricRowsOfZone(elements, inventory) {
     const name = byId.get(el.invId)?.name || "";
     kitFabricPartsOfElement(el, byId).forEach((part, i) => {
       const kind = kitFabricKindOf(el, part, i);
-      const colour = kitFabricColourOf(el, part, i);
+      const colour = kitFabricColourOf(el, part, i, dflt);
       const key = `${kind}|${colour.toLowerCase()}`;
       const cur = out.get(key);
       if (cur) { cur.qty = round3(cur.qty + part.qty * n); if (!cur.fromKit.split(", ").includes(name)) cur.fromKit += `, ${name}`; if (!cur.kitIds.includes(el.invId)) cur.kitIds.push(el.invId); }
@@ -80,12 +101,12 @@ export function kitFabricRowsOfZone(elements, inventory) {
 
 // The whole zoneConfig with each zone's kitFabric brought in line with its elements. Returns the SAME object when
 // nothing changed (so a sync effect can skip the state write), else a new zoneConfig.
-export function syncKitFabricIntoZoneConfig(zoneConfig, zoneElements, inventory) {
+export function syncKitFabricIntoZoneConfig(zoneConfig, zoneElements, inventory, dflt = "") {
   const zc = zoneConfig || {};
   const keys = new Set([...Object.keys(zc), ...Object.keys(zoneElements || {})]);
   let next = null;
   keys.forEach((zk) => {
-    const rows = kitFabricRowsOfZone(zoneElements?.[zk], inventory);
+    const rows = kitFabricRowsOfZone(zoneElements?.[zk], inventory, dflt);
     const have = Array.isArray(zc[zk]?.kitCloth) ? zc[zk].kitCloth : [];
     if (!rows.length && !have.length) return;
     if (JSON.stringify(rows) === JSON.stringify(have)) return;
@@ -100,18 +121,20 @@ export function syncKitFabricIntoZoneConfig(zoneConfig, zoneElements, inventory)
 // function not opened in Build since - testing agent 2026-12-04). Every function's zones get their kitFabric from its own
 // elements + the live inventory; with no inventory loaded the functions are returned untouched.
 // zonesKey / elementsKey: "zoneConfig"/"zoneElements" in Studio (collectAllFunctionData), "zones"/"elements" in IMS (functionsDetail).
-export function withKitFabricFns(fns, inventory, zonesKey = "zoneConfig", elementsKey = "zoneElements") {
+// defaultColourOf(fn): that function's kit cloth default colour (kitDefaultColour) - optional.
+export function withKitFabricFns(fns, inventory, zonesKey = "zoneConfig", elementsKey = "zoneElements", defaultColourOf = null) {
   if (!Array.isArray(fns) || !Array.isArray(inventory) || !inventory.length) return fns;
   return fns.map((fn) => {
     if (!fn || typeof fn !== "object") return fn;
-    const zones = syncKitFabricIntoZoneConfig(fn[zonesKey], fn[elementsKey], inventory);
+    const zones = syncKitFabricIntoZoneConfig(fn[zonesKey], fn[elementsKey], inventory, typeof defaultColourOf === "function" ? defaultColourOf(fn) || "" : "");
     return zones === fn[zonesKey] ? fn : { ...fn, [zonesKey]: zones };
   });
 }
 // The same for an IMS event order (sel.functionsDetail).
-export function withKitFabricEvent(sel, inventory) {
+// lizaStock: trussInv.lizaStock, for the Master (fabricPalette) default colour.
+export function withKitFabricEvent(sel, inventory, lizaStock = null) {
   const fd = sel?.functionsDetail;
-  const next = withKitFabricFns(fd, inventory, "zones", "elements");
+  const next = withKitFabricFns(fd, inventory, "zones", "elements", (fn) => kitDefaultColour(fn?.fabricPalette || "", [], lizaStock));
   return next === fd ? sel : { ...sel, functionsDetail: next };
 }
 

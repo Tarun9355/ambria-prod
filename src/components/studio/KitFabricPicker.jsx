@@ -7,7 +7,8 @@ import { kitFabricPartsOfElement, kitFabricColourOf, kitFabricKindMeta, KIT_FABR
 // option), the salesperson picks only its colour here, from IMS's Fabric Stock. No price: the cloth is in the kit's own rate; the pick only tells
 // Fabric Stock / planning which cloth and colour to send. Studio Build styles inline, so this does too.
 // onPick(i, { kind?, colour? }): the element's pick for cloth part i.
-export default function KitFabricPicker({ el, inventory, fabricInv, onPick, border, textP, textS, accent, isDark }) {
+// defaultColour: the function's Master (Fabric Palette) Liza colour (lib/studio/kitFabric.js kitDefaultColour) - used until a pick.
+export default function KitFabricPicker({ el, inventory, fabricInv, defaultColour = "", onPick, border, textP, textS, accent, isDark }) {
   const [openIdx, setOpenIdx] = useState(null);
   const byId = new Map((inventory || []).map((i) => [i?.id, i]));
   const parts = kitFabricPartsOfElement(el, byId);
@@ -36,7 +37,8 @@ export default function KitFabricPicker({ el, inventory, fabricInv, onPick, bord
         const kind = KIT_FABRIC_KIND;
         const meta = kitFabricKindMeta(kind);
         const opts = coloursOf(meta);
-        const colour = kitFabricColourOf(el, part, i);
+        const colour = kitFabricColourOf(el, part, i, defaultColour);
+        const auto = !!colour && !String(el?.kitFabricColour?.[i] || "").trim() && colour === defaultColour;
         const sel = opts.find((o) => o.name.toLowerCase() === colour.toLowerCase());
         const total = part.qty * n;
         const open = openIdx === i;
@@ -51,7 +53,7 @@ export default function KitFabricPicker({ el, inventory, fabricInv, onPick, bord
               <button type="button" aria-expanded={open} onClick={() => setOpenIdx(open ? null : i)}
                 style={{ ...chip(false), fontWeight: 600, border: `1px solid ${colour ? accent : "#F59E0B"}`, color: colour ? accent : warn }}>
                 {sel?.photo ? <img src={thumbUrl(sel.photo, 16)} alt="" loading="lazy" decoding="async" style={{ width: 16, height: 16, borderRadius: 3, objectFit: "cover" }} /> : null}
-                {colour || "Pick the colour"} <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
+                {colour || "Pick the colour"}{auto ? <span style={{ fontSize: 11, fontWeight: 500, color: textS }}>· from Master</span> : null} <span aria-hidden="true" style={{ fontSize: 9, opacity: 0.6 }}>▾</span>
               </button>
             </div>
             {colour && !sel && opts.length ? <div style={{ fontSize: 11.5, color: warn, marginTop: 4 }}>{colour} is not in Fabric Stock for {meta.label}; pick one that is.</div> : null}

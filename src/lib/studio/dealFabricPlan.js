@@ -6,7 +6,7 @@
 // to read, byte-for-byte; only where the computation lives changed.
 import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPaletteByMaterial, repeatCatFor, looseFabricRows, fabricKindRepeatOn } from "./pricing";
 import { isTrussFoc } from "./foc.js";
-import { withKitFabricFns } from "./kitFabric.js";
+import { withKitFabricFns, kitDefaultColour } from "./kitFabric.js";
 
 // fns: dcCostRollup.fns (every function's zoneConfig/enabledEls/elSelectedPhoto/fnPalette); trussInv:
 // the IMS Fabric Stock blob (Liza/Masking/Curtain per-colour stock + rates); libItems: the Library
@@ -16,7 +16,7 @@ import { withKitFabricFns } from "./kitFabric.js";
 // (no `rows` key) the inline version always fell back to.
 // inventory (optional): the live inventory - a kit element's Fabric Stock cloth (lib/studio/kitFabric.js) is worked out from it here.
 export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCatalogue, inventory }) {
-  const fns = withKitFabricFns(fnsIn, inventory);
+  const fns = withKitFabricFns(fnsIn, inventory, "zoneConfig", "zoneElements", (fn) => kitDefaultColour(fn?.fnPalette || "", paletteCatalogue, trussInv?.lizaStock));
   let fabricPlan = { liza: [], masking: [], curtain: [] };
   try {
     if (trussInv) {
