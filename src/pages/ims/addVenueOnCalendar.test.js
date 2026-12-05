@@ -7,7 +7,7 @@ describe("ADD calendar entries show their venue", () => {
     it(f, () => {
       const s = readFileSync(new URL("./" + f, import.meta.url), "utf8");
       expect(s).toContain('const outVenue = vc.code === "ADD" ? String(dayFn?.venue || eo.venue || "").trim() : "";');
-      expect(s).toContain('{[shift, outVenue].filter(Boolean).join(" · ")}');
+      expect(s).toContain('{[fnsText || shift, outVenue].filter(Boolean).join(" · ")}'); // every function of the day (2026-12-05)
       expect(s).toContain("${outVenue || vc.label}");
     });
   }

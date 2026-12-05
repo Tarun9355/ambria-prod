@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, Fragment } from "react";
+import { fnsLabelForDate } from "../../lib/ims/fnsOnDate.js"; // every function on the day, for the calendar chips
 import { createPortal } from "react-dom";
 import { SHIFT_START_HOUR } from "../../lib/studio/dihariWindows.js";
 import { fmt } from "../../lib/format";
@@ -5719,9 +5720,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     </span>
                                     {/* Venue and shift, because that is what an event_order actually
                                         carries — there are no start/end times on one to show. */}
-                                    <span className="mt-0.5 block text-xs text-gray-500 truncate">
+                                    <span className="mt-0.5 block text-xs text-gray-500 break-words">
                                       {venueWithParent(settings, dayFn?.venue || eo.venue || "") || "—"}
-                                      {dayFn?.shift ? ` · ${dayFn.shift}` : ""}
+                                      {fnsLabelForDate(eo, pickDay) ? ` · ${fnsLabelForDate(eo, pickDay)}` : ""}
                                     </span>
                                     {/* Own line, not tacked onto venue/shift above — that span already
                                         truncates, and venue+shift alone was often long enough to push
@@ -5770,17 +5771,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // ("Venue and shift, because that is what an event_order actually
                               // carries") but the desktop month grid never did (owner ask, 2026-11-22).
                               const shift = dayFn?.shift || eo.shift || "";
+                              const fnsText = fnsLabelForDate(eo, ds);
                               // an ADD (outdoor) event's own venue - ADD alone does not say where (owner ask 2026-12-03)
                               const outVenue = vc.code === "ADD" ? String(dayFn?.venue || eo.venue || "").trim() : "";
                               return (
-                                <button key={eo.id} onClick={() => setSelId(eo.id)} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
+                                <button key={eo.id} onClick={() => setSelId(eo.id)} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                                   className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
                                   <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
                                     <span className="shrink-0 text-[9px] font-bold opacity-70">{vc.code}</span>
                                     <span className="min-w-0 truncate">{eo.clientName || "Event"}</span>
                                     {deptChangesOf(eo.id).length > 0 && <ChangedMark tip={changeTip(deptChangesOf(eo.id))} />}
                                   </span>
-                                  {(shift || outVenue) && <span className="block text-[9.5px] font-normal opacity-70 truncate leading-tight">{[shift, outVenue].filter(Boolean).join(" · ")}</span>}
+                                  {(fnsText || shift || outVenue) && <span className="block text-[9.5px] font-normal opacity-80 break-words leading-tight">{[fnsText || shift, outVenue].filter(Boolean).join(" · ")}</span>}
                                 </button>
                               );
                             })}
