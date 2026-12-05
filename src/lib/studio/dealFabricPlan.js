@@ -16,9 +16,10 @@ import { withKitFabricFns, kitDefaultColour } from "./kitFabric.js";
 // (no `rows` key) the inline version always fell back to.
 // inventory (optional): the live inventory - a kit element's Fabric Stock cloth (lib/studio/kitFabric.js) is worked out from it here.
 export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCatalogue, inventory }) {
-  const fns = withKitFabricFns(fnsIn, inventory, "zoneConfig", "zoneElements", (fn) => kitDefaultColour(fn?.fnPalette || "", paletteCatalogue, trussInv?.lizaStock));
   let fabricPlan = { liza: [], masking: [], curtain: [] };
   try {
+    // inside the try: a malformed palette catalogue must fall back like any other broken shape (testing agent 2026-12-05)
+    const fns = withKitFabricFns(fnsIn, inventory, "zoneConfig", "zoneElements", (fn) => kitDefaultColour(fn?.fnPalette || "", paletteCatalogue, trussInv?.lizaStock));
     if (trussInv) {
       const agg = { liza: {}, masking: {}, curtain: {} };
       const byRow = []; // per truss row: which colour its fabric went to ({ fi, zk, ri, kind, colour, qty, tier }) - IMS Fabric block shows it per zone

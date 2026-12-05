@@ -61,10 +61,17 @@ export function kitDefaultColour(palette, catalogue, lizaStock) {
   const anchors = (anchorsForPaletteByMaterial(catalogue || [], palette, KIT_FABRIC_KIND) || [])
     .map((a) => String(a && typeof a === "object" ? a.name || "" : a || "").trim()).filter(Boolean);
   if (!anchors.length) return "";
-  const stock = (Array.isArray(lizaStock) ? lizaStock : []).filter((r) => r?.colour && !r.hideInBuild);
+  // the SAME pick the truss's own Liza makes from the palette (pricing.js autoFillFabricAllocation): per Master colour, the
+  // stock colour matching it with the most stock - so a function's kit cloth and truss Liza land on one colour (testing agent 2026-12-05)
+  const stock = (Array.isArray(lizaStock) ? lizaStock : []).filter((r) => r && r.colour);
   for (const a of anchors) {
-    const hit = stock.find((r) => String(r.colour).trim().toLowerCase() === a.toLowerCase()) || stock.find((r) => fuzzyColourMatch(a, r.colour));
-    if (hit) return String(hit.colour).trim();
+    let best = null;
+    for (const r of stock) {
+      if (!fuzzyColourMatch(a, String(r.colour))) continue;
+      const have = Number(r.stockKg) || 0;
+      if (!best || have > best.have) best = { colour: String(r.colour).trim(), have };
+    }
+    if (best) return best.colour;
   }
   return ""; // no Master colour IMS stocks as Liza (or a bare "Custom" palette): left for the salesperson to pick
 }

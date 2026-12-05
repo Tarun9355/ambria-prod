@@ -119,6 +119,8 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
       const legacy = zoneRec.filter((r) => r.ri !== "kit");
       if (!legacy.length || !(kitQ > 0)) return false;
       const kitCols = new Set(looseFabricRows(e.row).filter((lf) => lf?.kind === kind.key && lf.inKit).map((lf) => colourKey(String(lf.colour || "").trim() || "(unassigned)")));
+      // recorded before the Master default colour (2026-12-05): an unpicked kit cloth went in as "(unassigned)"
+      kitCols.add(colourKey("(unassigned)"));
       if (!legacy.some((r) => kitCols.has(colourKey(r.colour)))) return false;
       const own = entries.filter((x) => !x.kit && x.fi === e.fi && x.zk === e.zk)
         .reduce((t, x) => t + (num(kind.qtyOf(x.fab || {})) || 0) + looseFabricRows(x.row).filter((lf) => lf?.kind === kind.key).reduce((s, lf) => s + num(lf.qty), 0), 0);

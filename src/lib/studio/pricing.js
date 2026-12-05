@@ -1204,9 +1204,18 @@ export const stringifyFabricPalette = (colors) => {
 // Catalogue preset (pObj.anchorColours) has no per-material concept and keeps applying everywhere,
 // same as anchorsForPalette.
 export const anchorsForPaletteByMaterial = (paletteCatalogue, paletteName, material) => {
-  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p.name === paletteName);
-  if (pObj?.anchorColours?.length) return pObj.anchorColours;
+  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p?.name === paletteName);
+  if (Array.isArray(pObj?.anchorColours) && pObj.anchorColours.length) return pObj.anchorColours;
   return parseFabricPalette(paletteName).filter((c) => !c.materials || c.materials.includes(material)).map((c) => c.name);
+};
+// A named Palette Catalogue preset spelled out as its colours ("White & Gold" -> "Ivory, Champagne"), for IMS, which has no
+// catalogue: synced into functionsDetail[].fabricPalette so IMS's Liza colours (truss and kit cloth) and the Setup Book
+// read the preset's real colours, not its name split into words (testing agent 2026-12-05). Anything else: unchanged.
+export const expandFabricPalette = (paletteCatalogue, paletteName) => {
+  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p?.name === paletteName);
+  if (!Array.isArray(pObj?.anchorColours) || !pObj.anchorColours.length) return paletteName;
+  const names = pObj.anchorColours.map((a) => String(a && typeof a === "object" ? a.name || "" : a || "").trim()).filter(Boolean);
+  return names.length ? names.join(", ") : paletteName;
 };
 // An anchor is a colour name, or { name, pct } when the salesperson set a ratio between colours (Build's Fabric card,
 // zc.lizaColour "Ivory:60, Gold:40" - owner ask 2026-11-14).

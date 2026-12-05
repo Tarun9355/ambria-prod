@@ -13,13 +13,16 @@ describe("kit cloth default colour from the Master palette", () => {
   it("the first Master colour used for Liza, as Liza stock names it", () => {
     expect(kitDefaultColour("Ivory, Gold", [], lizaStock)).toBe("Ivory");
     expect(kitDefaultColour("rose, Ivory", [], lizaStock)).toBe("Dusty Rose"); // fuzzy, stock's own name
-    expect(kitDefaultColour("Gold, Ivory", [], lizaStock)).toBe("Ivory"); // Gold not in Liza stock -> the next one
+    expect(kitDefaultColour("Teal, Ivory", [], lizaStock)).toBe("Ivory"); // Teal not in Liza stock -> the next one
   });
   it("nothing when there is no usable Master Liza colour", () => {
     expect(kitDefaultColour("", [], lizaStock)).toBe("");
     expect(kitDefaultColour("Custom", [], lizaStock)).toBe("");
-    expect(kitDefaultColour("Hidden Gold", [], lizaStock)).toBe(""); // switched off for Build
     expect(kitDefaultColour("Ivory", [], [])).toBe("");
+  });
+  it("same pick as the truss's own Liza: the matching stock colour with the most stock (a Build-hidden row too)", () => {
+    expect(kitDefaultColour("Gold", [], [{ colour: "Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }])).toBe("Rose Gold");
+    expect(kitDefaultColour("Hidden Gold", [], lizaStock)).toBe("Hidden Gold");
   });
   it("a named palette preset's colours count", () => {
     expect(kitDefaultColour("Wedding Whites", [{ name: "Wedding Whites", anchorColours: ["Ivory"] }], lizaStock)).toBe("Ivory");

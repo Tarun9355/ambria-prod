@@ -109,7 +109,7 @@ import {
   defaultZoneFromArea, resolveMandiFlower, calcZoneTrussPreview,
   calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
   buildTopology, trussRowCost, repeatCatFor, repeatCatsOn, REPEAT_CAT_LABELS,
-  freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice,
+  freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice, expandFabricPalette,
 } from "../../lib/studio/pricing";
 import { normalizePaintAllocation, maxRepaintCostInSubcat, paintLinesFor, paintTotalFor } from "../../lib/studio/paint";
 import { sheetItemLine } from "../../lib/studio/sheetRounding";
@@ -1924,6 +1924,9 @@ export default function StudioApp() {
   const [studioFloralData, setStudioFloralData] = useState(null);
   const [imsColourCatalogue, setImsColourCatalogue] = useState([]);
   const [imsPaletteCatalogue, setImsPaletteCatalogue] = useState([]);
+  // read by the IMS layout syncs (fabricPalette below) without re-creating their callbacks when the catalogue loads
+  const imsPaletteCatalogueRef = useRef([]);
+  useEffect(() => { imsPaletteCatalogueRef.current = imsPaletteCatalogue; }, [imsPaletteCatalogue]);
   // Guards savePaletteData against the mount race that wiped a real palette catalogue on
   // 2026-07-27: the initial PALETTE_SK fetch sits behind ~24 other sequential kvGet calls, so for a
   // moment after mount imsPaletteCatalogue is still its useState([]) default — genuinely empty, not
@@ -4742,7 +4745,7 @@ export default function StudioApp() {
           ...(gensetsOfFnRef.current?.(fd) ? { gensets: gensetsOfFnRef.current(fd) } : {}),
           // The function's Fabric Palette as Build has it right now, so IMS's Fabric block follows a palette change at once (it works the colours out from this
           // and the live fabric stock) instead of waiting for the next Deal Check sync. fabricPaletteLive marks the field as kept live (a constant, not a time, so it never changes the layout fingerprint).
-          fabricPalette: fd.fnPalette || "",
+          fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fd.fnPalette || ""), // a named preset as its colours: IMS has no catalogue
           fabricPaletteLive: true,
           // Which function, when and where. Set once at booking and never refreshed, so a date moved
           // in Studio after the deal was booked never reached IMS — the event stayed on its old date
@@ -4916,7 +4919,7 @@ export default function StudioApp() {
           ...(gensetsOfFnRef.current?.(fd) ? { gensets: gensetsOfFnRef.current(fd) } : {}),
           // The function's Fabric Palette as Build has it right now, so IMS's Fabric block follows a palette change at once (it works the colours out from this
           // and the live fabric stock) instead of waiting for the next Deal Check sync. fabricPaletteLive marks the field as kept live (a constant, not a time, so it never changes the layout fingerprint).
-          fabricPalette: fd.fnPalette || "",
+          fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fd.fnPalette || ""), // a named preset as its colours: IMS has no catalogue
           fabricPaletteLive: true,
           // the function's layout image, so the Dept Book's layout page follows an upload / remove at once
           layoutUrl: fd.fnLayoutUrl || "",
@@ -10827,7 +10830,7 @@ export default function StudioApp() {
         pax: fnData.fnPax || "",
         flowerPalette: fnData.fnFlowerPalette || "",
         layoutUrl: fnData.fnLayoutUrl || "",
-        fabricPalette: fnData.fnPalette || "",
+        fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fnData.fnPalette || ""),
         // This whole object is built fresh from Build's CURRENT state every time (markSold, and every
         // applyBookedChanges push after - see this function's own header comment), so fabricPalette
         // here is exactly as live as the periodic layout-only refresh's own copy (StudioApp.jsx's other

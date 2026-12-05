@@ -38,7 +38,10 @@ export default function KitFabricPicker({ el, inventory, fabricInv, defaultColou
         const meta = kitFabricKindMeta(kind);
         const opts = coloursOf(meta);
         const colour = kitFabricColourOf(el, part, i, defaultColour);
-        const auto = !!colour && !String(el?.kitFabricColour?.[i] || "").trim() && colour === defaultColour;
+        // a pick counts only under Liza: an old Masking / Curtain pick is ignored (kitFabricColourOf), so its colour shows as from Master
+        const oldKind = el?.kitFabricKind?.[i];
+        const picked = !(oldKind && oldKind !== KIT_FABRIC_KIND) && !!String(el?.kitFabricColour?.[i] || "").trim();
+        const auto = !!colour && !picked && colour === defaultColour;
         const sel = opts.find((o) => o.name.toLowerCase() === colour.toLowerCase());
         const total = part.qty * n;
         const open = openIdx === i;
