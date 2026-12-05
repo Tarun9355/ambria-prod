@@ -26,7 +26,8 @@ function harness({ trucks, drafts, dk = "d1", answer = true }) {
   const tripOnTruck = new Function(...names, formBlock + "; return tripOnTruck;")(...names.map((n) => env[n]));
   const inOtherDraft = new Function(...names, formBlock + "; return inOtherDraft;")(...names.map((n) => env[n]));
   const onEvent = new Set([...trucks.map((t) => t.vehicle), ...drafts.filter((x) => x.key !== dk).map((x) => x.vehicle)].map((v) => String(v || "").trim().toLowerCase()).filter(Boolean));
-  const chip = (f, on = false) => new Function("f", "on", "onEvent", "inOtherDraft", chipBlock + "; return { used, blocked, nextTrip };")(f, on, onEvent, inOtherDraft);
+  const loadingVehicles = new Set(trucks.filter((t) => env.truckStillLoading(t)).map((t) => String(t.vehicle || "").trim().toLowerCase()));
+  const chip = (f, on = false) => new Function("f", "on", "onEvent", "inOtherDraft", "loadingVehicles", chipBlock + "; return { used, blocked, nextTrip, stillLoading };")(f, on, onEvent, inOtherDraft, loadingVehicles);
   return { tripOnTruck, chip, log };
 }
 
@@ -40,9 +41,10 @@ describe("New truck → Pick from fleet: a vehicle already on the event adds a t
 
   it("chip flags: on-event truck → + Add trip; picked in another form → disabled; free → normal", () => {
     const { chip } = harness({ trucks, drafts: [{ key: "d1" }, { key: "d2", vehicle: "DL9CAR4073" }] });
-    expect(chip({ vehicle: "dl1laj1250 " })).toEqual({ used: true, blocked: false, nextTrip: true });
-    expect(chip({ vehicle: "DL9CAR4073" })).toEqual({ used: true, blocked: true, nextTrip: false });
-    expect(chip({ vehicle: "DL1LAN1814" })).toEqual({ used: false, blocked: false, nextTrip: false });
+    expect(chip({ vehicle: "dl1laj1250 " })).toEqual({ used: true, blocked: false, nextTrip: true, stillLoading: false });
+    expect(chip({ vehicle: "DL1MB 5621" })).toEqual({ used: true, blocked: false, nextTrip: true, stillLoading: true }); // its trip still loading: chip says Loading (2026-12-05)
+    expect(chip({ vehicle: "DL9CAR4073" })).toEqual({ used: true, blocked: true, nextTrip: false, stillLoading: false });
+    expect(chip({ vehicle: "DL1LAN1814" })).toEqual({ used: false, blocked: false, nextTrip: false, stillLoading: false });
   });
 
   it("tap on a dispatched truck → confirm Start Trip 2 → form dropped, trip added, truck opened", async () => {
@@ -88,6 +90,6 @@ describe("New truck → Pick from fleet: a vehicle already on the event adds a t
   it("the chip wires it up", () => {
     expect(s).toContain("disabled={blocked}");
     expect(s).toContain("onClick={() => (nextTrip ? tripOnTruck(f) :");
-    expect(s).toContain('{nextTrip ? "+ Add trip" :');
+    expect(s).toContain('{stillLoading ? "Loading" : nextTrip ? "+ Add trip" :');
   });
 });
