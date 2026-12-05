@@ -5362,6 +5362,25 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   </div>
   ) : null;
 
+  // Export Manpower Plan + Sync. With no event open they sit beside the month's name in the "Pick an event to plan" card (owner ask
+  // 2026-12-05); with an event open that card is gone, so they stay on the department bar. Never in both places at once.
+  const planActionButtons = !onsiteOnly ? (
+    <>
+      <ManpowerPlanExportButton
+        eventOrders={eventOrders}
+        pickMonth={pickMonth}
+        deptOptions={deptOptions.filter((d) => d !== PAINT)}
+        settings={settings}
+        inventory={inventory}
+        flowerPatterns={flowerPatterns}
+        venueFilter={venueFilter}
+        authUser={authUser}
+      />
+      {/* Only while an event's planning is older than an IMS setting / inventory change. */}
+      <PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} />
+    </>
+  ) : null;
+
   return (
     /* ── STACKS BELOW xl ──
        Two columns only once there is room for both: the rail is a fixed 288px, so at 768px it
@@ -5498,20 +5517,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               7 real departments). Not gated on `sel`: unlike Download PDF this never needed one
               event picked, since it rolls up every sold event in the month shown in the picker
               below (owner ask 2026-12-01). */}
-          {!onsiteOnly && (
-            <ManpowerPlanExportButton
-              eventOrders={eventOrders}
-              pickMonth={pickMonth}
-              deptOptions={deptOptions.filter((d) => d !== PAINT)}
-              settings={settings}
-              inventory={inventory}
-              flowerPatterns={flowerPatterns}
-              venueFilter={venueFilter}
-              authUser={authUser}
-            />
-          )}
-          {/* Only while an event's planning is older than an IMS setting / inventory change. */}
-          {!onsiteOnly && <PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} />}
+          {/* with no event open, these two are in the "Pick an event to plan" card (planActionButtons above) */}
+          {sel && planActionButtons}
         </div>
       </div>
       </div>
@@ -5598,7 +5605,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <div className="px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
                     <div className="min-w-0">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick an event to plan</div>
-                      <h3 className="mt-0.5 text-base font-bold text-gray-900 tracking-tight">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3>
+                      <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
+                        <h3 className="text-base font-bold text-gray-900 tracking-tight">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3>
+                        {planActionButtons}
+                      </div>
                       <div className="text-[11px] text-gray-500 mt-0.5">{monthTotal} sold event{monthTotal === 1 ? "" : "s"} this month{venueFilter.length ? ` at ${venueFilter.map((c) => VENUE_CALENDAR_LEGEND.find((x) => x.code === c)?.label || c).join(", ")}` : ""} · {DEPT_ICON[dept]} {dept}</div>
                     </div>
                     {/* Today as a pill, the arrows as circles — the arrows are a pair doing one

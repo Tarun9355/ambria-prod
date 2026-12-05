@@ -87,7 +87,9 @@ describe("Dept Ops wiring for the Site-Supervisor-view-only role", () => {
   });
   it("that role keeps the department bar and its language toggle, but not the bar's Download PDF or Sync", () => {
     expect(src).toMatch(/\{!onsiteOnly && <button onClick=\{\(\) => \{ const allDepts = deptsWithWork\.length/);
-    expect(src).toMatch(/\{!onsiteOnly && <PlanningSyncButton eventOrders=\{eventOrders\} onlyOrder=\{sel\} \/>\}/);
+    // Sync + Export Manpower Plan are one element, planActionButtons, absent for that role (bar when an event is open, picker card when not)
+    expect(src).toMatch(/const planActionButtons = !onsiteOnly \? \(/);
+    expect(src).toMatch(/<PlanningSyncButton eventOrders=\{eventOrders\} onlyOrder=\{sel\} \/>/);
     expect(src).toMatch(/\{pickerSlot && createPortal\(/);
     expect(src).not.toMatch(/no department bar - no chips/);
   });
