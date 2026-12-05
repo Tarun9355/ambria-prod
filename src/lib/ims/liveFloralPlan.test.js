@@ -86,6 +86,28 @@ describe("buildLiveFloralPlan — IMS runs Deal Check's own engine on the deal's
     expect(mappedPiecesByItem(eb)).toEqual({ inv_art_ladi: 159 }); // what Studio's reconcile reserves in `blocks`
   });
 
+  // Owner report 2026-12-05: "bogunvilla rft inventory mai block ni hora" - a recipe's inventory ingredient ("Bougainvillea Artificial"
+  // inside "Bougainvillea REET RFT") was costed but never reserved.
+  it("a recipe's inventory ingredient is counted in whole pieces for the stock reservation, beside a mapping flower's artificial item", () => {
+    expect(mappedPiecesByItem([
+      { artLines: [{ invItem: true, flowerId: "inv_boug", qty: 6 }, { invItem: true, flowerId: "inv_boug", qty: 2.2 }, { isMapped: true, mappedItemId: "inv_art_ladi", mappedPcs: 158.4 }, { name: "plain artificial flower" }] },
+      { artLines: [{ invItem: true, flowerId: "inv_other", qty: 0 }] },
+    ])).toEqual({ inv_boug: 9, inv_art_ladi: 159 }); // 8.2 → 9; an ingredient of 0 reserves nothing
+  });
+
+  it("end to end: 3 of an inventory ingredient per arrangement × 4 arrangements reserves 12 pieces, whatever the real/artificial blend", () => {
+    const boug = { id: "inv_boug", name: "Bougainvillea Artificial", price: 40, cat: "Florals", unit: "pc" };
+    const pattern = { id: "FP2", name: "Bougainvillea REET RFT", mode: "smb", sub: "reet", sizes: { medium: { flowers: [{ invItemId: "inv_boug", qty: 3 }, { flowerId: "rt", qty: 0.4 }] } } };
+    const s = { flowerPatterns: [pattern], mandiCatalogue: [hanging, ladi, tussel], seasonMap: {}, mandiPriceMultipliers: {} };
+    const fnFor = (floralRatio) => fnFromDetail(detail({ floralRatio, elements: { vedi: [{ name: "Bougainvillea REET RFT", patternId: "FP2", qty: 4, size: "M" }] } })[0], 0);
+    const opts = { flowerPatterns: s.flowerPatterns, mandiCatalogue: s.mandiCatalogue, mandiMults: {}, seasonMap: {}, floralRatio: 70, rcItems: [], rcFloralModeByKey: {}, resolveMandiFlower, imsInventory: [boug], dcInventoryCache: [] };
+    [0, 50, 100].forEach((ratio) => {
+      const fn = fnFor(ratio);
+      const eb = computeFnFloralCost(fn, [fn], opts).elementBreakdown;
+      expect(mappedPiecesByItem(eb)).toEqual({ inv_boug: 12 });
+    });
+  });
+
   it("pieces per unit unset = 1, exactly what pricing assumed before (no price moves on its own)", () => {
     expect(mapPcsPerUnit({})).toBe(1);
     expect(mapPcsPerUnit({ artificialMapPcsPerUnit: null })).toBe(1);

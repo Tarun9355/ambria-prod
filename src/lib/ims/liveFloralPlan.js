@@ -123,13 +123,19 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
   return { byFn, flowers, floralDetail };
 }
 
-// The mapped artificial items one function needs, in whole pieces of each item: { [itemId]: pcs }.
-// Shared by IMS (the Floral Inventory blocked list) and Studio's sold-deal reconcile (the `blocks`
-// reservation), so the two can never count a mapped item differently. elementBreakdown is the floral
-// engine's own (computeFnFloralCost).
+// The inventory items the floral side takes out of stock for one function, in whole pieces of each item: { [itemId]: pcs }.
+//  - a Mapping flower's artificial version (its one mapped inventory item, `isMapped` lines), and
+//  - an inventory ingredient of a flower recipe (`invItem` lines: "Bougainvillea Artificial" inside "Bougainvillea REET RFT").
+// Both are costed already, so before this the recipe ingredients were billed but never reserved: the item stayed fully free for
+// other events (owner report 2026-12-05, "bogunvilla rft inventory mai block ni hora").
+// Studio's sold-deal reconcile uses this for the `blocks` reservation. elementBreakdown is the floral engine's own (computeFnFloralCost).
 export function mappedPiecesByItem(elementBreakdown) {
   const exact = {};
   (Array.isArray(elementBreakdown) ? elementBreakdown : []).forEach((e) => (e?.artLines || []).forEach((al) => {
+    if (al?.invItem && al.flowerId) {
+      exact[al.flowerId] = (exact[al.flowerId] || 0) + (Number(al.qty) || 0);
+      return;
+    }
     if (!al?.isMapped || !al.mappedItemId) return;
     exact[al.mappedItemId] = (exact[al.mappedItemId] || 0) + (al.mappedPcs != null ? al.mappedPcs : (al.realUnitsReplaced || 0));
   }));

@@ -15491,6 +15491,8 @@ export default function StudioApp() {
     // item now reserves that item like any other — its pieces (the artificial share of the recipe qty × the
     // flower's pieces-per-unit, migration 071, rounded up) join this function's card requirement, so they are
     // Studio-owned ("studio-incremental") entries the planner creates, resizes and releases with the build.
+    // The same count carries a flower recipe's INVENTORY ingredients (owner report 2026-12-05: "Bougainvillea Artificial" inside
+    // "Bougainvillea REET RFT" was billed but never blocked) - mappedPiecesByItem in lib/ims/liveFloralPlan.
     // The floral engine already skips FOC elements. A failed costing reserves nothing extra rather than guessing.
     // cardOnlyReqCount is taken BEFORE they are added: the empty-build glitch guard below must judge the CARD list
     // alone — a stale/empty card list with a Mapping flower still in zoneElements would otherwise slip past the
