@@ -54,12 +54,20 @@ describe("New truck → Pick from fleet: a vehicle already on the event adds a t
     expect(log.slice(1)).toEqual([["dropDraft", "d1"], ["addTrip", "t1"], ["open", "t1"]]);
   });
 
-  it("a truck still loading says its trip will be dispatched", async () => {
+  it("owner ask 2026-12-05: a truck still loading gets no new trip - dispatch it first; the tap only opens the truck", async () => {
     const { tripOnTruck, log } = harness({ trucks, drafts: [{ key: "d1" }] });
     tripOnTruck({ vehicle: "DL1MB 5621" });
     await tick();
-    expect(log[0][1].body).toMatch(/Trip 1 on it is still loading - it will be marked dispatched and Trip 2 starts/);
-    expect(log.slice(1)).toEqual([["dropDraft", "d1"], ["addTrip", "t2"], ["open", "t2"]]);
+    expect(log[0][1].body).toMatch(/Trip 1 on it is still loading\. Load on it, or mark it Dispatched first and then add Trip 2/);
+    expect(log[0][1].confirmLabel).toBe("Open Truck 2");
+    expect(log.slice(1)).toEqual([["dropDraft", "d1"], ["open", "t2"]]);
+  });
+  it("addTrip itself refuses a truck whose trip is still loading, and no longer marks it dispatched", () => {
+    const at = s.indexOf("const addTrip = (id) => {");
+    const body = s.slice(at, s.indexOf("\n  };", at));
+    expect(body).toMatch(/if \(truckStillLoading\(truck\)\) \{/);
+    expect(body).not.toMatch(/status: "dispatched"/);
+    expect(s).toMatch(/disabled=\{truckMissing\(t\)\.length > 0 \|\| truckStillLoading\(t\)\}/);
   });
 
   it("Cancel changes nothing", async () => {

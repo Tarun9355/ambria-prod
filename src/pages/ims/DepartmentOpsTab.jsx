@@ -3185,13 +3185,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // phone must be on the truck before anything is loaded on it (items, extras, an outside item, a status change, a new
   // trip) and before another truck can be added - trucks went out with no number or driver on their challan.
   const truckMissing = (t) => truckMissingOf(t);
+  // A truck's next trip only once its current one is dispatched (owner ask 2026-12-05: "jab tak ek truck dispatch na ho tab
+  // tak usko dusri trip same truck ki add na krne de") - a still-loading trip used to be marked dispatched by itself here.
   const addTrip = (id) => {
-    if (truckMissing(eventTruckList.find(t => t.id === id)).length) return;
+    const truck = eventTruckList.find(t => t.id === id);
+    if (truckMissing(truck).length) return;
+    if (truckStillLoading(truck)) {
+      const n = Array.isArray(truck?.trips) && truck.trips.length ? truck.trips.length : 1;
+      notice(`Dispatch Trip ${n} first`, `Truck ${truckNumById.get(id) || ""} is still loading Trip ${n}. Mark it Dispatched, then add the next trip.`);
+      return;
+    }
     const trip = newTrip();
-    setTrips(id, trips => [
-      ...trips.map((tr, i) => i === trips.length - 1 && (tr.status || "loading") === "loading" ? { ...tr, status: "dispatched" } : tr),
-      trip,
-    ]);
+    setTrips(id, trips => [...trips, trip]);
     setActiveTrip(p => ({ ...p, [id]: trip.id }));
   };
   // At least one trip must always remain - removing the last one would leave a truck with nowhere
@@ -8078,7 +8083,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     return;
                   }
                   const nextNo = (Array.isArray(t.trips) && t.trips.length ? t.trips.length : 1) + 1;
-                  confirm({ title: `${f.vehicle} is Truck ${no}`, body: truckStillLoading(t) ? `Trip ${nextNo - 1} on it is still loading - it will be marked dispatched and Trip ${nextNo} starts.` : `Start Trip ${nextNo} on Truck ${no} for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
+                  if (truckStillLoading(t)) { // its next trip only once this one is dispatched (owner ask 2026-12-05)
+                    confirm({ title: `${f.vehicle} is Truck ${no}`, body: `Trip ${nextNo - 1} on it is still loading. Load on it, or mark it Dispatched first and then add Trip ${nextNo}.`, confirmLabel: `Open Truck ${no}`, danger: false })
+                      .then(ok => { if (!ok) return; dropDraft(dk); setOpenTruck(t.id); });
+                    return;
+                  }
+                  confirm({ title: `${f.vehicle} is Truck ${no}`, body: `Start Trip ${nextNo} on Truck ${no} for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
                     .then(ok => { if (!ok) return; dropDraft(dk); addTrip(t.id); setOpenTruck(t.id); });
                 };
                 return (
@@ -8253,7 +8263,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         })}
                       </div>
                       </>)}
-                      <button onClick={() => addTrip(t.id)} disabled={truckMissing(t).length > 0} title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : undefined} className="h-8 px-3 rounded-lg ring-1 ring-dashed ring-gray-300 text-gray-500 hover:text-gray-700 hover:ring-gray-400 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold transition-colors">+ Add trip</button>
+                      <button onClick={() => addTrip(t.id)} disabled={truckMissing(t).length > 0 || truckStillLoading(t)} title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : truckStillLoading(t) ? `Dispatch Trip ${(Array.isArray(t.trips) && t.trips.length) ? t.trips.length : 1} first, then add the next trip` : undefined} className="h-8 px-3 rounded-lg ring-1 ring-dashed ring-gray-300 text-gray-500 hover:text-gray-700 hover:ring-gray-400 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold transition-colors">+ Add trip</button>
+                      {truckStillLoading(t) && !truckMissing(t).length && <span className="ml-2 text-[11px] text-gray-500">Dispatch Trip {(Array.isArray(t.trips) && t.trips.length) ? t.trips.length : 1} first to add another</span>}
                       {/* ── EACH TRIP IS ITS OWN RUN ── its own status, its own challan, its own items
                           (owner ask, 2026-11-23: "the same truck makes multiple trips... for trip 2,
                           dont show me items that have already fully gone out for trip 1"). Only the
