@@ -24,6 +24,15 @@ describe("trussDiagramSvg", () => {
     expect(pillars(trussDiagramSvg(box([12, 10, 12], [10])).svg)).toBe(8); // 4 cols x 2 rows
   });
 
+  it("a box's middle across run carries its piece lengths too, so the drawing shows every beam the cut list counts", () => {
+    // L-axis 12 + 12 (three pillar rows), W-axis 12 + 10: the 10 ft piece sits on the top, the middle and the bottom run
+    const { svg } = trussDiagramSvg(box([12, 12], [12, 10]));
+    expect(pillars(svg)).toBe(9); // 3 cols x 3 rows
+    expect(figures(svg).filter((f) => f === "10")).toHaveLength(3);
+    // a plain two-row box still labels only its top and bottom run
+    expect(figures(trussDiagramSvg(box([12], [12, 10])).svg).filter((f) => f === "10")).toHaveLength(2);
+  });
+
   it("draws one row for a single-line truss", () => {
     expect(pillars(trussDiagramSvg(lineT([12, 10])).svg)).toBe(3);
   });

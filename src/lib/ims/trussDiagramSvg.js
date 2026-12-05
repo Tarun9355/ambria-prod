@@ -194,6 +194,9 @@ export function trussDiagramSvg(topology, { maxHeightPx = 0, maxWidthPx = 0, res
     const mid = PAD_H + (s.from + s.to) / 2;
     text(mid, y0 - 11, ft(s.len));
     if (shape === "box") text(mid, y1 + 21, ft(s.len));
+    // A box's middle across runs (a frame with a pillar row between front and back) carry their pieces' figures too, over the
+    // run like the top one - without them the crew counts fewer beams on the drawing than the cut list has (owner report 2026-12-05).
+    if (shape === "box") ys.slice(1, -1).forEach((y) => text(mid, y - 11, ft(s.len)));
   });
   downCols.forEach((x) => col.segs.forEach((s) => text(x + 9, PAD_T + (s.from + s.to) / 2 + 4, ft(s.len), { anchor: "start" })));
 
