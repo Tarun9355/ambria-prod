@@ -43,6 +43,8 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
   const [pick, setPick] = useState(null);
   const picked = pick ? cur.colours.find((c) => c.colour === pick) : null;
   const showDates = dates.length > 1;
+  // a tapped colour narrows the zone list to the zones that take it (owner ask 2026-12-05); the tone dot keeps each zone's own index
+  const hasPicked = (z) => !picked || (z.colours || []).some((c) => c.colour === picked.colour);
   const zoneCount = new Set(cur.zones.map((z) => `${z.fi}|${z.zoneKey}`)).size;
   return (
     <div className="space-y-3 rounded-xl bg-gray-50/60 ring-1 ring-gray-100 p-2.5" role="region" aria-label={`${cur.label} details`}>
@@ -71,7 +73,6 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
           <div className="text-[12px] text-gray-500">No colour has been picked for this fabric yet — it is chosen in Deal Check, under Fabric allocation.</div>
         )}
         {picked && (() => {
-          const zonesOf = cur.zones.map((z) => ({ z, c: (z.colours || []).find((x) => x.colour === picked.colour) })).filter((x) => x.c);
           const stockAll = r2((picked.stockOld || 0) + (picked.stockNew || 0));
           const after = r2(stockAll - (picked.qty || 0));
           return (
@@ -102,19 +103,6 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
                     <div className={"text-sm font-bold tabular-nums " + (!picked.inStock || after < 0 ? "text-red-700" : "text-emerald-700")}>{picked.inStock ? `${qtyShown(after, cur.unit)} ${cur.unit}` : "Not in stock"}</div>
                   </div>
                 </div>
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-1">Used in</div>
-                  {zonesOf.length ? (
-                    <ul className="space-y-0.5">
-                      {zonesOf.map(({ z, c }) => (
-                        <li key={`${z.fi}|${z.zoneKey}|${z.name}`} className="flex items-baseline justify-between gap-2 text-[12.5px]">
-                          <span className="min-w-0 text-gray-800 break-words">{z.name}{z.fnLabel ? <span className="text-gray-400"> · {z.fnLabel}</span> : null}</span>
-                          <span className="shrink-0 font-semibold text-gray-900 tabular-nums">{qtyShown(r2(c.qty), cur.unit)} {cur.unit}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <div className="text-[12px] text-gray-400">Which zones take this colour shows once the event is synced again from Deal Check.</div>}
-                </div>
                 <p className="text-[10.5px] text-gray-400">Stock is the whole Fabric Stock for this colour, before other events on the same dates.</p>
               </div>
             </div>
@@ -142,6 +130,12 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
               style={{ width: `${cur.qty > 0 ? (z.qty / cur.qty) * 100 : 0}%` }} title={`${z.name} · ${qtyShown(z.qty, cur.unit)} ${cur.unit}`} />
           ))}
         </div>
+        {picked && (
+          <div className="mt-2 flex items-center gap-2 text-[12px] text-blue-800 bg-blue-50 rounded-lg px-2.5 py-1.5">
+            <span className="min-w-0 flex-1">Showing only zones with <b>{picked.colour}</b></span>
+            <button type="button" onClick={() => setPick(null)} className="shrink-0 font-semibold text-blue-700 hover:text-blue-900 px-2 py-0.5 rounded-md hover:bg-blue-100">Show all</button>
+          </div>
+        )}
         {showDates && (
           // sticky top-[61px], not top-0: IMS's own app bar (IMS.jsx) is itself `sticky top-0 z-40` —
           // at top-0 this header would stick at the exact same spot and lose to it (lower z-index),
@@ -210,9 +204,11 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
               );
             };
             const byFn = cur.zones.every((z) => z.fnLabel) && new Set(cur.zones.map((z) => z.fi)).size > 1;
-            if (!byFn) return cur.zones.map((z, i) => renderZone(z, i));
+            const shown = cur.zones.map((z, i) => [z, i]).filter(([z]) => hasPicked(z));
+            if (picked && !shown.length) return <div className="text-[12px] text-gray-400 px-1">No zone has {picked.colour} recorded yet - sync the event from Deal Check.</div>;
+            if (!byFn) return shown.map(([z, i]) => renderZone(z, i));
             const groups = new Map();
-            cur.zones.forEach((z, i) => {
+            shown.forEach(([z, i]) => {
               if (!groups.has(z.fi)) groups.set(z.fi, { fi: z.fi, fnLabel: z.fnLabel, date: dateOf(z), items: [] });
               groups.get(z.fi).items.push([z, i]);
             });
@@ -227,9 +223,9 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
           })()}
           {showDates && (
             <div className="hidden sm:flex items-stretch gap-2.5 rounded-xl bg-white ring-1 ring-gray-100 px-2 py-1.5 overflow-hidden">
-              <span className="flex-1 text-[12px] font-semibold text-gray-600 self-center">Per date</span>
-              {dates.map((d, i) => <span key={d} className={"w-16 text-right text-sm font-bold text-gray-900 tabular-nums flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>{r2(cur.zones.filter((z) => dateOf(z) === d).reduce((a, z) => a + z.qty, 0)) || "—"}</span>)}
-              <span className="w-24 text-right text-sm font-bold text-gray-900 tabular-nums self-center">{qtyShown(cur.qty, cur.unit)} {cur.unit}</span>
+              <span className="flex-1 text-[12px] font-semibold text-gray-600 self-center">Per date{picked ? ` · ${picked.colour}` : ""}</span>
+              {dates.map((d, i) => <span key={d} className={"w-16 text-right text-sm font-bold text-gray-900 tabular-nums flex flex-col justify-center -my-1.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length]}>{r2(cur.zones.filter((z) => dateOf(z) === d && hasPicked(z)).reduce((a, z) => a + (picked ? Number((z.colours || []).find((c) => c.colour === picked.colour)?.qty) || 0 : z.qty), 0)) || "—"}</span>)}
+              <span className="w-24 text-right text-sm font-bold text-gray-900 tabular-nums self-center">{qtyShown(picked ? r2(cur.zones.reduce((a, z) => a + (Number((z.colours || []).find((c) => c.colour === picked.colour)?.qty) || 0), 0)) : cur.qty, cur.unit)} {cur.unit}</span>
             </div>
           )}
         </div>
