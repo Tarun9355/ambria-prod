@@ -2209,7 +2209,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         // were theirs alone. Falls back to the old estimate for rows with no byFn (truss/fabric/
         // platform/print/custom items never claim cross-function reuse, so the estimate is exact
         // for them) or an event synced before this field existed.
-        const fnRow = it.byFn && it.byFn[invFn];
+        // keyed like the qty above (the function's stored fnIdx), not its position in the list - the two only agree while
+        // functionsDetail is in order (testing agent 2026-12-05)
+        const fnRow = it.byFn && it.byFn[String(mpFns[invFn]?.fnIdx ?? invFn)];
         // The count above reads the function's zone lists, which include the parts of its kits (a Crystal Vedi's 12 WARM LED); Deal Check files those
         // under the row with no function of their own, so byFn's total does not hold them. Priced here at the rate of the part of the line byFn does not
         // cover, so qty × rate agrees with the total (181 × ₹75, not 181 shown against the money for 169).

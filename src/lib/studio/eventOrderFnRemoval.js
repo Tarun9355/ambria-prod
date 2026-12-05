@@ -169,9 +169,35 @@ export function removeFnFromEventOrderData(data, removedIdx, removedIdentity) {
     if (deptOpsChanged) nextDeptOps = patched;
   }
 
+  // The department snapshot's per-function marks (a line's `fnIdx` and its `byFn` {[fnIdx]: ...}) - Planning files each line's
+  // qty under its function's date from them. Left as they were, every survivor above the removed index read the NEXT function's
+  // date (testing agent 2026-12-05). Shifted the same way; a line that was only the removed function's loses its mark (it shows
+  // under Other until Deal Check syncs the deal again) - never moved onto another function.
+  const reindexLine = (ln) => {
+    if (!ln || typeof ln !== "object" || (ln.fnIdx == null && !ln.byFn)) return ln;
+    const out = { ...ln };
+    if (ln.byFn && typeof ln.byFn === "object") {
+      const nb = reindexFnIdxObject(ln.byFn, removedIdx);
+      if (Object.keys(nb).length) out.byFn = nb; else delete out.byFn;
+    }
+    if (Number.isInteger(ln.fnIdx)) {
+      if (ln.fnIdx === removedIdx) delete out.fnIdx;
+      else if (ln.fnIdx > removedIdx) out.fnIdx = ln.fnIdx - 1;
+    }
+    return out;
+  };
+  const deptInv = (data.deptInventory && typeof data.deptInventory === "object") ? data.deptInventory : null;
+  let nextDeptInv = data.deptInventory;
+  if (deptInv) {
+    const patchedInv = {};
+    Object.entries(deptInv).forEach(([d, rows]) => { patchedInv[d] = Array.isArray(rows) ? rows.map(reindexLine) : rows; });
+    if (JSON.stringify(patchedInv) !== JSON.stringify(deptInv)) nextDeptInv = patchedInv;
+  }
+
   const next = {
     ...data,
     functionsDetail: survivors,
+    ...(nextDeptInv !== data.deptInventory ? { deptInventory: nextDeptInv } : {}),
     ...(firstDate ? { date: firstDate } : {}),
     ...(nextFunctions !== data.functions ? { functions: nextFunctions } : {}),
     ...(nextDeptOps !== data.deptOps ? { deptOps: nextDeptOps } : {}),
