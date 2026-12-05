@@ -7256,21 +7256,42 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </div>
                         );
                       })()}
-                      {it.isKit && it.components && it.components.length > 0 && (
-                        <div className="ui-reveal-in bg-blue-50/50 px-2.5 py-1.5 space-y-1">
-                          {it.components.map((cp, ci) => (
-                            <div key={"c" + ci} className="flex items-center gap-2">
-                              <span aria-hidden="true" className="text-blue-300 shrink-0 text-xs">└</span>
-                              {cp.photo ? <img src={thumbUrl(cp.photo, 24)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(cp.photo)} className="w-6 h-6 rounded object-cover border cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} /> : <div className="w-6 h-6 rounded bg-gray-100 flex items-center justify-center text-gray-300 text-[10px] shrink-0">🌸</div>}
-                              <span className="text-xs text-gray-700 truncate flex-1 min-w-0" title={cp.sub || ""}>{cp.name}</span>
-                              {Array.from({ length: dateSpacers }, (_, si) => <span key={"sp" + si} className={"hidden sm:block shrink-0 " + STAT_W.qty} />)}
-                              <span className={"shrink-0 text-xs font-medium text-gray-500 text-right tabular-nums " + STAT_W.qty}>×{cp.qty}</span>
-                              <span className={"shrink-0 text-xs text-gray-500 text-right tabular-nums " + STAT_W.rate}>{fmt(cp.unit)}</span>
-                              <span className={"shrink-0 text-xs font-semibold text-gray-700 text-right tabular-nums " + STAT_W.total}>{fmt(cp.total)}</span>
+                      {it.isKit && it.components && it.components.length > 0 && (() => {
+                        // Each part sits in the kit row's OWN columns - a cell per date, Other, Total qty, Rate, Total, the same widths with no gap
+                        // between them - so its qty lands under the date the kit loads on (owner ask 2026-12-05: "ye 10X column ke sath hi aana
+                        // chaiye"; the old spacers had a gap each and no Total qty column, so the figure drifted). A part's qty on a date is its
+                        // share of the kit's: (part qty / kit qty) x the kit's qty that date.
+                        const kitQ = rentalQty;
+                        const cell = (key, w, tint, content) => <span key={key} className={"hidden sm:flex shrink-0 self-stretch flex-col justify-center items-end px-1.5 border-l border-black text-xs tabular-nums " + w + (tint ? " " + tint : "")}>{content}</span>;
+                        const dash = <span className="text-gray-300">—</span>;
+                        return (
+                        <div className="ui-reveal-in bg-blue-50/50 px-2.5">
+                          {it.components.map((cp, ci) => {
+                            const per = kitQ > 0 ? (Number(cp.qty) || 0) / kitQ : 0;
+                            const part = (q) => { const n = Math.round(per * q * 100) / 100; return n > 0 ? <span className="font-medium text-gray-600">×{n}</span> : dash; };
+                            return (
+                            <div key={"c" + ci} className="flex items-stretch gap-2">
+                              <span className="flex-1 min-w-0 flex items-center gap-2 py-1">
+                                <span aria-hidden="true" className="text-blue-300 shrink-0 text-xs">└</span>
+                                {cp.photo ? <img src={thumbUrl(cp.photo, 24)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(cp.photo)} className="w-6 h-6 rounded object-cover border cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} /> : <div className="w-6 h-6 rounded bg-gray-100 flex items-center justify-center text-gray-300 text-[10px] shrink-0">🌸</div>}
+                                <span className="text-xs text-gray-700 truncate flex-1 min-w-0" title={cp.sub || ""}>{cp.name}</span>
+                                {/* phone: one line, no columns */}
+                                <span className="sm:hidden shrink-0 text-xs text-gray-500 tabular-nums">×{cp.qty} · {fmt(cp.unit)} · <span className="font-semibold text-gray-700">{fmt(cp.total)}</span></span>
+                              </span>
+                              <span className="hidden sm:flex items-stretch sm:pl-1">
+                                {showDates && dateCols.map((c, i) => cell(c.date, STAT_W.qty, DATE_COL_TINTS[i % DATE_COL_TINTS.length], part(qtyOnDate(c, it))))}
+                                {anyOther && cell("other", STAT_W.qty, "", part(otherQty(it)))}
+                                {!showDates && cell("qty", STAT_W.qty, "", <span className="font-medium text-gray-600">×{cp.qty}</span>)}
+                                {anyRentalQty && cell("rq", STAT_W.rentalQty, "", showRentalQty ? <span className="text-gray-500">×{cp.qty}</span> : dash)}
+                                {cell("rate", STAT_W.rate, "", <span className="text-gray-500">{fmt(cp.unit)}</span>)}
+                                {cell("total", STAT_W.total, "", <span className="font-semibold text-gray-700">{fmt(cp.total)}</span>)}
+                              </span>
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
-                      )}
+                        );
+                      })()}
                     </div>
                     );
                   })}
