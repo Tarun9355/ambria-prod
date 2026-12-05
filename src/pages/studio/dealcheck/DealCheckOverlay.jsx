@@ -2155,7 +2155,10 @@ export default function DealCheckOverlay({ ctx }) {
             if (byFn[c.fnIdx]) byFn[c.fnIdx][c.type === "buying" ? "buying" : "production"] += amt;
             const d = catToDept(c.cat || c.subCat);
             addD(d, c.type === "buying" ? "buying" : "production", amt);
-            if (deptInv[d]) deptInv[d].push({ name: c.subCat || c.name || c.cat || "Custom item", photo: c.photo || "", qty: Number(c.qty) || 1, unit: c.manualPrice || c.refPrice || 0, total: Math.round(amt), sub: c.subCat || "", imsId: c.refItemId || null, prodOrBuy: c.type === "buying" ? "buying" : "production" });
+            if (deptInv[d]) deptInv[d].push({ name: c.subCat || c.name || c.cat || "Custom item", photo: c.photo || "", qty: Number(c.qty) || 1, unit: c.manualPrice || c.refPrice || 0, total: Math.round(amt), sub: c.subCat || "", imsId: c.refItemId || null, prodOrBuy: c.type === "buying" ? "buying" : "production",
+              // the function it was added in: Planning loads it on that function's date instead of "Other" (owner ask 2026-12-05:
+              // "deal check mai jo item add hore hai vo ussi function mai ... sedha uss date mai dikhao")
+              ...(c.fnIdx != null ? { fnIdx: c.fnIdx, byFn: { [c.fnIdx]: { qty: Number(c.qty) || 1, rentalQty: Number(c.qty) || 1, total: Math.round(amt) } } } : {}) });
           });
           // ── Distribute manpower per type to departments ──
           const MP_DEPT = { "Flowerists": "Floral", "Carpenters": "Structure", "Painters": "Tenting", "Truss Labour": "Tenting", "Fabric Bangali": "Tenting", "Electricians": "Lighting", "Drivers": "Transport" };
