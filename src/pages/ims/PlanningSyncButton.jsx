@@ -20,7 +20,7 @@ const readSkipped = () => { try { return JSON.parse(localStorage.getItem(SKIPPED
 
 // force (with onlyOrder): offered even when the event is not stale — used where something the snapshot did not carry
 // before (e.g. the Florals tab detail) has to be pulled in by running Deal Check for that one event again.
-export default function PlanningSyncButton({ eventOrders, onlyOrder, force = false, label = "" }) {
+export default function PlanningSyncButton({ eventOrders, onlyOrder, force = false, label = "", compact = false }) {
   const onlyId = onlyOrder?.id || null;
   const [latest, setLatest] = useState(0);
   const [sweptAt, setSweptAt] = useState(readSwept);
@@ -101,24 +101,25 @@ export default function PlanningSyncButton({ eventOrders, onlyOrder, force = fal
 
   const frameUrl = (shard) => `${window.location.origin}${window.location.pathname}#/studio?sweep=1${runOnlyRef.current ? `&order=${encodeURIComponent(runOnlyRef.current)}${force ? "&force=1" : ""}` : `&shard=${shard}&of=${runShardsRef.current}`}`;
   if (!run && !need && !note) return null;
+  const sz = compact ? "gap-1 px-2.5 py-1 text-xs" : "gap-1.5 px-3 py-1.5 text-sm"; // compact: beside the month name in the Pick an event card
   return (
     <>
       {run && Array.from({ length: runShardsRef.current }, (_, i) => (
         <iframe key={i} title={`planning-sync-${i}`} src={frameUrl(i)} aria-hidden="true" tabIndex={-1} className="fixed top-0 -left-[20000px] w-[1400px] h-[900px] opacity-0 pointer-events-none" />
       ))}
       {run ? (
-        <span className="hidden sm:inline-flex shrink-0 items-center gap-1.5 ml-1 px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap border border-blue-200 bg-blue-50 text-blue-700">
+        <span className={sz + " hidden sm:inline-flex shrink-0 items-center ml-1 rounded-lg font-semibold whitespace-nowrap border border-blue-200 bg-blue-50 text-blue-700"}>
           <span aria-hidden="true" className="w-3.5 h-3.5 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />
           {runOnlyRef.current ? "Syncing this event…" : run.started && run.total ? `Syncing ${Math.min(run.done + 1, run.total)} of ${run.total}…` : "Syncing planning…"}
         </span>
       ) : need > 0 ? (
         <button onClick={() => { setNote(""); runOnlyRef.current = onlyId; runShardsRef.current = onlyId ? 1 : SHARDS; setRun({ done: 0, total: 0, started: false }); }}
           title={onlyId ? "IMS settings or inventory changed after this event was last synced from Deal Check. Runs Deal Check for this event only, in the background — you can keep working." : "IMS settings or inventory changed after these events were last synced from Deal Check. Runs Deal Check for each in the background — you can keep working."}
-          className={(force ? "inline-flex" : "hidden sm:inline-flex") + " shrink-0 items-center gap-1.5 ml-1 px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"}>
+          className={sz + " " + (force ? "inline-flex" : "hidden sm:inline-flex") + " shrink-0 items-center ml-1 rounded-lg font-semibold whitespace-nowrap border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 transition-colors"}>
           {label ? label : onlyId ? "🔄 Sync this event" : `🔄 Sync planning · ${need} event${need === 1 ? "" : "s"}`}
         </button>
       ) : (
-        <span className="hidden sm:inline-flex shrink-0 items-center ml-1 px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap text-emerald-700">{note}</span>
+        <span className={(compact ? "px-2.5 py-1 text-xs" : "px-3 py-1.5 text-sm") + " hidden sm:inline-flex shrink-0 items-center ml-1 rounded-lg font-medium whitespace-nowrap text-emerald-700"}>{note}</span>
       )}
     </>
   );

@@ -23,7 +23,7 @@ const fmtMonth = ({ y, m }) => new Date(y, m, 1).toLocaleDateString("en-IN", { m
 // department THIS LOGIN CAN SEE (deptOptions) — never the other departments, matching how the
 // department tabs themselves are already restricted (owner's own call: a Furniture head gets
 // Furniture's plan, not the whole event's, same as every other view in Dept Ops).
-export default function ManpowerPlanExportButton({ eventOrders, pickMonth, deptOptions, settings, inventory, flowerPatterns, venueFilter, authUser, disabled }) {
+export default function ManpowerPlanExportButton({ eventOrders, pickMonth, deptOptions, settings, inventory, flowerPatterns, venueFilter, authUser, disabled, compact = false }) {
   const [busy, setBusy] = useState(null); // "xlsx" | "pdf" | null
   const [menuOpen, setMenuOpen] = useState(false);
   // The live one-line summary, computed only when the menu opens — NOT read during ordinary render
@@ -187,10 +187,10 @@ export default function ManpowerPlanExportButton({ eventOrders, pickMonth, deptO
   return (
     <div className="relative shrink-0">
       <button type="button" onClick={toggleMenu} disabled={disabled || !!busy} title={buttonTitle}
-        className="hidden sm:inline-flex shrink-0 items-center gap-1.5 ml-1 px-3 py-1.5 rounded-lg text-sm font-semibold whitespace-nowrap border border-gray-200 bg-white text-gray-700 hover:text-gray-900 hover:bg-gray-50 hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgba(16,24,40,0.06),0_4px_10px_-6px_rgba(16,24,40,0.2)] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:bg-white disabled:hover:text-gray-700 disabled:hover:shadow-none transition-all duration-150">
+        className={(compact ? "gap-1 px-2.5 py-1 text-xs" : "gap-1.5 px-3 py-1.5 text-sm") + " hidden sm:inline-flex shrink-0 items-center ml-1 rounded-lg font-semibold whitespace-nowrap border border-gray-200 bg-white text-gray-700 hover:text-gray-900 hover:bg-gray-50 hover:-translate-y-0.5 hover:shadow-[0_1px_2px_rgba(16,24,40,0.06),0_4px_10px_-6px_rgba(16,24,40,0.2)] disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:bg-white disabled:hover:text-gray-700 disabled:hover:shadow-none transition-all duration-150"}>
         {busy
           ? <span aria-hidden="true" className="w-3.5 h-3.5 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin" />
-          : <IconDownload />}
+          : <IconDownload s={compact ? 12 : 14} />}
         <span>{busy === "xlsx" ? "Building Excel…" : busy === "pdf" ? "Building PDF…" : "Export Manpower Plan"}</span>
       </button>
       {menuOpen && !busy && (

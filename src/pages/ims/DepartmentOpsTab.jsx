@@ -5363,8 +5363,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   ) : null;
 
   // Export Manpower Plan + Sync. With no event open they sit beside the month's name in the "Pick an event to plan" card (owner ask
-  // 2026-12-05); with an event open that card is gone, so they stay on the department bar. Never in both places at once.
-  const planActionButtons = !onsiteOnly ? (
+  // 2026-12-05, a size smaller there: compact); with an event open that card is gone, so they stay on the department bar. Never in both places at once.
+  const planActionButtons = (compact = false) => !onsiteOnly ? (
     <>
       <ManpowerPlanExportButton
         eventOrders={eventOrders}
@@ -5375,9 +5375,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         flowerPatterns={flowerPatterns}
         venueFilter={venueFilter}
         authUser={authUser}
+        compact={compact}
       />
       {/* Only while an event's planning is older than an IMS setting / inventory change. */}
-      <PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} />
+      <PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} compact={compact} />
     </>
   ) : null;
 
@@ -5518,7 +5519,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               event picked, since it rolls up every sold event in the month shown in the picker
               below (owner ask 2026-12-01). */}
           {/* with no event open, these two are in the "Pick an event to plan" card (planActionButtons above) */}
-          {sel && planActionButtons}
+          {sel && planActionButtons()}
         </div>
       </div>
       </div>
@@ -5607,7 +5608,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick an event to plan</div>
                       <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
                         <h3 className="text-base font-bold text-gray-900 tracking-tight">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3>
-                        {planActionButtons}
+                        {planActionButtons(true)}
                       </div>
                       <div className="text-[11px] text-gray-500 mt-0.5">{monthTotal} sold event{monthTotal === 1 ? "" : "s"} this month{venueFilter.length ? ` at ${venueFilter.map((c) => VENUE_CALENDAR_LEGEND.find((x) => x.code === c)?.label || c).join(", ")}` : ""} · {DEPT_ICON[dept]} {dept}</div>
                     </div>

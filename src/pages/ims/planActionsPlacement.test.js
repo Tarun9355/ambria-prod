@@ -7,7 +7,7 @@ const src = fs.readFileSync(new URL("./DepartmentOpsTab.jsx", import.meta.url), 
 
 describe("Dept Ops: Export Manpower Plan + Sync placement", () => {
   it("is one element holding both buttons, rendered nowhere else", () => {
-    const def = src.indexOf("const planActionButtons = !onsiteOnly ? (");
+    const def = src.indexOf("const planActionButtons = (compact = false) => !onsiteOnly ? (");
     expect(def).toBeGreaterThan(0);
     const body = src.slice(def, src.indexOf(") : null;", def));
     expect(body).toContain("<ManpowerPlanExportButton");
@@ -20,11 +20,11 @@ describe("Dept Ops: Export Manpower Plan + Sync placement", () => {
   it("sits right after the month heading in the picker card", () => {
     const h3 = src.indexOf('<h3 className="text-base font-bold text-gray-900 tracking-tight">{first.toLocaleDateString("en-IN", { month: "long", year: "numeric" })}</h3>');
     expect(h3).toBeGreaterThan(0);
-    expect(src.slice(h3, h3 + 400)).toMatch(/<\/h3>\s*\{planActionButtons\}/);
+    expect(src.slice(h3, h3 + 400)).toMatch(/<\/h3>\s*\{planActionButtons\(true\)\}/);
   });
 
   it("stays on the department bar only while an event is open", () => {
-    expect(src).toContain("{sel && planActionButtons}");
-    expect(src.match(/\{planActionButtons\}/g)).toHaveLength(1);
+    expect(src).toContain("{sel && planActionButtons()}");
+    expect(src.match(/planActionButtons\(/g)).toHaveLength(2);
   });
 });

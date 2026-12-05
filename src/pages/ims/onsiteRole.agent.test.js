@@ -61,8 +61,8 @@ describe("what the role is NOT shown - each surface is gated on onsiteOnly in th
   it("bar: Department Head | Site Supervisor switch, Download PDF and Sync are all behind !onsiteOnly; the chips and the language toggle are not", () => {
     expect(src).toContain('{!onsiteOnly && [["planning", "Department Head", IconClipboard]');
     expect(src).toMatch(/\{!onsiteOnly && <button onClick=\{\(\) => \{ const allDepts = deptsWithWork\.length \? deptsWithWork : bookDepts; exportDeptPdf/);
-    expect(src).toContain("const planActionButtons = !onsiteOnly ? (");
-    expect(src).toContain("<PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} />");
+    expect(src).toContain("const planActionButtons = (compact = false) => !onsiteOnly ? (");
+    expect(src).toContain("<PlanningSyncButton eventOrders={eventOrders} onlyOrder={sel} compact={compact} />");
     const barLang = src.indexOf('<PdfLangToggle value={pdfLang} onChange={setPdfLang} disabled={!!exporting} display="hidden sm:inline-flex"');
     expect(barLang).toBeGreaterThan(0);
     expect(src.slice(barLang - 80, barLang)).not.toContain("onsiteOnly");
