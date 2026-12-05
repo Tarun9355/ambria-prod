@@ -54,6 +54,11 @@ describe("kit cloth - basic paths OK", () => {
     const comps = [{ ci: inv[1], total: 500 }, { ci: inv[2], total: 15 * 7 }];
     expect(kitClothHomeDept(kit, comps, deptOf)).toBe("Furniture");
   });
+  it("real kit (owner check 2026-12-05): Buffee Table ₹50 x1 vs Batta ₹7 x15 (₹105) -> Furniture, by rate per piece, not Tenting by total", () => {
+    const deptOf = (x) => x.category;
+    const comps = [{ ci: inv[1], unit: 50, qty: 1, total: 50 }, { ci: inv[2], unit: 7, qty: 15, total: 105 }];
+    expect(kitClothHomeDept(kit, comps, deptOf)).toBe("Furniture");
+  });
 });
 
 describe("kit cloth - problems found", () => {

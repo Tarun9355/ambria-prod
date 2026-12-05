@@ -147,14 +147,21 @@ export function withKitFabricEvent(sel, inventory, lizaStock = null) {
 
 // Which department a kit's own line files under in Deal Check's department split (deptInventory -> Dept Ops / Dept Book).
 // A kit carrying Fabric Stock cloth whose own category puts it under Fabric (Buffet table Masking: FOOD CANOPY FABRIC)
-// files under its MAIN part's department instead (the part with the biggest rental share - the Buffee Table ->
+// files under its MAIN part's department instead (the part with the highest rate per piece - the Buffee Table ->
 // Furniture), owner ask 2026-12-04: its cloth already shows in the Fabric block's Liza; the kit line itself (table + batta)
 // must not also sit in the Fabric list. Anything else: null (the caller keeps its own department).
 // parts: [{ ci, total }] (Deal Check's components); deptOfInv(item) -> department name.
 export function kitClothHomeDept(item, parts, deptOfInv) {
   if (!kitFabricOf(item).length || deptOfInv(item) !== "Fabric") return null;
+  // the MAIN part is the one with the highest rate per piece - the Buffee Table (₹50), not 15 Batta (₹7 each, ₹105 in all,
+  // which sent the kit to Tenting - owner check 2026-12-05); a tie goes to the bigger total
+  const unitOf = (p) => (Number(p.unit) > 0 ? Number(p.unit) : (Number(p.qty) > 0 ? (Number(p.total) || 0) / Number(p.qty) : Number(p.total) || 0));
   const main = (Array.isArray(parts) ? parts : []).filter((p) => p?.ci)
-    .reduce((best, p) => (!best || (Number(p.total) || 0) > (Number(best.total) || 0) ? p : best), null);
+    .reduce((best, p) => {
+      if (!best) return p;
+      const u = unitOf(p), bu = unitOf(best);
+      return u > bu || (u === bu && (Number(p.total) || 0) > (Number(best.total) || 0)) ? p : best;
+    }, null);
   const d = main ? deptOfInv(main.ci) : null;
   return d && d !== "Fabric" ? d : null;
 }
