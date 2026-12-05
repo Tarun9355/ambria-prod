@@ -270,7 +270,11 @@ export function buildFabricGroups({ entries = [], lines = [], fabricPlan = null,
     let colours = planColours
       .map((c) => {
         const s = stockOf(c.colour);
-        return { colour: c.colour || "(unassigned)", qty: r2(c.qty), qtyOld: r2(c.qtyOld), qtyNew: r2(c.qtyNew), photo: s.photo || "", hex: s.hex || "" };
+        // what Fabric Stock holds of this colour, every grade row added (old + new) - shown when a planner taps the colour
+        const rowsOf = stockRows.filter((r) => r && colourKey(r.colour) === colourKey(c.colour));
+        const stockOld = r2(rowsOf.reduce((t, r) => t + num(r[kind.qtyField]), 0));
+        const stockNew = r2(rowsOf.reduce((t, r) => t + num(r[`${kind.qtyField}New`]), 0));
+        return { colour: c.colour || "(unassigned)", qty: r2(c.qty), qtyOld: r2(c.qtyOld), qtyNew: r2(c.qtyNew), photo: s.photo || "", hex: s.hex || "", stockOld, stockNew, inStock: rowsOf.length > 0 };
       })
       .sort((a, b) => b.qty - a.qty);
     // each zone's colours with the colour's own stock photo; an event without per-zone colours yet shows its one colour when the fabric has just one

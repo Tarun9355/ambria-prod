@@ -39,6 +39,9 @@ const dayLabel = (d) => { try { return new Date(d + "T00:00:00").toLocaleDateStr
 
 // One fabric's opened detail: its colours, then where it goes zone by zone.
 function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
+  // the colour tapped for its details (owner ask 2026-12-05: "inpe click kru toh inki details show ho")
+  const [pick, setPick] = useState(null);
+  const picked = pick ? cur.colours.find((c) => c.colour === pick) : null;
   const showDates = dates.length > 1;
   const zoneCount = new Set(cur.zones.map((z) => `${z.fi}|${z.zoneKey}`)).size;
   return (
@@ -49,15 +52,17 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
         {cur.colours.length ? (
           <div className="flex flex-wrap gap-2">
             {cur.colours.map((c) => (
-              <div key={c.colour} className="flex items-center gap-2 pr-3 rounded-xl ring-1 ring-gray-200 bg-white p-1.5">
-                <Thumb photo={c.photo} hex={c.hex} emoji={cur.emoji} size={40} onZoom={onZoom} label={`${c.colour} ${cur.label}`} />
+              <button key={c.colour} type="button" aria-expanded={pick === c.colour} onClick={() => setPick((p) => (p === c.colour ? null : c.colour))}
+                className={"flex items-center gap-2 pr-3 rounded-xl ring-1 bg-white p-1.5 text-left cursor-pointer transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (pick === c.colour ? "ring-2 ring-blue-500" : "ring-gray-200")}>
+                <Thumb photo={c.photo} hex={c.hex} emoji={cur.emoji} size={40} label={`${c.colour} ${cur.label}`} />
                 <span className="min-w-0">
                   <span className="block text-[13px] font-semibold text-gray-900 truncate">{c.colour}</span>
                   <span className="block text-[11px] text-gray-500 tabular-nums">
                     {qtyShown(c.qty, cur.unit)} {cur.unit}{(c.qtyOld > 0 && c.qtyNew > 0) ? ` · ${qtyShown(c.qtyOld, cur.unit)} old + ${qtyShown(c.qtyNew, cur.unit)} new` : (c.qtyNew > 0 ? " · new stock" : "")}
                   </span>
                 </span>
-              </div>
+                <span aria-hidden="true" className="ml-1 text-[10px] text-gray-400">{pick === c.colour ? "▴" : "▾"}</span>
+              </button>
             ))}
           </div>
         ) : cur.standingOnly ? (
@@ -65,6 +70,56 @@ function FabricDetail({ cur, fmt, onZoom, dates = [], dateOf = () => "" }) {
         ) : (
           <div className="text-[12px] text-gray-500">No colour has been picked for this fabric yet — it is chosen in Deal Check, under Fabric allocation.</div>
         )}
+        {picked && (() => {
+          const zonesOf = cur.zones.map((z) => ({ z, c: (z.colours || []).find((x) => x.colour === picked.colour) })).filter((x) => x.c);
+          const stockAll = r2((picked.stockOld || 0) + (picked.stockNew || 0));
+          const after = r2(stockAll - (picked.qty || 0));
+          return (
+            <div className="mt-2 rounded-xl bg-white ring-1 ring-blue-200 p-3 flex flex-col sm:flex-row gap-3" role="region" aria-label={`${picked.colour} ${cur.label} details`}>
+              {picked.photo ? (
+                <button type="button" onClick={onZoom ? () => onZoom(picked.photo) : undefined} className={"shrink-0 self-start rounded-lg overflow-hidden " + (onZoom ? "cursor-zoom-in" : "cursor-default")} aria-label={`${picked.colour} photo, larger`}>
+                  <img src={thumbUrl(picked.photo, 240)} alt={`${picked.colour} ${cur.label}`} loading="lazy" decoding="async" className="w-28 h-28 object-cover border border-gray-200 rounded-lg" />
+                </button>
+              ) : <Thumb hex={picked.hex} emoji={cur.emoji} size={112} label={picked.colour} />}
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div className="text-[15px] font-semibold text-gray-900">{picked.colour} <span className="text-[12px] font-normal text-gray-500">{cur.label}</span></div>
+                  <button type="button" onClick={() => setPick(null)} className="shrink-0 text-[11px] font-semibold text-gray-500 hover:text-gray-800 px-2 py-1 rounded-md hover:bg-gray-100">Close</button>
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-lg bg-gray-50 px-2 py-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Needed</div>
+                    <div className="text-sm font-bold text-gray-900 tabular-nums">{qtyShown(picked.qty, cur.unit)} {cur.unit}</div>
+                    {(picked.qtyOld > 0 || picked.qtyNew > 0) && <div className="text-[10.5px] text-gray-500 tabular-nums">{qtyShown(picked.qtyOld || 0, cur.unit)} old · {qtyShown(picked.qtyNew || 0, cur.unit)} new</div>}
+                  </div>
+                  <div className="rounded-lg bg-gray-50 px-2 py-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">In Fabric Stock</div>
+                    <div className="text-sm font-bold text-gray-900 tabular-nums">{picked.inStock ? `${qtyShown(stockAll, cur.unit)} ${cur.unit}` : "—"}</div>
+                    {picked.inStock && picked.stockNew > 0 && <div className="text-[10.5px] text-gray-500 tabular-nums">{qtyShown(picked.stockOld || 0, cur.unit)} old · {qtyShown(picked.stockNew, cur.unit)} new</div>}
+                  </div>
+                  <div className={"rounded-lg px-2 py-1.5 " + (!picked.inStock || after < 0 ? "bg-red-50" : "bg-emerald-50")}>
+                    <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">After this event</div>
+                    <div className={"text-sm font-bold tabular-nums " + (!picked.inStock || after < 0 ? "text-red-700" : "text-emerald-700")}>{picked.inStock ? `${qtyShown(after, cur.unit)} ${cur.unit}` : "Not in stock"}</div>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-1">Used in</div>
+                  {zonesOf.length ? (
+                    <ul className="space-y-0.5">
+                      {zonesOf.map(({ z, c }) => (
+                        <li key={`${z.fi}|${z.zoneKey}|${z.name}`} className="flex items-baseline justify-between gap-2 text-[12.5px]">
+                          <span className="min-w-0 text-gray-800 break-words">{z.name}{z.fnLabel ? <span className="text-gray-400"> · {z.fnLabel}</span> : null}</span>
+                          <span className="shrink-0 font-semibold text-gray-900 tabular-nums">{qtyShown(r2(c.qty), cur.unit)} {cur.unit}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <div className="text-[12px] text-gray-400">Which zones take this colour shows once the event is synced again from Deal Check.</div>}
+                </div>
+                <p className="text-[10.5px] text-gray-400">Stock is the whole Fabric Stock for this colour, before other events on the same dates.</p>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Where it goes: one stacked bar for the split, then a row per zone. */}

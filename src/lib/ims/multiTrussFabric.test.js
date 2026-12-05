@@ -52,7 +52,7 @@ describe("two-truss zones: keys and chips", () => {
   const book = readFileSync(new URL("./deptBookHtml.js", import.meta.url), "utf8");
   it("the Fabric block keys each zone card and share bar by zone and truss name", () => {
     expect(block).not.toMatch(/key=\{`\$\{z\.fi\}\|\$\{z\.zoneKey\}`\}/);
-    expect((block.match(/key=\{`\$\{z\.fi\}\|\$\{z\.zoneKey\}\|\$\{z\.name\}`\}/g) || []).length).toBe(2);
+    expect((block.match(/key=\{`\$\{z\.fi\}\|\$\{z\.zoneKey\}\|\$\{z\.name\}`\}/g) || []).length).toBeGreaterThanOrEqual(2); // + the colour detail's zone list (2026-12-05)
   });
   it("the Setup Book's fabric chips fold a zone's trusses into one chip per kind", () => {
     expect(book).toMatch(/const prev = list\.find\(\(x\) => x\.k === label\)/);
