@@ -95,6 +95,11 @@ describe("wiring", () => {
   it("every save of an event's trucks goes through the stamp, with the signed-in user's name", () => {
     expect(ops).toMatch(/const next = stampDispatches\(eventTruckList, fn\(eventTruckList\), \{ name: authUser\?\.name/);
   });
+  it("the compact Export Manpower Plan menu opens to the right, so a wrapped heading row cannot push it off the card; the Hindi screen knows 'Dispatched by'", () => {
+    const exp = fs.readFileSync(new URL("../../pages/ims/ManpowerPlanExportButton.jsx", import.meta.url), "utf8");
+    expect(exp).toContain('(compact ? "left-0" : "right-0")');
+    expect(fs.readFileSync(new URL("./uiHindiMore.js", import.meta.url), "utf8")).toMatch(/^Dispatched by ¦ /m);
+  });
   it("the list shows the serial before the client and 'Dispatched by <name>'", () => {
     expect(tab).toMatch(/r\.serial != null && <span[^>]*>\{r\.serial\}<\/span>/);
     expect(tab).toContain("Dispatched by");

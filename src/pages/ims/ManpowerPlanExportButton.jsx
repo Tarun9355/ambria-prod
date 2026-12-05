@@ -197,7 +197,7 @@ export default function ManpowerPlanExportButton({ eventOrders, pickMonth, deptO
         <>
           {/* Click-outside backdrop — transparent, just closes the menu. */}
           <div className="fixed inset-0 z-10" onMouseDown={() => setMenuOpen(false)} />
-          <div className="absolute right-0 top-full mt-1 z-20 w-64 rounded-lg border border-gray-200 bg-white shadow-lg py-1">
+          <div className={(compact ? "left-0" : "right-0") + " absolute top-full mt-1 z-20 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-gray-200 bg-white shadow-lg py-1"}>
             <div className="px-3 py-2 text-[11px] text-gray-500 border-b border-gray-100 leading-snug">{summary}</div>
             <button type="button" onClick={exportExcel} className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">📊 Excel (.xlsx)</button>
             <button type="button" onClick={exportPdf} className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50">📄 PDF</button>

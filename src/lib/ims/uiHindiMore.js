@@ -224,6 +224,7 @@ Syncing planning… ¦ प्लानिंग सिंक हो रही �
 Syncing this event… ¦ यह इवेंट सिंक हो रहा है…
 Sync this event ¦ यह इवेंट सिंक करें
 Sync planning ¦ प्लानिंग सिंक करें
+Dispatched by ¦ भेजने वाला
 Load Deal Check details ¦ डील चेक की जानकारी लाएँ
 The whole event needs ¦ पूरे इवेंट को चाहिए
 To load ¦ लोड करना है

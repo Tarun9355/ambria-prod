@@ -161,8 +161,8 @@ export default function ChallanHistoryTab({ eventOrders, inventory = [], trussIn
                   {r.status !== "loading" && (
                     <div className="mt-0.5 text-xs text-gray-600">
                       {r.dispatchedBy
-                        ? <>Dispatched by <span className="font-semibold text-gray-900">{r.dispatchedBy}</span>{r.dispatchedAt ? <span className="text-gray-400 tabular-nums"> · {fmtLeft(r.dispatchedAt, r.day)}</span> : null}</>
-                        : <span title="Dispatches before 5 Dec did not record who sent them" className="text-gray-400">Dispatched by —</span>}
+                        ? <>Dispatched by <span className="font-semibold text-gray-900">{r.dispatchedBy}</span>{r.dispatchedAt ? <span className="text-gray-500 tabular-nums"> · {fmtLeft(r.dispatchedAt, r.day)}</span> : null}</>
+                        : <span title="This dispatch went out before the app recorded who sent it" className="text-gray-500">Dispatched by —</span>}
                     </div>
                   )}
                   <div className="mt-1 text-[11px] text-gray-500 tabular-nums">
