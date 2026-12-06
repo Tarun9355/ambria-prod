@@ -6694,19 +6694,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   </div>
                 );
               })()}
-              {/* Print jobs, read from the build's zone layout (pushed to IMS on every Build save),
-                  so they show without Deal Check — which only ever sends a count of them. */}
-              {dept === "Structure" && invFinish.prints.length > 0 && (
-                <div className="m-2.5 mb-0 px-2.5 py-2 rounded-xl bg-sky-50 ring-1 ring-sky-100">
-                  <div className="text-[12px] font-semibold text-sky-900">🖨 Print jobs · {invFinish.prints.length}</div>
-                  {invFinish.prints.map((p, pi) => (
-                    <div key={pi} className="text-xs text-sky-800 mt-1 flex items-center gap-2">
-                      {p.ref && <img src={thumbUrl(p.ref, 32)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(p.ref)} className="w-8 h-8 rounded object-cover border cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} />}
-                      <span>{invFinish.printLine(p)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Print jobs are not shown in Planning (owner ask 2026-12-06) - they stay on Build, Deal Check's Buying tab and the Setup Book. */}
               {blockedItemsGrouped.length > 0 && invShown.length === 0 ? (
                 <div className="px-4 py-6 text-center text-xs text-gray-400">None of this department's inventory is in this function's zones.</div>
               ) : blockedItemsGrouped.length === 0 ? (
