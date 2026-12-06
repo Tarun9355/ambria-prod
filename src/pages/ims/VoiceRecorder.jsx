@@ -8,6 +8,7 @@ export default function VoiceRecorder({ value, onSave, compact = false, label = 
   const [rec, setRec] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [errMsg, setErrMsg] = useState(""); // the upload's own reason, on hover
   const mrRef = useRef(null), chunksRef = useRef([]), streamRef = useRef(null);
   const start = async () => {
     setErr("");
@@ -20,9 +21,9 @@ export default function VoiceRecorder({ value, onSave, compact = false, label = 
       mr.ondataavailable = e => { if (e.data && e.data.size) chunksRef.current.push(e.data); };
       mr.onstop = async () => {
         (streamRef.current?.getTracks() || []).forEach(t => t.stop());
-        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
+        const blob = new Blob(chunksRef.current, { type: String(mr.mimeType || "audio/webm").split(";")[0] || "audio/webm" }); // bare type: the upload accepts no ";codecs=..."
         setBusy(true);
-        try { const url = await uploadAudioToStorage(blob); onSave(url); } catch { setErr("upload failed"); }
+        try { const url = await uploadAudioToStorage(blob); onSave(url); } catch (e) { console.error("[voice-note] upload:", e); setErr("upload failed"); setErrMsg(String(e?.message || "")); }
         setBusy(false);
       };
       mr.start(); mrRef.current = mr; setRec(true);
@@ -83,7 +84,7 @@ export default function VoiceRecorder({ value, onSave, compact = false, label = 
       {/* Said in words, with the fix on hover: "mic blocked" alone left people guessing. */}
       {err && (
         <span className="text-[10px] font-medium text-red-600"
-          title={err === "mic blocked" ? "Allow microphone access for this site in the browser settings. Phones only allow it on https:// pages." : undefined}>
+          title={err === "mic blocked" ? "Allow microphone access for this site in the browser settings. Phones only allow it on https:// pages." : err === "upload failed" ? (errMsg || undefined) : undefined}>
           {err === "mic blocked" ? "Mic not allowed" : err === "no mic" ? "No mic on this device" : "Upload failed"}
         </span>
       )}

@@ -85,6 +85,9 @@ export async function uploadToStorage(fileOrDataUrl, folder = STORAGE_FOLDERS.CL
   }
   if (!(file instanceof Blob)) throw new Error("Nothing to upload");
   file = withType(file);
+  // A recorded voice note's type carries its codec ("audio/webm;codecs=opus", Chrome's MediaRecorder): the Edge Function matches the bare
+  // type only, so every voice note came back "Upload failed" (owner report 2026-12-06). The bare type is what is stored anyway.
+  if (/;/.test(file.type || "")) { const bare = file.type.split(";")[0].trim(); file = new File([file], file.name || "upload", { type: bare }); }
   // A Blob (e.g. a recorded voice note) has no filename; FormData needs one to send it as a file.
   if (!(file instanceof File)) file = new File([file], "upload", { type: file.type || "application/octet-stream" });
 
