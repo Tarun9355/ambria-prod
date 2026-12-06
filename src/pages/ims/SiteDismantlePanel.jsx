@@ -63,6 +63,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, inventory, blocks, eventOrders, settings, trussInv, liveFloral]);
   const eventTrucks = useMemo(() => eventTrucksOf(sel, settings), [sel, settings]);
+  const perDeptRef = useRef(perDept); perDeptRef.current = perDept; // the latest lists, read after a confirm dialog's await
   // The destination tabs (owner ask 2026-12-06: "site wise dikhega tabs site 1 site 2 ... jitni bhi sites hongi") - every place
   // something still has to go, across the departments: the production house first, then repair / broken, then each transfer site.
   const destTabs = useMemo(() => {
@@ -95,7 +96,8 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     if (done.length) tabs.push({ key: DONE_TAB, type: "done", label: "✓ Routed", n: done.length, depts: new Set(done.map((x) => x.d)), byDept: {} });
     return tabs;
   }, [perDept, eventOrders]);
-  const activeTab = destTabs.find((t) => t.key === destTab) || destTabs[0] || null;
+  // default: the first place with something to go, else ✓ Routed (an empty site tab first would say "nothing planned" wrongly)
+  const activeTab = destTabs.find((t) => t.key === destTab) || destTabs.find((t) => t.n > 0 && t.key !== DONE_TAB) || destTabs.find((t) => t.key === DONE_TAB) || destTabs[0] || null;
   const shownDepts = activeTab ? perDept.filter((x) => activeTab.depts.has(x.d)) : perDept;
 
   if (!sel) return null;
@@ -117,17 +119,26 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
   };
   const askDelete = (title, body) => confirm({ title, body });
   // A bulk action asks first (owner ask 2026-12-06, after "All → warehouse" was tapped by mistake on three departments): what goes where
-  const askBulk = async (dept, rows, kind, run) => {
+  // build(mv): the rows from a movements list - the dialog shows what is on screen; after Yes they are rebuilt from the latest data
+  // (a realtime update may have landed while the dialog was open) and appended to the latest list
+  const latestMv = (dept) => movementsOf(perDeptRef.current.find((p) => p.d === dept)?.deptData);
+  const askBulk = async (dept, build, kind) => {
+    const rows = build(latestMv(dept));
     if (!rows.length) return;
     if (!(await confirm(bulkConfirmOpts(dept, rows, kind)))) return;
-    run(rows);
+    const mv = latestMv(dept), fresh = build(mv);
+    if (!fresh.length) return;
+    saveDeptOf(dept)({ movements: [...mv, ...fresh] });
+    fresh.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, -m.qty));
+    setLastBulk({ selId: sel.id, d: dept, at: fresh[0].at, n: fresh.length, what: fresh.every((r) => r.type === "return") ? "sent to the production house" : "routed as planned" });
   };
   // Undo the last bulk action: its movements (one timestamp) come off the log; a broken piece's stock comes back
   const undoLastBulk = () => {
-    if (!lastBulk) return;
+    if (!lastBulk || lastBulk.selId !== sel.id) return;
     const x = perDept.find((p) => p.d === lastBulk.d);
     const mv = movementsOf(x?.deptData);
     const gone = mv.filter((m) => m.at === lastBulk.at);
+    if (!gone.length) { setLastBulk(null); return; }
     saveDeptOf(lastBulk.d)({ movements: mv.filter((m) => m.at !== lastBulk.at) });
     gone.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, +(Number(m.qty) || 0)));
     setLastBulk(null);
@@ -161,8 +172,13 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       )}
       {activeTab && activeTab.type === "transfer" && shownDepts.length === 0 && (
         <div className={CARD + " px-4 py-6 text-center"}>
-          <div className="text-sm font-semibold text-gray-800">Nothing planned for {activeTab.label.replace("↪️ ", "")} yet</div>
-          <div className="mt-1 text-xs text-gray-500">The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan.</div>
+          {perDept.some((x) => movementsOf(x.deptData).some((m) => m.type === "transfer" && "transfer:" + m.toEventId === activeTab.key)) ? (<>
+            <div className="text-sm font-semibold text-emerald-700">✓ Everything for {activeTab.label.replace("↪️ ", "")} is loaded</div>
+            <div className="mt-1 text-xs text-gray-500">See it, or undo it, under ✓ Routed.</div>
+          </>) : (<>
+            <div className="text-sm font-semibold text-gray-800">Nothing planned for {activeTab.label.replace("↪️ ", "")} yet</div>
+            <div className="mt-1 text-xs text-gray-500">The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan.</div>
+          </>)}
         </div>
       )}
       {shownDepts.length > 0 && (
@@ -175,12 +191,6 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
             const on = openDept === d;
             const photos = items.filter((it) => it.photo).slice(0, 4);
             const extra = items.length - photos.length;
-            const log = (rows) => {
-              if (!rows.length) return;
-              saveDeptOf(d)({ movements: [...mv, ...rows] });
-              rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, -m.qty));
-              setLastBulk({ d, at: rows[0].at, n: rows.length, what: rows.every((r) => r.type === "return") ? "sent to the production house" : "routed as planned" });
-            };
             const by = authUser?.name || "—";
             return (
               <div key={d} className={CARD + " flex flex-col transition " + (on ? "ring-2 ring-blue-500" : "hover:-translate-y-0.5 motion-reduce:hover:translate-y-0")}>
@@ -213,8 +223,8 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
                 </button>
                 {leftN > 0 && canEdit && (
                   <div className="px-4 pb-4 grid grid-cols-2 gap-2">
-                    <button onClick={() => askBulk(d, plannedMovements(items, { movements: mv, plan: dismantlePlanOf(deptData), eventOrders, by }), "planned", log)} className="h-9 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
-                    <button onClick={() => askBulk(d, warehouseMovements(items, { movements: mv, by }), "warehouse", log)} className="h-9 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-2 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
+                    <button onClick={() => askBulk(d, (m) => plannedMovements(items, { movements: m, plan: dismantlePlanOf(deptData), eventOrders, by }), "planned")} className="h-9 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
+                    <button onClick={() => askBulk(d, (m) => warehouseMovements(items, { movements: m, by }), "warehouse")} className="h-9 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-2 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
                   </div>
                 )}
               </div>
@@ -240,7 +250,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
           </div>
         );
       })()}
-      {lastBulk && canEdit && (
+      {lastBulk && lastBulk.selId === sel.id && canEdit && (
         <div role="status" className="sticky bottom-3 z-20 mx-auto w-fit max-w-full flex items-center gap-3 rounded-xl bg-gray-900 text-white pl-4 pr-2 py-2 shadow-lg">
           <span className="text-[13px] tabular-nums">{DEPT_ICON[lastBulk.d] || "📦"} {lastBulk.d}: {lastBulk.n} item{lastBulk.n === 1 ? "" : "s"} {lastBulk.what}</span>
           <button type="button" onClick={undoLastBulk} className="h-8 px-3 rounded-lg text-[13px] font-semibold bg-white/15 hover:bg-white/25">Undo</button>

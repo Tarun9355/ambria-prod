@@ -169,3 +169,27 @@ describe("every site added in Planning gets a tab (owner ask 2026-12-06: \"site 
     expect(t).toContain("↪️ Verma");
   });
 });
+
+describe("review fixes before ship (2026-12-06)", () => {
+  const read = async (f) => (await import("node:fs")).readFileSync(new URL(f, import.meta.url), "utf8");
+  it("after a confirm dialog the write rebuilds from the latest movements, not the list at the tap", async () => {
+    const card = await read("./DismantleRoutingCard.jsx");
+    expect(card).toContain("saveDept({ movements: [...movRef.current, ...rows] });");
+    expect(card).toContain("logMovements(build(movRef.current))");
+    expect(card).toContain("saveDept({ movements: cur.filter((m) => m.at !== b.at) });");
+    const panel = await read("./SiteDismantlePanel.jsx");
+    expect(panel).toContain("const mv = latestMv(dept), fresh = build(mv);");
+    expect(panel.indexOf("useRef(perDept)")).toBeLessThan(panel.lastIndexOf("if (!sel) return null;"));
+  });
+  it("changing repair / broken clears a typed go-now count; the Undo bar belongs to its event", async () => {
+    expect(await read("./DismantleRoutingCard.jsx")).toMatch(/Math\.max\(0, cap - other\)\); delete cur\.go;/);
+    expect(await read("./SiteDismantlePanel.jsx")).toContain("lastBulk && lastBulk.selId === sel.id && canEdit");
+  });
+  it("everything routed: the page opens on ✓ Routed, not an empty site tab", () => {
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { dismantleSites: [{ id: "ev_b", name: "Sharma" }], movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "transfer", toEventId: "ev_b", qty: 2, at: 5 }] } } };
+    const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
+    expect(t).toContain("open to see or undo");
+    expect(t).not.toContain("Nothing planned for");
+  });
+});

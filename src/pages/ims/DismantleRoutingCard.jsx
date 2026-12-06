@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { phone10 } from "../../lib/ims/helpers";
@@ -51,19 +51,24 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const plan = dismantlePlanOf(deptData);
   const by = authUser?.name || "—";
   const unrouted = (it) => unroutedQty(it, movements);
+  // The latest movements, read after a dialog's await - a realtime update from another device may have landed while it was open, and
+  // writing the list as it was at the tap would drop that (review 2026-12-06)
+  const movRef = useRef(movements); movRef.current = movements;
   const logMovements = (rows) => {
     if (!rows.length) return;
-    saveDept({ movements: [...movements, ...rows] });
+    saveDept({ movements: [...movRef.current, ...rows] });
     rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory && adjustInventory(m.invId, -m.qty)); // broken units leave owned stock
   };
   const [askBulk, bulkDialog] = useConfirm();
-  const runBulk = async (rows, kind) => { if (!rows.length) return; if (await askBulk(bulkConfirmOpts(title || "", rows, kind))) logMovements(rows); };
-  const confirmAllPlanned = () => runBulk(plannedMovements(items, { movements, plan, eventOrders, by }), "planned");
-  const routeAllToWarehouse = () => runBulk(warehouseMovements(items, { movements, by }), "warehouse");
+  // build(mv): the rows from a movements list - shown in the dialog from what is on screen, rebuilt from the latest after Yes
+  const runBulk = async (build, kind) => { const rows = build(movements); if (!rows.length) return; if (await askBulk(bulkConfirmOpts(title || "", rows, kind))) logMovements(build(movRef.current)); };
+  const confirmAllPlanned = () => runBulk((mv) => plannedMovements(items, { movements: mv, plan, eventOrders, by }), "planned");
+  const routeAllToWarehouse = () => runBulk((mv) => warehouseMovements(items, { movements: mv, by }), "warehouse");
   const delMovement = async (id) => {
     const mv = movements.find((m) => m.id === id);
     if (askDelete && !(await askDelete(`Remove ${mv?.name ? `the ${mv.name} movement` : "this movement"}?`, mv?.type === "damage" ? "The damaged quantity is added back to inventory." : "It will be removed from the movement log."))) return;
-    saveDept({ movements: movements.filter((m) => m.id !== id) });
+    if (!movRef.current.some((m) => m.id === id)) return; // already gone (removed on another device)
+    saveDept({ movements: movRef.current.filter((m) => m.id !== id) });
     if (mv && mv.type === "damage" && adjustInventory) adjustInventory(mv.invId, +(Number(mv.qty) || 0)); // undo the decrement
   };
   // A bulk action (Confirm as planned / All → warehouse, or one destination's confirm) logs its rows with one timestamp - undone together
@@ -76,8 +81,10 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const undoBatch = async (b) => {
     const pcs = b.rows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
     if (askDelete && !(await askDelete(`Undo these ${b.rows.length} movements?`, `${pcs} pc go back to "left to route"${b.rows.some((r) => r.type === "damage") ? "; the broken quantity is added back to inventory" : ""}.`))) return;
-    saveDept({ movements: movements.filter((m) => m.at !== b.at) });
-    b.rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory && adjustInventory(m.invId, +(Number(m.qty) || 0)));
+    const cur = movRef.current, gone = cur.filter((m) => m.at === b.at);
+    if (!gone.length) return;
+    saveDept({ movements: cur.filter((m) => m.at !== b.at) });
+    gone.filter((m) => m.type === "damage").forEach((m) => adjustInventory && adjustInventory(m.invId, +(Number(m.qty) || 0)));
   };
   const batchWhat = (rows) => { const ts = [...new Set(rows.map((r) => r.type))]; return ts.length === 1 ? ({ return: "→ production house", transfer: `→ ${rows[0].toEventName || "event"}`, repair: "→ repair", damage: "broken" })[ts[0]] || "" : "as planned"; };
   const whenOf = (at) => { try { return new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
@@ -91,7 +98,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const pickTruckFleet = (gk, f) => setManTruck((m) => ({ ...m, [gk]: { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" } }));
   const condOf = (ck) => manCond[ck] || {};
   // repair + broken never exceed the item's qty on this list - typing one caps the other
-  const setManCondVal = (ck, key, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); return { ...m, [ck]: cur }; });
+  const setManCondVal = (ck, key, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); delete cur.go; return { ...m, [ck]: cur }; }); // a typed "go now" resets: it was counted against the old repair / broken, and kept it would log extra pieces nobody meant
   // how many go now (the Site page's card): blank = all that is left after repair / broken; fewer = the rest later; more = extra sent back
   const setManGo = (ck, val) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; cur.go = val === "" ? "" : Math.max(0, Math.floor(Number(val) || 0)); return { ...m, [ck]: cur }; });
   const confirmGroup = (group) => {
