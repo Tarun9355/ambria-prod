@@ -86,13 +86,15 @@ export function groupMovements(group, { movements, eventOrders, truck = {}, sel 
   group.items.forEach(({ it, qty }) => {
     const ck = manifestKey(group.key, it);
     if (isTransfer && !sel(ck)) return;
-    const cap = Math.min(qty, unroutedQty(it, movements)); if (cap <= 0) return;
     const c = cond(ck) || {};
+    const goSet = c.go != null && c.go !== "";
+    const cap = Math.min(qty, unroutedQty(it, movements)); if (cap <= 0 && !goSet) return;
     const rep = Math.min(Number(c.repair) || 0, cap);
     const brk = Math.min(Number(c.broken) || 0, cap - rep);
     const avail = Math.max(0, cap - rep - brk);
-    // c.go: how many go now, typed on the Site page's card - the rest stays on the list for later (owner ask 2026-12-06)
-    const dest = c.go != null && c.go !== "" ? Math.min(avail, Math.max(0, Number(c.go) || 0)) : avail;
+    // c.go: how many go now, typed on the Site page's card (owner ask 2026-12-06) - fewer: the rest stays on the list for later;
+    // more: the site is sending extra pieces back ("agar site wale ko extra bhejna ho"), logged as typed
+    const dest = goSet ? Math.max(0, Number(c.go) || 0) : avail;
     const vn = note(ck);
     const base = { itemKey: itemKeyOf(it), invId: it.invId || null, name: it.name, at: now, by: by || "—", ...(vn ? { voiceNote: vn } : {}) };
     if (dest > 0) out.push({ id: newId(now, seq++), ...base, type: group.type, qty: dest, ...(isTransfer ? { toEventId: group.toEventId, toEventName: ev?.clientName || "Event", vehicle: truck.vehicle || "", driver: truck.driver || "", phone: truck.phone || "" } : {}) });

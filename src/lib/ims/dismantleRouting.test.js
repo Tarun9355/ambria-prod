@@ -77,11 +77,14 @@ describe("the Site page's 🔁 Dismantle and Dept Ops share one card", () => {
 });
 
 describe("how many go now (owner ask 2026-12-06: the Site card's count is editable)", () => {
-  it("a typed count sends that many; the rest stays unrouted for later; never more than what is left after repair / broken", () => {
+  it("a typed count sends that many; fewer leaves the rest for later, more sends extra back", () => {
     const [wh] = destGroupsOf([sofa], { movements: [], plan, eventOrders: [evB] });
     const ck = manifestKey(wh.key, sofa);
     expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: 4 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 4]]);
-    expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: 9, broken: 2 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 4], ["damage", 2]]);
+    // more than planned: the site is sending extra back - logged as typed
+    expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: 9, broken: 2 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 9], ["damage", 2]]);
+    // already all routed, still extra to send: it goes
+    expect(groupMovements(wh, { movements: [{ itemKey: "inv:inv_sofa", type: "return", qty: 10 }], cond: (k) => (k === ck ? { go: 2 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 2]]);
     expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: "" } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 6]]);
   });
 });

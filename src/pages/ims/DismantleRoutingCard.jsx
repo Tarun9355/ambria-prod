@@ -55,9 +55,9 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const pickTruckFleet = (gk, f) => setManTruck((m) => ({ ...m, [gk]: { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" } }));
   const condOf = (ck) => manCond[ck] || {};
   // repair + broken never exceed the item's qty on this list - typing one caps the other
-  const setManCondVal = (ck, key, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); if (cur.go != null && cur.go !== "") cur.go = Math.min(Number(cur.go) || 0, Math.max(0, cap - (Number(cur.repair) || 0) - (Number(cur.broken) || 0))); return { ...m, [ck]: cur }; });
-  // how many go now (the Site page's card): blank = all that is left after repair / broken; capped to that
-  const setManGo = (ck, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const avail = Math.max(0, cap - (Number(cur.repair) || 0) - (Number(cur.broken) || 0)); cur.go = val === "" ? "" : Math.min(avail, Math.max(0, Number(val) || 0)); return { ...m, [ck]: cur }; });
+  const setManCondVal = (ck, key, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); return { ...m, [ck]: cur }; });
+  // how many go now (the Site page's card): blank = all that is left after repair / broken; fewer = the rest later; more = extra sent back
+  const setManGo = (ck, val) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; cur.go = val === "" ? "" : Math.max(0, Math.floor(Number(val) || 0)); return { ...m, [ck]: cur }; });
   const confirmGroup = (group) => {
     const gk = group.key;
     logMovements(groupMovements(group, { movements, eventOrders, truck: manTruck[gk] || {}, sel: isSel, cond: condOf, note: (ck) => manNote[ck], by }));
@@ -190,8 +190,8 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                   const rep = Number(c.repair) || 0, brk = Number(c.broken) || 0;
                   const avail = Math.max(0, qty - rep - brk);
                   const goSet = c.go != null && c.go !== "";
-                  const dest = goSet ? Math.min(avail, Number(c.go) || 0) : avail;
-                  const later = avail - dest;
+                  const dest = goSet ? (Number(c.go) || 0) : avail;
+                  const later = Math.max(0, avail - dest), extraN = Math.max(0, dest - avail);
                   const sel = isSel(ck);
                   const hasIssue = rep + brk > 0 || !!manNote[ck];
                   const issueOpen = !!manIssue[ck] || hasIssue;
@@ -212,10 +212,11 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                         <div className="mt-auto rounded-lg bg-gray-50 divide-y divide-gray-100">
                           <div className="flex items-center gap-2 px-2.5 py-1.5">
                             <span className="min-w-0 flex-1 text-xs text-gray-600 truncate">{isTransfer ? "↪️ Going" : "🏭 To production house"}</span>
-                            <input type="number" inputMode="numeric" min="0" max={avail} value={goSet ? c.go : avail} onChange={e => setManGo(ck, e.target.value, qty)} onFocus={e => e.target.select()}
-                              aria-label={`How many ${it.name} go now`} title="how many go now - the rest stays on the list for later"
+                            <input type="number" inputMode="numeric" min="0" value={goSet ? c.go : avail} onChange={e => setManGo(ck, e.target.value)} onFocus={e => e.target.select()}
+                              aria-label={`How many ${it.name} go now`} title="how many go now - fewer: the rest stays for later; more: extra pieces sent back"
                               className={"shrink-0 w-14 h-7 rounded-lg text-center text-sm font-bold tabular-nums ring-1 focus:outline-none focus:ring-2 focus:ring-blue-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none " + (dest > 0 ? "bg-blue-50 text-blue-700 ring-blue-100" : "bg-gray-100 text-gray-400 ring-gray-200")} />
                           </div>
+                          {extraN > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-violet-700">＋ Extra sent</span><span className="shrink-0 text-sm font-bold tabular-nums text-violet-700">{extraN}</span></div>}
                           {later > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-gray-500">⏳ Stays for later</span><span className="shrink-0 text-sm font-bold tabular-nums text-gray-500">{later}</span></div>}
                           {rep > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-amber-700">🔧 Repair</span><span className="shrink-0 text-sm font-bold tabular-nums text-amber-700">{rep}</span></div>}
                           {brk > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-red-600">❌ Broken</span><span className="shrink-0 text-sm font-bold tabular-nums text-red-600">{brk}</span></div>}

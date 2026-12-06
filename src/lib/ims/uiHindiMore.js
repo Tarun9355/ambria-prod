@@ -498,6 +498,7 @@ Nothing to route for this event ¦ इस इवेंट में भेजन
 🏭 To production house ¦ 🏭 प्रोडक्शन हाउस को
 ↪️ Going ¦ ↪️ जा रहा है
 Open ¦ खोलें
+＋ Extra sent ¦ ＋ अतिरिक्त भेजा
 ⏳ Stays for later ¦ ⏳ बाद के लिए रुका
 🏭 Production house ¦ 🏭 प्रोडक्शन हाउस
 view only ¦ सिर्फ़ देखने के लिए
