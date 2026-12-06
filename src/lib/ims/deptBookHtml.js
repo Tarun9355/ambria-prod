@@ -33,7 +33,7 @@ import { riserPullRows } from "./platformRisers";
 import { trussDiagramSvg } from "./trussDiagramSvg";
 import { editedBayResolver } from "./trussPlanEdits";
 import { fitUrl } from "../studio/thumb.js";
-import { matchFlowerPattern, resolveSizeKey, sizeClassToPatternKey, resolveMandiFlower } from "./flowerHelpers";
+import { matchFlowerPattern, resolveSizeKey, sizeClassToPatternKey, resolveMandiFlower, mapIsFull } from "./flowerHelpers";
 import { swatchHexFor } from "../studio/colours";
 import { buildFabricGroups, isFabricLine, trussDimsText } from "./fabricGroups";
 import { mandiHow } from "./floralHow";
@@ -1163,8 +1163,9 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
             // mapping: its artificial share prints as the mapped ITEM's own row elsewhere (mappedZones, summed across every
             // recipe slot that maps to it); fullRecipeLines prints only its real share here (owner call 2026-12-06, floralBook.js).
             const mapping = mf.flowerType === "mapping";
-            if (swapped) return { ...swapped, full, mapping };
-            return { name: mf.name, qty: baseQty, unit: mf.unit || "", full, mapping };
+            const mappingFull = mapIsFull(mf); // "100% inventory" (Rajni chain): no real share at all
+            if (swapped) return { ...swapped, full, mapping, mappingFull };
+            return { name: mf.name, qty: baseQty, unit: mf.unit || "", full, mapping, mappingFull };
           }).filter(f => f && f.qty > 0);
           // ── THE KIT'S PARTS AS BUILD HAS THEM NOW ──
           // The parts list below the zone came only from Deal Check's snapshot (deptInventory), so a part added to the kit in

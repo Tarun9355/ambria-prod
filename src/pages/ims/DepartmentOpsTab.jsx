@@ -48,6 +48,7 @@ import PaintDeptView from "./PaintDeptView.jsx";
 import { buildFabricGroups, foldFabricLines, trussDimsText } from "../../lib/ims/fabricGroups";
 import { mandiHow } from "../../lib/ims/floralHow";
 import useHindiDom from "../../lib/ims/useHindiDom";
+import { mapIsFull } from "../../lib/ims/flowerHelpers";
 import PdfLangToggle from "./PdfLangToggle";
 import ManpowerPlanExportButton from "./ManpowerPlanExportButton";
 import { splitCrewByDept } from "../../lib/ims/crewSplit";
@@ -739,7 +740,8 @@ function mandiRealTotalOf(rows) { return (Array.isArray(rows) ? rows : []).reduc
 // derive, there is no second, divergent code path left to disagree with it.
 // A Mandi Prices flower set to 🔗 Mapping (its artificial version is one specific inventory item - "Rajnigandha 3ft" -> "Rajni chain
 // 4ft") is never bought at the mandi: it is reserved and loaded as that inventory item (Floral's Inventory blocked). Owner ask
-// 2026-12-02: "Rajni chain actuals mein nahi aayega, hamesha inventory block mein". Deal Check's own plan has skipped it since
+// 2026-12-02: "Rajni chain actuals mein nahi aayega, hamesha inventory block mein". Since 2026-12-06 that holds only for a Mapping
+// flower switched to "100% inventory" (mapIsFull); any other Mapping flower's real share is bought like any flower. Deal Check's own plan has skipped it since
 // 2026-11-30 (floralCost), but an older snapshot or a row logged before then still carried it into Actuals - dropped here from the
 // tabs' plans and from every row shown or totalled. mappingKeys: lowercased names of the Mapping flowers.
 const mandiNameKey = (n) => String(n || "").trim().toLowerCase();
@@ -1225,8 +1227,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [showFleet, setShowFleet] = useState(false); // toggle the own-fleet manager
   const [newVeh, setNewVeh] = useState({ vehicle: "", driver: "", phone: "" }); // new fleet entry
   const mandiCatalogue = useMemo(() => (Array.isArray(settings?.mandiCatalogue) ? settings.mandiCatalogue : []), [settings]);
-  // Mapping flowers never appear in Floral's Actuals (deriveMandiView's isMappingRow)
-  const mandiMappingKeys = useMemo(() => new Set(mandiCatalogue.filter((c) => c?.flowerType === "mapping").map((c) => String(c.name || "").trim().toLowerCase()).filter(Boolean)), [mandiCatalogue]);
+  // "100% inventory" Mapping flowers never appear in Floral's Actuals (deriveMandiView's isMappingRow). Other Mapping flowers follow
+  // the real / artificial split since 2026-12-06 (guldavari hanging at 30% real: its real share is bought), so they stay listed.
+  const mandiMappingKeys = useMemo(() => new Set(mandiCatalogue.filter((c) => mapIsFull(c)).map((c) => String(c.name || "").trim().toLowerCase()).filter(Boolean)), [mandiCatalogue]);
   // A mandi row's photo: the colour picked in Deal Check first, else the catalogue item's own
   // photo, else its first variant with one, else — when the catalogue item is itself mapped to a
   // real IMS inventory item (artificialMapItemId, set in the Mandi tab for pricing the artificial

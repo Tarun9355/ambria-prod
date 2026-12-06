@@ -58,7 +58,7 @@
 // "flower" rows (IMS Admin UI) — greens/real-only/mapping items have no palette picker at all,
 // so they're simply never reuse-eligible under this mechanism.
 
-import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit } from "../ims/flowerHelpers";
+import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit, mapIsFull } from "../ims/flowerHelpers";
 import { repeatCatFor, parseFlowerPalette, fuzzyColourMatch } from "./pricing";
 import { shiftToTiming } from "./manpowerCount";
 import { venueKey } from "../venueKey.js";
@@ -319,8 +319,9 @@ export function computeFnRawFlowerUsage(fn, opts) {
         // below (owner report, 2026-11-30: it showed up as a real quantity to buy at mandi).
         // A mapping flower follows the element's real/artificial split like any flower (owner call 2026-12-06) - its artificial
         // share is the mapped inventory item instead of bunches.
-        const effRealFrac = flowerType === "real_only" ? 1 : realFrac;
-        const effArtFrac = flowerType === "real_only" ? 0 : artFrac;
+        // ... unless it is switched to "100% inventory" (mapIsFull, the Rajni chain flowers): then always the whole quantity from the item
+        const effRealFrac = flowerType === "real_only" ? 1 : mapIsFull(parent) ? 0 : realFrac;
+        const effArtFrac = flowerType === "real_only" ? 0 : mapIsFull(parent) ? 1 : artFrac;
         const realQty = (fl.qty || 0) * elQty * effRealFrac;
         const artUnits = (fl.qty || 0) * elQty * effArtFrac;
         add(fl.flowerId, realQty, artUnits, parent, resolved?.variant || null);
@@ -641,6 +642,9 @@ export function computeFnFloralCost(fn, allFns, opts) {
           // bought at mandi, only the artificial 70% comes from the mapped item). It replaced the 2026-11-30 rule that sent
           // the whole quantity to the mapped item whatever the slider - Build already priced it as a blend, so Deal Check
           // and Planning drew 100% artificial for a piece billed 30% real.
+          // A Mapping flower switched to "100% inventory" in Mandi Prices (mapIsFull - the Rajni chain flowers, owner ask 2026-12-02)
+          // is never bought: its whole quantity comes from the mapped item on the artificial side below.
+          if (mapIsFull(parent)) return;
           const override = overrideByParentId.get(parentId);
           const prefArr = effectiveColorPrefRows(colorPrefsForFn, parentId, fn, parent);
           const prefRate = Array.isArray(prefArr) && prefArr.length > 0 ? Number(prefArr[0].rate) : 0;
@@ -699,7 +703,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const parent = resolved?.parent || null;
           const parentId = parent?.id || fl.flowerId;
           const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
-          if (artFrac <= 0) return;
+          if (artFrac <= 0 && !mapIsFull(parent)) return; // a "100% inventory" Mapping flower still goes out at 100% real
           if (flowerType === "real_only") {
             artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplaced: 0, unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: 0, lineCost: 0, missingRatio: false, realOnly: true });
             return;
@@ -709,8 +713,9 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
           const artReuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
           if (flowerType === "mapping") {
-            // × artFrac like any flower: only the artificial share comes from the mapped item (owner call 2026-12-06)
-            const realUnitsReplacedFull = (fl.qty || 0) * elQty * artFrac;
+            // × artFrac like any flower: only the artificial share comes from the mapped item (owner call 2026-12-06) -
+            // the whole quantity for a "100% inventory" one (mapIsFull)
+            const realUnitsReplacedFull = (fl.qty || 0) * elQty * (mapIsFull(parent) ? 1 : artFrac);
             const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit);
             const mapCost = Number(parent?.artificialMapCost) || 0;
             // pieces of the mapped item standing in for the real flower (migration 071; unset = 1 per unit)

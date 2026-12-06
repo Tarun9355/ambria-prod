@@ -6,9 +6,10 @@ import { readFileSync } from "node:fs";
 // never bought - an older snapshot or a row logged before 2026-11-30 must not carry it into Floral's Actuals either.
 const src = readFileSync(new URL("./DepartmentOpsTab.jsx", import.meta.url), "utf8");
 
-describe("Floral Actuals never list a Mapping flower", () => {
+describe("Floral Actuals never list a \"100% inventory\" Mapping flower", () => {
   it("the keys come from Mandi Prices' Mapping flowers", () => {
-    expect(src).toMatch(/const mandiMappingKeys = useMemo\(\(\) => new Set\(mandiCatalogue\.filter\(\(c\) => c\?\.flowerType === "mapping"\)/);
+    // only the "100% inventory" ones since 2026-12-06 (mapIsFull) - any other Mapping flower's real share is bought
+    expect(src).toMatch(/const mandiMappingKeys = useMemo\(\(\) => new Set\(mandiCatalogue\.filter\(\(c\) => mapIsFull\(c\)\)/);
   });
   it("deriveMandiView drops them from every tab's plan and every row it shows or totals", () => {
     expect(src).toMatch(/function deriveMandiView\(deptData, fpIn, mappingKeys = null\)/);

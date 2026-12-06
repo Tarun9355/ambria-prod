@@ -149,6 +149,12 @@ No redeploy needed — this column is only read/written by the client (`src/lib/
 ## Appended automatically as the build proceeds
 (New tables/migrations for later phases are added below as they're created.)
 
+## Mapping flower "100% inventory" switch (migration 077) — ⬜ pending (run BEFORE the push that ships it)
+Run the whole file in the SQL Editor: `supabase/migrations/077_mandi_map_full.sql`. Adds `mandi_flowers.artificial_map_full`
+and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Other Mapping flowers (e.g. guldavari hanging)
+follow each element's real / artificial %. Until it runs, every Mapping flower follows the % (Rajni included) and the
+switch in Mandi Prices can't save.
+
 ## Next-day shift rule for stock bookings (migration 076) — ⬜ pending
 Run the whole file in the SQL Editor: `supabase/migrations/076_adjacent_day_shift_rule.sql`.
 Adds `shift_rank`, `shift_release`, `event_day_slot` and re-declares `apply_block_ops` so another event's hold on the

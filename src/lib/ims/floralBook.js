@@ -40,7 +40,9 @@ export function fullRecipeLines(recipe, pieces, realShare, snapReal, words = { r
     if (!(total > 0)) return;
     if (f.full || !mixed) { out.push({ name: f.name, qty: total, unit: f.unit || "", tag: "" }); return; }
     // A "mapping" flower follows the card's real / artificial split like any flower (owner call 2026-12-06): its real share prints
-    // here, its artificial share prints as the mapped item's own row (deptBookHtml's mappedZones).
+    // here, its artificial share prints as the mapped item's own row (deptBookHtml's mappedZones). One switched to "100% inventory"
+    // (mappingFull - the Rajni chain flowers) has no real share: nothing here at all.
+    if (f.mappingFull) return;
     // 100% artificial (share<=0): every unit of this flower is already covered by the card's own
     // generic "Artificial flowers"/"Artificial greens" bunch line(s) (a separate, already-present
     // source on the same card - the zone's own artificial-bunch allocation) - naming the specific

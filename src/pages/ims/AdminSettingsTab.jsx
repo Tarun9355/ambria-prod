@@ -1516,6 +1516,14 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                                   className="w-16 border rounded px-1.5 py-0.5 text-xs text-center" />
                                 <span>{mapped.unit ? String(mapped.unit).toLowerCase() : "pcs"}</span>
                               </span>
+                              {/* "100% inventory" (migration 077, owner call 2026-12-06): ON = always the whole quantity from the item, never
+                                  bought (the Rajni chain flowers); OFF = follows each element's real / artificial % like any flower. */}
+                              <button type="button" onClick={(e) => { e.stopPropagation(); updateMandi(p.id, mandiFlowerPatchToRow({ artificialMapFull: !p.artificialMapFull })).catch(() => {}); }}
+                                aria-pressed={!!p.artificialMapFull}
+                                title={p.artificialMapFull ? "ON: always 100% from this item, never bought at the mandi, whatever the element's real %. Tap to follow the real / artificial %." : "OFF: follows the element's real / artificial % - the real share is bought at the mandi, the rest comes from this item. Tap to make it always 100% from the item."}
+                                className={"ml-3 px-2 py-0.5 rounded-full border text-[11px] font-semibold " + (p.artificialMapFull ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-300 text-gray-600 hover:border-blue-400")}>
+                                {p.artificialMapFull ? "✓ 100% inventory" : "Follows real %"}
+                              </button>
                             </>
                           ) : (
                             <button onClick={(e) => { e.stopPropagation(); setSMandiMapSearch(""); setSMandiMapSub(""); setSMandiMapPicker({ flowerId: p.id }); }} className="text-red-500 font-semibold hover:underline">

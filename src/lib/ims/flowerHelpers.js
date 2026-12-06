@@ -7,6 +7,10 @@
 // computePatternSizeCost, …), so none of that cost-calc logic had to change.
 // A Mapping flower's conversion: pieces of its mapped artificial inventory item per 1 unit of the real
 // flower. Unset (or not a positive number) = 1 — what pricing assumed before the field existed.
+// A Mapping flower switched to "100% inventory" in Mandi Prices (migration 077, owner call 2026-12-06 - the Rajni chain flowers):
+// always the whole quantity from its mapped item, never bought, whatever the element's real / artificial split. Every other
+// Mapping flower follows the split like any flower.
+export const mapIsFull = (flower) => flower?.flowerType === "mapping" && flower?.artificialMapFull === true;
 export const mapPcsPerUnit = (flower) => { const n = Number(flower?.artificialMapPcsPerUnit); return n > 0 ? n : 1; };
 
 export const genMandiFlowerId = () => "F" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -23,6 +27,8 @@ export function rowToMandiFlower(r) {
     artificialMapCost: r.artificial_map_cost != null ? Number(r.artificial_map_cost) : null,
     // pieces of the mapped item per 1 unit of this flower (migration 071) — null reads as 1, see mapPcsPerUnit
     artificialMapPcsPerUnit: r.artificial_map_pcs_per_unit != null ? Number(r.artificial_map_pcs_per_unit) : null,
+    // "100% inventory" switch (migration 077) - see mapIsFull
+    artificialMapFull: r.artificial_map_full === true,
     markup: r.markup != null ? Number(r.markup) : null,
     currentPrice: Number(r.current_price) || 0,
     priceHistory: Array.isArray(r.price_history) ? r.price_history : [],
@@ -59,6 +65,7 @@ export function mandiFlowerPatchToRow(patch) {
   if ("artificialMapPrice" in patch) row.artificial_map_price = patch.artificialMapPrice;
   if ("artificialMapCost" in patch) row.artificial_map_cost = patch.artificialMapCost;
   if ("artificialMapPcsPerUnit" in patch) row.artificial_map_pcs_per_unit = patch.artificialMapPcsPerUnit;
+  if ("artificialMapFull" in patch) row.artificial_map_full = patch.artificialMapFull;
   if ("markup" in patch) row.markup = patch.markup;
   if ("currentPrice" in patch) row.current_price = patch.currentPrice;
   if ("priceHistory" in patch) row.price_history = patch.priceHistory;
