@@ -5,7 +5,6 @@ import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf
 import { LOGO_BOX } from "../../lib/studio/brand.js";
 import { FLAG_REASONS, receivingOf, lineReceipt, setItemReceiptPatch, clearItemReceiptPatch, setTransferReceiptPatch } from "../../lib/ims/receiving";
 import { catToDept as sharedCatToDept, DEPTS } from "../../lib/ims/deptClassify";
-import { thumbUrl } from "../../lib/studio/thumb.js";
 import { actualsLockState } from "../../lib/ims/actualsLock";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
@@ -21,6 +20,7 @@ import { truckKeyOf, mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, loadS
 import { choiceNotesForRows } from "../../lib/ims/elementPlan";
 import { carpetNotesForRows } from "../../lib/ims/carpetPlan";
 import FabricBlock from "./FabricBlock.jsx";
+import ClickablePhoto from "../../components/shared/ClickablePhoto.jsx"; // tap a thumbnail for the full photo
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 // A figure as the supervisor counts it. Two ways a line ends up "in pieces": its own unit already is "pc" (Platform once its
@@ -741,7 +741,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           return (
             <div key={"missing|" + m.invId} className="px-4 py-3">
               <div className="flex items-center gap-2.5">
-                {m.photo ? <img src={thumbUrl(m.photo, 40)} loading="lazy" alt="" className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
+                {m.photo ? <ClickablePhoto src={m.photo} thumbSize={40} alt={m.label || ""} name={m.label} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-semibold text-gray-900 truncate flex items-center gap-1.5 flex-wrap">
                     {m.label}
@@ -797,7 +797,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         return (
           <div key={ln.truck.id + "|" + ln.dept + "|" + ln.key} className="px-4 py-3">
             <div className="flex items-center gap-2.5">
-              {(nd?.photo || ln.photo) ? <img src={thumbUrl(nd?.photo || ln.photo, 40)} loading="lazy" alt="" className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
+              {(nd?.photo || ln.photo) ? <ClickablePhoto src={nd?.photo || ln.photo} thumbSize={40} alt={nd?.label || ln.label || ""} name={nd?.label || ln.label} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
               <div className="min-w-0 flex-1">
                 <div className="text-[13.5px] font-semibold text-gray-900 truncate flex items-center gap-1.5 flex-wrap">
                   {nd?.label || ln.label}
@@ -924,7 +924,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           <div className="divide-y divide-gray-100">
             {visibleAtVenue.map((r) => (
               <div key={"av|" + r.dept + "|" + r.key} className="px-4 py-3 flex items-center gap-2.5">
-                {r.photo ? <img src={thumbUrl(r.photo, 40)} loading="lazy" alt="" className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
+                {r.photo ? <ClickablePhoto src={r.photo} thumbSize={40} alt={r.label || ""} name={r.label} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>}
                 <div className="min-w-0 flex-1">
                   <div className="text-[13.5px] font-semibold text-gray-900 truncate">{r.label}</div>
                   <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10.5px]">
