@@ -80,22 +80,15 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       <div className="flex items-center gap-3 px-1">
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold text-gray-900">Dismantle &amp; return</div>
-          <div className="text-xs text-gray-500">{perDept.length ? (left > 0 ? `${left} item${left === 1 ? "" : "s"} left to route` : "✓ Everything routed") : "Nothing to route for this event"}{!canEdit && perDept.length ? " · view only" : ""}</div>
+          <div className={"text-xs font-medium tabular-nums " + (!perDept.length ? "text-gray-500" : left > 0 ? "text-amber-700" : "text-emerald-600")}>{perDept.length ? (left > 0 ? `${left} item${left === 1 ? "" : "s"} left to route` : "✓ Everything routed") : "Nothing to route for this event"}{!canEdit && perDept.length ? <span className="text-gray-400"> · view only</span> : null}</div>
+          {perDept.length > 0 && <div className="mt-0.5 text-[11px] text-gray-400">Confirm a department&apos;s plan or send the rest to the warehouse. Open it for the loading list by destination: truck details, repair / broken, then confirm.</div>}
         </div>
       </div>
       {perDept.map(({ d, items, deptData }) => (
         <div key={d} className={CARD}>
-          {canEdit ? (
-            <DismantleRoutingCard items={items} deptData={deptData} saveDept={saveDeptOf(d)} adjustInventory={adjustInventory} askDelete={askDelete}
-              eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-              title={d} icon={DEPT_ICON[d] || "📦"} emptyText={`No ${d} inventory to route.`} />
-          ) : (
-            <fieldset disabled className="contents">
-              <DismantleRoutingCard items={items} deptData={deptData} saveDept={() => {}} askDelete={askDelete}
-                eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-                title={d} icon={DEPT_ICON[d] || "📦"} emptyText={`No ${d} inventory to route.`} />
-            </fieldset>
-          )}
+          <DismantleRoutingCard items={items} deptData={deptData} saveDept={saveDeptOf(d)} adjustInventory={adjustInventory} askDelete={askDelete}
+            eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
+            title={d} icon={DEPT_ICON[d] || "📦"} emptyText={`No ${d} inventory to route.`} compact readOnly={!canEdit} />
         </div>
       ))}
       {confirmDialog}

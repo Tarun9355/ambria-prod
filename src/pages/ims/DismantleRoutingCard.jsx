@@ -12,8 +12,10 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   deptData: eo.deptOps[dept];  saveDept(patch): writes into it (the caller gates who may)
 //   adjustInventory(invId, delta): a broken piece leaves owned stock;  askDelete(title, body) → Promise<boolean>
 //   title / icon / emptyText: the header and the no-items line (the Site page names the department);
+//   compact: the Site page's one-card-per-department form - one header row (name, what is left, the two bulk actions), the body folded
+//     until opened, no repeated how-to lines (the page says it once);  readOnly: lists and log only, every action off
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
-export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText }) {
+export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
   const [manCond, setManCond] = useState({}); // condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
@@ -21,6 +23,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const [manOpen, setManOpen] = useState({}); // destination groups: collapsed by default
   const [manIssue, setManIssue] = useState({}); // items whose Repair / Broken / note fields are open
   const [zoomed, setZoomed] = useState(null);
+  const [bodyOpen, setBodyOpen] = useState(!compact); // compact: folded until opened
   const zoom = (src) => (onZoom ? onZoom(src) : setZoomed(src));
   const movements = movementsOf(deptData);
   const plan = dismantlePlanOf(deptData);
@@ -59,6 +62,33 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   };
   return (
     <>
+    {compact ? (() => {
+      const leftN = items.filter((it) => unrouted(it) > 0).length;
+      return (
+        <div className="px-3 sm:px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <button type="button" onClick={() => setBodyOpen((o) => !o)} aria-expanded={bodyOpen}
+            className="min-w-0 flex-1 flex items-center gap-3 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+            <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{icon || "🔁"}</span>
+            <span className="min-w-0">
+              <span className="block text-[15px] font-semibold text-gray-900 truncate">{title || "Dismantle & return routing"}</span>
+              <span className={"block text-[11.5px] tabular-nums " + (leftN > 0 ? "text-amber-700" : "text-emerald-600")}>
+                {leftN > 0 ? `${leftN} item${leftN === 1 ? "" : "s"} left to route` : items.length ? "✓ All routed" : "Nothing to route"}
+                {movements.length > 0 && <span className="text-gray-400"> · {movements.length} logged</span>}
+              </span>
+            </span>
+            <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={"ml-auto shrink-0 text-gray-400 transition-transform " + (bodyOpen ? "rotate-90" : "")}>
+              <path d="M5.5 3.5 L10 7.5 L5.5 11.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {leftN > 0 && !readOnly && (
+            <div className="flex gap-2 w-full sm:w-auto">
+              <button onClick={confirmAllPlanned} className="flex-1 sm:flex-none h-8 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-3 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
+              <button onClick={routeAllToWarehouse} className="flex-1 sm:flex-none h-8 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-3 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
+            </div>
+          )}
+        </div>
+      );
+    })() : (<>
     {/* Same header shape as the Planning dismantle block: title row with Reset at its
         right end, the description under it, then the bulk actions on their own row.
         All three buttons on one unwrapping row ran off a phone screen, and the
@@ -69,22 +99,24 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
         <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900">{title || "Dismantle & return routing"}</div>
       </div>
       <div className="text-xs text-gray-500 leading-relaxed">Confirm the dept head&apos;s plan, or send everything left to the warehouse.</div>
-      {items.some(it => unrouted(it) > 0) && (
+      {!readOnly && items.some(it => unrouted(it) > 0) && (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button onClick={confirmAllPlanned} className="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 sm:py-1.5 rounded-lg whitespace-nowrap">✓ Confirm all as planned</button>
           <button onClick={routeAllToWarehouse} className="text-xs font-bold bg-gray-800 hover:bg-gray-900 text-white px-3 py-2 sm:py-1.5 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
         </div>
       )}
     </div>
+    </>)}
+    {bodyOpen && (<div className={compact ? "border-t border-gray-100" : ""}><fieldset disabled={readOnly} className="contents">
     {/* Loading manifest — grouped by destination (the dept head's plan). Each list = one place. */}
     {destGroups.length > 0 && (
       <div className="px-3 sm:px-4 py-3 space-y-2">
         {/* An eyebrow like the other section markers, with the how-to as a caption
             under it — as one run-on line it read as a paragraph, not a heading. */}
-        <div>
+        {!compact && <div>
           <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Loading manifest</div>
           <div className="mt-0.5 text-[11px] text-gray-400">By destination. Add truck details, mark anything broken or for repair, then confirm.</div>
-        </div>
+        </div>}
         {destGroups.map(g => {
           const isTransfer = g.type === "transfer";
           const truck = manTruck[g.key] || {};
@@ -110,7 +142,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                 <span className="min-w-0">
                   <span className="block text-sm font-semibold text-gray-900 truncate">{g.label}</span>
                   <span className="block text-[11px] text-gray-500 tabular-nums">
-                    {g.items.reduce((s, x) => s + x.qty, 0)} pc · {g.items.length} item{g.items.length > 1 ? "s" : ""}
+                    {g.items.length} item{g.items.length > 1 ? "s" : ""}{(() => { const q = g.items.reduce((s, x) => s + x.qty, 0); return Number.isInteger(q) ? ` · ${q} pc` : ""; })()}
                     {isTransfer && hasTruck ? <span className="text-emerald-600"> · 🚛 {truck.vehicle || truck.driver || "truck set"}</span> : null}
                   </span>
                 </span>
@@ -205,8 +237,8 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
             </>)}
             {/* At the foot of the card: look over the items, then confirm. Above them
                 it asked for the confirmation before you had seen what you confirmed. */}
-            <div className="px-3 pb-3 pt-2">
-              <button onClick={() => confirmGroup(g)} disabled={!canConfirm} className="w-full text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 py-2 rounded-lg whitespace-nowrap">{isTransfer ? `✓ Loaded on this truck${selRows.length < g.items.length ? ` (${selRows.length})` : ""}` : "✓ Confirm — back to production house"}</button>
+            <div className={"px-3 pb-3 pt-2" + (compact ? " flex justify-end" : "")}>
+              <button onClick={() => confirmGroup(g)} disabled={!canConfirm} className={(compact ? "w-full sm:w-auto h-8 font-semibold " : "w-full font-bold py-2 ") + "text-xs bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 rounded-lg whitespace-nowrap"}>{isTransfer ? `✓ Loaded on this truck${selRows.length < g.items.length ? ` (${selRows.length})` : ""}` : "✓ Confirm — back to production house"}</button>
             </div>
           </div>
         ); })}
@@ -260,6 +292,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
         </div>
       </div>
     )}
+    </fieldset></div>)}
       {zoomed && createPortal(
         <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4 cursor-zoom-out" onClick={() => setZoomed(null)}>
           <img src={fitUrl(zoomed, 900)} alt="" className="max-w-full max-h-full rounded-lg" />

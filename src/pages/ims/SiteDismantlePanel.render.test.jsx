@@ -29,6 +29,16 @@ describe("DismantleRoutingCard", () => {
     expect(t).not.toContain("Confirm all as planned");
     expect(t).toContain("Everything routed");
   });
+  it("compact (the Site page): one header row - name, what is left, the two bulk actions - and the body folded", () => {
+    const deptData = { dismantlePlan: {}, movements: [] };
+    const t = text(renderToString(h(DismantleRoutingCard, { items: [sofa, lamp], deptData, saveDept: () => {}, title: "Floral", compact: true })));
+    expect(t).toContain("Floral");
+    expect(t).toContain("2 items left to route");
+    expect(t).toContain("✓ Confirm as planned");
+    expect(t).toContain("🏬 All → warehouse");
+    expect(t).not.toContain("Confirm the dept head");
+    expect(t).not.toContain("🏬 Warehouse");
+  });
   it("Dept Ops' own title when none is given; the empty line", () => {
     const t = text(renderToString(h(DismantleRoutingCard, { items: [], deptData: {}, saveDept: () => {}, emptyText: "No Fabric inventory to route." })));
     expect(t).toContain("Dismantle &amp; return routing");
@@ -45,7 +55,19 @@ describe("SiteDismantlePanel", () => {
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Sales" } })));
     expect(t).toContain("Dismantle &amp; return");
     expect(t).toContain("Furniture");
-    expect(t).toContain("2× Chair");
+    expect(t).toContain("1 logged"); // compact: folded, the header says what is in it
+    expect(t).not.toContain("2× Chair");
+    expect(t).not.toContain("Loading manifest");
     expect(t).toContain("view only");
+  });
+});
+
+describe("view only (no Site edit permission)", () => {
+  it("the department still opens and lists; the actions are off", () => {
+    const deptData = { movements: [] };
+    const t = renderToString(h(DismantleRoutingCard, { items: [sofa], deptData, saveDept: () => {}, title: "Floral", compact: true, readOnly: true }));
+    expect(t).not.toContain("Confirm as planned");
+    expect(t).toMatch(/aria-expanded="false"/); // the header toggle is a live button, not inside a disabled fieldset
+    expect(t).not.toMatch(/<fieldset disabled[^>]*>[\s\S]*aria-expanded/);
   });
 });
