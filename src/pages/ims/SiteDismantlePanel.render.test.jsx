@@ -71,3 +71,12 @@ describe("view only (no Site edit permission)", () => {
     expect(t).not.toMatch(/<fieldset disabled[^>]*>[\s\S]*aria-expanded/);
   });
 });
+
+describe("the Site page's cards (owner ask 2026-12-06: Planning's Dismantle plan photo-card look)", () => {
+  it("compact: each destination's items are a grid of photo cards, the lists open by default", async () => {
+    const src = (await import("node:fs")).readFileSync(new URL("./DismantleRoutingCard.jsx", import.meta.url), "utf8");
+    expect(src).toContain('const open = compact ? manOpen[g.key] !== false : !!manOpen[g.key];');
+    expect(src).toMatch(/compact \? \([\s\S]{0,400}grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4/);
+    expect(src).toContain("×{qty}</span>");
+  });
+});

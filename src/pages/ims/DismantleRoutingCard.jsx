@@ -123,7 +123,8 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
           const hasTruck = !!(truck.vehicle || truck.driver || truck.phone);
           const selRows = g.items.filter(({ it }) => !isTransfer || isSel(gKey(g.key, it)));
           const canConfirm = selRows.length > 0 && (!isTransfer || hasTruck);
-          const open = !!manOpen[g.key];
+          // compact (the Site page): destination lists open by default - the department opened is the ask to see its cards
+          const open = compact ? manOpen[g.key] !== false : !!manOpen[g.key];
           return (
           /* ring-gray-200, not a bare `border`: under Tailwind v4 an uncoloured border
              takes currentColor, which drew this box in near-black. */
@@ -131,7 +132,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
             <div className="px-3 py-2.5 flex items-center gap-2">
               {/* Name over counts, not one run: the name at 14px and the counts at 10px
                   on a shared baseline read as a heading with a stray footnote. */}
-              <button onClick={() => setManOpen(o => ({ ...o, [g.key]: !o[g.key] }))} aria-expanded={open}
+              <button onClick={() => setManOpen(o => ({ ...o, [g.key]: !open }))} aria-expanded={open}
                 className="min-w-0 flex-1 flex items-center gap-2 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
                 {/* A drawn chevron, not "▶": iOS and Windows render that character as
                     a blue emoji button. */}
@@ -174,6 +175,65 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                 {g.items.length > 1 && <div className="text-[10px] text-gray-400">Tick only what fits on this truck — untick the rest and confirm them on a second truck.</div>}
               </div>
             )}
+            {compact ? (
+              /* The Site page: Planning's "Dismantle plan" photo cards (owner ask 2026-12-06: "aesa ui") - the photo, ×qty,
+                 the name, then how many go to this destination, with Repair / Broken / a voice note on demand. */
+              <div className="p-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 border-t border-gray-100">
+                {g.items.map(({ it, qty }, i) => {
+                  const ck = gKey(g.key, it); const c = condOf(ck);
+                  const rep = Number(c.repair) || 0, brk = Number(c.broken) || 0;
+                  const dest = Math.max(0, qty - rep - brk);
+                  const sel = isSel(ck);
+                  const hasIssue = rep + brk > 0 || !!manNote[ck];
+                  const issueOpen = !!manIssue[ck] || hasIssue;
+                  return (
+                    <div key={i} className={"rounded-xl bg-white ring-1 ring-gray-200 overflow-hidden flex flex-col transition hover:shadow-lg hover:ring-gray-300 " + (isTransfer && !sel ? "opacity-50" : "")}>
+                      <div className="group relative h-32 sm:h-40 bg-gray-100 overflow-hidden">
+                        {it.photo ? <img src={fitUrl(it.photo, 300)} alt="" loading="lazy" decoding="async" onClick={() => zoom(it.photo)} className="w-full h-full object-cover cursor-zoom-in transition-transform duration-300 ease-out group-hover:scale-150 motion-reduce:transition-none motion-reduce:group-hover:scale-100" onError={e => { e.target.style.display = "none"; }} />
+                          : <div className="w-full h-full flex items-center justify-center text-3xl text-gray-300">📦</div>}
+                        <span className="absolute top-2 right-2 rounded-md bg-black/60 text-white text-[11px] font-semibold px-1.5 py-0.5 tabular-nums">×{qty}</span>
+                        {isTransfer && (
+                          <label className="absolute top-1 left-1 w-8 h-8 flex items-center justify-center cursor-pointer" title="load this item on this truck">
+                            <input type="checkbox" checked={sel} onChange={() => toggleManSel(ck)} className="w-4 h-4 accent-blue-600" aria-label={`Load ${it.name} on this truck`} />
+                          </label>
+                        )}
+                      </div>
+                      <div className="p-3 flex-1 flex flex-col gap-2">
+                        <div className="text-[13px] font-semibold text-gray-900 leading-snug line-clamp-2" title={it.name}>{it.name}</div>
+                        <div className="mt-auto rounded-lg bg-gray-50 divide-y divide-gray-100">
+                          <div className="flex items-center gap-2 px-2.5 py-1.5">
+                            <span className="min-w-0 flex-1 text-xs text-gray-600 truncate">{isTransfer ? "↪️ Going" : "🏭 To production house"}</span>
+                            <span className={"shrink-0 inline-flex items-center justify-center min-w-12 h-7 px-1.5 rounded-lg text-sm font-bold tabular-nums " + (dest > 0 ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-300")}>{dest}</span>
+                          </div>
+                          {rep > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-amber-700">🔧 Repair</span><span className="shrink-0 text-sm font-bold tabular-nums text-amber-700">{rep}</span></div>}
+                          {brk > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-red-600">❌ Broken</span><span className="shrink-0 text-sm font-bold tabular-nums text-red-600">{brk}</span></div>}
+                        </div>
+                        {issueOpen ? (
+                          <div className="rounded-lg bg-gray-50 p-2 space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="block" title="needs repair (kept in stock)">
+                                <span className="block mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-amber-700">Repair</span>
+                                <input type="number" min="0" max={qty} value={c.repair ?? ""} onChange={e => setManCondVal(ck, "repair", e.target.value, qty)} placeholder="0"
+                                  className="w-full h-8 rounded-lg bg-white ring-1 ring-amber-200 px-1 text-sm text-center font-semibold tabular-nums text-amber-900 placeholder:font-normal placeholder:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                              </label>
+                              <label className="block" title="broken — written off, removed from stock">
+                                <span className="block mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-red-600">Broken</span>
+                                <input type="number" min="0" max={qty} value={c.broken ?? ""} onChange={e => setManCondVal(ck, "broken", e.target.value, qty)} placeholder="0"
+                                  className="w-full h-8 rounded-lg bg-white ring-1 ring-red-200 px-1 text-sm text-center font-semibold tabular-nums text-red-900 placeholder:font-normal placeholder:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-400" />
+                              </label>
+                            </div>
+                            <VoiceRecorder compact value={manNote[ck]} onSave={url => setManNote(m => ({ ...m, [ck]: url }))} label="note for site" />
+                            {!hasIssue && <button type="button" onClick={() => setManIssue(s => ({ ...s, [ck]: false }))} className="w-full h-7 text-[11px] font-semibold rounded-lg text-gray-600 hover:bg-gray-100">Done</button>}
+                          </div>
+                        ) : !readOnly && (
+                          <button type="button" onClick={() => setManIssue(s => ({ ...s, [ck]: true }))} aria-expanded={false}
+                            className="w-full h-8 text-[11px] font-semibold rounded-lg text-gray-500 ring-1 ring-gray-200 hover:bg-gray-50 hover:text-gray-800 transition-colors">Report issue</button>
+                        )}
+                      </div>
+                    </div>
+                  ); })}
+              </div>
+            ) : (
             <div className="">
               {g.items.map(({ it, qty }, i) => {
                 const ck = gKey(g.key, it); const c = condOf(ck);
@@ -234,6 +294,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                 </div>
               ); })}
             </div>
+            )}
             </>)}
             {/* At the foot of the card: look over the items, then confirm. Above them
                 it asked for the confirmation before you had seen what you confirmed. */}
