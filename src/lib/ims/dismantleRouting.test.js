@@ -75,3 +75,13 @@ describe("the Site page's 🔁 Dismantle and Dept Ops share one card", () => {
     for (const en of ["🔁 Dismantle", "Dismantle & return", "✓ Everything routed", "Nothing to route for this event"]) expect(uiHindi(en)).toMatch(/[ऀ-ॿ]/);
   });
 });
+
+describe("how many go now (owner ask 2026-12-06: the Site card's count is editable)", () => {
+  it("a typed count sends that many; the rest stays unrouted for later; never more than what is left after repair / broken", () => {
+    const [wh] = destGroupsOf([sofa], { movements: [], plan, eventOrders: [evB] });
+    const ck = manifestKey(wh.key, sofa);
+    expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: 4 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 4]]);
+    expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: 9, broken: 2 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 4], ["damage", 2]]);
+    expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: "" } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 6]]);
+  });
+});

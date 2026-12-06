@@ -77,7 +77,7 @@ export function destGroupsOf(items, { movements, plan, eventOrders, eventDate })
 export const manifestKey = (groupKey, it) => groupKey + "::" + itemKeyOf(it);
 
 // Confirming one destination's list: each ticked item goes there less what was marked for repair / broken (those become their
-// own movements). sel(ck) false = left for the next truck (transfer lists only); cond(ck) = { repair, broken }; note(ck) = a voice note url.
+// own movements). sel(ck) false = left for the next truck (transfer lists only); cond(ck) = { repair, broken, go? }; note(ck) = a voice note url.
 export function groupMovements(group, { movements, eventOrders, truck = {}, sel = () => true, cond = () => ({}), note = () => "", by, now = Date.now() }) {
   const isTransfer = group.type === "transfer";
   let ev = null;
@@ -90,7 +90,9 @@ export function groupMovements(group, { movements, eventOrders, truck = {}, sel 
     const c = cond(ck) || {};
     const rep = Math.min(Number(c.repair) || 0, cap);
     const brk = Math.min(Number(c.broken) || 0, cap - rep);
-    const dest = Math.max(0, cap - rep - brk);
+    const avail = Math.max(0, cap - rep - brk);
+    // c.go: how many go now, typed on the Site page's card - the rest stays on the list for later (owner ask 2026-12-06)
+    const dest = c.go != null && c.go !== "" ? Math.min(avail, Math.max(0, Number(c.go) || 0)) : avail;
     const vn = note(ck);
     const base = { itemKey: itemKeyOf(it), invId: it.invId || null, name: it.name, at: now, by: by || "—", ...(vn ? { voiceNote: vn } : {}) };
     if (dest > 0) out.push({ id: newId(now, seq++), ...base, type: group.type, qty: dest, ...(isTransfer ? { toEventId: group.toEventId, toEventName: ev?.clientName || "Event", vehicle: truck.vehicle || "", driver: truck.driver || "", phone: truck.phone || "" } : {}) });

@@ -498,6 +498,7 @@ Nothing to route for this event ¦ इस इवेंट में भेजन
 🏭 To production house ¦ 🏭 प्रोडक्शन हाउस को
 ↪️ Going ¦ ↪️ जा रहा है
 Open ¦ खोलें
+⏳ Stays for later ¦ ⏳ बाद के लिए रुका
 🏭 Production house ¦ 🏭 प्रोडक्शन हाउस
 view only ¦ सिर्फ़ देखने के लिए
 Locked — this truck is loaded. A different vehicle? Use “+ Add truck”. ¦ लॉक — इस ट्रक पर सामान लद चुका है। दूसरी गाड़ी है? “+ Add truck” से नया ट्रक बनाएँ।
