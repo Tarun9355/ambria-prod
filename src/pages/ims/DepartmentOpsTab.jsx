@@ -7279,7 +7279,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 {cp.photo ? <img src={thumbUrl(cp.photo, 24)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(cp.photo)} className="w-6 h-6 rounded object-cover border cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} /> : <div className="w-6 h-6 rounded bg-gray-100 flex items-center justify-center text-gray-300 text-[10px] shrink-0">🌸</div>}
                                 <span className="text-xs text-gray-700 truncate min-w-0" title={cp.sub || ""}>{cp.name}</span>
                                 {/* how many go in ONE of the kit (owner ask 2026-12-06: "unit bhi likho kitni kya hai") */}
-                                {per > 0 && <span className="shrink-0 px-1.5 py-0.5 rounded bg-white ring-1 ring-blue-100 text-[10px] font-medium text-blue-700 tabular-nums whitespace-nowrap">{Math.round(per * 100) / 100} per {it.name} × {kitQ} {it.name} = <b className="font-semibold">{cp.qty}</b> to send</span>}
+                                {per > 0 && <span className="shrink-0 px-1.5 py-0.5 rounded bg-white ring-1 ring-blue-100 text-[10px] font-medium text-blue-700 tabular-nums whitespace-nowrap">{pdfLang === "hi"
+                                  // Hindi as a sentence (owner ask 2026-12-06): word-by-word read "0.8 पेर ... टो सेंड"
+                                  ? <>हर {it.name} में {Math.round(per * 100) / 100} × {kitQ} = <b className="font-semibold">{cp.qty}</b> भेजने हैं</>
+                                  : <>{Math.round(per * 100) / 100} per {it.name} × {kitQ} {it.name} = <b className="font-semibold">{cp.qty}</b> to send</>}</span>}
                                 <span className="flex-1" />
                                 {/* phone: one line, no columns */}
                                 <span className="sm:hidden shrink-0 text-xs text-gray-500 tabular-nums">×{cp.qty} · {fmt(cp.unit)} · <span className="font-semibold text-gray-700">{fmt(cp.total)}</span></span>
