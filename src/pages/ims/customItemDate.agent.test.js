@@ -102,7 +102,7 @@ function planning(sel, inventory = []) {
     return Math.max(0, (Number(it.rentalQty ?? it.qty) || 0) - dated);
   };
   const rentalDiffers = (it) => Number(it.rentalQty ?? it.qty) !== (Number(it.qty) || 0)
-    || (dateCols.length > 0 && dateCols.reduce((sum, c) => sum + qtyOnDate(c, it), 0) + otherQty(it) !== (Number(it.rentalQty ?? it.qty) || 0));
+    || (dateCols.length > 0 && (otherQty(it) > 0 || dateCols.reduce((sum, c) => sum + qtyOnDate(c, it), 0) + otherQty(it) !== (Number(it.rentalQty ?? it.qty) || 0)));
   // the date -> qty view of All functions
   const columns = (it) => Object.fromEntries(dateCols.map(c => [c.date, qtyOnDate(c, it)]));
   // one-function view (invScoped), DepartmentOpsTab.jsx:2199-2265 - qty (load), rentalQty (need) and total only
@@ -266,12 +266,12 @@ describe("6. old snapshot (no fnIdx / byFn)", () => {
   const sel = { id: "e1", functionsDetail: fns2, deptInventory: { Structure: [dcLineOld(prop)] } };
   const r = rowsOf(sel, "Structure", inventory)[0];
   const P = planning(sel, inventory);
-  it("OK: behaves as before - every date 0, all of it under Other, hidden in each function's scoped view", () => {
+  it("OK: behaves as before - every date 0, all of it not tied to a date (shown in Total qty, there is no Other column), hidden in each function's scoped view", () => {
     expect(r.byFn).toBe(null);
     expect(r.fnIdx).toBe(null);
     expect(P.columns(r)).toEqual({ "2027-01-19": 0, "2027-01-21": 0 });
     expect(P.otherQty(r)).toBe(3);
-    expect(P.rentalDiffers(r)).toBe(false);
+    expect(P.rentalDiffers(r)).toBe(true);
     expect(P.scoped([r], 0)).toEqual([]);
     expect(P.scoped([r], 1)).toEqual([]);
   });
@@ -284,7 +284,7 @@ describe("2. index space: c.fnIdx vs functionsDetail[].fnIdx", () => {
     const P = planning(sel, inventory);
     expect(P.columns(r)).toEqual({ "2027-01-19": 0, "2027-01-21": 0 });
     expect(P.otherQty(r)).toBe(3);
-    expect(P.rentalDiffers(r)).toBe(false);
+    expect(P.rentalDiffers(r)).toBe(true);
   });
   it("OK: a function with no date -> Other (the line is still accounted for)", () => {
     const f3 = [...fns2, { fnIdx: 2, type: "Cocktail", date: "", venue: "Aura", elements: {} }];

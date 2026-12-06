@@ -2106,7 +2106,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // what each function NEEDS: Deal Check's per-function record where it has one (byFn[function].rentalQty - the raw need, not the units it
   // happened to bring in, which depend on the order the functions were entered in), else the function's zone lists. Production and buying lines
   // have no per-function need. Whatever cannot be tied to a date - kit parts, truss, platform, carpet, print, production lines, a function with
-  // no date - shows in an "Other" column (only when some row has any) instead of disappearing.
+  // no date - has no date column; its quantity shows in the Total qty column instead of disappearing (owner ask 2026-12-06: the "Other" column is gone).
   const dateCols = useMemo(() => {
     const dates = new Set();
     // per venue: its dates in order, each with an entry per function held there that day
@@ -2195,10 +2195,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const dated = dateCols[0].entries.reduce((sum, m) => sum + need(m), 0);
     return Math.max(0, (Number(it.rentalQty ?? it.qty) || 0) - dated);
   };
-  // With date columns, the Rental qty column also shows when the dates' loads and Other do not add up to the billed quantity (the difference is
+  // With date columns, the Total qty column also shows when a row holds a quantity no date loads (truss, platform, carpet, print, kit parts, a
+  // function with no date - there is no "Other" column any more) or when the dates' loads do not add up to the billed quantity (the difference is
   // pieces already standing from the day before), so the columns never look like they lost a quantity.
   const rentalDiffers = (it) => Number(it.rentalQty ?? it.qty) !== (Number(it.qty) || 0)
-    || (dateCols.length > 0 && !invScoped && dateCols.reduce((sum, c) => sum + qtyOnDate(c, it), 0) + otherQty(it) !== (Number(it.rentalQty ?? it.qty) || 0));
+    || (dateCols.length > 0 && !invScoped && (otherQty(it) > 0 || dateCols.reduce((sum, c) => sum + qtyOnDate(c, it), 0) + otherQty(it) !== (Number(it.rentalQty ?? it.qty) || 0)));
   const invShown = invScoped
     ? invBase.map(it => {
         const q = rowNeeds(it).get(String(mpFns[invFn]?.fnIdx ?? invFn)) || 0;
@@ -2287,8 +2288,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     : new Map();
   const shownName = (it) => choiceViewAll.get(it.id)?.name || it.name; // the design Planning chose, else the line's own name (truck challans, loading sheet)
   const showDates = !invScoped && dateCols.length > 0;
-  const anyOther = showDates && invShown.some(it => otherQty(it) > 0);
-  const dateSpacers = showDates ? dateCols.length + (anyOther ? 1 : 0) - 1 : 0; // keeps the expanded sub-rows' qty/rate/total under their headers
+  const dateSpacers = showDates ? dateCols.length - 1 : 0; // keeps the expanded sub-rows' qty/rate/total under their headers
   // Paint colours and print jobs for the rows on screen — scoped to one function when the list is.
   const invFinish = useMemo(
     () => buildFinish(invScoped ? [sel?.functionsDetail?.[invFn]] : sel?.functionsDetail, inventory, settings?.printMaterials),
@@ -6748,7 +6748,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     <span className="flex-1 min-w-0" />
                     <div className="w-full sm:w-auto flex items-stretch gap-0 sm:pl-1">
                       {showDates && dateCols.map((c, i) => <div key={c.date} title={c.names} className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + DATE_COL_TINTS[i % DATE_COL_TINTS.length] + " " + STAT_W.qty}>{c.label}</div>)}
-                      {anyOther && <div title="Not tied to one date: kit parts, truss, platform, carpet, print, production and buying lines, or a function with no date" className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>Other</div>}
                       {!showDates && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.qty}>{qtyHeaderLabel}</div>}
                       {anyRentalQty && <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rentalQty}>Total qty</div>}
                       <div className={"text-right text-[13px] font-bold uppercase tracking-[0.05em] text-gray-700 flex flex-col justify-center -my-2.5 px-1.5 border-l border-black " + STAT_W.rate}>Rate</div>
@@ -7063,13 +7062,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   : <span className="text-sm text-gray-300 tabular-nums" title={`Nothing new to load on ${c.label}`}>—</span>}
                               </StatCell>
                             ); })}
-                            {anyOther && (() => { const o = otherQty(it); const os = shownQty(it, o); return (
-                              <StatCell label="Other" w={STAT_W.qty}>
-                                {o > 0
-                                  ? <span className="inline-flex flex-col items-end leading-tight tabular-nums" title="Not tied to one date (kit parts, truss, platform, carpet, print, production or buying lines, or a function with no date)"><span className={"whitespace-nowrap font-semibold text-gray-700 " + (String(os.n).length >= 4 ? "text-xs" : "text-sm")}>×{os.n}</span>{os.u ? <span className="text-[10px] font-normal text-gray-400">{os.u}</span> : null}</span>
-                                  : <span className="text-sm text-gray-300 tabular-nums">—</span>}
-                              </StatCell>
-                            ); })()}
                             {/* with a column per date the single To load figure is left out: each date says what loads on it */}
                             {!showDates && (<StatCell label={showRentalQty ? "To load" : "Qty"} w={STAT_W.qty}>
                               {/* Platform's own piece-type rows (owner ask, 2026-11-26): the headline figure is the real
@@ -7292,7 +7284,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               </span>
                               <span className="hidden sm:flex items-stretch sm:pl-1">
                                 {showDates && dateCols.map((c, i) => cell(c.date, STAT_W.qty, DATE_COL_TINTS[i % DATE_COL_TINTS.length], part(qtyOnDate(c, it))))}
-                                {anyOther && cell("other", STAT_W.qty, "", part(otherQty(it)))}
                                 {!showDates && cell("qty", STAT_W.qty, "", <span className="font-medium text-gray-600">×{cp.qty}</span>)}
                                 {anyRentalQty && cell("rq", STAT_W.rentalQty, "", showRentalQty ? <span className="text-gray-500">×{cp.qty}</span> : dash)}
                                 {cell("rate", STAT_W.rate, "", <span className="text-gray-500">{fmt(cp.unit)}</span>)}
