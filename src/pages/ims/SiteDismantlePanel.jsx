@@ -9,6 +9,7 @@ import { mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { eoDate } from "../../lib/ims/fabricShortfall";
+import { bulkConfirmOpts } from "./DismantleRoutingCard.jsx";
 import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
@@ -103,6 +104,12 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     setInventory((prev) => prev.map((r) => String(r.id) === String(invId) ? { ...r, qty: Math.max(0, (Number(r.qty) || 0) + delta), qtyOwned: Math.max(0, (Number(r.qtyOwned ?? r.qty) || 0) + delta) } : r));
   };
   const askDelete = (title, body) => confirm({ title, body });
+  // A bulk action asks first (owner ask 2026-12-06, after "All → warehouse" was tapped by mistake on three departments): what goes where
+  const askBulk = async (dept, rows, kind, run) => {
+    if (!rows.length) return;
+    if (!(await confirm(bulkConfirmOpts(dept, rows, kind)))) return;
+    run(rows);
+  };
   // Undo the last bulk action: its movements (one timestamp) come off the log; a broken piece's stock comes back
   const undoLastBulk = () => {
     if (!lastBulk) return;
@@ -188,8 +195,8 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
                 </button>
                 {leftN > 0 && canEdit && (
                   <div className="px-4 pb-4 grid grid-cols-2 gap-2">
-                    <button onClick={() => log(plannedMovements(items, { movements: mv, plan: dismantlePlanOf(deptData), eventOrders, by }))} className="h-9 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
-                    <button onClick={() => log(warehouseMovements(items, { movements: mv, by }))} className="h-9 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-2 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
+                    <button onClick={() => askBulk(d, plannedMovements(items, { movements: mv, plan: dismantlePlanOf(deptData), eventOrders, by }), "planned", log)} className="h-9 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
+                    <button onClick={() => askBulk(d, warehouseMovements(items, { movements: mv, by }), "warehouse", log)} className="h-9 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-2 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
                   </div>
                 )}
               </div>

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { phone10 } from "../../lib/ims/helpers";
 import VoiceRecorder from "./VoiceRecorder.jsx";
+import { useConfirm } from "../../components/ui";
 import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseMovements, destGroupsOf, manifestKey, groupMovements } from "../../lib/ims/dismantleRouting";
 
 // One department's "Dismantle & return routing" card body - Dept Ops → On-site, and the Site page's 🔁 Dismantle (one per
@@ -17,6 +18,24 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   destKey: only that destination's list (the Site page's destination tabs)
 //   bodyOnly: no header, the body always open - the caller shows the department's name and bulk actions itself
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
+// The confirm dialog before a bulk action (Confirm as planned / All → warehouse): how many items, how many pieces, to where.
+// Owner ask 2026-12-06 - "All → warehouse" tapped by mistake on three departments; no step stood between the tap and the save.
+export function bulkConfirmOpts(dept, rows, kind) {
+  const pcs = rows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+  const items = new Set(rows.map((r) => r.itemKey)).size;
+  const fmt = (n) => (Number.isInteger(n) ? n : Math.round(n * 100) / 100);
+  const where = new Map();
+  rows.forEach((r) => {
+    const k = r.type === "transfer" ? "↪️ " + (r.toEventName || "event") : ({ return: "🏭 Production house", repair: "🔧 Repair", damage: "❌ Broken" })[r.type] || r.type;
+    where.set(k, (where.get(k) || 0) + (Number(r.qty) || 0));
+  });
+  const split = [...where.entries()].map(([k, q]) => `${k}: ${fmt(q)} pc`).join(" · ");
+  const head = dept ? dept + ": " : "";
+  return kind === "warehouse"
+    ? { title: `Send ${head}everything left to the production house?`, body: `${items} item${items === 1 ? "" : "s"} (${fmt(pcs)} pc) will be logged as returned. You can undo it from the movement log.`, confirmLabel: "🏬 Yes, all → warehouse", danger: false }
+    : { title: `Confirm ${head}dismantle as planned?`, body: `${items} item${items === 1 ? "" : "s"} (${fmt(pcs)} pc) - ${split}. You can undo it from the movement log.`, confirmLabel: "✓ Yes, confirm", danger: false };
+}
+
 export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
@@ -37,8 +56,10 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
     saveDept({ movements: [...movements, ...rows] });
     rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory && adjustInventory(m.invId, -m.qty)); // broken units leave owned stock
   };
-  const confirmAllPlanned = () => logMovements(plannedMovements(items, { movements, plan, eventOrders, by }));
-  const routeAllToWarehouse = () => logMovements(warehouseMovements(items, { movements, by }));
+  const [askBulk, bulkDialog] = useConfirm();
+  const runBulk = async (rows, kind) => { if (!rows.length) return; if (await askBulk(bulkConfirmOpts(title || "", rows, kind))) logMovements(rows); };
+  const confirmAllPlanned = () => runBulk(plannedMovements(items, { movements, plan, eventOrders, by }), "planned");
+  const routeAllToWarehouse = () => runBulk(warehouseMovements(items, { movements, by }), "warehouse");
   const delMovement = async (id) => {
     const mv = movements.find((m) => m.id === id);
     if (askDelete && !(await askDelete(`Remove ${mv?.name ? `the ${mv.name} movement` : "this movement"}?`, mv?.type === "damage" ? "The damaged quantity is added back to inventory." : "It will be removed from the movement log."))) return;
@@ -395,6 +416,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
       </div>
     )}
     </fieldset></div>)}
+      {bulkDialog}
       {zoomed && createPortal(
         <div className="fixed inset-0 z-[9999] bg-black/80 flex items-center justify-center p-4 cursor-zoom-out" onClick={() => setZoomed(null)}>
           <img src={fitUrl(zoomed, 900)} alt="" className="max-w-full max-h-full rounded-lg" />

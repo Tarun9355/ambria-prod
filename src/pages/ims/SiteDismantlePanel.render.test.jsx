@@ -140,3 +140,19 @@ describe("undo a bulk action (owner report 2026-12-06: All → warehouse by mist
     expect(t).toContain("open to see or undo");
   });
 });
+
+describe("bulk actions ask first (owner ask 2026-12-06: \"confirmation modal khulna chaiye\")", () => {
+  it("the dialog says how many items / pieces go where; neither button saves straight away", async () => {
+    const { bulkConfirmOpts } = await import("./DismantleRoutingCard.jsx");
+    const wh = bulkConfirmOpts("Furniture", [{ itemKey: "inv:a", type: "return", qty: 3 }, { itemKey: "inv:b", type: "return", qty: 2 }], "warehouse");
+    expect(wh.title).toContain("Furniture");
+    expect(wh.body).toContain("2 items (5 pc)");
+    expect(wh.danger).toBe(false);
+    const pl = bulkConfirmOpts("Floral", [{ itemKey: "inv:a", type: "return", qty: 3 }, { itemKey: "inv:a", type: "transfer", toEventName: "Sharma", qty: 1 }], "planned");
+    expect(pl.body).toContain("1 item (4 pc)");
+    expect(pl.body).toContain("🏭 Production house: 3 pc · ↪️ Sharma: 1 pc");
+    const src = (await import("node:fs")).readFileSync(new URL("./SiteDismantlePanel.jsx", import.meta.url), "utf8");
+    expect(src).not.toMatch(/onClick=\{\(\) => log\(/);
+    expect(src.match(/askBulk\(d, /g)?.length).toBe(2);
+  });
+});
