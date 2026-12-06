@@ -1160,9 +1160,8 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
             const swapped = swappedRecipeFlower(eventSwapFor(fn?.fnIdx ?? fi), mf.name, baseQty);
             // full: an inventory ingredient, or a mandi flower that is real-only, goes in at its whole amount whatever the mix - as Deal Check counts it
             const full = mf.flowerType === "real_only";
-            // mapping: always 100% inventory-sourced (floralCost.js) - this flower's piece count prints
-            // as its own row elsewhere (mappedZones, keyed by the mapped ITEM, summed across every recipe
-            // slot that maps to it); fullRecipeLines prints nothing for it here at all (see floralBook.js).
+            // mapping: its artificial share prints as the mapped ITEM's own row elsewhere (mappedZones, summed across every
+            // recipe slot that maps to it); fullRecipeLines prints only its real share here (owner call 2026-12-06, floralBook.js).
             const mapping = mf.flowerType === "mapping";
             if (swapped) return { ...swapped, full, mapping };
             return { name: mf.name, qty: baseQty, unit: mf.unit || "", full, mapping };

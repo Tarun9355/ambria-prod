@@ -35,7 +35,7 @@ describe("mapped substitutes — two real flowers mapped to the same inventory i
     const live = buildLiveFloralPlan([fd()], { settings, rcItems: [{ id: "rc0", name: "unrelated" }], inventory: [{ id: "inv0", name: "unrelated" }] });
     const mapped = live.floralDetail[0].art.mapped;
     expect(mapped).toHaveLength(1);
-    expect(mapped[0].pcs).toBe(20); // 1×10 + 1×10, full — a mapping flower is always 100% inventory, never scaled by the real/artificial split
+    expect(mapped[0].pcs).toBe(10); // (1×10 + 1×10) × 50% artificial — a mapping flower follows the real/artificial split (owner call 2026-12-06)
     // Aggregated by item id, but realFlowerName keeps only the first flower — "rose" is never named.
     const names = [mapped[0].realFlowerName, ...(mapped[0].realFlowerNames || [])].join(",");
     expect(names).toContain("rose");

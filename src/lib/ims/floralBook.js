@@ -39,15 +39,8 @@ export function fullRecipeLines(recipe, pieces, realShare, snapReal, words = { r
     const fromSnap = takeSnap(f);
     if (!(total > 0)) return;
     if (f.full || !mixed) { out.push({ name: f.name, qty: total, unit: f.unit || "", tag: "" }); return; }
-    // A "mapping" flower is always 100% inventory-sourced (floralCost.js, owner call 2026-11-30) — it
-    // never has a real share to print here, under any card split. Its own piece count already prints
-    // on its own row elsewhere (deptBookHtml's mappedZones: the mapped INVENTORY ITEM's own name and
-    // count, summed across every recipe slot that maps to it). This used to fall back to `total *
-    // share` whenever Deal Check's snapshot had no matching real line for it — which, now that
-    // realZones never includes a mapping flower's real side at all, was EVERY time, rebuilding a real
-    // quantity that no longer exists anywhere else and double-printing demand the mapped item's own
-    // row already shows correctly.
-    if (f.mapping) return;
+    // A "mapping" flower follows the card's real / artificial split like any flower (owner call 2026-12-06): its real share prints
+    // here, its artificial share prints as the mapped item's own row (deptBookHtml's mappedZones).
     // 100% artificial (share<=0): every unit of this flower is already covered by the card's own
     // generic "Artificial flowers"/"Artificial greens" bunch line(s) (a separate, already-present
     // source on the same card - the zone's own artificial-bunch allocation) - naming the specific
@@ -58,6 +51,8 @@ export function fullRecipeLines(recipe, pieces, realShare, snapReal, words = { r
     // rather than falling through to the leftover-flush loop below and reappearing as "Real" anyway.
     if (share <= 0) return;
     const real = fromSnap ? r2(fromSnap.qty) : r2(total * share);
+    // a mapping flower: only its real share here - its artificial share is already the mapped item's own row
+    if (f.mapping) { if (real > 0) out.push({ name: f.name, qty: real, unit: f.unit || "", tag: words.real }); return; }
     const art = r2(total * (1 - share));
     const tag = real <= 0 ? words.art : art <= 0 ? words.real : `${words.real} ${real} · ${words.art} ${art}`;
     out.push({ name: f.name, qty: total, unit: f.unit || "", tag });
