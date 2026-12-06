@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { unroutedQty, planFor, plannedMovements, warehouseMovements, destGroupsOf, groupMovements, manifestKey, eventTrucksOf, truckExtraDismantleRows } from "./dismantleRouting.js";
+import { unroutedQty, planFor, plannedMovements, warehouseMovements, destGroupsOf, groupMovements, manifestKey, eventTrucksOf, truckExtraDismantleRows, transferSiteCandidates } from "./dismantleRouting.js";
 import { uiHindi } from "./uiHindi.js";
 
 // Owner ask 2026-12-06: the Site page gets Dept Ops → On-site's Dismantle & routing - one shared card, this shared arithmetic.
@@ -86,5 +86,25 @@ describe("how many go now (owner ask 2026-12-06: the Site card's count is editab
     // already all routed, still extra to send: it goes
     expect(groupMovements(wh, { movements: [{ itemKey: "inv:inv_sofa", type: "return", qty: 10 }], cond: (k) => (k === ck ? { go: 2 } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 2]]);
     expect(groupMovements(wh, { movements: [], cond: (k) => (k === ck ? { go: "" } : {}) }).map((r) => [r.type, r.qty])).toEqual([["return", 6]]);
+  });
+});
+
+describe("Add a site: only +1 day, then the same day (owner rule 2026-12-06)", () => {
+  const first = (e) => e.functionsDetail?.[0]?.date || e.date;
+  const last = (e) => (e.functionsDetail || []).map((f) => f.date).sort().pop() || e.date;
+  it("an earlier event never shows; +1 first, then same day; nothing further out", () => {
+    const sel = { id: "me", functionsDetail: [{ date: "2026-12-05" }, { date: "2026-12-06" }] }; // dismantle after the 6th
+    const evs = [sel,
+      { id: "a", clientName: "Ajay", date: "2026-12-05" },    // -1
+      { id: "b", clientName: "Bina", date: "2026-12-06" },    // same day
+      { id: "c", clientName: "Chetan", date: "2026-12-07" },  // +1
+      { id: "d", clientName: "Dev", date: "2026-12-08" },     // +2
+      { id: "e", clientName: "Amit", date: "2026-12-07" },    // +1
+      { id: "f", clientName: "Old", date: "2026-12-07", status: "lost" }];
+    const out = transferSiteCandidates(evs, sel, { firstDate: first, lastDate: last, isLive: (e) => e.status !== "lost" });
+    expect(out.map((x) => [x.e.clientName, x.off])).toEqual([["Amit", 1], ["Chetan", 1], ["Bina", 0]]);
+  });
+  it("no date on this event: none", () => {
+    expect(transferSiteCandidates([{ id: "x", date: "2026-12-07" }], { id: "me" }, { firstDate: first, lastDate: last })).toEqual([]);
   });
 });

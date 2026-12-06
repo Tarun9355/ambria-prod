@@ -149,3 +149,19 @@ export function truckExtraDismantleRows(trucks, tripsOf, dept, inventory, isVirt
     };
   });
 }
+
+// The events a department can send its dismantled stock to (Planning → Dismantle plan → "Add a site"). Owner rule 2026-12-06:
+// "-1 wali sites nahi aayngi bas +1 aayngi pehle saari uske baad aayegi same day wali" - only an event starting the day after this
+// one ends (+1) or on the day it ends (same day); nothing earlier, nothing later; the +1 events first. Days count from THIS event's
+// last function (dismantle follows it) to the other event's first.
+// firstDate(eo) / lastDate(eo): "YYYY-MM-DD"; isLive(eo): a live (sold) event. Returns [{ e, d, off }], off 1 then 0.
+export function transferSiteCandidates(eventOrders, sel, { firstDate, lastDate, isLive = () => true }) {
+  const endStr = sel ? (lastDate(sel) || firstDate(sel)) : "";
+  const base = endStr ? new Date(String(endStr).slice(0, 10) + "T00:00:00").getTime() : NaN;
+  if (!Number.isFinite(base)) return [];
+  return (eventOrders || [])
+    .filter((e) => e && e.id !== sel.id && isLive(e))
+    .map((e) => { const d = String(firstDate(e) || "").slice(0, 10); const t = d ? new Date(d + "T00:00:00").getTime() : NaN; return { e, d, off: Number.isFinite(t) ? Math.round((t - base) / 864e5) : null }; })
+    .filter((x) => x.off === 1 || x.off === 0)
+    .sort((a, b) => b.off - a.off || String(a.e.clientName || "").localeCompare(String(b.e.clientName || "")));
+}

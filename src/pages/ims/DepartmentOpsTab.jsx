@@ -9,7 +9,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
-import { unroutedQty as unroutedQtyOf, planFor as planForOf } from "../../lib/ims/dismantleRouting";
+import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
 import { TabsMenu, useConfirm, Modal, DraftInput } from "../../components/ui";
 import ProductionRequestsCard from "./ProductionRequestsCard.jsx";
@@ -67,7 +67,7 @@ import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a si
 import { truckDetailsLocked, truckLoadedOf } from "../../lib/ims/truckLock";
 import { atVenueOfEvent, atVenueByRow } from "../../lib/ims/atVenue";
 import { makeFabricNeedCache } from "../../lib/ims/fabricNeed"; // fabric per colour, as the Fabric block reads it
-import { FABRIC_TYPES, eoDate, colourKey, fabricStockIndex, eventFabricRows, upcomingEventShortfalls, isFabricDemandEvent, eventFabricBuyLines } from "../../lib/ims/fabricShortfall"; // shared with the fabric auto-purchase engine
+import { FABRIC_TYPES, eoDate, eoLastDate, colourKey, fabricStockIndex, eventFabricRows, upcomingEventShortfalls, isFabricDemandEvent, eventFabricBuyLines } from "../../lib/ims/fabricShortfall"; // shared with the fabric auto-purchase engine
 import { fabricPOStatusFor, fabricPOsOfEvent, fabricEffectiveStockIndex } from "../../lib/ims/fabricAutoPurchase"; // this event's own fabric POs - raised/billed/crediting/credited/cancelled, same engine Supply reads
 import { lateChangesOf } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope"; // one function's share of a load line (a trip that goes to one function)
@@ -3918,12 +3918,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     if (own) return venueWithParent(settings, own);
     return [...new Set((Array.isArray(e.functionsDetail) ? e.functionsDetail : []).map(f => venueWithParent(settings, String(f?.venue || "").trim())).filter(Boolean))].join(", ");
   };
-  const nearbyTransferEvents = useMemo(() => {
-    const base = selDateStr ? new Date(selDateStr + "T00:00:00").getTime() : 0;
-    return (eventOrders || []).filter(e => e.id !== selId && isLiveEvent(e))
-      .map(e => { const d = eventDate(e); const off = (d && base) ? Math.round((new Date(d + "T00:00:00").getTime() - base) / 864e5) : 999; return { e, d, off }; })
-      .sort((a, b) => Math.abs(a.off) - Math.abs(b.off));
-  }, [eventOrders, selId, selDateStr]);
+  // Only the next day's events (+1) and then the same day's - never an earlier one (owner rule 2026-12-06), lib/ims/dismantleRouting
+  const nearbyTransferEvents = useMemo(() => transferSiteCandidates(eventOrders, sel, { firstDate: eventDate, lastDate: eoLastDate, isLive: isLiveEvent }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [eventOrders, selId, selDateStr]);
   // Incoming transfers — items other events routed to THIS event for same-day reuse.
   const incomingTransfers = useMemo(() => {
     if (!sel) return [];
@@ -9014,7 +9012,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               )}
                               <div className="max-h-64 overflow-y-auto">
                                 {allOpts.length === 0 && (
-                                  <div className="px-3 py-4 text-center text-xs text-gray-400">No other sold events nearby.</div>
+                                  <div className="px-3 py-4 text-center text-xs text-gray-400">No sold event the next day or the same day.</div>
                                 )}
                                 {allOpts.length > 0 && opts.length === 0 && (
                                   <div className="px-3 py-4 text-center text-xs text-gray-400">No event matches this — try the guest&apos;s first name or the venue.</div>
