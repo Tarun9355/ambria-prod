@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
-import { taxOr, mergeUniqueCI, FUNCTIONS, CLIENT_SHIFTS_DD } from "../../../lib/studio/taxonomy";
+import { taxOr, mergeUniqueCI, FUNCTIONS, CLIENT_SHIFTS_DD, shiftForDropdown } from "../../../lib/studio/taxonomy";
 import { LMS_FUNCTION_TYPE_NAMES } from "../../../lib/ims/lms";
 // The SAME test the save path stamps `has_data` with. Asking the question a second way here is how
 // the card and the row drift apart, and a disagreement about "does this have a build" is what let an
@@ -1981,7 +1981,7 @@ export default function StudioEventInfo({ ctx }) {
                       {idx === 0 && <option value="Others">Others (type custom)</option>}
                     </select>
                   </div>
-                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div><select value={f.shift || ""} onChange={e => updateShift(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select shift</option>{CLIENT_SHIFTS_DD.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<select value={shiftForDropdown(f.shift)} onChange={e => updateShift(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select shift</option>{CLIENT_SHIFTS_DD.map(s => <option key={s} value={s}>{s}</option>)}{shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) && <option value={shiftForDropdown(f.shift)}>{shiftForDropdown(f.shift)}</option>}</select></div>
                 </div>
                 {/* needsCustomVenueSetup (not venueVal === "Others") keeps this panel open through
                     autoPersistCustomVenue's own save — that write registers the typed NAME into the

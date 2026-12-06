@@ -12,6 +12,17 @@ import { isPlatformFoc } from "./foc.js";
 
 // ── Client shift dropdown (Commit 3 — pill display) ──
 export const CLIENT_SHIFTS_DD = ["Morning","Lunch","Sundowner","Night"];
+// A saved shift as the dropdown's option: one of the four as it is (any case), an older / LMS name as the one it means
+// (Dinner / Late night → Night, Evening → Sundowner, Brunch → Lunch - the same buckets lib/ims/shiftWindows ranks by), anything else
+// as itself, so a deal with a shift never reads "Select shift".
+export const shiftForDropdown = (v) => {
+  const t = String(v || "").trim();
+  if (!t) return "";
+  const k = t.toLowerCase().replace(/[^a-z]/g, "");
+  const hit = CLIENT_SHIFTS_DD.find((s) => s.toLowerCase() === k);
+  if (hit) return hit;
+  return { dinner: "Night", latenight: "Night", evening: "Sundowner", brunch: "Lunch" }[k] || t;
+};
 export const SHIFT_LETTER = { Morning: "M", Lunch: "L", Sundowner: "S", Night: "N" }; // Commit 3 — pill display
 
 export const FUNCTIONS=["Wedding","Reception","Sangeet","Cocktail","Haldi","Mehendi","Engagement","Anniversary"];
