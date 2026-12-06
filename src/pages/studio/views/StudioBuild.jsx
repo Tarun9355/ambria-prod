@@ -5583,6 +5583,8 @@ undefined
                   const _qtyForRate = el.qty || 0;
                   const _effUp = (!isTrussSqft && _qtyForRate > 0) ? lineTotal / _qtyForRate : adjUp;
                   const _rateDiscounted = !isTrussSqft && _effUp < adjUp - 0.5;
+                  // a rate under ₹100 keeps its paise (₹11.25, not ₹11): rounded, 10 × "₹11" read as ₹113 on the line (owner report 2026-12-06)
+                  const _rateTxt = (_effUp >= 100 ? Math.round(_effUp) : Math.round(_effUp * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
                   // Orange = this same IMS item is also in another function of this deal at the same venue,
                   // same or next day (findSiblingFnInvUse) — so the salesperson knows it is being reused.
                   const _siblingFns = el.invId ? activeSiblingFnInvUse[el.invId] : null;
@@ -5625,7 +5627,7 @@ undefined
                     if (catLine) rows.push(["Category", catLine]);
                     if (mandiParent) { rows.push(["Flower", mandiParent.name]); if (mandiVar) rows.push(["Colour / variant", mandiVar.name]); }
                     if (floralPattern) rows.push(["Recipe", floralPattern.name + (el.size ? ` · size ${el.size}` : "")]);
-                    if (showCosts && _effUp > 0) rows.push(["Rate", `${fmt(Math.round(_effUp))}${(thumbItem?.unit||el.unit) ? " / " + (thumbItem?.unit||el.unit) : ""}`]);
+                    if (showCosts && _effUp > 0) rows.push(["Rate", `₹${_rateTxt}${(thumbItem?.unit||el.unit) ? " / " + (thumbItem?.unit||el.unit) : ""}`]);
                     rows.push(["In this build", `${el.qty||0} ${thumbItem?.unit||el.unit||""}`.trim()]);
                     const d = thumbItem?.dims_LxWxH;
                     const sizeText = thumbItem?.size || (d ? [d.l,d.w,d.h].filter(Boolean).join(" × ") + (d.unit ? " " + d.unit : "") : "");
@@ -5684,7 +5686,7 @@ undefined
                           )}
                         </div>
                         <span title={isUnavail?"Not available for this date — tap the stock icon to pick a different item":undefined} style={{fontSize:12,fontWeight:500,color:isUnavail?"#EF4444":(rc||el.invId||el.patternId||el.mandiId)?textP:"#F59E0B",textDecoration:isUnavail?"line-through":"none",minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere"}}>{invItem?.name || el.name}</span>
-                        {showCosts&&<span title={el.swappedFrom?`Swapped within the same category — the original item had none free on this date`:_siblingFns?`Also used in ${_siblingFns.join(", ")} — same venue, same/next day`+(_rateDiscounted?" (Repeat discount applied)":""):_rateDiscounted?"Rate per unit — Repeat/standing-venue discount applied":"Rate per unit"} style={{flexShrink:0,fontSize:11,fontWeight:600,color:(el.swappedFrom||_siblingFns)?"#F97316":_rateDiscounted?"#10B981":textS,whiteSpace:"nowrap"}}>{_effUp>0?`₹${Math.round(_effUp).toLocaleString("en-IN")}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:"₹0"}</span>}
+                        {showCosts&&<span title={el.swappedFrom?`Swapped within the same category — the original item had none free on this date`:_siblingFns?`Also used in ${_siblingFns.join(", ")} — same venue, same/next day`+(_rateDiscounted?" (Repeat discount applied)":""):_rateDiscounted?"Rate per unit — Repeat/standing-venue discount applied":"Rate per unit"} style={{flexShrink:0,fontSize:11,fontWeight:600,color:(el.swappedFrom||_siblingFns)?"#F97316":_rateDiscounted?"#10B981":textS,whiteSpace:"nowrap"}}>{_effUp>0?`₹${_rateTxt}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:"₹0"}</span>}
                         {isKit&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(99,102,241,0.15)",color:"#6366F1",fontWeight:700}}>KIT</span>}
                         {!rc&&!el.invId&&!el.patternId&&!el.mandiId&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(245,158,11,0.15)",color:"#F59E0B",fontWeight:700}}>NEW</span>}
                         {/* `wantedQty` is written once, at the moment a typed/stepped quantity got capped, and
@@ -5699,7 +5701,7 @@ undefined
                             (stock-shortfall only, unchanged above), so this never mislabels a deleted
                             inventory item/kit part/flower recipe as merely short on stock. Not gated
                             on el.invId — a pure-recipe element (el.patternId) gets it too. */}
-                        {priceInfo.catalogueDeleted&&<span title={catalogueDeletedTitle(priceInfo.catalogueDeleted,{rateText:showCosts&&_effUp>0?`₹${Math.round(_effUp).toLocaleString("en-IN")}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:undefined})} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{catalogueDeletedLabel(priceInfo.catalogueDeleted)}</span>}
+                        {priceInfo.catalogueDeleted&&<span title={catalogueDeletedTitle(priceInfo.catalogueDeleted,{rateText:showCosts&&_effUp>0?`₹${_rateTxt}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:undefined})} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{catalogueDeletedLabel(priceInfo.catalogueDeleted)}</span>}
                         {kitShort.length>0&&<span title={`Short for this date inside this kit:\n${kitShort.map(p=>`${p.name}: ${p.short} of ${p.need} short${p.canMake?" (production can make it)":" (can't be made, pick another part)"}`).join("\n")}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:kitShortOut?"rgba(239,68,68,0.15)":"rgba(245,158,11,0.15)",color:kitShortOut?"#EF4444":"#B45309",fontWeight:700}}>⚠ {kitShort.length} part{kitShort.length===1?"":"s"} short</span>}
                         {(rc||el.invId)&&<span onClick={()=>((!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))||(()=>openAvailModal(k, idx, el, rc)))()} title={(!isKit&&choiceOpenerFor(k,idx,el,rc,invItem,qtyUnit))?`Check what is free and name ${ELEMENT_PREF_MAX} ${/cover/i.test(invItem?.name||"")?"cushion cover":"overlay"} designs in order of preference - Planning decides which one is used`:_subcatOpportunity?`Also used in ${[...new Set(_subcatOpportunity.map(o=>o.label))].join(", ")} (${_subcatOpportunity.map(o=>o.name).join(", ")}) — swap to it for the repeat discount`:"Check stock availability & pick an item"} style={{cursor:"pointer",fontSize:12,opacity:_subcatOpportunity?1:0.5,padding:"0 1px",lineHeight:1,color:_subcatOpportunity?"#F97316":undefined}}><IconBox size={12}/></span>}
                         {/* Exchange Kit - when the item's sub-category has more than one kit (any Console Table's kits for a Console Table); names the kit the element is on */}
