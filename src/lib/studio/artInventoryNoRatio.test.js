@@ -27,12 +27,12 @@ describe("an inventory flower of an \"Art\" sub-category", () => {
     expect(out.elementBreakdown[0].realPct).toBe(50);
     expect(realKg(out)).toBeCloseTo(5, 5);
   });
-  it("Build prices it at 0% and hides the Ratio / % (shows \"🌸 Artificial\"); the Setup Book prints it 0% real", () => {
+  it("Build prices it at 0% and hides the Ratio / % (no label in its place); the Setup Book prints it 0% real", () => {
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
     expect(app).toMatch(/const artLocked = subMode === "artificial";\s*\n\s*const realPct = artLocked \? 0 :/);
     expect(app.match(/floralLocked: !!floralBlend\?\.locked/g)).toHaveLength(2);
     const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
-    expect(build).toContain("priceInfo.isFloralBlend&&priceInfo.floralLocked&&");
+    expect(build).not.toContain("priceInfo.isFloralBlend&&priceInfo.floralLocked&&"); // no label in its place (owner: "ye hata de")
     expect(build).toContain("priceInfo.isFloralBlend&&!priceInfo.floralLocked&&<span");
     for (const f of ["../../pages/studio/manage/ManageLibrary.jsx", "../../pages/studio/StudioModals.jsx"]) {
       expect(readFileSync(new URL(f, import.meta.url), "utf8")).toContain("const isFloralBlend = floralBlendRaw && !floralLocked;");
