@@ -8,6 +8,7 @@ import { logWrite } from "../../lib/studio/userActions";
 import { Modal } from "../../components/ui";
 import SiteReceivingPanel from "./SiteReceivingPanel.jsx";
 import SiteCrewPanel from "./SiteCrewPanel.jsx";
+import SiteDismantlePanel from "./SiteDismantlePanel.jsx";
 import SitePdfButton from "./SitePdfButton.jsx";
 import { addedSupervisorsOf, isMyEvent, fixedAtVenue, supervisorIdsOfUser, samePerson } from "../../lib/ims/mySupervisorEvents";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
@@ -19,6 +20,7 @@ const SITE_LANG_KEY = "ims.deptOps.pdfLang"; // the key Dept Ops uses, so the ch
 const SECTIONS = [
   { id: "receiving", label: "🚛 Receiving" },
   { id: "crew", label: "👷 Crew" },
+  { id: "dismantle", label: "🔁 Dismantle" }, // Dept Ops → On-site's Dismantle & routing, every department (owner ask 2026-12-06)
 ];
 // Every date and venue the event runs on, in words - "3–4 Nov 2026 · Grand", "3 Nov · Grand + 5 Nov · Aura (2026)" - the way Planning's
 // header says it (owner's QA audit 2026-11-26: Site showed one date, which could be a stale eo.date, and only the first venue).
@@ -49,7 +51,7 @@ const fnDate = (eo) => {
 // One page for the whole event, every department together — not the per-department tabs the rest
 // of IMS uses. Built for the Site Supervisor role: a narrow login that only needs "what's arriving
 // on each truck, right now" and "who's actually on site", not the dept-head planning screens.
-export default function SiteSupervisorTab({ eventOrders, setEventOrders, inventory, settings, blocks, trussInv, rateCardCategories, authUser, supervisors = [], rcItems = [] }) {
+export default function SiteSupervisorTab({ eventOrders, setEventOrders, inventory, setInventory, settings, blocks, trussInv, rateCardCategories, authUser, supervisors = [], rcItems = [] }) {
   // The EN | हिं toggle by Download PDF turns this screen Hindi too, not only the PDF (owner report 2026-12-04: Site Supervisors tapped Hindi
   // here and the page stayed English). Same remembered choice Dept Ops uses (lib/ims/useHindiDom rewrites the text inside data-hi-scope).
   const [pdfLang, setPdfLangState] = useState(() => { try { return localStorage.getItem(SITE_LANG_KEY) === "hi" ? "hi" : "en"; } catch { return "en"; } });
@@ -182,6 +184,8 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
 
       {section === "receiving" ? (
         <SiteReceivingPanel sel={sel} eventOrders={eventOrders} setEventOrders={setEventOrders} inventory={inventory} authUser={authUser} mode={mode} settings={settings} trussInv={trussInv} blocks={blocks} rcItems={rcItems} rateCardCategories={rateCardCategories} onlyFns={myFns} startFn={startFn} />
+      ) : section === "dismantle" ? (
+        <SiteDismantlePanel sel={sel} eventOrders={eventOrders} setEventOrders={setEventOrders} inventory={inventory} setInventory={setInventory} settings={settings} trussInv={trussInv} blocks={blocks} rcItems={rcItems} rateCardCategories={rateCardCategories} authUser={authUser} />
       ) : (
         <SiteCrewPanel sel={sel} setEventOrders={setEventOrders} settings={settings} inventory={inventory} authUser={authUser} catToDept={catToDept} mode={mode} onlyFns={myFns} startFn={startFn} />
       )}

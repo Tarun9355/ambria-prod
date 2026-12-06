@@ -3272,7 +3272,7 @@ export default function IMS() {
         ) : activeTab === "site" ? (
           <SiteSupervisorTab
             eventOrders={eventOrders} setEventOrders={setEventOrders}
-            inventory={items} settings={settings}
+            inventory={items} setInventory={setInventory} settings={settings}
             blocks={readOnlyBlocks} trussInv={trussInv} rateCardCategories={rateCardCategories}
             authUser={user} supervisors={supervisors} rcItems={studioRcItems}
           />

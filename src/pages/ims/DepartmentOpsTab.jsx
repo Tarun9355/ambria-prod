@@ -8,7 +8,8 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
-import { uploadAudioToStorage } from "../../lib/storage";
+import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
+import { unroutedQty as unroutedQtyOf, planFor as planForOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
 import { TabsMenu, useConfirm, Modal, DraftInput } from "../../components/ui";
 import ProductionRequestsCard from "./ProductionRequestsCard.jsx";
@@ -281,95 +282,6 @@ function relTime(ts) {
   return new Date(ts).toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 }
 
-// Small in-browser voice-note recorder → uploads to Cloudinary, hands the URL back via onSave.
-// Used on-site so the ops manager can attach a spoken note to a transferred/repair item; the receiving
-// site hears it before the item arrives (e.g. "front leg is loose — fix before use").
-function VoiceRecorder({ value, onSave, compact = false, label = "voice note" }) {
-  const [rec, setRec] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const mrRef = useRef(null), chunksRef = useRef([]), streamRef = useRef(null);
-  const start = async () => {
-    setErr("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setErr("no mic"); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const mr = new MediaRecorder(stream);
-      chunksRef.current = [];
-      mr.ondataavailable = e => { if (e.data && e.data.size) chunksRef.current.push(e.data); };
-      mr.onstop = async () => {
-        (streamRef.current?.getTracks() || []).forEach(t => t.stop());
-        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
-        setBusy(true);
-        try { const url = await uploadAudioToStorage(blob); onSave(url); } catch { setErr("upload failed"); }
-        setBusy(false);
-      };
-      mr.start(); mrRef.current = mr; setRec(true);
-    } catch { setErr("mic blocked"); }
-  };
-  const stop = () => { try { mrRef.current?.stop(); } catch {} setRec(false); };
-  // Elapsed time while recording, so the button says how long you have been talking rather than
-  // just pulsing.
-  const [secs, setSecs] = useState(0);
-  useEffect(() => {
-    if (!rec) return undefined;
-    setSecs(0);
-    const t = setInterval(() => setSecs(s => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [rec]);
-  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
-
-  // ── A LABELLED BUTTON, DRAWN ICONS ──
-  // Was a 🎤 emoji in a blue-outlined pill with no text in compact mode: the emoji renders
-  // differently on every platform and, unlabelled, nothing said what it did. Now one 28px button
-  // with a stroked icon and a word, in the same neutral style as the other secondary buttons, with
-  // a distinct look per state — idle, recording (red, with a timer), saving, saved.
-  const base = "h-7 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors";
-  const Mic = (
-    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="5.5" y="1.75" width="5" height="8" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v1.75" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-  if (busy) return (
-    <span className={base + " text-gray-500 bg-gray-50"}>
-      <span aria-hidden="true" className="w-3 h-3 rounded-full border-2 border-gray-300 border-t-blue-600 animate-spin" />
-      Saving…
-    </span>
-  );
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      {value && !rec && !compact && <audio src={value} controls className="h-7 max-w-[130px]" />}
-      {rec ? (
-        <button type="button" onClick={stop} className={base + " bg-red-50 text-red-700 ring-1 ring-red-200 hover:bg-red-100"} aria-label={`Stop recording ${label}`}>
-          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-red-600 animate-pulse" />
-          <span className="tabular-nums">{clock}</span>
-          <span className="text-red-400">·</span> Stop
-        </button>
-      ) : value ? (
-        <button type="button" onClick={start} className={base + " bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100"} title={`Re-record ${label}`}>
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M3 8.5l3.25 3.25L13 5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Note added
-        </button>
-      ) : (
-        <button type="button" onClick={start} className={base + " bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-gray-50 hover:text-gray-900"} title={`Record ${label}`}>
-          {Mic}
-          Voice note
-        </button>
-      )}
-      {/* Said in words, with the fix on hover: "mic blocked" alone left people guessing. */}
-      {err && (
-        <span className="text-[10px] font-medium text-red-600"
-          title={err === "mic blocked" ? "Allow microphone access for this site in the browser settings. Phones only allow it on https:// pages." : undefined}>
-          {err === "mic blocked" ? "Mic not allowed" : err === "no mic" ? "No mic on this device" : "Upload failed"}
-        </span>
-      )}
-    </span>
-  );
-}
 
 // ═══ DEPARTMENT OPERATIONS (Planning → Dept Ops) ═══
 // Per-department backend for department heads: see their department's requirements + income for any
@@ -1217,12 +1129,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [mpDayHow, setMpDayHow] = useState({}); // which per-day rows have their "how" derivation expanded
   const [splitOpen, setSplitOpen] = useState({}); // which dihari pills (type|date|winId) have their in-house/vendor split editor expanded
   const [routeDraft, setRouteDraft] = useState({}); // dismantle routing draft per item: {qty, type, toEventId}
-  const [manTruck, setManTruck] = useState({}); // confirm-time truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
-  const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
-  const [manCond, setManCond] = useState({}); // on-site condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
-  const [manNote, setManNote] = useState({}); // on-site voice note per manifest item: {[groupKey::itemKey]:url}
-  const [manOpen, setManOpen] = useState({}); // Loading-manifest destination groups: collapsed by default
-  const [manIssue, setManIssue] = useState({}); // manifest items whose Repair / Broken / note fields are opened: {[groupKey::itemKey]:true}
   const [osMp, setOsMp] = useState({}); // on-site crew rows expanded to the per-day / per-shift editor
   const [showFleet, setShowFleet] = useState(false); // toggle the own-fleet manager
   const [newVeh, setNewVeh] = useState({ vehicle: "", driver: "", phone: "" }); // new fleet entry
@@ -3948,7 +3854,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
 
   // ── Dismantle routing: after teardown, each item's at-site qty splits into return / transfer-to-Site-2 / damaged ──
   const movements = Array.isArray(deptData.movements) ? deptData.movements : [];
-  const movedQty = (itemKey, type) => movements.filter(m => m.itemKey === itemKey && (!type || m.type === type)).reduce((s, m) => s + (Number(m.qty) || 0), 0);
   const adjustInventory = (invId, delta) => {
     // Gated on its own, not just through the saveDept({movements:...}) call next to each caller —
     // addMovement/delMovement call this UNCONDITIONALLY right after saveDept, so a blocked saveDept
@@ -3961,12 +3866,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const mv = { id: "mv_" + Date.now() + "_" + Math.floor(Math.random() * 1000), itemKey: "inv:" + it.id, invId: it.invId || null, name: it.name, type, qty: q, at: Date.now(), by: authUser?.name || "—", ...extra };
     saveDept({ movements: [...movements, mv] });
     if (type === "damage") adjustInventory(it.invId, -q); // broken units leave owned stock immediately
-  };
-  const delMovement = async (id) => {
-    const mv = movements.find(m => m.id === id);
-    if (!(await askDelete(`Remove ${mv?.name ? `the ${mv.name} movement` : "this movement"}?`, mv?.type === "damage" ? "The damaged quantity is added back to inventory." : "It will be removed from the movement log."))) return;
-    saveDept({ movements: movements.filter(m => m.id !== id) });
-    if (mv && mv.type === "damage") adjustInventory(mv.invId, +(Number(mv.qty) || 0)); // undo the decrement
   };
   const setDraft = (key, patch) => setRouteDraft(d => ({ ...d, [key]: { type: "return", ...(d[key] || {}), ...patch } }));
   const logRoute = (it) => {
@@ -3981,9 +3880,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Fast dismantle: route the FULL remaining qty of an item in one tap (no typing).
   // FOC: never this deal's own reservation to route anywhere — it stays at the venue regardless of
   // what this deal does at teardown (owner's whole stated reason for FOC in the first place).
-  const unroutedQty = (it) => { if (it.foc) return 0; const k = "inv:" + it.id; return Math.max(0, it.qty - (movedQty(k, "return") + movedQty(k, "transfer") + movedQty(k, "damage") + movedQty(k, "repair"))); };
+  const unroutedQty = (it) => unroutedQtyOf(it, movements); // lib/ims/dismantleRouting - the same arithmetic the On-site card uses
   const routeRemaining = (it, type, extra = {}) => { const q = unroutedQty(it); if (q > 0) addMovement(it, type, q, extra); };
-  const routeAllToWarehouse = () => { const rest = dismantleItems.filter(it => unroutedQty(it) > 0); if (!rest.length) return; saveDept({ movements: [...movements, ...rest.map(it => ({ id: "mv_" + Date.now() + "_" + Math.floor(Math.random() * 100000), itemKey: "inv:" + it.id, invId: it.invId || null, name: it.name, type: "return", qty: unroutedQty(it), at: Date.now(), by: authUser?.name || "—" }))] }); };
   // ── DISMANTLE PLAN IN PLANNING ──
   // Back on (owner ask, 2026-10-02) as its own tile: the department head pre-sets where each item
   // goes after the event, and On-site → "Dismantle & routing" confirms or changes it against what is
@@ -3995,7 +3893,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const ROUTE_LABEL = { return: "🏬 Warehouse", transfer: "↪️ Reuse/Transfer", repair: "🔧 Repair", damage: "❌ Broken" };
   const ROUTE_SHORT = { return: "🏬 Wh", transfer: "↪️", repair: "🔧", damage: "❌" };
   // Split rows for an item (back-compat: legacy single-object plan → one full-qty row; none → default warehouse).
-  const planFor = (it) => { const raw = dismantlePlan["inv:" + it.id]; if (Array.isArray(raw) && raw.length) return raw; if (raw && raw.type) return [{ qty: Number(it.qty) || 0, type: raw.type, toEventId: raw.toEventId, toEventName: raw.toEventName }]; return [{ qty: Number(it.qty) || 0, type: "return" }]; };
+  const planFor = (it) => planForOf(it, dismantlePlan); // lib/ims/dismantleRouting
   const setPlanRows = (key, rows) => saveDept({ dismantlePlan: { ...dismantlePlan, [key]: rows } });
   // ── Matrix dismantle plan: dept head picks destination sites; every item gets a Production House
   // column (auto-remainder) + one column per site. Typing a site qty reduces production house. Stored
@@ -4012,81 +3910,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const setSiteQty = (it, eventId, val) => { const key = "inv:" + it.id; const cur = {}; dismantleSites.forEach(st => { cur[st.id] = planSiteQty(it, st.id); }); const other = dismantleSites.reduce((a, st) => a + (st.id === eventId ? 0 : (Number(cur[st.id]) || 0)), 0); const cap = Math.max(0, (Number(it.qty) || 0) - other); cur[eventId] = Math.min(cap, Math.max(0, Number(val) || 0)); setPlanRows(key, buildSitePlan(it, cur, dismantleSites)); };
   const addDismantleSite = (eventId) => { if (!eventId || dismantleSites.some(s => s.id === eventId)) return; const ev = (eventOrders || []).find(e => e.id === eventId); saveDept({ dismantleSites: [...dismantleSites, { id: eventId, name: ev?.clientName || "Event", date: ev ? eventDate(ev) : "" }] }); };
   const removeDismantleSite = (eventId) => { const next = dismantleSites.filter(s => s.id !== eventId); const nextPlan = { ...dismantlePlan }; dismantleItems.forEach(it => { const cur = {}; next.forEach(st => { cur[st.id] = planSiteQty(it, st.id); }); nextPlan["inv:" + it.id] = buildSitePlan(it, cur, next); }); saveDept({ dismantleSites: next, dismantlePlan: nextPlan }); };
-  // Build movement objects from the plan splits, each capped to the item's remaining (so re-confirm is safe).
-  const buildPlannedMovements = (items) => {
-    const now = Date.now(); const out = []; let seq = 0;
-    items.forEach(it => {
-      let remaining = unroutedQty(it);
-      planFor(it).forEach(row => {
-        let q = Math.min(Number(row.qty) || 0, remaining); if (q <= 0) return;
-        let extra = {};
-        if (row.type === "transfer") { if (!row.toEventId) return; const ev = (eventOrders || []).find(e => e.id === row.toEventId); extra = { toEventId: row.toEventId, toEventName: ev?.clientName || row.toEventName || "Event" }; }
-        remaining -= q;
-        out.push({ id: "mv_" + now + "_" + (seq++), itemKey: "inv:" + it.id, invId: it.invId || null, name: it.name, type: row.type || "return", qty: q, at: now, by: authUser?.name || "—", ...extra });
-      });
-    });
-    return out;
-  };
-  const logMovements = (rows) => { if (!rows.length) return; saveDept({ movements: [...movements, ...rows] }); rows.filter(m => m.type === "damage").forEach(m => adjustInventory(m.invId, -m.qty)); };
-  const confirmItemPlanned = (it) => logMovements(buildPlannedMovements([it]));
-  const confirmAllPlanned = () => logMovements(buildPlannedMovements(dismantleItems));
-  // Destination-grouped manifest: everything going to each place (warehouse / repair / broken / each
-  // transfer site) as its own list with item qtys — so ops loads per destination, not per item.
-  const destGroups = useMemo(() => {
-    const groups = {};
-    dismantleItems.forEach(it => {
-      let left = unroutedQty(it); if (left <= 0) return;
-      planFor(it).forEach(row => {
-        let q = Math.min(Number(row.qty) || 0, left); if (q <= 0) return; left -= q;
-        const key = row.type === "transfer" ? "transfer:" + (row.toEventId || "?") : row.type;
-        const ev = row.type === "transfer" ? (eventOrders || []).find(e => e.id === row.toEventId) : null;
-        const label = row.type === "transfer" ? `↪️ ${ev?.clientName || row.toEventName || "Event"}${ev ? " · " + (eventDate(ev) || "") : ""}` : ROUTE_LABEL[row.type];
-        if (!groups[key]) groups[key] = { key, label, type: row.type, toEventId: row.toEventId, items: [] };
-        groups[key].items.push({ it, qty: q });
-      });
-    });
-    // Warehouse first, then repair/broken, then transfer sites.
-    const order = { return: 0, repair: 1, damage: 2 };
-    return Object.values(groups).sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
-  }, [dismantleItems, dismantlePlan, movements, eventOrders]);
-  // Confirm-time helpers: the ops manager loads the truck, records ONE set of truck details for the
-  // whole list, optionally selects a subset (rest goes on another truck), and marks anything broken /
-  // needing repair — those deduct from the qty reaching the destination.
-  const gKey = (gk, it) => gk + "::inv:" + it.id;
-  const isSel = (ck) => manSel[ck] !== false; // default selected
-  const toggleManSel = (ck) => setManSel(m => ({ ...m, [ck]: m[ck] === false }));
-  const setTruckField = (gk, key, val) => setManTruck(m => ({ ...m, [gk]: { ...(m[gk] || {}), [key]: val } }));
-  const pickTruckFleet = (gk, f) => setManTruck(m => ({ ...m, [gk]: { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" } }));
-  const condOf = (ck) => manCond[ck] || {};
-  // repair + broken can never exceed the item's available qty on this list — typing one caps the other.
-  const setManCondVal = (ck, key, val, cap) => setManCond(m => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); return { ...m, [ck]: cur }; });
-  const confirmGroup = (group) => {
-    const gk = group.key; const isTransfer = group.type === "transfer";
-    const truck = manTruck[gk] || {};
-    let ev = null;
-    if (isTransfer) { if (!group.toEventId) return; ev = (eventOrders || []).find(e => e.id === group.toEventId); }
-    const now = Date.now(); let seq = 0; const out = [];
-    group.items.forEach(({ it, qty }) => {
-      const ck = gKey(gk, it);
-      if (isTransfer && !isSel(ck)) return; // left for the next truck
-      const cap = Math.min(qty, unroutedQty(it)); if (cap <= 0) return;
-      const c = condOf(ck);
-      const rep = Math.min(Number(c.repair) || 0, cap);
-      const brk = Math.min(Number(c.broken) || 0, cap - rep);
-      const dest = Math.max(0, cap - rep - brk);
-      const note = manNote[ck];
-      const base = { itemKey: "inv:" + it.id, invId: it.invId || null, name: it.name, at: now, by: authUser?.name || "—", ...(note ? { voiceNote: note } : {}) };
-      if (dest > 0) out.push({ id: "mv_" + now + "_" + (seq++), ...base, type: group.type, qty: dest, ...(isTransfer ? { toEventId: group.toEventId, toEventName: ev?.clientName || "Event", vehicle: truck.vehicle || "", driver: truck.driver || "", phone: truck.phone || "" } : {}) });
-      if (rep > 0) out.push({ id: "mv_" + now + "_" + (seq++), ...base, type: "repair", qty: rep });
-      if (brk > 0) out.push({ id: "mv_" + now + "_" + (seq++), ...base, type: "damage", qty: brk });
-    });
-    logMovements(out);
-    // Reset this group's transient inputs (confirmed items leave the list; remaining default back to selected).
-    setManSel(m => { const n = { ...m }; group.items.forEach(({ it }) => delete n[gKey(gk, it)]); return n; });
-    setManCond(m => { const n = { ...m }; group.items.forEach(({ it }) => delete n[gKey(gk, it)]); return n; });
-    setManNote(m => { const n = { ...m }; group.items.forEach(({ it }) => delete n[gKey(gk, it)]); return n; });
-    setManTruck(m => { const n = { ...m }; delete n[gk]; return n; });
-  };
   // Sold events sorted by date-proximity to this event (for the transfer picker — nearby dates first).
   // Where an event is held: its own venue, else the distinct venues of its functions (shown beside the date when choosing a transfer site)
   const venueOfEvent = (e) => {
@@ -9398,207 +9221,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
 
             {/* Dismantle & return routing */}
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("route")}>
-              {/* Same header shape as the Planning dismantle block: title row with Reset at its
-                  right end, the description under it, then the bulk actions on their own row.
-                  All three buttons on one unwrapping row ran off a phone screen, and the
-                  description trailing the title as a "— …" aside wrapped into it. */}
-              <div className="px-3 sm:px-4 py-3 bg-gray-50 space-y-2">
-                <div className="flex items-center gap-3">
-                  <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12),0_4px_10px_-4px_rgba(15,23,42,0.22)] flex items-center justify-center text-base leading-none">🔁</span>
-                  <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900">Dismantle &amp; return routing</div>
-                </div>
-                <div className="text-xs text-gray-500 leading-relaxed">Confirm the dept head&apos;s plan, or send everything left to the warehouse.</div>
-                {dismantleItems.some(it => unroutedQty(it) > 0) && (
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                    <button onClick={confirmAllPlanned} className="text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 sm:py-1.5 rounded-lg whitespace-nowrap">✓ Confirm all as planned</button>
-                    <button onClick={routeAllToWarehouse} className="text-xs font-bold bg-gray-800 hover:bg-gray-900 text-white px-3 py-2 sm:py-1.5 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
-                  </div>
-                )}
-              </div>
-              {/* Loading manifest — grouped by destination (the dept head's plan). Each list = one place. */}
-              {destGroups.length > 0 && (
-                <div className="px-3 sm:px-4 py-3 space-y-2">
-                  {/* An eyebrow like the other section markers, with the how-to as a caption
-                      under it — as one run-on line it read as a paragraph, not a heading. */}
-                  <div>
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Loading manifest</div>
-                    <div className="mt-0.5 text-[11px] text-gray-400">By destination. Add truck details, mark anything broken or for repair, then confirm.</div>
-                  </div>
-                  {destGroups.map(g => {
-                    const isTransfer = g.type === "transfer";
-                    const truck = manTruck[g.key] || {};
-                    const hasTruck = !!(truck.vehicle || truck.driver || truck.phone);
-                    const selRows = g.items.filter(({ it }) => !isTransfer || isSel(gKey(g.key, it)));
-                    const canConfirm = selRows.length > 0 && (!isTransfer || hasTruck);
-                    const open = !!manOpen[g.key];
-                    return (
-                    /* ring-gray-200, not a bare `border`: under Tailwind v4 an uncoloured border
-                       takes currentColor, which drew this box in near-black. */
-                    <div key={g.key} className="bg-white rounded-xl ring-1 ring-gray-200 overflow-hidden">
-                      <div className="px-3 py-2.5 flex items-center gap-2">
-                        {/* Name over counts, not one run: the name at 14px and the counts at 10px
-                            on a shared baseline read as a heading with a stray footnote. */}
-                        <button onClick={() => setManOpen(o => ({ ...o, [g.key]: !o[g.key] }))} aria-expanded={open}
-                          className="min-w-0 flex-1 flex items-center gap-2 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-                          {/* A drawn chevron, not "▶": iOS and Windows render that character as
-                              a blue emoji button. */}
-                          <svg width="12" height="12" viewBox="0 0 15 15" fill="none" aria-hidden="true"
-                            className={"shrink-0 text-gray-400 transition-transform " + (open ? "rotate-90" : "")}>
-                            <path d="M5.5 3.5 L10 7.5 L5.5 11.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                          <span className="min-w-0">
-                            <span className="block text-sm font-semibold text-gray-900 truncate">{g.label}</span>
-                            <span className="block text-[11px] text-gray-500 tabular-nums">
-                              {g.items.reduce((s, x) => s + x.qty, 0)} pc · {g.items.length} item{g.items.length > 1 ? "s" : ""}
-                              {isTransfer && hasTruck ? <span className="text-emerald-600"> · 🚛 {truck.vehicle || truck.driver || "truck set"}</span> : null}
-                            </span>
-                          </span>
-                        </button>
-                        {/* Issues reported in this group, so a collapsed card still says it
-                            is not a clean return. */}
-                        {(() => {
-                          const n = g.items.filter(({ it }) => { const c = condOf(gKey(g.key, it)); return (Number(c.repair) || 0) + (Number(c.broken) || 0) > 0; }).length;
-                          return n > 0 ? <span className="shrink-0 text-[10px] font-bold px-2 py-1 rounded-md bg-amber-50 text-amber-700 tabular-nums">{n} issue{n > 1 ? "s" : ""}</span> : null;
-                        })()}
-                      </div>
-                      {open && (<>
-                      {/* Truck details — only for transfers to another site (production house needs none) */}
-                      {isTransfer && (
-                        <div className="px-3 py-2 bg-sky-50/60 space-y-1.5">
-                          <div className="text-[10px] text-sky-700 font-semibold">🚛 Which truck is carrying this to {g.label.replace("↪️ ", "")}? — shown to the receiving site</div>
-                          {eventTrucks.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {eventTrucks.map(f => { const on = truck.vehicle === f.vehicle && truck.driver === f.driver; return (
-                                <button key={f.id} onClick={() => pickTruckFleet(g.key, f)} className={"text-[11px] px-2 py-1 rounded-lg border " + (on ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-200 text-gray-700 hover:bg-blue-50")}>🚛 {f.vehicle || f.driver}{f.vehicle && f.driver ? ` · ${f.driver}` : ""}</button>
-                              ); })}
-                            </div>
-                          )}
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                            <input value={truck.vehicle || ""} onChange={e => setTruckField(g.key, "vehicle", e.target.value)} placeholder="Vehicle no." className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs" />
-                            <input value={truck.driver || ""} onChange={e => setTruckField(g.key, "driver", e.target.value)} placeholder="Driver" className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs" />
-                            <input value={truck.phone || ""} onChange={e => setTruckField(g.key, "phone", phone10(e.target.value))} inputMode="numeric" maxLength={10} placeholder="Phone (10 digits)" className="border border-gray-200 rounded-lg px-2 py-1.5 text-xs" />
-                          </div>
-                          {g.items.length > 1 && <div className="text-[10px] text-gray-400">Tick only what fits on this truck — untick the rest and confirm them on a second truck.</div>}
-                        </div>
-                      )}
-                      <div className="">
-                        {g.items.map(({ it, qty }, i) => {
-                          const ck = gKey(g.key, it); const c = condOf(ck);
-                          const rep = Number(c.repair) || 0, brk = Number(c.broken) || 0;
-                          const dest = Math.max(0, qty - rep - brk);
-                          const sel = isSel(ck);
-                          // Open when asked for, and kept open while it holds anything — closing
-                          // a row with a broken count in it would hide the one line that matters.
-                          const hasIssue = rep + brk > 0 || !!manNote[ck];
-                          const issueOpen = !!manIssue[ck] || hasIssue;
-                          return (
-                          /* ── ONE LINE PER ITEM, ISSUES ON DEMAND ──
-                             Most items come back fine, so a row is just the item and how many are
-                             going. Repair / Broken / voice note open under it only for the one
-                             that has a problem, via "Report issue" — the old row showed all three
-                             on every item, which made a clean return of ten items a wall of
-                             empty inputs. */
-                          <div key={i} className={"px-3 py-2.5 border-t border-gray-100 " + (isTransfer && !sel ? "opacity-40" : "")}>
-                            <div className="flex items-center gap-2.5">
-                              {isTransfer && <input type="checkbox" checked={sel} onChange={() => toggleManSel(ck)} className="w-4 h-4 shrink-0" title="load this item on this truck" />}
-                              {it.photo ? <img src={thumbUrl(it.photo, 36)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(it.photo)} className="shrink-0 w-9 h-9 rounded-lg object-cover cursor-zoom-in" onError={e => { e.target.style.display = "none"; }} /> : <div className="shrink-0 w-9 h-9 rounded-lg bg-gray-100 flex items-center justify-center text-gray-300 text-xs">📦</div>}
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs font-medium text-gray-800 leading-snug line-clamp-2" title={it.name}>{it.name}</div>
-                                <div className="mt-0.5 text-[11px] text-gray-500 tabular-nums" title="going to this destination">
-                                  <span className={"font-bold " + (dest > 0 ? "text-gray-900" : "text-gray-300")}>{dest}</span> of {qty} going
-                                  {rep > 0 && <span className="ml-1.5 font-semibold text-amber-700">· {rep} repair</span>}
-                                  {brk > 0 && <span className="ml-1.5 font-semibold text-red-600">· {brk} broken</span>}
-                                </div>
-                              </div>
-                              {!hasIssue && (
-                                <button type="button" onClick={() => setManIssue(s => ({ ...s, [ck]: !s[ck] }))} aria-expanded={issueOpen}
-                                  className={"shrink-0 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg transition-colors " + (issueOpen ? "bg-gray-100 text-gray-700" : "text-gray-500 ring-1 ring-gray-200 hover:bg-gray-50 hover:text-gray-800")}>
-                                  {issueOpen ? "Done" : "Report issue"}
-                                </button>
-                              )}
-                            </div>
-                            {issueOpen && (
-                              /* A panel of its own under the row, not inline pieces. Wrapping in a
-                                 flex row, the two fields and the voice button broke onto lines of
-                                 different lengths at different indents. Here the two counts are an
-                                 equal pair with labels above, and the note sits on its own line. */
-                              <div className="mt-2.5 rounded-lg bg-gray-50 p-2.5 space-y-2.5">
-                                <div className="grid grid-cols-2 gap-2.5">
-                                  <label className="block" title="needs repair (kept in stock)">
-                                    <span className="block mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-amber-700">Repair</span>
-                                    <input type="number" min="0" max={qty} value={c.repair ?? ""} onChange={e => setManCondVal(ck, "repair", e.target.value, qty)} placeholder="0"
-                                      className="w-full h-8 rounded-lg bg-white ring-1 ring-amber-200 px-2 text-sm text-center font-semibold tabular-nums text-amber-900 placeholder:font-normal placeholder:text-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-400" />
-                                  </label>
-                                  <label className="block" title="broken — written off, removed from stock">
-                                    <span className="block mb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-red-600">Broken</span>
-                                    <input type="number" min="0" max={qty} value={c.broken ?? ""} onChange={e => setManCondVal(ck, "broken", e.target.value, qty)} placeholder="0"
-                                      className="w-full h-8 rounded-lg bg-white ring-1 ring-red-200 px-2 text-sm text-center font-semibold tabular-nums text-red-900 placeholder:font-normal placeholder:text-red-300 focus:outline-none focus:ring-2 focus:ring-red-400" />
-                                  </label>
-                                </div>
-                                <VoiceRecorder compact value={manNote[ck]} onSave={url => setManNote(m => ({ ...m, [ck]: url }))} label="note for site" />
-                              </div>
-                            )}
-                          </div>
-                        ); })}
-                      </div>
-                      </>)}
-                      {/* At the foot of the card: look over the items, then confirm. Above them
-                          it asked for the confirmation before you had seen what you confirmed. */}
-                      <div className="px-3 pb-3 pt-2">
-                        <button onClick={() => confirmGroup(g)} disabled={!canConfirm} className="w-full text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 py-2 rounded-lg whitespace-nowrap">{isTransfer ? `✓ Loaded on this truck${selRows.length < g.items.length ? ` (${selRows.length})` : ""}` : "✓ Confirm — back to production house"}</button>
-                      </div>
-                    </div>
-                  ); })}
-                </div>
-              )}
-              {movements.some(m => m.type === "repair") && (
-                <div className="px-4 py-2 bg-amber-50 text-xs text-amber-800">
-                  🔧 <b>Repairs needed</b> (kept in stock — fix before next use): {movements.filter(m => m.type === "repair").map((m, i) => <span key={m.id}>{i > 0 ? ", " : ""}{m.qty}× {m.name}</span>)}
-                </div>
-              )}
-              {dismantleItems.length === 0 && (
-                <div className="px-4 py-5 text-center text-xs text-gray-400">No inventory to route for this department.</div>
-              )}
-              {dismantleItems.length > 0 && destGroups.length === 0 && (
-                <div className="px-4 py-4 text-center text-xs text-emerald-600 font-semibold">✓ Everything routed — see the movement log below.</div>
-              )}
-              {/* Movement log for this event */}
-              {movements.length > 0 && (
-                <div className="px-3 sm:px-4 pt-3 pb-2 border-t border-gray-100">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Movement log</div>
-                  {/* One row per movement: what happened as a small coloured tag, the item and
-                      qty as the line you read, who logged it underneath. The old row put all of
-                      it in one run with a red × on every line, which made a log of routine
-                      returns look like a list of errors. */}
-                  <div className="mt-1">
-                    {movements.slice().reverse().map(m => {
-                      const tag = m.type === "damage" ? { t: "Broken", c: "bg-red-50 text-red-700" }
-                        : m.type === "repair" ? { t: "Repair", c: "bg-amber-50 text-amber-700" }
-                        : m.type === "transfer" ? { t: "Reused", c: "bg-sky-50 text-sky-700" }
-                        : { t: "Returned", c: "bg-gray-100 text-gray-600" };
-                      const note = m.type === "damage" && m.invId ? `stock −${m.qty}` : m.type === "repair" ? "kept in stock" : m.type === "transfer" ? `→ ${m.toEventName || "event"}` : "";
-                      return (
-                        <div key={m.id} className="flex items-center gap-2.5 py-2">
-                          <span className={"shrink-0 w-[4.5rem] text-center text-[10px] font-bold px-1.5 py-1 rounded-md " + tag.c}>{tag.t}</span>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-gray-800 truncate" title={m.name}>
-                              <span className="font-semibold tabular-nums">{m.qty}×</span> {m.name}
-                            </div>
-                            <div className="text-[10px] text-gray-400 truncate">{m.by}{note ? ` · ${note}` : ""}</div>
-                          </div>
-                          {m.voiceNote && <audio src={m.voiceNote} controls className="h-6 max-w-[110px] shrink-0" title="voice note" />}
-                          <button onClick={() => delMovement(m.id)} aria-label={`Remove ${m.name} movement`} title="Remove"
-                            className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-red-600 hover:bg-red-50 transition-colors">
-                            <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-                              <path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-                            </svg>
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              <DismantleRoutingCard items={dismantleItems} deptData={deptData} saveDept={saveDept} adjustInventory={adjustInventory} askDelete={askDelete}
+                eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eventDate} authUser={authUser} onZoom={setZoomImg} />
             </div>
 
             {/* On-site crew — actual held. Ops logs the real crew kept on site (count + shifts); this

@@ -491,6 +491,11 @@ No functions at your venues this month, and none you are the Site Supervisor of 
 + Add supervisor ¦ + सुपरवाइज़र जोड़ें
 Loading your venues… ¦ आपके वेन्यू लोड हो रहे हैं…
 Who's bringing what, on which truck ¦ कौन क्या ला रहा है, किस ट्रक पर
+Dismantle & return ¦ डिसमेंटल और वापसी
+Dismantle ¦ डिसमेंटल
+✓ Everything routed ¦ ✓ सब भेज दिया
+Nothing to route for this event ¦ इस इवेंट में भेजने को कुछ नहीं
+view only ¦ सिर्फ़ देखने के लिए
 Locked — this truck is loaded. A different vehicle? Use “+ Add truck”. ¦ लॉक — इस ट्रक पर सामान लद चुका है। दूसरी गाड़ी है? “+ Add truck” से नया ट्रक बनाएँ।
 add phone · 10 digits ¦ फ़ोन जोड़ें · 10 अंक
 Already at the venue · not loaded ¦ पहले से वेन्यू पर · लोड नहीं होगा
