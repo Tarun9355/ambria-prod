@@ -5583,8 +5583,8 @@ undefined
                   const _qtyForRate = el.qty || 0;
                   const _effUp = (!isTrussSqft && _qtyForRate > 0) ? lineTotal / _qtyForRate : adjUp;
                   const _rateDiscounted = !isTrussSqft && _effUp < adjUp - 0.5;
-                  // a rate under ₹100 keeps its paise (₹11.25, not ₹11): rounded, 10 × "₹11" read as ₹113 on the line (owner report 2026-12-06)
-                  const _rateTxt = (_effUp >= 100 ? Math.round(_effUp) : Math.round(_effUp * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+                  // whole rupees, the same rate the line is billed at (getElPrice rounds the rate first - wholeRate.js), also at qty 0
+                  const _rateTxt = Math.round(_effUp).toLocaleString("en-IN");
                   // Orange = this same IMS item is also in another function of this deal at the same venue,
                   // same or next day (findSiblingFnInvUse) — so the salesperson knows it is being reused.
                   const _siblingFns = el.invId ? activeSiblingFnInvUse[el.invId] : null;
