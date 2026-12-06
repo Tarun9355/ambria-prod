@@ -5814,7 +5814,10 @@ export default function StudioApp() {
         const subKey = String(item.subCat || item.subcategory || "").trim().toLowerCase();
         const subMode = subKey ? rcFloralModeByKey[subKey] : undefined;
         const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : Math.max(0, Math.min(100, 100 - fnFloralRatio));
-        const realPct = (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? el.realPct : modeDefault;
+        // An inventory item whose sub-category is set to "Art" (IMS Admin → Sub-Categories) is an artificial piece: always 0% real,
+        // with no Ratio / % on its card - a % typed on it before is ignored (owner call 2026-12-06, Wisteria Hanging).
+        const artLocked = subMode === "artificial";
+        const realPct = artLocked ? 0 : (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? el.realPct : modeDefault;
         // Flower cost blends by real/artificial %; the pot/container itself doesn't — its own rental
         // (× its sub-category's scaling factor) is the shared availability block's own `ownedRate`
         // below (priceForInvItem), added on top there alongside kitFlowerCost, exactly like a kit's
@@ -5829,7 +5832,7 @@ export default function StudioApp() {
         // kitFlowerCost is added back on top of whatever that block computes, further down.
         kitFlowerCost = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
         kitFlowerSMB = pattern.mode === "smb";
-        floralBlend = { realPct };
+        floralBlend = { realPct, locked: artLocked };
       }
     }
 
@@ -6039,13 +6042,13 @@ export default function StudioApp() {
       // item that ever took this availability-checked path — which is every element card in Build.
       // shortCost (raw, pre-date-multiplier) — getElPrice's own wrapper reads this to keep the
       // date-category multiplier off a true shortfall's cost-basis price (see its own comment).
-      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortCost, outOfStock, maxQty, shortWhy,
+      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortCost, outOfStock, maxQty, shortWhy,
         // madeToOrder: short on the date, but the item is ticked 'Can be made' and there is time to make it - Build does not call it
         // short (owner ask 2026-11-06); it is still priced at cost% for the part past stock, and Planning still sees it to be made.
         madeToOrder: shortQty > 0 && canMakeShort };
     }
     const unitPrice = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides) + kitFlowerCost;
-    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
+    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
   }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift]);
 
   // Thin outer wrapper: resolves live-vs-deleted `item` once, calls the core pricing body, then

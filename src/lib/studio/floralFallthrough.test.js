@@ -28,10 +28,10 @@ describe("non-kit floral pricing falls through to the availability check (bug 1)
     const branch = src.slice(start, end);
     expect(branch).toMatch(/kitFlowerCost = Math\.round\(/);
     expect(branch).toMatch(/kitFlowerSMB = pattern\.mode === "smb"/);
-    expect(branch).toMatch(/floralBlend = \{ realPct \}/);
+    expect(branch).toMatch(/floralBlend = \{ realPct, locked: artLocked \}/);
   });
 
   it("both returns report isFloralBlend/realPct from floralBlend, not hardcoded false/null", () => {
-    expect(src.match(/isFloralBlend: !!floralBlend, realPct: floralBlend \? floralBlend\.realPct : null/g)?.length).toBe(2);
+    expect(src.match(/isFloralBlend: !!floralBlend, floralLocked: !!floralBlend\?\.locked, realPct: floralBlend \? floralBlend\.realPct : null/g)?.length).toBe(2);
   });
 });

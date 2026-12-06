@@ -222,6 +222,8 @@ export function computeFnRawFlowerUsage(fn, opts) {
   const findInv = (id) => (!id ? null : (imsInventory.find((i) => i.id === id) || (dcInventoryCache || []).find((i) => i.id === id)));
   const fnFloralRatio = typeof fn?.floralRatio === "number" ? fn.floralRatio : (typeof floralRatio === "number" ? floralRatio : 70);
   const resolveRealPct = (el, rc, invItem, elPattern) => {
+    // an inventory item of an "Art" sub-category is always 0% real - its card has no Ratio / % (owner call 2026-12-06)
+    if (invItem && rcFloralModeByKey?.[String(invItem.subCat || invItem.subcategory || "").trim().toLowerCase()] === "artificial") return 0;
     if (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) return el.realPct;
     const subKey = String((invItem && (invItem.subCat || invItem.subcategory)) || elPattern?.sub || rc?.sub || rc?.imsAlias || "").trim().toLowerCase();
     const subMode = subKey ? rcFloralModeByKey?.[subKey] : undefined;
@@ -383,6 +385,8 @@ export function computeFnFloralCost(fn, allFns, opts) {
   // row is only consulted when NEITHER identity exists, since a coincidental name-match
   // there is not what Build itself priced the element with.
   const resolveRealPct = (el, rc, invItem, elPattern) => {
+    // an inventory item of an "Art" sub-category is always 0% real - its card has no Ratio / % (owner call 2026-12-06)
+    if (invItem && rcFloralModeByKey?.[String(invItem.subCat || invItem.subcategory || "").trim().toLowerCase()] === "artificial") return 0;
     if (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) return el.realPct;
     const subKey = String((invItem && (invItem.subCat || invItem.subcategory)) || elPattern?.sub || rc?.sub || rc?.imsAlias || "").trim().toLowerCase();
     const subMode = subKey ? rcFloralModeByKey?.[subKey] : undefined;

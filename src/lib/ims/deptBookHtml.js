@@ -1112,7 +1112,9 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
           if (pat) {
             const subMode = floralModeBySub.get(String(pat.sub ?? "").trim().replace(/\s+/g, " ").toLowerCase());
             const fnArt = typeof fn?.floralRatio === "number" ? fn.floralRatio : 70;
-            const real = (typeof el?.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? Math.round(el.realPct)
+            // an inventory item of an "Art" sub-category is always 0% real (Build shows it no Ratio / %)
+            const invArt = !!inv && floralModeBySub.get(String(inv.subCat ?? inv.subcategory ?? "").trim().replace(/\s+/g, " ").toLowerCase()) === "artificial";
+            const real = invArt ? 0 : (typeof el?.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? Math.round(el.realPct)
               : subMode === "real" ? 100 : subMode === "artificial" ? 0 : Math.max(0, Math.min(100, Math.round(100 - fnArt)));
             floralMix = mixText(real);
             realPct = real;

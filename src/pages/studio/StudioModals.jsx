@@ -1295,7 +1295,8 @@ export default function StudioModals({ ctx }) {
                   if (el.invId) {
                     const invItem = (imsInventory || []).find(i => i.id === el.invId);
                     const isKit = !!(invItem && Array.isArray(invItem.subItems) && invItem.subItems.length > 0);
-                    const { lineCost, isFloralBlend, realPct, patternSMB } = getElPriceFromInventory(el);
+                    const { lineCost, isFloralBlend: floralBlendRaw, floralLocked, realPct, patternSMB } = getElPriceFromInventory(el);
+                    const isFloralBlend = floralBlendRaw && !floralLocked; // an "Art" sub-category inventory piece is always 100% artificial - no Ratio / % (owner call 2026-12-06)
                     const thumbSrc = invItem?.img || invItem?.photoUrls?.[0];
                     return (
                       <div key={idx} style={rowStyle} {...rowHover}>
