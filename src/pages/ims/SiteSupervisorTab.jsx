@@ -173,7 +173,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
           const on = section === s.id;
           return (
             <button key={s.id} onClick={() => setSection(s.id)} aria-pressed={on}
-              className={"shrink-0 h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-[12.5px] font-semibold cursor-pointer transition-colors "
+              className={"shrink-0 h-10 inline-flex items-center gap-2 px-4 rounded-xl text-sm font-semibold cursor-pointer transition-colors "
                 + (on ? "bg-blue-100 text-blue-700 ring-1 ring-blue-200 shadow-[0_4px_10px_-4px_rgba(37,99,235,0.45)]"
                   : "bg-white/70 text-gray-500 shadow-[0_1px_3px_rgba(15,23,42,0.1),0_4px_10px_-6px_rgba(15,23,42,0.25)] hover:bg-blue-50 hover:text-blue-700")}>
               {s.label}

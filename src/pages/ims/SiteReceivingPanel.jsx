@@ -641,16 +641,16 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       {/* One function, like Planning's chips: its own items, its own venue's standing stock, its own fabric and platform */}
       {fnsOfSel.length > 1 && (
         <div className="space-y-1.5">
-          <div className="flex gap-1.5 flex-wrap">
+          <div className="flex gap-2 flex-wrap">
             {!allowedFns && (
               <button type="button" onClick={() => setFnPick({ id: sel.id, fi: "all" })} aria-pressed={fnSel === "all"}
-                className={"text-[11.5px] font-semibold px-2.5 py-1 rounded-full border transition-colors " + (fnSel === "all" ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
+                className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (fnSel === "all" ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
                 {"All functions"}
               </button>
             )}
             {fnsOfSel.map((f, i) => (allowedFns && !allowedFns.includes(i)) ? null : (
               <button key={i} type="button" onClick={() => setFnPick({ id: sel.id, fi: i })} aria-pressed={fnSel === i}
-                className={"text-[11.5px] font-semibold px-2.5 py-1 rounded-full border transition-colors " + (fnSel === i ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
+                className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (fnSel === i ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
                 {[f?.type || `Function ${i + 1}`, f?.venue, String(f?.date || "").slice(0, 10)].filter(Boolean).join(" · ")}
               </button>
             ))}
@@ -661,14 +661,14 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         </div>
       )}
       {allDepts.length > 0 && (
-        <div className="flex gap-1.5 flex-wrap">
+        <div className="flex gap-2 flex-wrap">
           <button onClick={() => setDeptFilter("all")}
-            className={"text-[11.5px] font-semibold px-2.5 py-1 rounded-full border transition-colors " + (activeFilter === "all" ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50")}>
+            className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (activeFilter === "all" ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50")}>
             All departments
           </button>
           {allDepts.map((d) => (
             <button key={d} onClick={() => setDeptFilter(d)}
-              className={"text-[11.5px] font-semibold px-2.5 py-1 rounded-full border transition-colors " + (activeFilter === d ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50")}>
+              className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (activeFilter === d ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50")}>
               {DEPT_ICON[d] || ""} {d}
             </button>
           ))}
