@@ -98,3 +98,25 @@ describe("the Site page's department tiles (owner ask 2026-12-06: \"inko bhi car
     expect(t).toContain("Sofa");
   });
 });
+
+describe("the Site page's destination tabs (owner ask 2026-12-06: \"tabs site 1 site 2 ... jitni bhi sites hongi\")", () => {
+  it("one tab per place things go, production house first; the first tab's departments shown", () => {
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: {
+      Furniture: { dismantlePlan: { "inv:truckx:inv_sofa": [{ type: "return", qty: 6 }, { type: "transfer", toEventId: "ev_b", qty: 4 }] } },
+    }, trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 10 }] } }] }] };
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
+    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    expect(html).toContain('role="tablist"');
+    const t = text(html);
+    expect(t).toContain("🏭 Production house");
+    expect(t).toContain("↪️ Sharma");
+    expect(t.indexOf("🏭 Production house")).toBeLessThan(t.indexOf("↪️ Sharma"));
+    expect(t).toContain("1 going to 🏭 Production house");
+  });
+  it("the card shows only the picked destination's list", () => {
+    const deptData = { dismantlePlan: { "inv:inv_sofa": [{ type: "return", qty: 6 }, { type: "transfer", toEventId: "ev_b", qty: 4 }] }, movements: [] };
+    const t = text(renderToString(h(DismantleRoutingCard, { items: [sofa], deptData, saveDept: () => {}, eventOrders: [{ id: "ev_b", clientName: "Sharma" }], compact: true, bodyOnly: true, destKey: "transfer:ev_b" })));
+    expect(t).toContain("↪️ Sharma");
+    expect(t).not.toContain("🏬 Warehouse");
+  });
+});

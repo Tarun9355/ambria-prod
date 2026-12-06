@@ -14,9 +14,10 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   title / icon / emptyText: the header and the no-items line (the Site page names the department);
 //   compact: the Site page's one-card-per-department form - one header row (name, what is left, the two bulk actions), the body folded
 //     until opened, no repeated how-to lines (the page says it once);  readOnly: lists and log only, every action off
+//   destKey: only that destination's list (the Site page's destination tabs)
 //   bodyOnly: no header, the body always open - the caller shows the department's name and bulk actions itself
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
-export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false }) {
+export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
   const [manCond, setManCond] = useState({}); // condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
@@ -46,6 +47,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const destGroups = useMemo(() => destGroupsOf(items, { movements, plan, eventOrders, eventDate }), [items, deptData, eventOrders]);
+  const shownGroups = destKey ? destGroups.filter((g) => g.key === destKey) : destGroups;
   const gKey = manifestKey;
   const isSel = (ck) => manSel[ck] !== false; // default selected
   const toggleManSel = (ck) => setManSel((m) => ({ ...m, [ck]: m[ck] === false }));
@@ -111,7 +113,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
     </>)}
     {bodyOpen && (<div className={compact ? "border-t border-gray-100" : ""}><fieldset disabled={readOnly} className="contents">
     {/* Loading manifest — grouped by destination (the dept head's plan). Each list = one place. */}
-    {destGroups.length > 0 && (
+    {shownGroups.length > 0 && (
       <div className="px-3 sm:px-4 py-3 space-y-2">
         {/* An eyebrow like the other section markers, with the how-to as a caption
             under it — as one run-on line it read as a paragraph, not a heading. */}
@@ -119,7 +121,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
           <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Loading manifest</div>
           <div className="mt-0.5 text-[11px] text-gray-400">By destination. Add truck details, mark anything broken or for repair, then confirm.</div>
         </div>}
-        {destGroups.map(g => {
+        {shownGroups.map(g => {
           const isTransfer = g.type === "transfer";
           const truck = manTruck[g.key] || {};
           const hasTruck = !!(truck.vehicle || truck.driver || truck.phone);

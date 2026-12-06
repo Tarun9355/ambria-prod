@@ -9,7 +9,7 @@ import { mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { eoDate } from "../../lib/ims/fabricShortfall";
-import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements } from "../../lib/ims/dismantleRouting";
+import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 
@@ -27,6 +27,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
   const [confirm, confirmDialog] = useConfirm();
   const [openDept, setOpenDept] = useState(null); // the department tile opened: its loading list shows full width under the tiles
   const detailRef = useRef(null);
+  const [destTab, setDestTab] = useState(null); // the destination tab picked (a destGroupsOf key)
   const canEdit = hasTabPerm(authUser, settings, "ims", "site", "edit");
   const catDeptCfg = (settings && settings.categoryDepartments && typeof settings.categoryDepartments === "object") ? settings.categoryDepartments : {};
   const catToDept = (cat) => sharedCatToDept(cat, catDeptCfg);
@@ -59,6 +60,23 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, inventory, blocks, eventOrders, settings, trussInv, liveFloral]);
   const eventTrucks = useMemo(() => eventTrucksOf(sel, settings), [sel, settings]);
+  // The destination tabs (owner ask 2026-12-06: "site wise dikhega tabs site 1 site 2 ... jitni bhi sites hongi") - every place
+  // something still has to go, across the departments: the production house first, then repair / broken, then each transfer site.
+  const destTabs = useMemo(() => {
+    const m = new Map();
+    perDept.forEach((x) => {
+      let gs = [];
+      try { gs = destGroupsOf(x.items, { movements: movementsOf(x.deptData), plan: dismantlePlanOf(x.deptData), eventOrders, eventDate: eoDate }); } catch { /* none */ }
+      gs.forEach((g) => {
+        const t = m.get(g.key) || { key: g.key, type: g.type, label: g.type === "return" ? "🏭 Production house" : g.label, n: 0, depts: new Set(), byDept: {} };
+        t.n += g.items.length; t.depts.add(x.d); t.byDept[x.d] = (t.byDept[x.d] || 0) + g.items.length; m.set(g.key, t);
+      });
+    });
+    const order = { return: 0, repair: 1, damage: 2 };
+    return [...m.values()].sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
+  }, [perDept, eventOrders]);
+  const activeTab = destTabs.find((t) => t.key === destTab) || destTabs[0] || null;
+  const shownDepts = activeTab ? perDept.filter((x) => activeTab.depts.has(x.d)) : perDept;
 
   if (!sel) return null;
   // one department's write, as Dept Ops' saveDept: into eo.deptOps[dept], stamped for "changed in the last 48 h"
@@ -91,9 +109,23 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       </div>
       {/* One tile per department (owner ask 2026-12-06: "inko bhi cards mai dikhao") - name, what is left, a progress bar,
           a peek at its items, the two bulk actions. Tap a tile: its loading list opens full width below. */}
-      {perDept.length > 0 && (
+      {destTabs.length > 0 && (
+        <div role="tablist" aria-label="Where it goes" className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+          {destTabs.map((t) => {
+            const on = activeTab?.key === t.key;
+            return (
+              <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setDestTab(t.key)}
+                className={"shrink-0 h-9 inline-flex items-center gap-2 pl-3.5 pr-2 rounded-full text-[13px] font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (on ? "bg-gray-900 text-white" : "bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50")}>
+                {t.label}
+                <span className={"min-w-6 h-6 px-1.5 rounded-full inline-flex items-center justify-center text-[11px] tabular-nums " + (on ? "bg-white/20 text-white" : "bg-gray-100 text-gray-600")}>{t.n}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {shownDepts.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {perDept.map(({ d, items, deptData }) => {
+          {shownDepts.map(({ d, items, deptData }) => {
             const mv = movementsOf(deptData);
             const leftN = items.filter((it) => unroutedQty(it, mv) > 0).length;
             const doneN = items.length - leftN;
@@ -119,6 +151,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
                         {leftN > 0 ? `${leftN} item${leftN === 1 ? "" : "s"} left to route` : items.length ? "✓ All routed" : "Nothing to route"}
                         {mv.length > 0 && <span className="text-gray-400"> · {mv.length} logged</span>}
                       </span>
+                      {activeTab && activeTab.byDept[d] > 0 && <span className="block text-xs font-medium text-gray-700 tabular-nums truncate">{activeTab.byDept[d]} going to {activeTab.label}</span>}
                     </span>
                     <span className={"shrink-0 text-[11px] font-semibold " + (on ? "text-blue-600" : "text-gray-400")}>{on ? "Close" : "Open"}</span>
                   </div>
@@ -146,20 +179,20 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         </div>
       )}
       {(() => {
-        const x = perDept.find((p) => p.d === openDept);
+        const x = shownDepts.find((p) => p.d === openDept);
         if (!x) return null;
         return (
           <div ref={detailRef} className={CARD + " scroll-mt-4"}>
             <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
               <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{DEPT_ICON[x.d] || "📦"}</span>
-              <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 truncate">{x.d} · loading list</div>
+              <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 truncate">{x.d} · {activeTab ? activeTab.label : "loading list"}</div>
               <button type="button" onClick={() => setOpenDept(null)} aria-label="Close" className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100">
                 <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
               </button>
             </div>
             <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
               eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly readOnly={!canEdit} />
+              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} />
           </div>
         );
       })()}
