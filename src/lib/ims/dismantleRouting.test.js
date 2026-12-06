@@ -62,7 +62,7 @@ describe("the Site page's 🔁 Dismantle and Dept Ops share one card", () => {
   it("Dept Ops' On-site block and the Site panel both render DismantleRoutingCard", () => {
     expect(read("../../pages/ims/DepartmentOpsTab.jsx")).toContain("<DismantleRoutingCard items={dismantleItems} deptData={deptData} saveDept={saveDept}");
     const site = read("../../pages/ims/SiteDismantlePanel.jsx");
-    expect(site).toContain("<DismantleRoutingCard items={items} deptData={deptData} saveDept={saveDeptOf(d)}");
+    expect(site).toContain("<DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)}");
     expect(site).toContain('hasTabPerm(authUser, settings, "ims", "site", "edit")');
   });
   it("the Site tab offers it beside Receiving / Crew, with stock adjust for broken pieces", () => {

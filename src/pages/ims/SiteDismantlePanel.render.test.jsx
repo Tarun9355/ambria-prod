@@ -80,3 +80,21 @@ describe("the Site page's cards (owner ask 2026-12-06: Planning's Dismantle plan
     expect(src).toContain("×{qty}</span>");
   });
 });
+
+describe("the Site page's department tiles (owner ask 2026-12-06: \"inko bhi cards mai dikhao\")", () => {
+  it("each department is a tile with its count and Open; nothing is listed until one is opened", () => {
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "return", qty: 2 }] }, Fabric: { movements: [{ id: "m2", itemKey: "inv:y", name: "Drape", type: "return", qty: 1 }] } } };
+    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    expect(html).toContain("grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3");
+    const t = text(html);
+    expect(t).toContain("Furniture"); expect(t).toContain("Fabric");
+    expect(t.match(/Open/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(t).not.toContain("· loading list");
+  });
+  it("bodyOnly: no header of its own, the loading list shown straight away", () => {
+    const t = text(renderToString(h(DismantleRoutingCard, { items: [sofa], deptData: { movements: [] }, saveDept: () => {}, title: "Floral", compact: true, bodyOnly: true })));
+    expect(t).not.toContain("Confirm as planned");
+    expect(t).toContain("🏬 Warehouse");
+    expect(t).toContain("Sofa");
+  });
+});

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ui";
 import { catToDept as sharedCatToDept, DEPTS } from "../../lib/ims/deptClassify";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
@@ -9,10 +9,13 @@ import { mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { eoDate } from "../../lib/ims/fabricShortfall";
-import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf } from "../../lib/ims/dismantleRouting";
+import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements } from "../../lib/ims/dismantleRouting";
+import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 
 const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+// progress in tenths, as literal classes (Tailwind only, no inline width)
+const BAR_W = ["w-0", "w-[10%]", "w-[20%]", "w-[30%]", "w-[40%]", "w-1/2", "w-[60%]", "w-[70%]", "w-[80%]", "w-[90%]", "w-full"];
 const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden";
 
 // The Site page's 🔁 Dismantle (owner ask 2026-12-06: "dismantle wala option do jese pehle hota tha") - Dept Ops → On-site's
@@ -22,6 +25,8 @@ const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_3
 // Who may route: the Site tab's edit permission (Receiving's own gate); everyone else sees the lists and the movement log.
 export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, inventory, setInventory, settings, trussInv, blocks = {}, rcItems = [], rateCardCategories = [], authUser }) {
   const [confirm, confirmDialog] = useConfirm();
+  const [openDept, setOpenDept] = useState(null); // the department tile opened: its loading list shows full width under the tiles
+  const detailRef = useRef(null);
   const canEdit = hasTabPerm(authUser, settings, "ims", "site", "edit");
   const catDeptCfg = (settings && settings.categoryDepartments && typeof settings.categoryDepartments === "object") ? settings.categoryDepartments : {};
   const catToDept = (cat) => sharedCatToDept(cat, catDeptCfg);
@@ -81,16 +86,83 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold text-gray-900">Dismantle &amp; return</div>
           <div className={"text-xs font-medium tabular-nums " + (!perDept.length ? "text-gray-500" : left > 0 ? "text-amber-700" : "text-emerald-600")}>{perDept.length ? (left > 0 ? `${left} item${left === 1 ? "" : "s"} left to route` : "✓ Everything routed") : "Nothing to route for this event"}{!canEdit && perDept.length ? <span className="text-gray-400"> · view only</span> : null}</div>
-          {perDept.length > 0 && <div className="mt-0.5 text-[11px] text-gray-400">Confirm a department&apos;s plan or send the rest to the warehouse. Open it for the loading list by destination: truck details, repair / broken, then confirm.</div>}
+          {perDept.length > 0 && <div className="mt-0.5 text-[11px] text-gray-400">Confirm a department&apos;s plan or send the rest to the warehouse. Open a department for its loading list by destination: truck details, repair / broken, then confirm.</div>}
         </div>
       </div>
-      {perDept.map(({ d, items, deptData }) => (
-        <div key={d} className={CARD}>
-          <DismantleRoutingCard items={items} deptData={deptData} saveDept={saveDeptOf(d)} adjustInventory={adjustInventory} askDelete={askDelete}
-            eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-            title={d} icon={DEPT_ICON[d] || "📦"} emptyText={`No ${d} inventory to route.`} compact readOnly={!canEdit} />
+      {/* One tile per department (owner ask 2026-12-06: "inko bhi cards mai dikhao") - name, what is left, a progress bar,
+          a peek at its items, the two bulk actions. Tap a tile: its loading list opens full width below. */}
+      {perDept.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          {perDept.map(({ d, items, deptData }) => {
+            const mv = movementsOf(deptData);
+            const leftN = items.filter((it) => unroutedQty(it, mv) > 0).length;
+            const doneN = items.length - leftN;
+            const pct = items.length ? Math.round((doneN / items.length) * 100) : 100;
+            const on = openDept === d;
+            const photos = items.filter((it) => it.photo).slice(0, 4);
+            const extra = items.length - photos.length;
+            const log = (rows) => {
+              if (!rows.length) return;
+              saveDeptOf(d)({ movements: [...mv, ...rows] });
+              rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, -m.qty));
+            };
+            const by = authUser?.name || "—";
+            return (
+              <div key={d} className={CARD + " flex flex-col transition " + (on ? "ring-2 ring-blue-500" : "hover:-translate-y-0.5 motion-reduce:hover:translate-y-0")}>
+                <button type="button" onClick={() => { setOpenDept(on ? null : d); if (!on) setTimeout(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }} aria-expanded={on}
+                  className="flex-1 p-4 text-left space-y-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-400">
+                  <div className="flex items-center gap-3">
+                    <span aria-hidden="true" className="shrink-0 w-11 h-11 rounded-xl bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-xl leading-none">{DEPT_ICON[d] || "📦"}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-semibold text-gray-900 truncate">{d}</span>
+                      <span className={"block text-xs tabular-nums " + (leftN > 0 ? "text-amber-700" : "text-emerald-600")}>
+                        {leftN > 0 ? `${leftN} item${leftN === 1 ? "" : "s"} left to route` : items.length ? "✓ All routed" : "Nothing to route"}
+                        {mv.length > 0 && <span className="text-gray-400"> · {mv.length} logged</span>}
+                      </span>
+                    </span>
+                    <span className={"shrink-0 text-[11px] font-semibold " + (on ? "text-blue-600" : "text-gray-400")}>{on ? "Close" : "Open"}</span>
+                  </div>
+                  {items.length > 0 && (
+                    <div className="h-1.5 rounded-full bg-gray-100 overflow-hidden" aria-hidden="true">
+                      <div className={"h-full rounded-full " + BAR_W[Math.round(pct / 10)] + " " + (leftN > 0 ? "bg-amber-400" : "bg-emerald-500")} />
+                    </div>
+                  )}
+                  {photos.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      {photos.map((it) => <img key={it.id} src={thumbUrl(it.photo, 48)} alt="" loading="lazy" decoding="async" className="w-12 h-12 rounded-lg object-cover bg-gray-100" onError={(e) => { e.target.style.display = "none"; }} />)}
+                      {extra > 0 && <span className="w-12 h-12 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-xs font-semibold text-gray-500 tabular-nums">+{extra}</span>}
+                    </div>
+                  )}
+                </button>
+                {leftN > 0 && canEdit && (
+                  <div className="px-4 pb-4 grid grid-cols-2 gap-2">
+                    <button onClick={() => log(plannedMovements(items, { movements: mv, plan: dismantlePlanOf(deptData), eventOrders, by }))} className="h-9 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-2 rounded-lg whitespace-nowrap">✓ Confirm as planned</button>
+                    <button onClick={() => log(warehouseMovements(items, { movements: mv, by }))} className="h-9 text-xs font-semibold bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 px-2 rounded-lg whitespace-nowrap">🏬 All → warehouse</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-      ))}
+      )}
+      {(() => {
+        const x = perDept.find((p) => p.d === openDept);
+        if (!x) return null;
+        return (
+          <div ref={detailRef} className={CARD + " scroll-mt-4"}>
+            <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
+              <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{DEPT_ICON[x.d] || "📦"}</span>
+              <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 truncate">{x.d} · loading list</div>
+              <button type="button" onClick={() => setOpenDept(null)} aria-label="Close" className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100">
+                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
+              eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
+              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly readOnly={!canEdit} />
+          </div>
+        );
+      })()}
       {confirmDialog}
     </div>
   );

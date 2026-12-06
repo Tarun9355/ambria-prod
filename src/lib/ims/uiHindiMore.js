@@ -497,6 +497,7 @@ Dismantle ¦ डिसमेंटल
 Nothing to route for this event ¦ इस इवेंट में भेजने को कुछ नहीं
 🏭 To production house ¦ 🏭 प्रोडक्शन हाउस को
 ↪️ Going ¦ ↪️ जा रहा है
+Open ¦ खोलें
 view only ¦ सिर्फ़ देखने के लिए
 Locked — this truck is loaded. A different vehicle? Use “+ Add truck”. ¦ लॉक — इस ट्रक पर सामान लद चुका है। दूसरी गाड़ी है? “+ Add truck” से नया ट्रक बनाएँ।
 add phone · 10 digits ¦ फ़ोन जोड़ें · 10 अंक

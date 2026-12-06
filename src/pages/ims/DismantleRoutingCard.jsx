@@ -14,8 +14,9 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   title / icon / emptyText: the header and the no-items line (the Site page names the department);
 //   compact: the Site page's one-card-per-department form - one header row (name, what is left, the two bulk actions), the body folded
 //     until opened, no repeated how-to lines (the page says it once);  readOnly: lists and log only, every action off
+//   bodyOnly: no header, the body always open - the caller shows the department's name and bulk actions itself
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
-export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false }) {
+export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
   const [manCond, setManCond] = useState({}); // condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
@@ -23,7 +24,8 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const [manOpen, setManOpen] = useState({}); // destination groups: collapsed by default
   const [manIssue, setManIssue] = useState({}); // items whose Repair / Broken / note fields are open
   const [zoomed, setZoomed] = useState(null);
-  const [bodyOpen, setBodyOpen] = useState(!compact); // compact: folded until opened
+  const [bodyOpenState, setBodyOpen] = useState(!compact); // compact: folded until opened
+  const bodyOpen = bodyOnly || bodyOpenState; // bodyOnly: the caller draws the header (the Site page's department tiles)
   const zoom = (src) => (onZoom ? onZoom(src) : setZoomed(src));
   const movements = movementsOf(deptData);
   const plan = dismantlePlanOf(deptData);
@@ -62,7 +64,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   };
   return (
     <>
-    {compact ? (() => {
+    {bodyOnly ? null : compact ? (() => {
       const leftN = items.filter((it) => unrouted(it) > 0).length;
       return (
         <div className="px-3 sm:px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-2">
