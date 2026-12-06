@@ -120,3 +120,23 @@ describe("the Site page's destination tabs (owner ask 2026-12-06: \"tabs site 1 
     expect(t).not.toContain("🏬 Warehouse");
   });
 });
+
+describe("undo a bulk action (owner report 2026-12-06: All → warehouse by mistake)", () => {
+  it("the movement log offers Undo all for rows logged together", () => {
+    const deptData = { movements: [
+      { id: "a", itemKey: "inv:inv_sofa", name: "Sofa", type: "return", qty: 10, at: 111, by: "Ajay" },
+      { id: "b", itemKey: "inv:inv_lamp", name: "Lamp", type: "return", qty: 4, at: 111, by: "Ajay" },
+      { id: "c", itemKey: "inv:x", name: "Rug", type: "return", qty: 1, at: 222, by: "Ajay" },
+    ] };
+    const t = text(renderToString(h(DismantleRoutingCard, { items: [sofa, lamp], deptData, saveDept: () => {}, compact: true, bodyOnly: true })));
+    expect(t).toContain("2 items → production house");
+    expect(t.match(/Undo all/g)?.length).toBe(1);
+  });
+  it("a department fully routed still has a place: the ✓ Routed tab", () => {
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "return", qty: 2, at: 1 }] } } };
+    const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
+    expect(t).toContain("✓ Routed");
+    expect(t).toContain("Furniture");
+    expect(t).toContain("open to see or undo");
+  });
+});

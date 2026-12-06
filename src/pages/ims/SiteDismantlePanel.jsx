@@ -13,6 +13,7 @@ import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, disma
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 
+const DONE_TAB = "__routed";
 const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
 // progress in tenths, as literal classes (Tailwind only, no inline width)
 const BAR_W = ["w-0", "w-[10%]", "w-[20%]", "w-[30%]", "w-[40%]", "w-1/2", "w-[60%]", "w-[70%]", "w-[80%]", "w-[90%]", "w-full"];
@@ -28,6 +29,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
   const [openDept, setOpenDept] = useState(null); // the department tile opened: its loading list shows full width under the tiles
   const detailRef = useRef(null);
   const [destTab, setDestTab] = useState(null); // the destination tab picked (a destGroupsOf key)
+  const [lastBulk, setLastBulk] = useState(null); // the last bulk action here, for its Undo bar: { d, at, n, what }
   const canEdit = hasTabPerm(authUser, settings, "ims", "site", "edit");
   const catDeptCfg = (settings && settings.categoryDepartments && typeof settings.categoryDepartments === "object") ? settings.categoryDepartments : {};
   const catToDept = (cat) => sharedCatToDept(cat, catDeptCfg);
@@ -73,7 +75,12 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       });
     });
     const order = { return: 0, repair: 1, damage: 2 };
-    return [...m.values()].sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
+    const tabs = [...m.values()].sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
+    // ✓ Routed: every department with something already logged - its movement log, and Undo for a bulk action done by mistake
+    // (owner report 2026-12-06: "all warehouse kr diya maine glti se ... revert karwa do" - a routed department left every tab)
+    const done = perDept.filter((x) => movementsOf(x.deptData).length > 0);
+    if (done.length) tabs.push({ key: DONE_TAB, type: "done", label: "✓ Routed", n: done.length, depts: new Set(done.map((x) => x.d)), byDept: {} });
+    return tabs;
   }, [perDept, eventOrders]);
   const activeTab = destTabs.find((t) => t.key === destTab) || destTabs[0] || null;
   const shownDepts = activeTab ? perDept.filter((x) => activeTab.depts.has(x.d)) : perDept;
@@ -96,6 +103,16 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     setInventory((prev) => prev.map((r) => String(r.id) === String(invId) ? { ...r, qty: Math.max(0, (Number(r.qty) || 0) + delta), qtyOwned: Math.max(0, (Number(r.qtyOwned ?? r.qty) || 0) + delta) } : r));
   };
   const askDelete = (title, body) => confirm({ title, body });
+  // Undo the last bulk action: its movements (one timestamp) come off the log; a broken piece's stock comes back
+  const undoLastBulk = () => {
+    if (!lastBulk) return;
+    const x = perDept.find((p) => p.d === lastBulk.d);
+    const mv = movementsOf(x?.deptData);
+    const gone = mv.filter((m) => m.at === lastBulk.at);
+    saveDeptOf(lastBulk.d)({ movements: mv.filter((m) => m.at !== lastBulk.at) });
+    gone.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, +(Number(m.qty) || 0)));
+    setLastBulk(null);
+  };
   const left = perDept.reduce((s, x) => s + x.items.filter((it) => unroutedQty(it, movementsOf(x.deptData)) > 0).length, 0);
 
   return (
@@ -137,6 +154,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
               if (!rows.length) return;
               saveDeptOf(d)({ movements: [...mv, ...rows] });
               rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory(m.invId, -m.qty));
+              setLastBulk({ d, at: rows[0].at, n: rows.length, what: rows.every((r) => r.type === "return") ? "sent to the production house" : "routed as planned" });
             };
             const by = authUser?.name || "—";
             return (
@@ -151,6 +169,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
                         {leftN > 0 ? `${leftN} item${leftN === 1 ? "" : "s"} left to route` : items.length ? "✓ All routed" : "Nothing to route"}
                         {mv.length > 0 && <span className="text-gray-400"> · {mv.length} logged</span>}
                       </span>
+                      {activeTab?.key === DONE_TAB && <span className="block text-xs font-medium text-gray-700 tabular-nums truncate">{mv.length} movement{mv.length === 1 ? "" : "s"} logged - open to see or undo</span>}
                       {activeTab && activeTab.byDept[d] > 0 && <span className="block text-xs font-medium text-gray-700 tabular-nums truncate">{activeTab.byDept[d]} going to {activeTab.label}</span>}
                     </span>
                     <span className={"shrink-0 text-[11px] font-semibold " + (on ? "text-blue-600" : "text-gray-400")}>{on ? "Close" : "Open"}</span>
@@ -196,6 +215,15 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
           </div>
         );
       })()}
+      {lastBulk && canEdit && (
+        <div role="status" className="sticky bottom-3 z-20 mx-auto w-fit max-w-full flex items-center gap-3 rounded-xl bg-gray-900 text-white pl-4 pr-2 py-2 shadow-lg">
+          <span className="text-[13px] tabular-nums">{DEPT_ICON[lastBulk.d] || "📦"} {lastBulk.d}: {lastBulk.n} item{lastBulk.n === 1 ? "" : "s"} {lastBulk.what}</span>
+          <button type="button" onClick={undoLastBulk} className="h-8 px-3 rounded-lg text-[13px] font-semibold bg-white/15 hover:bg-white/25">Undo</button>
+          <button type="button" onClick={() => setLastBulk(null)} aria-label="Dismiss" className="h-8 w-8 rounded-lg flex items-center justify-center text-white/60 hover:text-white hover:bg-white/10">
+            <svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
+          </button>
+        </div>
+      )}
       {confirmDialog}
     </div>
   );

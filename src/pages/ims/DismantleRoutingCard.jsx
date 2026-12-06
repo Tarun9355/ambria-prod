@@ -45,6 +45,21 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
     saveDept({ movements: movements.filter((m) => m.id !== id) });
     if (mv && mv.type === "damage" && adjustInventory) adjustInventory(mv.invId, +(Number(mv.qty) || 0)); // undo the decrement
   };
+  // A bulk action (Confirm as planned / All → warehouse, or one destination's confirm) logs its rows with one timestamp - undone together
+  // (owner report 2026-12-06: "all warehouse kr diya maine glti se ... revert karwa do")
+  const batches = (() => {
+    const m = new Map();
+    movements.forEach((mv) => { if (mv.at == null) return; const k = String(mv.at); const b = m.get(k) || { at: mv.at, by: mv.by, rows: [] }; b.rows.push(mv); m.set(k, b); });
+    return [...m.values()].filter((b) => b.rows.length > 1).sort((a, b) => b.at - a.at);
+  })();
+  const undoBatch = async (b) => {
+    const pcs = b.rows.reduce((s, r) => s + (Number(r.qty) || 0), 0);
+    if (askDelete && !(await askDelete(`Undo these ${b.rows.length} movements?`, `${pcs} pc go back to "left to route"${b.rows.some((r) => r.type === "damage") ? "; the broken quantity is added back to inventory" : ""}.`))) return;
+    saveDept({ movements: movements.filter((m) => m.at !== b.at) });
+    b.rows.filter((m) => m.type === "damage").forEach((m) => adjustInventory && adjustInventory(m.invId, +(Number(m.qty) || 0)));
+  };
+  const batchWhat = (rows) => { const ts = [...new Set(rows.map((r) => r.type))]; return ts.length === 1 ? ({ return: "→ production house", transfer: `→ ${rows[0].toEventName || "event"}`, repair: "→ repair", damage: "broken" })[ts[0]] || "" : "as planned"; };
+  const whenOf = (at) => { try { return new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const destGroups = useMemo(() => destGroupsOf(items, { movements, plan, eventOrders, eventDate }), [items, deptData, eventOrders]);
   const shownGroups = destKey ? destGroups.filter((g) => g.key === destKey) : destGroups;
@@ -333,6 +348,19 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
     {movements.length > 0 && (
       <div className="px-3 sm:px-4 pt-3 pb-2 border-t border-gray-100">
         <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Movement log</div>
+        {batches.length > 0 && (
+          <div className="mt-2 space-y-1.5">
+            {batches.map((b) => (
+              <div key={b.at} className="flex items-center gap-2.5 rounded-lg bg-gray-50 px-2.5 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-gray-800 tabular-nums">{b.rows.length} items {batchWhat(b.rows)}</div>
+                  <div className="text-[10px] text-gray-400 truncate">{b.by || "—"}{whenOf(b.at) ? ` · ${whenOf(b.at)}` : ""}</div>
+                </div>
+                <button type="button" onClick={() => undoBatch(b)} className="shrink-0 h-8 px-3 rounded-lg text-[11px] font-semibold text-red-700 bg-white ring-1 ring-red-200 hover:bg-red-50">↶ Undo all</button>
+              </div>
+            ))}
+          </div>
+        )}
         {/* One row per movement: what happened as a small coloured tag, the item and
             qty as the line you read, who logged it underneath. The old row put all of
             it in one run with a red × on every line, which made a log of routine
