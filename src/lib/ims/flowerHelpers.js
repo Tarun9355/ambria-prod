@@ -28,7 +28,10 @@ export function rowToMandiFlower(r) {
     // pieces of the mapped item per 1 unit of this flower (migration 071) — null reads as 1, see mapPcsPerUnit
     artificialMapPcsPerUnit: r.artificial_map_pcs_per_unit != null ? Number(r.artificial_map_pcs_per_unit) : null,
     // "100% inventory" switch (migration 077) - see mapIsFull
-    artificialMapFull: r.artificial_map_full === true,
+    // Before migration 077 has run the column is absent (undefined): the Rajni chain flowers stay 100% inventory meanwhile, as 077 sets them.
+    artificialMapFull: r.artificial_map_full === undefined
+      ? (r.flower_type === "mapping" && /rajni/i.test(String(r.name || "")))
+      : r.artificial_map_full === true,
     markup: r.markup != null ? Number(r.markup) : null,
     currentPrice: Number(r.current_price) || 0,
     priceHistory: Array.isArray(r.price_history) ? r.price_history : [],

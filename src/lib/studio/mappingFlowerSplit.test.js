@@ -54,7 +54,12 @@ describe("a Mapping flower switched to 100% inventory", () => {
   });
   it("the switch reads / saves as artificial_map_full; only a Mapping flower counts", () => {
     expect(rowToMandiFlower({ id: "x", name: "r", flower_type: "mapping", artificial_map_full: true }).artificialMapFull).toBe(true);
-    expect(rowToMandiFlower({ id: "x", name: "r", flower_type: "mapping" }).artificialMapFull).toBe(false);
+    expect(rowToMandiFlower({ id: "x", name: "r", flower_type: "mapping", artificial_map_full: false }).artificialMapFull).toBe(false);
+    expect(rowToMandiFlower({ id: "x", name: "r", flower_type: "mapping", artificial_map_full: null }).artificialMapFull).toBe(false);
+    // before migration 077 (no column): Rajni chain flowers stay 100% inventory, the rest follow the %
+    expect(rowToMandiFlower({ id: "x", name: "Rajnigandha 3ft", flower_type: "mapping" }).artificialMapFull).toBe(true);
+    expect(rowToMandiFlower({ id: "x", name: "guldavari hanging", flower_type: "mapping" }).artificialMapFull).toBe(false);
+    expect(rowToMandiFlower({ id: "x", name: "Rajni flower", flower_type: "flower" }).artificialMapFull).toBe(false);
     expect(mandiFlowerPatchToRow({ artificialMapFull: true })).toEqual({ artificial_map_full: true });
     expect(mapIsFull({ flowerType: "flower", artificialMapFull: true })).toBe(false);
     expect(mapIsFull(rajni)).toBe(true);
