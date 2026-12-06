@@ -126,7 +126,7 @@ import { heavyExtraLabour, eventTimingMultFor, SETTINGS_DEFAULTS, SIT_MULT_DEFAU
 import { resolveDateCategory, getEffectivePricing, assembleMarkedDatesFromRows } from "../../lib/inventory/helpers";
 import { itemImsSubcat, lookupBySubcat, priceForInvItem, itemDimsText, walkKitUnits, kitDescendantIds } from "../../lib/ims/helpers";
 import { roundKg } from "../../lib/ims/qtyShown";
-import { matchFlowerPattern, floralPatternUnitRates, sizeClassToPatternKey, normalizeSizeClass, kitFloralCompDelta, walkKitFloralParts, assembleMandiCatalogueFromRows, assembleFlowerPatternsFromRows, mapPcsPerUnit } from "../../lib/ims/flowerHelpers";
+import { matchFlowerPattern, floralPatternUnitRates, sizeClassToPatternKey, normalizeSizeClass, kitFloralCompDelta, walkKitFloralParts, assembleMandiCatalogueFromRows, assembleFlowerPatternsFromRows, mapPcsPerUnit, patternRatioInfo } from "../../lib/ims/flowerHelpers";
 import { assembleLabourTiersFromRows, assembleDihariSchemesFromRows, assembleDefaultWindowsByPhaseFromRows } from "../../lib/ims/labourTypes";
 import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "../../lib/ims/venueLabourConfig";
 import { rowToRcItem, rcItemToRow, rcIsSMB, getFloralMode, oosCostPctFor, canFulfillShortfall } from "../../lib/rateCard";
@@ -5413,7 +5413,9 @@ export default function StudioApp() {
     const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : Math.max(0, Math.min(100, 100 - fnFloralRatio));
     const realPct = (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? el.realPct : modeDefault;
     const unitPrice = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
-    return { rc: null, unitPrice, lineCost: qty * unitPrice, area: 0, warning: null, isFloralBlend: true, realPct, patternSMB: pattern.mode === "smb", catalogueDeleted: deletedInfo };
+    // a recipe of only inventory pieces / real-only flowers: the % changes nothing, so the card shows no Ratio / % (patternRatioInfo)
+    const ratioInfo = patternRatioInfo(pattern, sizeKey, floralSrc.mandiCatalogue || []);
+    return { rc: null, unitPrice, lineCost: qty * unitPrice, area: 0, warning: null, isFloralBlend: true, floralLocked: !ratioInfo.hasRatio, floralLockLabel: ratioInfo.label, realPct, patternSMB: pattern.mode === "smb", catalogueDeleted: deletedInfo };
   }, [dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, patternById, invForPricing, rcFactorByKey, flowerRateForFn]);
 
   // Price an element sourced directly from a raw mandi commodity (el.mandiId, sibling to
@@ -5832,7 +5834,8 @@ export default function StudioApp() {
         // kitFlowerCost is added back on top of whatever that block computes, further down.
         kitFlowerCost = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
         kitFlowerSMB = pattern.mode === "smb";
-        floralBlend = { realPct, locked: artLocked };
+        const ratioInfo = patternRatioInfo(pattern, sizeKey, floralSrc.mandiCatalogue || []);
+        floralBlend = { realPct, locked: artLocked || !ratioInfo.hasRatio, label: artLocked ? "Artificial" : ratioInfo.label };
       }
     }
 
@@ -6042,13 +6045,13 @@ export default function StudioApp() {
       // item that ever took this availability-checked path — which is every element card in Build.
       // shortCost (raw, pre-date-multiplier) — getElPrice's own wrapper reads this to keep the
       // date-category multiplier off a true shortfall's cost-basis price (see its own comment).
-      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortCost, outOfStock, maxQty, shortWhy,
+      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortCost, outOfStock, maxQty, shortWhy,
         // madeToOrder: short on the date, but the item is ticked 'Can be made' and there is time to make it - Build does not call it
         // short (owner ask 2026-11-06); it is still priced at cost% for the part past stock, and Planning still sees it to be made.
         madeToOrder: shortQty > 0 && canMakeShort };
     }
     const unitPrice = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides) + kitFlowerCost;
-    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
+    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
   }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift]);
 
   // Thin outer wrapper: resolves live-vs-deleted `item` once, calls the core pricing body, then

@@ -1355,7 +1355,8 @@ export default function StudioModals({ ctx }) {
                     );
                   }
                   if (el.patternId) {
-                    const { lineCost, isFloralBlend, realPct, patternSMB } = getElPriceFromPattern(el);
+                    const { lineCost, isFloralBlend: floralBlendRaw, floralLocked, realPct, patternSMB } = getElPriceFromPattern(el);
+                    const isFloralBlend = floralBlendRaw && !floralLocked; // a recipe of only inventory pieces / real-only flowers - no Ratio / %
                     const livePattern = (recipeOnlyPatterns || []).find(p => p.id === el.patternId);
                     const patternExists = !!livePattern;
                     return (

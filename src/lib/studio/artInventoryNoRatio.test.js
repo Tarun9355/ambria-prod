@@ -41,3 +41,41 @@ describe("an inventory flower of an \"Art\" sub-category", () => {
     expect(book).toMatch(/const real = invArt \? 0 :/);
   });
 });
+
+// Owner call 2026-12-06: a recipe made only of inventory pieces (Wisteria Hanging SQFT, Bougainvillea REET RFT) - the % changes
+// nothing (floralPatternUnitRates puts an inventory ingredient on both sides), so its card shows no Ratio / %.
+import { patternRatioInfo } from "../ims/flowerHelpers.js";
+describe("a recipe whose Ratio changes nothing", () => {
+  const cat = [
+    { id: "rose", name: "rose", flowerType: "flower" },
+    { id: "ro", name: "rajni only", flowerType: "real_only" },
+    { id: "mapF", name: "rajni chain", flowerType: "mapping", artificialMapFull: true },
+    { id: "mapS", name: "guldavari hanging", flowerType: "mapping", artificialMapFull: false },
+  ];
+  const pat = (flowers) => ({ sizes: { big: { flowers } } });
+  it("only inventory pieces: no Ratio, \"From inventory\"", () => {
+    expect(patternRatioInfo(pat([{ invItemId: "inv_w", qty: 2 }]), "big", cat)).toEqual({ hasRatio: false, label: "From inventory" });
+    expect(patternRatioInfo(pat([{ invItemId: "inv_w", qty: 2 }, { flowerId: "mapF", qty: 1 }]), "big", cat)).toEqual({ hasRatio: false, label: "From inventory" });
+  });
+  it("only real-only flowers: \"Real\"; a mix of both: \"Fixed\"", () => {
+    expect(patternRatioInfo(pat([{ flowerId: "ro", qty: 1 }]), "big", cat)).toEqual({ hasRatio: false, label: "Real" });
+    expect(patternRatioInfo(pat([{ flowerId: "ro", qty: 1 }, { invItemId: "x", qty: 1 }]), "big", cat)).toEqual({ hasRatio: false, label: "Fixed" });
+  });
+  it("any flower with an artificial side keeps the Ratio (a plain flower, a Mapping flower that follows the %)", () => {
+    expect(patternRatioInfo(pat([{ invItemId: "x", qty: 1 }, { flowerId: "rose", qty: 1 }]), "big", cat).hasRatio).toBe(true);
+    expect(patternRatioInfo(pat([{ flowerId: "mapS", qty: 1 }]), "big", cat).hasRatio).toBe(true);
+  });
+  it("an empty / unknown recipe keeps the control as it was; a 0-qty line is not counted", () => {
+    expect(patternRatioInfo(pat([]), "big", cat).hasRatio).toBe(true);
+    expect(patternRatioInfo(pat([{ flowerId: "nope", qty: 1 }]), "big", cat).hasRatio).toBe(true);
+    expect(patternRatioInfo(pat([{ invItemId: "x", qty: 1 }, { flowerId: "rose", qty: 0 }]), "big", cat).hasRatio).toBe(false);
+  });
+  it("Build's recipe card and inventory-floral card both use it; Library / upload review hide the Ratio for it", () => {
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    expect(app.match(/patternRatioInfo\(pattern, sizeKey, floralSrc\.mandiCatalogue \|\| \[\]\)/g)).toHaveLength(2);
+    expect(app).toContain("floralLocked: !ratioInfo.hasRatio, floralLockLabel: ratioInfo.label");
+    for (const f of ["../../pages/studio/manage/ManageLibrary.jsx", "../../pages/studio/StudioModals.jsx"]) {
+      expect(readFileSync(new URL(f, import.meta.url), "utf8").match(/const isFloralBlend = floralBlendRaw && !floralLocked;/g)).toHaveLength(2);
+    }
+  });
+});

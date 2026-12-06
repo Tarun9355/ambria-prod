@@ -242,6 +242,29 @@ export const matchFlowerPattern = (item, flowerPatterns) => {
 // separately, uncombined — callers blend realRate/artRate by real% first, then add extra once,
 // matching getElPrice's existing composition order (extra is never itself blended).
 // flowerRate (optional): as computePatternSizeCost's - the colour chosen for the function prices its real flowers.
+// Does the real / artificial Ratio change anything for this recipe size? Only a mandi flower with an artificial side does
+// (a plain flower / green, or a Mapping flower that follows the %). An inventory ingredient (invItemId), a "real only" flower
+// and a "100% inventory" Mapping flower are the same at any %, so a recipe made only of those gets no Ratio / % on its card
+// (owner call 2026-12-06: Wisteria Hanging, Bougainvillea REET - artificial pieces from inventory).
+// label: what the card says instead - "From inventory" / "Real" / "Fixed" (a mix of the two).
+export const patternRatioInfo = (pattern, sizeKey, mandiCatalogue) => {
+  const sizes = pattern?.sizes || {};
+  const sd = sizes[resolveSizeKey(sizes, sizeKey)];
+  const lines = (sd?.flowers || []).filter((fl) => (Number(fl?.qty) || 0) > 0);
+  let inv = 0, real = 0;
+  for (const fl of lines) {
+    if (fl?.invItemId) { inv++; continue; }
+    const parent = resolveMandiFlower(fl?.flowerId, mandiCatalogue)?.parent || null;
+    if (!parent) continue;
+    const ft = parent.flowerType || (parent.isGreen ? "green" : "flower");
+    if (ft === "real_only") { real++; continue; }
+    if (mapIsFull(parent)) { inv++; continue; }
+    return { hasRatio: true, label: "" };
+  }
+  if (!inv && !real) return { hasRatio: true, label: "" }; // nothing known: keep the control as it was
+  return { hasRatio: false, label: inv && real ? "Fixed" : inv ? "From inventory" : "Real" };
+};
+
 export const floralPatternUnitRates = (pattern, sizeKey, mandiCatalogue, settings, inventory, rcFactorByKey, flowerRate) => {
   if (!pattern) return null;
   const sizes = pattern.sizes || {};

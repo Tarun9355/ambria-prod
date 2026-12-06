@@ -1824,7 +1824,8 @@ export default function ManageLibrary({ ctx }) {
                       // Pure flower-recipe element (no inventory item at all) — priced via
                       // getElPriceFromPattern (StudioApp.jsx), same recipe real/artificial blend as
                       // an invId floral element, just without an underlying physical item.
-                      const { lineCost, isFloralBlend, realPct, patternSMB } = getElPriceFromPattern(el);
+                      const { lineCost, isFloralBlend: floralBlendRaw, floralLocked, realPct, patternSMB } = getElPriceFromPattern(el);
+                      const isFloralBlend = floralBlendRaw && !floralLocked; // a recipe of only inventory pieces / real-only flowers - no Ratio / %
                       const livePattern = (recipeOnlyPatterns || []).find(p => p.id === el.patternId);
                       const patternExists = !!livePattern;
                       return (
