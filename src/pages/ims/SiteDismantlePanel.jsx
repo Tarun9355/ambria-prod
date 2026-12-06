@@ -75,6 +75,18 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         t.n += g.items.length; t.depts.add(x.d); t.byDept[x.d] = (t.byDept[x.d] || 0) + g.items.length; m.set(g.key, t);
       });
     });
+    // every site the department heads added in Planning's Dismantle plan, even with nothing on it yet - a site the planner named
+    // is a place this event sends to (owner ask 2026-12-06: "site 1,2,3 kyu ni dikhra")
+    perDept.forEach((x) => {
+      const sites = Array.isArray(x.deptData?.dismantleSites) ? x.deptData.dismantleSites : [];
+      sites.forEach((st) => {
+        if (!st?.id) return;
+        const key = "transfer:" + st.id;
+        if (m.has(key)) return;
+        const ev = (eventOrders || []).find((e) => e.id === st.id);
+        m.set(key, { key, type: "transfer", label: `↪️ ${ev?.clientName || st.name || "Event"}${ev ? " · " + (eoDate(ev) || "") : st.date ? " · " + st.date : ""}`, n: 0, depts: new Set(), byDept: {} });
+      });
+    });
     const order = { return: 0, repair: 1, damage: 2 };
     const tabs = [...m.values()].sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
     // ✓ Routed: every department with something already logged - its movement log, and Undo for a bulk action done by mistake
@@ -145,6 +157,12 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
               </button>
             );
           })}
+        </div>
+      )}
+      {activeTab && activeTab.type === "transfer" && shownDepts.length === 0 && (
+        <div className={CARD + " px-4 py-6 text-center"}>
+          <div className="text-sm font-semibold text-gray-800">Nothing planned for {activeTab.label.replace("↪️ ", "")} yet</div>
+          <div className="mt-1 text-xs text-gray-500">The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan.</div>
         </div>
       )}
       {shownDepts.length > 0 && (

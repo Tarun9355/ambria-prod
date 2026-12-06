@@ -156,3 +156,16 @@ describe("bulk actions ask first (owner ask 2026-12-06: \"confirmation modal khu
     expect(src.match(/askBulk\(d, /g)?.length).toBe(2);
   });
 });
+
+describe("every site added in Planning gets a tab (owner ask 2026-12-06: \"site 1,2,3 kyu ni dikhra\")", () => {
+  it("a site with nothing on it yet still shows, with a 0", () => {
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" }, evC = { id: "ev_c", clientName: "Verma", date: "2026-12-14" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: {
+      Furniture: { dismantleSites: [{ id: "ev_b", name: "Sharma" }, { id: "ev_c", name: "Verma" }] },
+    }, trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 10 }] } }] }] };
+    const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB, evC], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } })));
+    expect(t).toContain("🏭 Production house");
+    expect(t).toContain("↪️ Sharma");
+    expect(t).toContain("↪️ Verma");
+  });
+});
