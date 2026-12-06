@@ -144,6 +144,7 @@ import {
   fetchVerifiedLibraryPhotos, checkExistingLibraryUrls, TAG_SOURCE,
 } from "../../lib/studio/libraryQueries";
 import { rowToItem } from "../../lib/inventory/adapter";
+import { wholeRateLine } from "../../lib/studio/wholeRate.js";
 import { assembleVenuesFromRows, deterministicVenueId } from "../../lib/ims/venueProperties";
 import {
   STORAGE_KEY, AMBRIA_PLAYLIST_ID, CLD_CLOUD,
@@ -6503,7 +6504,7 @@ export default function StudioApp() {
   // deal's 2nd+ function priced here at clientDate's date-category instead of its own — e.g. a
   // Filler-dated function 1 and a Kings-dated function 2 both silently priced at Filler while
   // function 2 was the one open in Build.
-  const getElPrice = useCallback((el, zc, opts, venueName) => {
+  const getElPriceMult = useCallback((el, zc, opts, venueName) => {
     const r = getElPriceRaw(el, zc, opts, venueName);
     const mult = guestPriceMultiplier * (isFlowerPriced(el, r) ? 1 : dateCategoryMultiplierFor(activeFnMeta.date));
     if (mult === 1) return r;
@@ -6524,6 +6525,8 @@ export default function StudioApp() {
     const unitPrice = qty > 0 ? lineCost / qty : r.unitPrice * mult;
     return { ...r, unitPrice, fullUnitPrice: r.fullUnitPrice != null ? r.fullUnitPrice * mult : undefined, lineCost };
   }, [getElPriceRaw, guestPriceMultiplier, activeFnMeta, dealCheckData, studioFloralData]);
+  // every element's rate in whole rupees, its line = rate × qty (wholeRateLine has why)
+  const getElPrice = useCallback((el, zc, opts, venueName) => wholeRateLine(getElPriceMult(el, zc, opts, venueName), el?.qty), [getElPriceMult]);
 
   // What repainting an element costs, from the same inventory list the cost sheet reads (Deal Check's once it is
   // loaded, else the IMS list) — so a zone's total, Build's Elements tile, Summary and the cost sheet's
@@ -6621,7 +6624,7 @@ export default function StudioApp() {
   // collectAllFunctionData path — fnDate (optional, new) is THIS function's own date (multi-function
   // bookings can span several dates/categories), not necessarily the active function's clientDate.
   // Omitted, it prices at 1x category multiplier same as before this existed.
-  const getElPriceForFn = useCallback((el, zc, fnRatio, checkAvail, venueName, blocksForDate, fnDate, crossFnReusePool, fnIdx, zoneKey, elIdx) => {
+  const getElPriceForFnMult = useCallback((el, zc, fnRatio, checkAvail, venueName, blocksForDate, fnDate, crossFnReusePool, fnIdx, zoneKey, elIdx) => {
     const r = getElPriceForFnRaw(el, zc, fnRatio, checkAvail, venueName, blocksForDate, crossFnReusePool, fnIdx, zoneKey, elIdx, fnDate);
     const mult = guestPriceMultiplier * (isFlowerPriced(el, r) ? 1 : dateCategoryMultiplierFor(fnDate));
     if (mult === 1) return r;
@@ -6636,6 +6639,8 @@ export default function StudioApp() {
     const unitPrice = qty > 0 ? lineCost / qty : r.unitPrice * mult;
     return { ...r, unitPrice, lineCost };
   }, [getElPriceForFnRaw, guestPriceMultiplier, dealCheckData, studioFloralData]);
+  const getElPriceForFn = useCallback((el, zc, fnRatio, checkAvail, venueName, blocksForDate, fnDate, crossFnReusePool, fnIdx, zoneKey, elIdx) =>
+    wholeRateLine(getElPriceForFnMult(el, zc, fnRatio, checkAvail, venueName, blocksForDate, fnDate, crossFnReusePool, fnIdx, zoneKey, elIdx), el?.qty), [getElPriceForFnMult]);
 
   // crossFnReusePool (optional): a mutable Map<invId, remainingQty> from the matching prior
   // function (see findCrossFnReuseSource/computeFnInvQty) — passed straight through to every
