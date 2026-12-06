@@ -386,8 +386,9 @@ describe("blockEntriesWithVenueShift", () => {
       { eventId: "eo_b", date: "2026-11-15", qty: 12, status: "confirmed" },
     ];
     expect(blockEntriesWithVenueShift(entries, eventOrders, "2026-11-15")).toEqual([
-      { qty: 12, venueName: "Pushpanjali", shift: "Lunch" },
-      { qty: 12, venueName: "Pushpanjali", shift: "Dinner" },
+      // + each one's hold window (next-day shift rule, 2026-12-06)
+      { qty: 12, venueName: "Pushpanjali", shift: "Lunch", slot: { venue: "pushpanjali", start: 1, end: 5 } },
+      { qty: 12, venueName: "Pushpanjali", shift: "Dinner", slot: { venue: "pushpanjali", start: 3, end: 6 } },
     ]);
   });
   it("excludes the caller's own event ids", () => {
@@ -401,7 +402,7 @@ describe("blockEntriesWithVenueShift", () => {
   it("an event with more than one matching function that date collapses conservatively", () => {
     const entries = [{ eventId: "eo_mixed", date: "2026-11-15", qty: 12, status: "confirmed" }];
     expect(blockEntriesWithVenueShift(entries, eventOrders, "2026-11-15")).toEqual([
-      { qty: 12, venueName: "Pushpanjali", shift: "" },
+      { qty: 12, venueName: "Pushpanjali", shift: "", slot: { venue: "pushpanjali", start: 1, end: 6 } }, // window runs Lunch to Dinner
     ]);
   });
   it("released/non-live entries are skipped", () => {

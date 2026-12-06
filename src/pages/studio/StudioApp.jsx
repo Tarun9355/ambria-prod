@@ -36,7 +36,8 @@ import { hasTabPerm, userTabOn, userSubTabs } from "../../lib/ims/tabAccess";
 import { makeAmendRequest } from "../../lib/ims/amend";
 import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
-import { getSharingAwareAvailable, collapsedDealShiftFor } from "../../lib/ims/fixedVenueSharing";
+import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
+import { dealDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
 import { allocateForDate, buildEventAllocation, skeletonMaterialKey } from "../../lib/ims/trussEngine";
 import { allocatePlatformForDate, buildEventPlatformAllocation } from "../../lib/ims/platformEngine";
@@ -5894,7 +5895,7 @@ export default function StudioApp() {
       // H2). `opts?.venueName` (this ROW's own function's venue) is kept, unchanged, for
       // availableAtVenue/overlap below — that's a different, per-function Fixed-Venue-lock concern.
       const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, _availDate);
-      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
+      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail, adjacentBlocksArg((d) => blocksDetailByDate[d], _availDate, dealDaySlot(dealFnDateVenueShift, _availDate))), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
       // otherEventsAvail alone still isn't "available for THIS card": it says nothing about a
       // SIBLING zone/function in this SAME unsaved build already drawing on the same item — e.g.
       // 3 used in zone A, then adding 1 more in zone B. dcReservedInventory only reflects the last
@@ -6100,7 +6101,7 @@ export default function StudioApp() {
     const target = opts.zoneKey != null && opts.elIdx != null ? { fnIdx: opts.fnIdx ?? activeFnIdx, zoneKey: opts.zoneKey, elIdx: opts.elIdx } : null;
     const ownIds = [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)];
     const freeFor = (part) => combineAvailability(Number(part?.qty ?? part?.qtyOwned) || 0,
-      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds), availableAtVenue(fvCfgForRepeat, venueName, part),
+      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))), availableAtVenue(fvCfgForRepeat, venueName, part),
       fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, part, detail?.[part.id], eventOrders, { excludeEventIds: ownIds, date: fnDate }));
     return kitPartShortfalls(item, Number(el.qty) || 0, el.kitOverrides, fns, imsInventory, target, fnDate, freeFor, opts.reusePool, venueName)
       .map((p) => ({ ...p, canMake: canFulfillShortfall((imsInventory || []).find((i) => i.id === p.id), fnDate, el?.addedAt || undefined) }));
@@ -6148,7 +6149,7 @@ export default function StudioApp() {
     // shift/venue edit (round 4 regression review, 2026-11-15, finding 1).
     const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, activeDate);
     const _fvOverlap = fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, it, activeBlocksDetailForDate?.[it.id], eventOrders, { excludeEventIds: ownIds, date: activeDate });
-    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
+    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], activeDate, dealDaySlot(dealFnDateVenueShift, activeDate))), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
     const own = new Set(ownIds);
     const fixed = lockedAtFixedVenues(fvCfgForRepeat, venueName, it);
     const holders = (activeBlocksDetailForDate?.[it.id] || []).filter((b) => b && !own.has(b.eventId) && Number(b.qty) > 0)
@@ -6162,7 +6163,7 @@ export default function StudioApp() {
     // reason: the short line Build prints under a 0-free item - who holds it, without hovering
     const reason = [holders.length ? `Booked by ${holders.join(", ")}` : "", fixed.length ? `Kept at ${fixed.map((f) => `${f.name} ${f.qty}`).join(", ")}` : "", imsBlocked > 0 ? `${imsBlocked} blocked in IMS` : "", total <= 0 ? "No stock in IMS" : ""].filter(Boolean).join(" · ");
     return { free, why, reason };
-  }, [eventOrders, activeClientId, clientName, activeBlocksDetailForDate, activeFnMeta, venue, fvCfgForRepeat, clientDate, dealFnDateVenueShift]);
+  }, [eventOrders, activeClientId, clientName, activeBlocksDetailForDate, blocksDetailByDate, activeFnMeta, venue, fvCfgForRepeat, clientDate, dealFnDateVenueShift]);
   // Shared SMB/flat rate resolution — the one place `getElPrice`, `getElPriceForFn`, and
   // `calcFullEventCost` all resolve a rate-card item's base rate for an element's size, now with
   // the sub-category scaling factor applied. Previously duplicated verbatim in all three
@@ -14221,7 +14222,8 @@ export default function StudioApp() {
   // re-ran every price that reads it, for the same dates.
   const fnDatesKey = [...new Set([clientDate, ...(extraFunctions || []).map(f => f?.date)].filter(Boolean))].join("|");
   useEffect(() => {
-    const dates = fnDatesKey ? fnDatesKey.split("|") : [];
+    // each function date and the days either side: other deals' holds there count under the next-day shift rule
+    const dates = withAdjacentDates(fnDatesKey ? fnDatesKey.split("|") : []);
     if (!dates.length) return;
     let cancelled = false;
     Promise.all(dates.map((d) => loadAvailability(d).then(({ blocksForDate, blocksDetailForDate }) => [d, blocksForDate || {}, blocksDetailForDate || {}])))
@@ -14268,6 +14270,9 @@ export default function StudioApp() {
       multi: opts?.multi ? { max: Number(opts.multi.max) || 3, need: Number(opts.multi.need) || 0, onSave: opts.multi.onSave || null, onSaveAll: opts.multi.onSaveAll || null, saveAllTitle: opts.multi.saveAllTitle || "", noun: opts.multi.noun || "", needNoun: opts.multi.needNoun || "" } : null, multiIds: Array.isArray(opts?.multi?.current) ? opts.multi.current : [], multiNote: "" });
     try {
       const { inventory, blocksForDate, blocksDetailForDate } = await loadAvailability(date);
+      // the day before / after, for the next-day shift rule (lib/ims/shiftWindows) - cached per date like this one
+      const _adjDetail = {};
+      await Promise.all(withAdjacentDates([date]).filter((d) => d !== date).map((d) => loadAvailability(d).then((r) => { _adjDetail[d] = r?.blocksDetailForDate || {}; }).catch(() => {})));
       // whose events hold the opened item that date - the header names them (holdersOnDate)
       const heldBy = invItem ? holdersOnDate(invItem.id, date, blocksDetailForDate) : [];
       setAvailModal(m => (m && m.reqId === reqId) ? { ...m, heldBy } : m);
@@ -14461,7 +14466,7 @@ export default function StudioApp() {
           const _addBack = (opts?.currentPartId && it.id === opts.currentPartId && currentPartRowCounted) ? (Number(opts.slotDraw) || 0) : 0;
           const free = opts?.availFn
             ? Math.round(Math.max(0, Number(opts.availFn(it)) || 0) * 1e6) / 1e6
-            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
+            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker, adjacentBlocksArg((d) => _adjDetail[d], date, dealDaySlot(_dealFnsPicker, date))), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
           return { id: it.id, name: it.name, photo: (Array.isArray(it.photoUrls) && it.photoUrls[0]) || it.img || "", free, total: Number(it.qty) || 0, reuse: carpetReuseOf(it), usedIn: usedElsewhere[it.id] || [], venueSlack: _slack, ownStanding: _ownStanding, ownVenueName: _ownStanding > 0 ? (fixedVenueFor(fvCfgForRepeat, pickerVenue)?.name || pickerVenue) : null, unit: it.unit || "", photos: Array.isArray(it.photoUrls) ? it.photoUrls : [],
             // Out of stock AND can't be made in production (IMS Inventory's "Can be made" checkbox,
             // or not enough production lead time left before `date`) — genuinely unpickable here,
@@ -14947,7 +14952,7 @@ export default function StudioApp() {
         return isGood(last) ? last : null;
       };
       const [invResults, settingsRows, vendorRows, trussInvRows, fixedVenueRows, mandiRows, patternRows, labourTypeRows, venueLabourRows, heavyElementRangeRows, trussLabourRangeRows, fabricBangaliRangeRows, markedDateRows] = await Promise.all([
-        Promise.all(uniqueDates.map(d => fetchIMSData(d))),
+        Promise.all(withAdjacentDates(uniqueDates).map(d => fetchIMSData(d))), // + the days either side (next-day shift rule)
         readRetry(async () => { const r = await supabase.from("settings").select("key,value"); if (r.error) throw r.error; return r.data || []; }, rows => Array.isArray(rows) && rows.length > 0),
         fetchAll("vendors").catch(() => []),
         readRetry(() => fetchAll("truss_inventory"), rows => Array.isArray(rows) && rows.length > 0),
@@ -14984,7 +14989,7 @@ export default function StudioApp() {
       // liveDateBlocks: a cancelled event_order's own entries must never read as real competing
       // demand inside Deal Check either — see loadAvailability's own use of this above, and
       // lib/ims/liveBlocks.js's header for why.
-      uniqueDates.forEach((d, i) => { const live = liveDateBlocks(invResults[i], cancelledEoIds); blocksByDate[d] = live?.blocksForDate || {}; blocksDetailByDate[d] = live?.blocksDetailForDate || {}; });
+      withAdjacentDates(uniqueDates).forEach((d, i) => { const live = liveDateBlocks(invResults[i], cancelledEoIds); blocksByDate[d] = live?.blocksForDate || {}; blocksDetailByDate[d] = live?.blocksDetailForDate || {}; });
       // Reduce settings rows → object s (EXACT key/field names the reference uses)
       const s = {};
       (settingsRows || []).forEach(r => {

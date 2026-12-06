@@ -149,6 +149,13 @@ No redeploy needed — this column is only read/written by the client (`src/lib/
 ## Appended automatically as the build proceeds
 (New tables/migrations for later phases are added below as they're created.)
 
+## Next-day shift rule for stock bookings (migration 076) — ⬜ pending
+Run the whole file in the SQL Editor: `supabase/migrations/076_adjacent_day_shift_rule.sql`.
+Adds `shift_rank`, `shift_release`, `event_day_slot` and re-declares `apply_block_ops` so another event's hold on the
+day before / after also competes when the item can't move in time (Dinner Day 1 -> Morning/Lunch Day 2 at a
+different venue, etc.). Until it runs, Studio still applies the rule (Build, Deal Check and the Sold gate); only IMS
+manual blocks / auto-confirm don't. Safe to re-run.
+
 ## Mapping flower pieces-per-unit (migration 071) — ✅ run 2026-11-20
 `supabase/migrations/071_mandi_map_pcs_per_unit.sql` — one nullable column on `mandi_flowers`:
 ```sql

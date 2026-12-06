@@ -27,6 +27,7 @@
 // every item with no registration step, matching the original "all items" instruction.)
 import { fixedVenueFor } from "./fixedVenues.js";
 import { isCancelledEO, isLiveBlockStatus } from "./liveBlocks.js";
+import { eventDaySlot, shiftDate } from "./shiftWindows.js";
 
 const DAY_SHIFTS = new Set(["brunch", "morning", "lunch"]);
 const NIGHT_SHIFTS = new Set(["dinner", "night", "latenight", "late night"]);
@@ -194,7 +195,7 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
     if (qty <= 0) return;
     const eo = eoById.get(b.eventId);
     if (eo && isCancelledEO(eo)) return; // a cancelled event's hold is never real competing demand (see lib/ims/liveBlocks.js)
-    if (!eo) { out.push({ qty, venueName: null, shift: "" }); return; } // unresolvable event id — keep counting it (fails toward the old, safe flat sum), just can't classify it
+    if (!eo) { out.push({ qty, venueName: null, shift: "", slot: null }); return; } // unresolvable event id — keep counting it (fails toward the old, safe flat sum), just can't classify it
     const fd = Array.isArray(eo.functionsDetail) ? eo.functionsDetail : null;
     const matches = fd ? fd.filter((f) => (f?.date || f?.fnDate) === date) : [];
     let venueName, shift;
@@ -205,9 +206,59 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
       venueName = collapsed.venueName;
       shift = collapsed.shift;
     }
-    out.push({ qty, venueName, shift });
+    // slot: the event's hold window that day (lib/ims/shiftWindows) - read only by the next-day shift rule
+    out.push({ qty, venueName, shift, slot: eventDaySlot(eo, date) });
   });
   return out;
+}
+
+// Next-day shift rule (owner ask 2026-12-06, lib/ims/shiftWindows.js): everyone else's demand that competes
+// with a booking on one date, counting other deals' holds on the day before / after when the item cannot move
+// in time. sameDay / prev / next: blockEntriesWithVenueShift output for the date, the day before and the day
+// after (other deals only). own: this deal's hold window on the date (dealDaySlot / eventDaySlot).
+// The answer is the most held at any one moment of this booking's window - not a sum, since a hold the day
+// before and one the day after can be the same pieces. A moment's same-day holds are summed the usual way
+// (effectiveBlockedTotal, so Fixed Venue day/night sharing still counts); a same-day hold with no known shift
+// counts at every moment, as before. A neighbour hold counts only with a known shift on both sides and a
+// different venue. No competing neighbour hold = exactly effectiveBlockedTotal(sameDay).
+// MIRRORED IN SQL: apply_block_ops (supabase/migrations/076_adjacent_day_shift_rule.sql).
+// The day-before / day-after holds that compete with this booking: [{ qty, start, end }] in this day's own
+// coordinates. Empty when this booking's shift is unknown.
+export function competingNeighbours({ prev, next, own }) {
+  const nb = [];
+  if (!own || own.start == null) return nb;
+  const addNb = (list, offset) => (list || []).forEach((e) => {
+    const sl = e?.slot;
+    if (!sl || sl.start == null || !(Number(e.qty) > 0)) return;
+    if (own.venue && sl.venue && own.venue === sl.venue) return; // same venue: the item stays there
+    const start = sl.start + offset, end = sl.end + offset;
+    if (end <= own.start || start >= own.end) return; // never overlaps this booking
+    nb.push({ qty: Number(e.qty), start, end });
+  });
+  addNb(prev, -4);
+  addNb(next, 4);
+  return nb;
+}
+
+export function othersWithAdjacent({ sameDay, prev, next, own, settings, itemId, ownedQty }) {
+  const base = effectiveBlockedTotal(sameDay, settings, itemId, ownedQty);
+  const nb = competingNeighbours({ prev, next, own });
+  if (!nb.length) return base;
+  let worst = base;
+  for (let t = own.start; t < own.end; t++) {
+    const sameAt = (sameDay || []).filter((e) => !e?.slot || e.slot.start == null || (e.slot.start <= t && t < e.slot.end));
+    const nbAt = nb.reduce((sum, e) => sum + (e.start <= t && t < e.end ? e.qty : 0), 0);
+    worst = Math.max(worst, effectiveBlockedTotal(sameAt, settings, itemId, ownedQty) + nbAt);
+  }
+  return worst;
+}
+
+// The day before / after a date's own blocks detail, for getSharingAwareAvailable's `adj`.
+// blocksDetailFor(date) -> { [itemId]: entries } (or undefined when not loaded).
+export function adjacentBlocksArg(blocksDetailFor, date, ownSlot) {
+  if (!ownSlot || ownSlot.start == null || !date || typeof blocksDetailFor !== "function") return null;
+  const p = shiftDate(date, -1), n = shiftDate(date, 1);
+  return { prevDate: p, nextDate: n, prevDetail: blocksDetailFor(p), nextDetail: blocksDetailFor(n), ownSlot };
 }
 
 // Studio Build's own live availability question, answered the same sharing-aware way the write-time
@@ -229,12 +280,21 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
 // deal's own holds (never counted as competing demand) — pass the same ownIds every existing
 // getStudioAvailable caller already nets out via netOwnReservedBlocksLive, but here as ids to exclude
 // rather than a pre-netted flat number, since this function needs the raw per-event detail anyway.
-export function getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, settings, date, ownVenueName, ownShift, excludeEventIds) {
+// adj (optional, next-day shift rule): adjacentBlocksArg(...) - { prevDate, nextDate, prevDetail, nextDetail, ownSlot }.
+// Without it the answer is exactly the same-day one.
+export function getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, settings, date, ownVenueName, ownShift, excludeEventIds, adj) {
   if (!item) return 0;
   const ownedQty = Number(item.qty) || 0;
   const owned = Math.max(0, ownedQty - (Number(item.blocked) || 0));
   const entries = blockEntriesWithVenueShift(blocksDetailForDate?.[item?.id] || [], eventOrders, date, excludeEventIds);
-  const othersTotal = effectiveBlockedTotal(entries, settings, item?.id, ownedQty);
-  const freeZone = sharingFreeZone(entries, settings, item?.id, ownVenueName, ownShift, ownedQty);
+  const prev = adj ? blockEntriesWithVenueShift(adj.prevDetail?.[item?.id] || [], eventOrders, adj.prevDate, excludeEventIds) : [];
+  const next = adj ? blockEntriesWithVenueShift(adj.nextDetail?.[item?.id] || [], eventOrders, adj.nextDate, excludeEventIds) : [];
+  const othersTotal = adj
+    ? othersWithAdjacent({ sameDay: entries, prev, next, own: adj.ownSlot, settings, itemId: item?.id, ownedQty })
+    : effectiveBlockedTotal(entries, settings, item?.id, ownedQty);
+  // The Fixed Venue free-zone credit reuses pieces another deal holds the same day; a competing hold the day before / after
+  // may need those very pieces, so the credit is not given then (testing agent 2026-12-06: Lunch + Dinner at Pushpanjali
+  // shared 10, while the Lunch deal's 10 were also due at another venue's Lunch the next day - an overbook).
+  const freeZone = adj && competingNeighbours({ prev, next, own: adj.ownSlot }).length ? 0 : sharingFreeZone(entries, settings, item?.id, ownVenueName, ownShift, ownedQty);
   return Math.max(Math.max(owned - othersTotal, 0) + freeZone, 0);
 }

@@ -2,7 +2,8 @@
 // "bug 7"). Pure, no React, no Supabase — same reasoning as soldBlocksPlan.js for staying testable
 // without the app around it.
 import { reqByDateFrom } from "./soldBlocksPlan.js";
-import { effectiveBlockedTotal, blockEntriesWithVenueShift, sharingFreeZone, collapseVenueShift } from "../ims/fixedVenueSharing.js";
+import { blockEntriesWithVenueShift, sharingFreeZone, collapseVenueShift, othersWithAdjacent, competingNeighbours } from "../ims/fixedVenueSharing.js";
+import { dealDaySlot, shiftDate } from "../ims/shiftWindows.js";
 //
 // WHY THIS EXISTS: Build's own live availability check (allocateRowAvailability/maxQtyForRow,
 // dealAvailability.js, read by scanOutOfStockElements' pre-Sold OOS gate) credits cross-function reuse
@@ -103,13 +104,21 @@ export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, 
       if (eventOrders) {
         const ownedQty = Number(item.qty) || 0;
         const otherEntries = blockEntriesWithVenueShift(entries, eventOrders, date, [...ownIds]);
-        const othersTotal = effectiveBlockedTotal(otherEntries, settings, itemId, ownedQty);
+        // next-day shift rule (lib/ims/shiftWindows): other deals' holds the day before / after count too when
+        // the item cannot move in time - blocksDetailByDate carries those days (StudioApp loads each date +/- 1)
+        const own = dealDaySlot(fns, date);
+        const prevDate = shiftDate(date, -1), nextDate = shiftDate(date, 1);
+        const prevEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[prevDate]?.[itemId] || [], eventOrders, prevDate, [...ownIds]);
+        const nextEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[nextDate]?.[itemId] || [], eventOrders, nextDate, [...ownIds]);
+        const othersTotal = othersWithAdjacent({ sameDay: otherEntries, prev: prevEntries, next: nextEntries, own, settings, itemId, ownedQty });
+        const nbCompetes = competingNeighbours({ prev: prevEntries, next: nextEntries, own }).length > 0;
         // The free zone is unconditional slack — it costs nothing regardless of whether OTHERS already
         // exceed owned stock (a pre-existing shortfall that isn't this request's doing), so it adds on
         // TOP of whatever headroom is left after others, rather than being netted into `others` first
         // (regression review, 2026-11-15, round 2, finding M3: owned - (othersTotal - freeZone) can
         // under-state free capacity once othersTotal alone already exceeds owned).
-        const freeZone = sharingFreeZone(otherEntries, settings, itemId, ownVenue, ownShift, ownedQty);
+        // no Fixed Venue free-zone credit while a day-before / day-after hold competes (see getSharingAwareAvailable)
+        const freeZone = nbCompetes ? 0 : sharingFreeZone(otherEntries, settings, itemId, ownVenue, ownShift, ownedQty);
         free = Math.max(Math.max(owned - othersTotal, 0) + freeZone, ownHeld, 0);
       } else {
         const others = entries.filter((b) => b && !ownIds.has(b.eventId)).reduce((s, b) => s + (Number(b.qty) || 0), 0);
