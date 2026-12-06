@@ -1,3 +1,4 @@
+import { isTrussFoc } from "../studio/foc.js";
 // A truss row's "Custom Masking" / "Custom Ceiling" picks (Studio Build's customCeilingField/
 // customMaskingField, StudioBuild.jsx) are plain `inventory` table row ids — a specific fabric panel
 // or similar, picked so the truss row bills correctly (pricing.js's trussRowCost). Until this file
@@ -37,7 +38,8 @@
 //     row.trussQty (matches the SAME fallback DealCheckOverlay.jsx's own deptInv push already uses:
 //     `Number(row.customCeilingQty) > 0 ? ... : Math.max(1, row.trussQty || 1)`).
 export function customMaskingDemandOf(zc) {
-  if (!zc) return [];
+  // A FOC truss (left at the venue) bills no masking/ceiling and Deal Check lists none for it, so it reserves none either (2026-12-06).
+  if (!zc || isTrussFoc(zc)) return [];
   const out = [];
   const trussQty = Math.max(1, Number(zc.trussQty) || 1);
   const wallMat = (zc.mkWallMat && typeof zc.mkWallMat === "object") ? zc.mkWallMat : {};
