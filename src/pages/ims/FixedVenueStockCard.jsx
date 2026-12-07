@@ -10,18 +10,23 @@ const ring = " focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 const standingOf = (it) => (Number(it?.qty) || 0) + (Number(it?.fullQty) || 0);
 const photoOf = (inv) => (Array.isArray(inv?.photoUrls) && inv.photoUrls[0]) || inv?.img || "";
 
-export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catToDept, settings, eventVenue, onZoom }) {
+// dept: one department's items - or null / "all" for every department's, each tagged with its department (the Site page, owner ask
+//   2026-12-07: "site supervisor ko jo venue assign hoga usse uss venue ke fixed item dikhenge jese planning mai dept heads ko dikhte hai")
+// onlyVenues: venue names to show (a supervisor's own venues); null = every venue;  title: the header's words
+export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catToDept, settings, eventVenue, onZoom, onlyVenues = null, title = "📌 Fixed at venues", className = "mb-4" }) {
+  const allDepts = !dept || dept === "all";
+  const only = Array.isArray(onlyVenues) ? new Set(onlyVenues.map((n) => String(n || "").trim().toLowerCase())) : null;
   const invById = new Map((inventory || []).map((i) => [String(i.id), i]));
   const here = fixedVenueFor(settings, eventVenue)?.name || "";
   const venues = (Array.isArray(fixedVenues) ? fixedVenues : [])
     .map((v) => ({
       name: v?.name || "",
       items: (v?.items || [])
-        .map((it) => ({ inv: invById.get(String(it?.invId)), qty: standingOf(it) }))
-        .filter(({ inv, qty }) => inv && qty > 0 && catToDept(inv.category || inv.cat) === dept)
+        .map((it) => { const inv = invById.get(String(it?.invId)); return { inv, qty: standingOf(it), dept: inv ? catToDept(inv.category || inv.cat) : "" }; })
+        .filter(({ inv, qty, dept: d }) => inv && qty > 0 && (allDepts || d === dept))
         .sort((a, b) => String(a.inv.name).localeCompare(String(b.inv.name))),
     }))
-    .filter((v) => v.name && v.items.length)
+    .filter((v) => v.name && v.items.length && (!only || only.has(v.name.trim().toLowerCase())))
     .sort((a, b) => (b.name === here) - (a.name === here) || a.name.localeCompare(b.name));
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(null); // the venue whose list is open in the popup
@@ -37,12 +42,12 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
   const venueShown = shown ? venues.find((v) => v.name === shown) : null;
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white mb-4">
+    <div className={"rounded-xl border border-gray-200 bg-white " + className}>
       {/* Folded by default: a header line with the totals; opening it shows one small card per venue, and a card opens that venue's list. */}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
         className="w-full flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
         <span className={"text-[12px] text-gray-500 transition-transform " + (open ? "rotate-90" : "")}>▸</span>
-        <span className="text-[15px] font-semibold text-[#1A1A2E]">📌 Fixed at venues</span>
+        <span className="text-[15px] font-semibold text-[#1A1A2E]">{title}</span>
         <span className="text-[12px] text-gray-500">{total} item{total === 1 ? "" : "s"} · {venues.length} venue{venues.length === 1 ? "" : "s"}</span>
         {here && venues.some((v) => v.name === here) && <span className="ml-auto text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{here}: {venues.find((v) => v.name === here).items.length} here</span>}
       </button>
@@ -79,7 +84,7 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
               <button type="button" onClick={() => setShown(null)} aria-label="Close" className="ml-auto -mr-2 w-8 h-8 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-[18px] leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">×</button>
             </div>
             <div className="px-4 py-3 overflow-y-auto flex flex-col gap-2">
-              {venueShown.items.map(({ inv, qty }) => {
+              {venueShown.items.map(({ inv, qty, dept: d }) => {
                     const ph = photoOf(inv);
                     return (
                       <div key={inv.id} className="flex items-center gap-2.5">
@@ -90,7 +95,7 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
                               </button>
                             : <img src={thumbUrl(ph, 80)} loading="lazy" decoding="async" alt="" className="w-10 h-10 rounded-md object-cover border border-gray-200 shrink-0" />
                           : <span className="w-10 h-10 rounded-md bg-gray-100 shrink-0" />}
-                        <span className="flex-1 min-w-0 text-[13.5px] text-[#1A1A2E]">{inv.name}</span>
+                        <span className="flex-1 min-w-0 text-[13.5px] text-[#1A1A2E]">{inv.name}{allDepts && d ? <span className="block text-[11.5px] text-gray-500">{d}</span> : null}</span>
                         <span className="text-[13.5px] font-semibold text-gray-700 tabular-nums whitespace-nowrap">×{qty}{inv.unit ? <span className="ml-0.5 text-[11px] font-normal text-gray-400">{inv.unit}</span> : null}</span>
                       </div>
                     );

@@ -13,6 +13,8 @@ import SitePdfButton from "./SitePdfButton.jsx";
 import { addedSupervisorsOf, isMyEvent, fixedAtVenue, supervisorIdsOfUser, samePerson } from "../../lib/ims/mySupervisorEvents";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
 import useHindiDom from "../../lib/ims/useHindiDom";
+import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
+import FixedVenueStockCard from "./FixedVenueStockCard.jsx";
 
 const PICK_KEY = "ambria-ims-site-event";
 const MY_ONLY_KEY = "ambria-ims-site-my-events";
@@ -75,6 +77,17 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
   // the supervisors fixed at the event's venues (Admin → Settings → Supervisors) as well as the ones added on it - as Planning's header
   // lists them (owner's QA audit 2026-11-26: an in-house venue event showed nobody here)
   const inhouse = useInhouseVenues(true);
+  // 📌 the standing stock at the venues this supervisor is fixed at (Admin → Settings → Supervisors), every department's - the card
+  // Planning shows a department head (owner ask 2026-12-07); someone fixed nowhere (Admin, ops) sees every venue's
+  const fvSettings = useFixedVenueSettings(settings);
+  const myFixedVenues = useMemo(() => {
+    const places = [...(inhouse.properties || []), ...(inhouse.inhouse || [])];
+    const names = (fvSettings.fixedVenues || []).map((v) => v?.name).filter(Boolean);
+    const mine = names.filter((n) => { try { return fixedAtVenue(authUser, n, settings, places, supervisors, inhouse.inhouse || []); } catch { return false; } });
+    if (mine.length) return mine;
+    // a supervisor on the roster fixed at no venue: none of theirs to show; anyone else (Admin, ops): every venue
+    return supervisorIdsOfUser(authUser, supervisors || []).length ? [] : null;
+  }, [fvSettings, inhouse, authUser, settings, supervisors]);
   const supervisorsShown = useMemo(() => {
     if (!sel) return [];
     const added = addedSupervisorsOf(sel);
@@ -166,6 +179,10 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
             rateCardCategories={rateCardCategories} eventOrders={eventOrders} authUser={authUser} catToDept={catToDept} lang={pdfLang} onLangChange={setPdfLang} />
         </div>
       </div>
+
+      <FixedVenueStockCard fixedVenues={fvSettings.fixedVenues} inventory={inventory} dept="all" catToDept={catToDept} settings={fvSettings}
+        eventVenue={sel?.functionsDetail?.[0]?.venue || sel?.venue} onlyVenues={myFixedVenues} className=""
+        title={myFixedVenues ? "📌 Fixed at your venue" + (myFixedVenues.length > 1 ? "s" : "") : "📌 Fixed at venues"} />
 
       {/* Receiving | Crew as the Planning header's view tags: the one you are on soft blue and ringed, the other plain */}
       <div className="flex gap-2">
