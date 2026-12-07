@@ -6019,19 +6019,28 @@ export default function StudioApp() {
       const maxQty = Number(item.qty) > 0 && item.canBeMade !== true ? rowMaxQty : null;
       // Why it is short, for the card's "⚠ short" hover: where the stock is - kept at fixed venues, blocked in IMS, booked by
       // another event that date, or used elsewhere in this deal - so a short with no event on the calendar explains itself.
-      const shortWhy = shortQty > 0 ? (() => {
+      // Also when nothing at all is free (maxQty 0): Build's greyed "+" says why on hover, even at qty 0 (owner report 2026-12-07,
+      // "10 tareek ko toh sab avl hai" - IMS's date view counts that date's bookings only, not fixed-venue locks or the next-day rule).
+      const shortWhy = (shortQty > 0 || maxQty === 0) ? (() => {
         const total = Number(item.qty) || 0;
         const fixed = lockedAtFixedVenues(fvCfgForRepeat, opts?.venueName, item);
         const fixedQ = fixed.reduce((t, f) => t + f.qty, 0);
         const imsBlocked = Number(item.blocked) || 0;
         const booked = Number((blocksForDate || {})[item.id]) || 0;
         const inDeal = Math.max(0, Math.floor(otherEventsAvail) - ownedQty);
+        // the next-day shift rule's share: free on the date alone, less free once the day before / after is counted
+        let adjHeld = 0;
+        try {
+          const sameDayOnly = combineAvailability(total, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
+          adjHeld = Math.max(0, Math.floor(sameDayOnly) - Math.floor(otherEventsAvail));
+        } catch { /* the breakdown only */ }
         return [`Stock: ${total}`,
           fixedQ > 0 ? `Kept at fixed venues: ${fixedQ} (${fixed.map((f) => `${f.name} ${f.qty}`).join(", ")})` : "",
           imsBlocked > 0 ? `Blocked in IMS (all dates): ${imsBlocked}` : "",
           booked > 0 ? `Booked by other events this date: ${booked}` : "",
+          adjHeld > 0 ? `Held by another event the day before / after (next-day shift rule): ${adjHeld}` : "",
           inDeal > 0 ? `Used in this deal's other rows this date: ${inDeal}` : "",
-          `Free for this row: ${ownedQty} of ${qty}`].filter(Boolean).join("\n");
+          qty > 0 ? `Free for this row: ${ownedQty} of ${qty}` : `Free for this deal on this date: ${Math.max(0, Math.floor(otherEventsAvail))}`].filter(Boolean).join("\n");
       })() : "";
       const warning = shortQty > 0 ? (outOfStock ? `⚠ ${shortQty} of ${qty} out of stock for this date — pick an alternative` : `⚠ ${shortQty} of ${qty} not free in stock for this date — priced at cost%`) : null;
       // `available` here is "how much of THIS row's own qty is real stock" (= ownedQty) — the sole

@@ -5974,7 +5974,7 @@ undefined
                               return {...p,[k]:cur};
                             });
                           }} onFocus={e=>e.target.select()} style={{width:46,padding:"3px 4px",borderRadius:6,border:`1px solid ${border}`,background:cardBg,color:(el.qty||0)>0?textP:textS,fontSize:14,fontWeight:700,textAlign:"center",outline:"none",fontFamily:"inherit",MozAppearance:"textfield"}}/>
-                          <button disabled={atStockCap} title={atStockCap?stockCapMsg:undefined} onClick={()=>{
+                          <button disabled={atStockCap} title={atStockCap?(stockCapMsg+(priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:"")):undefined} onClick={()=>{
                             if (atStockCap) return;
                             // Increment off the committed qty — see the − button's comment (BUG-16).
                             setZoneElements(p=>{
