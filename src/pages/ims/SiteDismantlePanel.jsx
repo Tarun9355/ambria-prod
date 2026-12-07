@@ -274,7 +274,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
             </div>
             <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
               eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} />
+              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} truckOf={(m) => transferTrucksOf(sel).find((t) => t.id === m.truckId) || null} />
           </div>
       ))}
       {lastBulk && lastBulk.selId === sel.id && canEdit && (

@@ -6,6 +6,7 @@ import { incomingTransfersFor } from "./eventTrucks.js";
 import { siteLoadRows, loadOnTransferTruck, setTransferTruckDetails } from "./transferTrucks";
 import { unroutedQty } from "./dismantleRouting";
 import { groupMovements, destGroupsOf } from "./dismantleRouting.js";
+import DismantleRoutingCard from "../../pages/ims/DismantleRoutingCard.jsx";
 import SiteTransferTrucks from "../../pages/ims/SiteTransferTrucks.jsx";
 
 // Owner ask 2026-12-07: a dismantle transfer goes on a truck - add it, load items on it, print the challan, dispatch; the receiving
@@ -135,5 +136,20 @@ describe("a dispatched truck leaves the list for 📜 Challan history (owner ask
   it("the PDF's file name says which challan", async () => {
     const { transferChallanFileName } = await import("./transferChallanPdf.js");
     expect(transferChallanFileName({ serial: 2, toEventName: "Sharma", vehicle: "DL1" }, { clientName: "Gupta" })).toBe("Transfer Challan 2 - Gupta to Sharma - DL1.pdf");
+  });
+});
+
+describe("the movement log names the truck; a dispatched truck's line is locked (2026-12-07)", () => {
+  it("no × on a line already on a dispatched challan; a loading truck's line can still come off", () => {
+    const deptData = { movements: [
+      { id: "m1", itemKey: "inv:a", name: "Sofa", type: "transfer", toEventId: "ev_b", toEventName: "Sharma", qty: 4, at: 1, by: "K", truckId: "xt_1" },
+      { id: "m2", itemKey: "inv:b", name: "Chair", type: "transfer", toEventId: "ev_b", toEventName: "Sharma", qty: 2, at: 2, by: "K", truckId: "xt_2" },
+    ] };
+    const trucks = { xt_1: { status: "dispatched", serial: 1 }, xt_2: { status: "loading" } };
+    const html = renderToString(h(DismantleRoutingCard, { items: [], deptData, saveDept: () => {}, truckOf: (m) => trucks[m.truckId] }));
+    expect(html).toContain("Challan #1");
+    expect(html).toContain("🚚 loading");
+    expect(html).not.toContain('aria-label="Remove Sofa movement"');
+    expect(html).toContain('aria-label="Remove Chair movement"');
   });
 });

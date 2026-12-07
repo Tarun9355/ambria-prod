@@ -15,6 +15,8 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   title / icon / emptyText: the header and the no-items line (the Site page names the department);
 //   compact: the Site page's one-card-per-department form - one header row (name, what is left, the two bulk actions), the body folded
 //     until opened, no repeated how-to lines (the page says it once);  readOnly: lists and log only, every action off
+//   truckOf(m): a movement's transfer truck ({ vehicle, status, serial }) - the log names it, and a dispatched truck's line is locked
+//     (it is on a challan that already left)
 //   destKey: only that destination's list (the Site page's destination tabs)
 //   bodyOnly: no header, the body always open - the caller shows the department's name and bulk actions itself
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
@@ -36,7 +38,7 @@ export function bulkConfirmOpts(dept, rows, kind) {
     : { title: `Confirm ${head}dismantle as planned?`, body: `${items} item${items === 1 ? "" : "s"} (${fmt(pcs)} pc) - ${split}. You can undo it from the movement log.`, confirmLabel: "✓ Yes, confirm", danger: false };
 }
 
-export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null }) {
+export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null, truckOf = null }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
   const [manCond, setManCond] = useState({}); // condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
@@ -64,8 +66,10 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const runBulk = async (build, kind) => { const rows = build(movements); if (!rows.length) return; if (await askBulk(bulkConfirmOpts(title || "", rows, kind))) logMovements(build(movRef.current)); };
   const confirmAllPlanned = () => runBulk((mv) => plannedMovements(items, { movements: mv, plan, eventOrders, by }), "planned");
   const routeAllToWarehouse = () => runBulk((mv) => warehouseMovements(items, { movements: mv, by }), "warehouse");
+  const sentOn = (m) => { const t = truckOf && m?.truckId ? truckOf(m) : null; return t && t.status === "dispatched" ? t : null; };
   const delMovement = async (id) => {
     const mv = movements.find((m) => m.id === id);
+    if (sentOn(mv)) return; // on a dispatched truck's challan
     if (askDelete && !(await askDelete(`Remove ${mv?.name ? `the ${mv.name} movement` : "this movement"}?`, mv?.type === "damage" ? "The damaged quantity is added back to inventory." : "It will be removed from the movement log."))) return;
     if (!movRef.current.some((m) => m.id === id)) return; // already gone (removed on another device)
     saveDept({ movements: movRef.current.filter((m) => m.id !== id) });
@@ -395,7 +399,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                   <div className="text-xs font-semibold text-gray-800 tabular-nums">{b.rows.length} items {batchWhat(b.rows)}</div>
                   <div className="text-[10px] text-gray-400 truncate">{b.by || "—"}{whenOf(b.at) ? ` · ${whenOf(b.at)}` : ""}</div>
                 </div>
-                <button type="button" onClick={() => undoBatch(b)} className="shrink-0 h-8 px-3 rounded-lg text-[11px] font-semibold text-red-700 bg-white ring-1 ring-red-200 hover:bg-red-50">↶ Undo all</button>
+                {!b.rows.some(sentOn) && <button type="button" onClick={() => undoBatch(b)} className="shrink-0 h-8 px-3 rounded-lg text-[11px] font-semibold text-red-700 bg-white ring-1 ring-red-200 hover:bg-red-50">↶ Undo all</button>}
               </div>
             ))}
           </div>
@@ -410,7 +414,9 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
               : m.type === "repair" ? { t: "Repair", c: "bg-amber-50 text-amber-700" }
               : m.type === "transfer" ? { t: "Reused", c: "bg-sky-50 text-sky-700" }
               : { t: "Returned", c: "bg-gray-100 text-gray-600" };
-            const note = m.type === "damage" && m.invId ? `stock −${m.qty}` : m.type === "repair" ? "kept in stock" : m.type === "transfer" ? `→ ${m.toEventName || "event"}` : "";
+            const tk = truckOf && m.truckId ? truckOf(m) : null;
+            const locked = !!sentOn(m);
+            const note = m.type === "damage" && m.invId ? `stock −${m.qty}` : m.type === "repair" ? "kept in stock" : m.type === "transfer" ? `→ ${m.toEventName || "event"}${tk ? (tk.status === "dispatched" ? ` · 🚚 Challan #${tk.serial || "-"}` : " · 🚚 loading") : ""}` : "";
             return (
               <div key={m.id} className="flex items-center gap-2.5 py-2">
                 <span className={"shrink-0 w-[4.5rem] text-center text-[10px] font-bold px-1.5 py-1 rounded-md " + tag.c}>{tag.t}</span>
@@ -421,12 +427,16 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                   <div className="text-[10px] text-gray-400 truncate">{m.by}{note ? ` · ${note}` : ""}</div>
                 </div>
                 {m.voiceNote && <audio src={m.voiceNote} controls className="h-6 max-w-[110px] shrink-0" title="voice note" />}
+                {locked ? (
+                  <span className="shrink-0 w-7 h-7 flex items-center justify-center text-xs" title="Dispatched on this truck's challan - can't be removed" aria-label="Dispatched - locked">🔒</span>
+                ) : (
                 <button onClick={() => delMovement(m.id)} aria-label={`Remove ${m.name} movement`} title="Remove"
                   className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-red-600 hover:bg-red-50 transition-colors">
                   <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true">
                     <path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
                   </svg>
                 </button>
+                )}
               </div>
             );
           })}

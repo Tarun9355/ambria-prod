@@ -9220,7 +9220,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             {/* Dismantle & return routing */}
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("route")}>
               <DismantleRoutingCard items={dismantleItems} deptData={deptData} saveDept={saveDept} adjustInventory={adjustInventory} askDelete={askDelete}
-                eventOrders={eventOrders} eventTrucks={fleetTrucksOf(settings)} eventDate={eventDate} authUser={authUser} onZoom={setZoomImg} />
+                eventOrders={eventOrders} eventTrucks={fleetTrucksOf(settings)} eventDate={eventDate} authUser={authUser} onZoom={setZoomImg}
+                truckOf={(m) => (Array.isArray(sel?.transferTrucks) ? sel.transferTrucks : []).find((t) => t.id === m.truckId) || null} />
             </div>
 
             {/* On-site crew — actual held. Ops logs the real crew kept on site (count + shifts); this
