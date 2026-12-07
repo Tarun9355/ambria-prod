@@ -106,7 +106,6 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     // (owner report 2026-12-06: "all warehouse kr diya maine glti se ... revert karwa do" - a routed department left every tab)
     const done = perDept.filter((x) => movementsOf(x.deptData).length > 0);
     // 📜 Challan history in its place (owner ask 2026-12-07: "challan history dikhao route ki jagah") - the dispatched transfer challans
-    // first, then each department's movement log with its Undo under it
     const sentN = transferTrucksOf(sel).filter((t) => t.status === "dispatched").length;
     if (done.length || sentN) tabs.push({ key: DONE_TAB, type: "done", label: "📜 Challan history", n: sentN, depts: new Set(done.map((x) => x.d)), byDept: {} });
     return tabs;
@@ -205,10 +204,9 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         </div>
       )}
       {activeTab?.key === DONE_TAB && <TransferChallanHistory sel={sel} eventOrders={eventOrders} authUser={authUser} />}
-      {activeTab?.key === DONE_TAB && shownDepts.length > 0 && (
-        <div className="px-1 pt-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-gray-500">Movement log · open a department to see or undo</div>
-      )}
-      {shownDepts.length > 0 && !siteTab && (
+      {/* the challans only (owner ask 2026-12-07: "ye mat dikhao need ni hai") - a department's movement log and its Undo stay on the
+          Production house tab's department card, and the Undo bar shows right after a bulk action */}
+      {shownDepts.length > 0 && !siteTab && activeTab?.key !== DONE_TAB && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {shownDepts.map(({ d, items, deptData }) => {
             const mv = movementsOf(deptData);
@@ -231,7 +229,6 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
                         {leftN > 0 ? `${leftN} item${leftN === 1 ? "" : "s"} left to route` : items.length ? "✓ All routed" : "Nothing to route"}
                         {mv.length > 0 && <span className="text-gray-400"> · {mv.length} logged</span>}
                       </span>
-                      {activeTab?.key === DONE_TAB && <span className="block text-xs font-medium text-gray-700 tabular-nums truncate">{mv.length} movement{mv.length === 1 ? "" : "s"} logged - open to see or undo</span>}
                       {activeTab && activeTab.byDept[d] > 0 && <span className="block text-xs font-medium text-gray-700 tabular-nums truncate">{activeTab.byDept[d]} going to {activeTab.label}</span>}
                     </span>
                     <span className={"shrink-0 text-[11px] font-semibold " + (on ? "text-blue-600" : "text-gray-400")}>{on ? "Close" : "Open"}</span>
@@ -268,7 +265,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         <SiteTransferTrucks sel={sel} toEventId={activeTab.key.slice("transfer:".length)} toLabel={activeTab.label.replace("↪️ ", "")} eventOrders={eventOrders}
           deptLists={perDept} fleet={eventTrucks} canEdit={canEdit} writeSel={writeSel} writeDept={writeDept} confirm={confirm} authUser={authUser} />
       )}
-      {(siteTab ? [] : shownDepts.filter((p) => p.d === openDept)).map((x) => (
+      {(siteTab || activeTab?.key === DONE_TAB ? [] : shownDepts.filter((p) => p.d === openDept)).map((x) => (
           <div key={x.d} ref={detailRef} className={CARD + " scroll-mt-4"}>
             <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
               <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{DEPT_ICON[x.d] || "📦"}</span>

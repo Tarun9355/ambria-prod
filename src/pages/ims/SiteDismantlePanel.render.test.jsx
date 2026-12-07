@@ -54,8 +54,7 @@ describe("SiteDismantlePanel", () => {
     const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "return", qty: 2, by: "Ajay" }] } } };
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Sales" } })));
     expect(t).toContain("Dismantle &amp; return");
-    expect(t).toContain("Furniture");
-    expect(t).toContain("1 logged"); // compact: folded, the header says what is in it
+    expect(t).toContain("📜 Challan history"); // all routed: the challans tab, no department tiles (owner ask 2026-12-07)
     expect(t).not.toContain("2× Chair");
     expect(t).not.toContain("Loading manifest");
     expect(t).toContain("view only");
@@ -84,7 +83,9 @@ describe("the Site page's cards (owner ask 2026-12-06: Planning's Dismantle plan
 describe("the Site page's department tiles (owner ask 2026-12-06: \"inko bhi cards mai dikhao\")", () => {
   it("each department is a tile with its count and Open; nothing is listed until one is opened", () => {
     const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "return", qty: 2 }] }, Fabric: { movements: [{ id: "m2", itemKey: "inv:y", name: "Drape", type: "return", qty: 1 }] } } };
-    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    // something still to go to the production house for each, so the page opens on that tab (all routed opens on 📜 Challan history)
+    sel.trucks = [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 2 }], Fabric: [{ invId: "inv_drape", name: "Drape", qty: 1 }] } }] }];
+    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }, { id: "inv_drape", name: "Drape" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
     expect(html).toContain("grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3");
     const t = text(html);
     expect(t).toContain("Furniture"); expect(t).toContain("Fabric");
@@ -137,8 +138,7 @@ describe("undo a bulk action (owner report 2026-12-06: All → warehouse by mist
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
     expect(t).toContain("📜 Challan history");
     expect(t).toContain("No truck dispatched yet");
-    expect(t).toContain("Furniture");
-    expect(t).toContain("open to see or undo");
+    expect(t).not.toContain("open to see or undo"); // the challans only - no department tiles here
   });
 });
 
@@ -186,11 +186,11 @@ describe("review fixes before ship (2026-12-06)", () => {
     expect(await read("./DismantleRoutingCard.jsx")).toMatch(/Math\.max\(0, cap - other\)\); delete cur\.go;/);
     expect(await read("./SiteDismantlePanel.jsx")).toContain("lastBulk && lastBulk.selId === sel.id && canEdit");
   });
-  it("everything routed: the page opens on ✓ Routed, not an empty site tab", () => {
+  it("everything routed: the page opens on 📜 Challan history, not an empty site tab", () => {
     const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
     const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { dismantleSites: [{ id: "ev_b", name: "Sharma" }], movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "transfer", toEventId: "ev_b", qty: 2, at: 5 }] } } };
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
-    expect(t).toContain("open to see or undo");
+    expect(t).toContain("No truck dispatched yet");
     expect(t).not.toContain("Nothing planned for");
   });
 });
