@@ -45,29 +45,36 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
     <div className={"rounded-xl border border-gray-200 bg-white " + className}>
       {/* Folded by default: a header line with the totals; opening it shows one small card per venue, and a card opens that venue's list. */}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-        className="w-full flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
-        <span className={"text-[12px] text-gray-500 transition-transform " + (open ? "rotate-90" : "")}>▸</span>
-        <span className="text-[15px] font-semibold text-[#1A1A2E]">{title}</span>
-        <span className="text-[12px] text-gray-500">{`${total} ${total === 1 ? "item" : "items"} · ${venues.length} ${venues.length === 1 ? "venue" : "venues"}`}</span>
-        {here && venues.some((v) => v.name === here) && <span className="ml-auto text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{here}{": "}{venues.find((v) => v.name === here).items.length}{" here"}</span>}
+        className="w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+        {/* the title on its own line, the counts and "this venue" under it - on a phone they wrapped into a ragged block (owner report 2026-12-07) */}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[16px] font-semibold text-[#1A1A2E]">{title}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-[13px] text-gray-500 tabular-nums">{`${total} ${total === 1 ? "item" : "items"} · ${venues.length} ${venues.length === 1 ? "venue" : "venues"}`}</span>
+            {here && venues.some((v) => v.name === here) && <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">{here}{": "}{venues.find((v) => v.name === here).items.length}{" here"}</span>}
+          </span>
+        </span>
+        <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={"shrink-0 text-gray-400 transition-transform " + (open ? "rotate-90" : "")}>
+          <path d="M5.5 3.5 L10 7.5 L5.5 11.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
       {open && (
         <div className="px-4 pb-4">
-          <div className="text-[12px] text-gray-500 mb-3">Standing permanently at these venues - already there, not to be loaded. Tap a venue for its list. Set in Settings → Fixed Venues.</div>
-          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
+          <div className="text-[13px] text-gray-500 leading-relaxed mb-3">Standing permanently at these venues - already there, not to be loaded. Tap a venue for its list. Set in Settings → Fixed Venues.</div>
+          <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {venues.map((v) => (
               <button type="button" key={v.name} onClick={() => setShown(v.name)}
                 className={"text-left rounded-lg border p-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (v.name === here ? "border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50" : "border-gray-200 hover:bg-gray-50")}>
                 <div className="flex items-center gap-2">
-                  <span className="text-[13.5px] font-semibold text-[#1A1A2E] truncate">{v.name}</span>
-                  <span className="ml-auto shrink-0 text-[12px] text-gray-500 tabular-nums">{v.items.length}</span>
+                  <span className="text-[15px] font-semibold text-[#1A1A2E] truncate">{v.name}</span>
+                  <span className="ml-auto shrink-0 text-[13px] text-gray-500 tabular-nums">{`${v.items.length} ${v.items.length === 1 ? "item" : "items"}`}</span>
                 </div>
-                {v.name === here && <div className="mt-1"><span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">This event's venue</span></div>}
-                <div className="flex gap-1 mt-2">
+                {v.name === here && <div className="mt-1"><span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">This event's venue</span></div>}
+                <div className="flex gap-1.5 mt-2.5">
                   {v.items.slice(0, 5).map(({ inv }) => { const ph = photoOf(inv); return ph
-                    ? <img key={inv.id} src={thumbUrl(ph, 56)} loading="lazy" decoding="async" alt="" className="w-7 h-7 rounded object-cover border border-gray-200" />
-                    : <span key={inv.id} className="w-7 h-7 rounded bg-gray-100" />; })}
-                  {v.items.length > 5 && <span className="w-7 h-7 rounded bg-gray-100 text-[10.5px] text-gray-500 flex items-center justify-center">+{v.items.length - 5}</span>}
+                    ? <img key={inv.id} src={thumbUrl(ph, 80)} loading="lazy" decoding="async" alt="" className="w-10 h-10 rounded-md object-cover border border-gray-200" />
+                    : <span key={inv.id} className="w-10 h-10 rounded-md bg-gray-100" />; })}
+                  {v.items.length > 5 && <span className="w-10 h-10 rounded-md bg-gray-100 text-[12px] font-semibold text-gray-500 flex items-center justify-center">+{v.items.length - 5}</span>}
                 </div>
               </button>
             ))}
