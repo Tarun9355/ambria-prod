@@ -2,6 +2,10 @@
 // the screen builds around a number or a name. One per line: English ¦ Hindi.
 const LIST = String.raw`
 Add a site ¦ साइट जोड़ें
+📌 Fixed at your venue ¦ 📌 आपके वेन्यू पर फिक्स
+📌 Fixed at your venues ¦ 📌 आपके वेन्यू पर फिक्स
+venues ¦ वेन्यू
+Pieces ¦ पीस
 Power / genset ¦ बिजली / जेनसेट
 Send items to another event ¦ सामान दूसरे इवेंट में भेजें
 Send item to another event ¦ सामान दूसरे इवेंट में भेजें

@@ -11,12 +11,11 @@ describe("📌 Fixed at your venue (Site page)", () => {
   it("every department's items, only the supervisor's venues", () => {
     const html = renderToString(<FixedVenueStockCard fixedVenues={fixedVenues} inventory={inventory} dept="all" catToDept={catToDept} settings={{}} onlyVenues={["Pushpanjali"]} title="📌 Fixed at your venue" />);
     expect(html).toContain("Fixed at your venue");
-    expect(html).toContain("2<!-- --> item");
-    expect(html).toContain("1<!-- --> venue");
+    expect(html).toContain("2 items · 1 venue"); // one text piece, so the Hindi screen finds the words whole
   });
   it("a supervisor fixed nowhere sees nothing; one department still sees only its own", () => {
     expect(renderToString(<FixedVenueStockCard fixedVenues={fixedVenues} inventory={inventory} dept="all" catToDept={catToDept} settings={{}} onlyVenues={[]} />)).toBe("");
     const html = renderToString(<FixedVenueStockCard fixedVenues={fixedVenues} inventory={inventory} dept="Lighting" catToDept={catToDept} settings={{}} />);
-    expect(html).toContain("1<!-- --> item");
+    expect(html).toContain("1 item · 1 venue");
   });
 });

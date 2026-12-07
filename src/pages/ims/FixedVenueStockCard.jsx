@@ -48,8 +48,8 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
         className="w-full flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
         <span className={"text-[12px] text-gray-500 transition-transform " + (open ? "rotate-90" : "")}>▸</span>
         <span className="text-[15px] font-semibold text-[#1A1A2E]">{title}</span>
-        <span className="text-[12px] text-gray-500">{total} item{total === 1 ? "" : "s"} · {venues.length} venue{venues.length === 1 ? "" : "s"}</span>
-        {here && venues.some((v) => v.name === here) && <span className="ml-auto text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{here}: {venues.find((v) => v.name === here).items.length} here</span>}
+        <span className="text-[12px] text-gray-500">{`${total} ${total === 1 ? "item" : "items"} · ${venues.length} ${venues.length === 1 ? "venue" : "venues"}`}</span>
+        {here && venues.some((v) => v.name === here) && <span className="ml-auto text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700">{here}{": "}{venues.find((v) => v.name === here).items.length}{" here"}</span>}
       </button>
       {open && (
         <div className="px-4 pb-4">
@@ -80,7 +80,7 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
             <div className="flex items-center gap-2.5 px-5 py-4 border-b border-gray-100">
               <span className="text-[18px] font-semibold text-[#1A1A2E]">📌 {venueShown.name}</span>
               {venueShown.name === here && <span className="text-[12.5px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">This event's venue</span>}
-              <span className="text-[14px] text-gray-500">{venueShown.items.length} item{venueShown.items.length === 1 ? "" : "s"}</span>
+              <span className="text-[14px] text-gray-500">{`${venueShown.items.length} ${venueShown.items.length === 1 ? "item" : "items"}`}</span>
               <button type="button" onClick={() => setShown(null)} aria-label="Close" className="ml-auto -mr-2 w-10 h-10 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-[22px] leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">×</button>
             </div>
             <div className="px-5 py-3 overflow-y-auto flex flex-col divide-y divide-gray-100">

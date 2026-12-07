@@ -99,7 +99,7 @@ const UI_WORDS = {
   furniture: "फ़र्नीचर", lighting: "लाइटिंग", tenting: "टेंटिंग", fabric: "फ़ैब्रिक", floral: "फ़्लोरल", structure: "स्ट्रक्चर",
   kit: "किट", short: "कम", more: "और", by: "द्वारा", added: "जोड़े", removed: "हटाए", switched: "बदले", ago: "पहले", actuals: "असल खर्च", updated: "अपडेट", yesterday: "कल", latest: "ताज़ा", change: "बदलाव", changes: "बदलाव", open: "खोलें",
   pcs: "पीस", pc: "पीस", nos: "नग", sqft: "वर्ग फुट", bundle: "बंडल", bundles: "बंडल", dihari: "दिहाड़ी", qty: "मात्रा", total: "कुल",
-  truck: "ट्रक", trucks: "ट्रक", item: "आइटम", items: "आइटम", zone: "ज़ोन", zones: "ज़ोन", day: "दिन", days: "दिन", event: "इवेंट",
+  truck: "ट्रक", trucks: "ट्रक", item: "आइटम", items: "आइटम", venues: "वेन्यू", pieces: "पीस", zone: "ज़ोन", zones: "ज़ोन", day: "दिन", days: "दिन", event: "इवेंट",
   events: "इवेंट", crew: "क्रू", worker: "वर्कर", workers: "वर्कर", labour: "लेबर", labours: "लेबर", full: "फ़ुल", stock: "स्टॉक",
   jan: "जनवरी", feb: "फ़रवरी", mar: "मार्च", apr: "अप्रैल", jun: "जून", jul: "जुलाई", aug: "अगस्त", sep: "सितंबर", sept: "सितंबर",
   oct: "अक्टूबर", nov: "नवंबर", dec: "दिसंबर", january: "जनवरी", february: "फ़रवरी", march: "मार्च", april: "अप्रैल", june: "जून",
