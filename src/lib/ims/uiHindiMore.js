@@ -498,6 +498,12 @@ Nothing to route for this event ¦ इस इवेंट में भेजन
 🏭 To production house ¦ 🏭 प्रोडक्शन हाउस को
 ↪️ Going ¦ ↪️ जा रहा है
 Open ¦ खोलें
+Pick a truck first ¦ पहले ट्रक चुनें
+Coming from another site ¦ दूसरी साइट से आ रहा है
+🚚 Dispatch ¦ 🚚 डिस्पैच करें
+🖨 Print challan ¦ 🖨 चालान प्रिंट करें
++ Add truck ¦ + ट्रक जोड़ें
+Trucks to ¦ के लिए ट्रक
 Undo ¦ वापस करें
 ↶ Undo all ¦ ↶ सब वापस करें
 ✓ Routed ¦ ✓ भेज दिया

@@ -13,6 +13,8 @@ import { bulkConfirmOpts } from "./DismantleRoutingCard.jsx";
 import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
+import SiteTransferTrucks from "./SiteTransferTrucks.jsx";
+import { trucksToSite } from "../../lib/ims/transferTrucks";
 
 const DONE_TAB = "__routed";
 const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
@@ -113,6 +115,13 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       return { ...e, deptOps: ops };
     }));
   };
+  // the whole event order (its transfer trucks): fn(eo) → the new one
+  const writeSel = (fn) => {
+    if (!canEdit) return;
+    setEventOrders((prev) => prev.map((e) => (e.id === sel.id ? fn(e) : e)));
+  };
+  // a transfer list loads onto one of its site's trucks still loading (lib/ims/transferTrucks)
+  const loadTrucksFor = (toEventId) => trucksToSite(sel, toEventId).filter((t) => t.status === "loading");
   // a broken piece leaves owned stock (Dept Ops' adjustInventory)
   const adjustInventory = (invId, delta) => {
     if (!invId || !setInventory || !canEdit) return;
@@ -236,6 +245,10 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       {/* A site tab opens straight on its loading lists, every department sending something there (owner ask 2026-12-07:
           "kanishk test pe click kru toh sedha details khulengi") - no department tile to tap first. Production house / Routed
           keep the tiles: there every department has a list. */}
+      {siteTab && (
+        <SiteTransferTrucks sel={sel} toEventId={activeTab.key.slice("transfer:".length)} toLabel={activeTab.label.replace("↪️ ", "")} eventOrders={eventOrders}
+          fleet={eventTrucks} canEdit={canEdit} writeSel={writeSel} confirm={confirm} authUser={authUser} />
+      )}
       {(siteTab ? shownDepts : shownDepts.filter((p) => p.d === openDept)).map((x) => (
           <div key={x.d} ref={siteTab ? undefined : detailRef} className={CARD + " scroll-mt-4"}>
             <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
@@ -249,7 +262,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
             </div>
             <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
               eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} />
+              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} loadTrucksFor={loadTrucksFor} />
           </div>
       ))}
       {lastBulk && lastBulk.selId === sel.id && canEdit && (

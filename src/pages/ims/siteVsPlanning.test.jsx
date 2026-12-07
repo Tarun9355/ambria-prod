@@ -56,7 +56,7 @@ describe("Site Receiving = Planning's to-load list", () => {
     const sel = { id: "E", deptInventory: { Furniture: [{ name: "Chair", imsId: "CH", qty: 5 }] }, trucks: [] };
     const other = { id: "O", clientName: "Other", deptOps: { Furniture: { movements: [{ id: "m1", type: "transfer", toEventId: "E", invId: "CH", name: "Chair", qty: 5 }] } } };
     const html = renderToString(<SiteReceivingPanel sel={sel} setEventOrders={() => {}} inventory={inv} eventOrders={[sel, other]} authUser={{ role: "Admin", id: "u_admin" }} mode="actual" settings={{}} trussInv={{}} />);
-    expect(html).toContain("reused from another site");
+    expect(html).toContain("Coming from another site");
     expect(html).toContain('aria-label="Pieces arrived"');
   });
   it("a department's truck from before trucks were shared (deptOps) is folded in by vehicle, as Planning does - not 'Not loaded'", () => {

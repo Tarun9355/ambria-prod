@@ -213,7 +213,8 @@ describe("a site tab opens straight on the loading list (owner ask 2026-12-07)",
     const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
     const t = text(html);
     expect(t).toContain("Furniture · ↪️ Sharma"); // the list's own header
-    expect(t).toContain("Which truck is carrying this");
+    expect(t).toContain("Load on which truck"); // the site's trucks (lib/ims/transferTrucks), not a vehicle typed per list
+    expect(t).toContain("Trucks to Sharma");
     expect(t).not.toContain("Confirm as planned"); // no tile
   });
 });

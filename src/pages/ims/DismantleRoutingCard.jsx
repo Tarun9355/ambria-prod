@@ -15,6 +15,8 @@ import { movementsOf, dismantlePlanOf, unroutedQty, plannedMovements, warehouseM
 //   title / icon / emptyText: the header and the no-items line (the Site page names the department);
 //   compact: the Site page's one-card-per-department form - one header row (name, what is left, the two bulk actions), the body folded
 //     until opened, no repeated how-to lines (the page says it once);  readOnly: lists and log only, every action off
+//   loadTrucksFor(toEventId): the Site page's transfer trucks still loading for that site - a transfer list then loads onto one of
+//     them (lib/ims/transferTrucks: challan, dispatch, the receiving site sees it) instead of typing a vehicle per list
 //   destKey: only that destination's list (the Site page's destination tabs)
 //   bodyOnly: no header, the body always open - the caller shows the department's name and bulk actions itself
 //   eventTrucks: one-tap truck chips;  eventDate(eo): a transfer site's date;  onZoom(photo): the caller's own lightbox, else a built-in one
@@ -36,7 +38,7 @@ export function bulkConfirmOpts(dept, rows, kind) {
     : { title: `Confirm ${head}dismantle as planned?`, body: `${items} item${items === 1 ? "" : "s"} (${fmt(pcs)} pc) - ${split}. You can undo it from the movement log.`, confirmLabel: "✓ Yes, confirm", danger: false };
 }
 
-export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null }) {
+export default function DismantleRoutingCard({ items = [], deptData, saveDept, adjustInventory, askDelete, eventOrders = [], eventTrucks = [], eventDate, authUser, onZoom, title, icon, emptyText, compact = false, readOnly = false, bodyOnly = false, destKey = null, loadTrucksFor = null }) {
   const [manTruck, setManTruck] = useState({}); // truck details per destination group: {[groupKey]:{vehicle,driver,phone}}
   const [manSel, setManSel] = useState({}); // which items load on THIS truck (transfer groups): {[groupKey::itemKey]:false} (default selected)
   const [manCond, setManCond] = useState({}); // condition per manifest item: {[groupKey::itemKey]:{repair,broken}}
@@ -101,9 +103,9 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
   const setManCondVal = (ck, key, val, cap) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; const other = key === "repair" ? (Number(cur.broken) || 0) : (Number(cur.repair) || 0); cur[key] = Math.min(Math.max(0, Number(val) || 0), Math.max(0, cap - other)); delete cur.go; return { ...m, [ck]: cur }; }); // a typed "go now" resets: it was counted against the old repair / broken, and kept it would log extra pieces nobody meant
   // how many go now (the Site page's card): blank = all that is left after repair / broken; fewer = the rest later; more = extra sent back
   const setManGo = (ck, val) => setManCond((m) => { const cur = { ...(m[ck] || {}) }; cur.go = val === "" ? "" : Math.max(0, Math.floor(Number(val) || 0)); return { ...m, [ck]: cur }; });
-  const confirmGroup = (group) => {
+  const confirmGroup = (group, truckOverride = null) => {
     const gk = group.key;
-    logMovements(groupMovements(group, { movements, eventOrders, truck: manTruck[gk] || {}, sel: isSel, cond: condOf, note: (ck) => manNote[ck], by }));
+    logMovements(groupMovements(group, { movements, eventOrders, truck: truckOverride || manTruck[gk] || {}, sel: isSel, cond: condOf, note: (ck) => manNote[ck], by }));
     // this group's inputs reset (confirmed items leave the list; the rest default back to selected)
     const drop = (m) => { const n = { ...m }; group.items.forEach(({ it }) => delete n[gKey(gk, it)]); return n; };
     setManSel(drop); setManCond(drop); setManNote(drop);
@@ -168,8 +170,11 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
         </div>}
         {shownGroups.map(g => {
           const isTransfer = g.type === "transfer";
-          const truck = manTruck[g.key] || {};
-          const hasTruck = !!(truck.vehicle || truck.driver || truck.phone);
+          // the Site page: one of the site's loading trucks (picked, or the only one); elsewhere the vehicle typed / tapped here
+          const siteTrucks = isTransfer && loadTrucksFor ? loadTrucksFor(g.toEventId) || [] : null;
+          const truck = siteTrucks ? (siteTrucks.find((t) => t.id === manTruck[g.key]?.truckId) || (siteTrucks.length === 1 ? siteTrucks[0] : null) || {}) : (manTruck[g.key] || {});
+          const truckSel = siteTrucks ? (truck.id ? { truckId: truck.id, vehicle: truck.vehicle, driver: truck.driver, phone: truck.phone } : {}) : truck;
+          const hasTruck = siteTrucks ? !!truck.id : !!(truck.vehicle || truck.driver || truck.phone);
           const selRows = g.items.filter(({ it }) => !isTransfer || isSel(gKey(g.key, it)));
           const canConfirm = selRows.length > 0 && (!isTransfer || hasTruck);
           // compact (the Site page): destination lists open by default - the department opened is the ask to see its cards
@@ -206,7 +211,21 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
             </div>
             {open && (<>
             {/* Truck details — only for transfers to another site (production house needs none) */}
-            {isTransfer && (
+            {isTransfer && siteTrucks && (
+              <div className="px-3 py-2 bg-sky-50/60 space-y-1.5">
+                <div className="text-[10px] text-sky-700 font-semibold">🚚 Load on which truck to {g.label.replace("↪️ ", "")}?</div>
+                {siteTrucks.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {siteTrucks.map((t) => { const on = truck.id === t.id; return (
+                      <button key={t.id} type="button" onClick={() => setManTruck((m) => ({ ...m, [g.key]: { truckId: t.id } }))} aria-pressed={on}
+                        className={"h-8 text-[12px] font-semibold px-2.5 rounded-lg ring-1 " + (on ? "bg-blue-600 ring-blue-600 text-white" : "bg-white ring-gray-200 text-gray-700 hover:bg-blue-50")}>🚚 <span data-no-hi>{t.vehicle || t.driver || "Truck"}{t.vehicle && t.driver ? ` · ${t.driver}` : ""}</span></button>
+                    ); })}
+                  </div>
+                ) : <div className="text-[11px] text-gray-500">No truck loading for this site yet - add one under "Trucks to {g.label.replace("↪️ ", "")}" above, then load here.</div>}
+                {g.items.length > 1 && <div className="text-[10px] text-gray-400">Tick only what fits on this truck — untick the rest and load them on a second truck.</div>}
+              </div>
+            )}
+            {isTransfer && !siteTrucks && (
               <div className="px-3 py-2 bg-sky-50/60 space-y-1.5">
                 <div className="text-[10px] text-sky-700 font-semibold">🚛 Which truck is carrying this to {g.label.replace("↪️ ", "")}? — shown to the receiving site</div>
                 {eventTrucks.length > 0 && (
@@ -366,7 +385,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
             {/* At the foot of the card: look over the items, then confirm. Above them
                 it asked for the confirmation before you had seen what you confirmed. */}
             <div className={"px-3 pb-3 pt-2" + (compact ? " flex justify-end" : "")}>
-              <button onClick={() => confirmGroup(g)} disabled={!canConfirm} className={(compact ? "w-full sm:w-auto h-8 font-semibold " : "w-full font-bold py-2 ") + "text-xs bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 rounded-lg whitespace-nowrap"}>{isTransfer ? `✓ Loaded on this truck${selRows.length < g.items.length ? ` (${selRows.length})` : ""}` : "✓ Confirm — back to production house"}</button>
+              <button onClick={() => confirmGroup(g, siteTrucks ? truckSel : null)} disabled={!canConfirm} className={(compact ? "w-full sm:w-auto h-8 font-semibold " : "w-full font-bold py-2 ") + "text-xs bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white px-3 rounded-lg whitespace-nowrap"}>{isTransfer ? (siteTrucks ? (hasTruck ? `✓ Load on ${truck.vehicle || truck.driver || "truck"}` : "Pick a truck first") + (selRows.length < g.items.length ? ` (${selRows.length})` : "") : `✓ Loaded on this truck${selRows.length < g.items.length ? ` (${selRows.length})` : ""}`) : "✓ Confirm — back to production house"}</button>
             </div>
           </div>
         ); })}

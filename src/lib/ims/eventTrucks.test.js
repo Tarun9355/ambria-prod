@@ -105,7 +105,7 @@ describe("incomingTransfersFor", () => {
       { id: "eo_unrelated", deptOps: { Furniture: { movements: [{ type: "transfer", toEventId: "eo_somewhere_else", name: "Sofa", qty: 2 }] } } },
     ];
     const out = incomingTransfersFor(eventOrders, "eo_this");
-    expect(out).toEqual([{ type: "transfer", toEventId: "eo_this", name: "Takhat", qty: 1, fromEvent: "Nikhil & Priya", fromDept: "Furniture" }]);
+    expect(out).toEqual([{ type: "transfer", toEventId: "eo_this", name: "Takhat", qty: 1, fromEvent: "Nikhil & Priya", fromEventId: "eo_other", fromDept: "Furniture" }]);
   });
 
   it("returns an empty array with no id", () => {

@@ -348,7 +348,11 @@ export function incomingTransfersFor(eventOrders, selId) {
     if (eo.id === selId) return;
     Object.entries(eo.deptOps || {}).forEach(([dp, od]) => {
       (Array.isArray(od?.movements) ? od.movements : []).forEach((m) => {
-        if (m.type === "transfer" && m.toEventId === selId) out.push({ ...m, fromEvent: eo.clientName || "Event", fromDept: dp });
+        if (m.type !== "transfer" || m.toEventId !== selId) return;
+        // on a transfer truck (lib/ims/transferTrucks): shown once that truck is dispatched, with it (owner ask 2026-12-07)
+        const truck = m.truckId && Array.isArray(eo.transferTrucks) ? eo.transferTrucks.find((t) => t.id === m.truckId) : null;
+        if (m.truckId && truck && truck.status !== "dispatched") return;
+        out.push({ ...m, fromEvent: eo.clientName || "Event", fromEventId: eo.id, fromDept: dp, ...(truck ? { transferTruck: truck } : {}) });
       });
     });
   });

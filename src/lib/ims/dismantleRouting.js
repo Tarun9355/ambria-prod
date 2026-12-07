@@ -97,7 +97,7 @@ export function groupMovements(group, { movements, eventOrders, truck = {}, sel 
     const dest = goSet ? Math.max(0, Number(c.go) || 0) : avail;
     const vn = note(ck);
     const base = { itemKey: itemKeyOf(it), invId: it.invId || null, name: it.name, at: now, by: by || "—", ...(vn ? { voiceNote: vn } : {}) };
-    if (dest > 0) out.push({ id: newId(now, seq++), ...base, type: group.type, qty: dest, ...(isTransfer ? { toEventId: group.toEventId, toEventName: ev?.clientName || "Event", vehicle: truck.vehicle || "", driver: truck.driver || "", phone: truck.phone || "" } : {}) });
+    if (dest > 0) out.push({ id: newId(now, seq++), ...base, type: group.type, qty: dest, ...(isTransfer ? { toEventId: group.toEventId, toEventName: ev?.clientName || "Event", vehicle: truck.vehicle || "", driver: truck.driver || "", phone: truck.phone || "", ...(truck.truckId ? { truckId: truck.truckId } : {}) } : {}) });
     if (rep > 0) out.push({ id: newId(now, seq++), ...base, type: "repair", qty: rep });
     if (brk > 0) out.push({ id: newId(now, seq++), ...base, type: "damage", qty: brk });
   });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
 import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
@@ -9,6 +9,7 @@ import { actualsLockState } from "../../lib/ims/actualsLock";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { atVenueOfEvent } from "../../lib/ims/atVenue";
+import { truckLines, printTransferChallan } from "../../lib/ims/transferTrucks";
 import { buildFabricGroups, fabricStandingOf } from "../../lib/ims/fabricGroups";
 import { platformPullPlansByFn, PLATFORM_MATERIAL_LABEL } from "../../lib/ims/platformEngine";
 import { expandPlatformLoadList, platformLoadMode } from "../../lib/ims/platformLoadRows";
@@ -1002,9 +1003,24 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
 
       {visibleTransfers.length > 0 && (
         <div className="bg-sky-50 rounded-xl p-4">
-          <div className="text-[11px] font-bold uppercase tracking-wide text-sky-700 mb-2">Not tied to a truck — reused from another site</div>
+          <div className="text-[11px] font-bold uppercase tracking-wide text-sky-700 mb-2">Coming from another site</div>
           <div className="space-y-1.5">
-            {visibleTransfers.map((t, i) => {
+            {/* a dispatched transfer truck's lines together under it, with its challan (owner ask 2026-12-07); loose ones last */}
+            {[...visibleTransfers].sort((a, b) => (a.transferTruck ? 0 : 1) - (b.transferTruck ? 0 : 1) || String(a.transferTruck?.id || "").localeCompare(String(b.transferTruck?.id || ""))).map((t, i, arr) => {
+              const tt = t.transferTruck;
+              const head = tt && (i === 0 || arr[i - 1].transferTruck?.id !== tt.id) ? (() => {
+                const fromEo = (eventOrders || []).find((e) => e.id === t.fromEventId) || null;
+                return (
+                  <div className={"flex items-center gap-2 flex-wrap " + (i ? "pt-2.5 mt-1 border-t border-sky-100" : "")}>
+                    <div className="min-w-0 flex-1 text-[12.5px] text-sky-900">
+                      <span className="font-semibold">🚚 Challan{tt.serial ? " #" + tt.serial : ""}</span> · <span data-no-hi>{[tt.vehicle, tt.driver, tt.phone].filter(Boolean).join(" · ") || "Truck"}</span>
+                      <span className="text-sky-700"> · from {t.fromEvent}{tt.dispatchedAt ? ` · dispatched ${new Date(tt.dispatchedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{tt.dispatchedBy ? ` by ${tt.dispatchedBy}` : ""}</span>
+                    </div>
+                    <button type="button" onClick={() => printTransferChallan({ fromEo, toEo: sel, truck: tt, lines: fromEo ? truckLines(fromEo, tt.id) : [] })}
+                      className="shrink-0 h-8 px-3 rounded-lg bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 text-[12px] font-semibold">🖨 Print challan</button>
+                  </div>
+                );
+              })() : (!tt && i > 0 && arr[i - 1].transferTruck ? <div className="pt-2.5 mt-1 border-t border-sky-100 text-[11px] font-semibold text-sky-700">Not on a truck</div> : null);
               // received like a truck line (owner's QA audit 2026-11-26: they could only be read): how many came, a tick, or a flag
               const tid = t.id || ("tr" + i);
               const tr = receiving.transfers?.[tid] || {};
@@ -1012,7 +1028,8 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               const tShort = tr.got != null && Number(tr.got) < (Number(t.qty) || 0);
               const setT = (patch) => write((e) => setTransferReceiptPatch(e, tid, { got: tr.got, flag: tr.flag, note: tr.note, ...patch }, authUser?.name));
               return (
-                <div key={tid} className="flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
+                <Fragment key={tid}>{head}
+                <div className="flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
                   <span className="min-w-0 flex-1">↪️ <b>{t.name}</b> ×{t.qty} from {t.fromEvent} ({t.fromDept}){t.vehicle || t.driver ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
                     {tr.flag ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
                       : tShort ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
@@ -1031,6 +1048,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                     </span>
                   )}
                 </div>
+                </Fragment>
               );
             })}
           </div>
