@@ -261,3 +261,12 @@ describe("the next day's site gets a tab with nothing planned for it (owner ask 
     expect(t).not.toContain("Yesterday");
   });
 });
+
+describe("the Site calendar has the EN / हिं toggle (owner ask 2026-12-07)", () => {
+  it("shown by My events, the remembered choice pressed", async () => {
+    const { default: SiteSupervisorTab } = await import("./SiteSupervisorTab.jsx");
+    const html = renderToString(h(SiteSupervisorTab, { eventOrders: [], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    expect(html).toContain('aria-label="Language"');
+    expect(html).toContain("हिं");
+  });
+});

@@ -113,7 +113,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
     logWrite(authUser, "actuals.relock", { targetType: "event_order", targetId: sel.id, targetName: sel.clientName, ok: true });
   };
 
-  if (!sel) return <EventPicker eventOrders={eventOrders} settings={settings} onPick={pick} authUser={authUser} supervisors={supervisors} />;
+  if (!sel) return <EventPicker eventOrders={eventOrders} settings={settings} onPick={pick} authUser={authUser} supervisors={supervisors} lang={pdfLang} onLangChange={setPdfLang} />;
 
   return (
     <div data-hi-scope className="space-y-4 w-full min-w-0">
@@ -209,7 +209,7 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
 // exists. This is a trimmed copy of that same grid (no department filter, since this page isn't
 // scoped to one), not a shared component: that one is woven into a much larger page (PDF export,
 // the department picker above it) that this page doesn't have.
-function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
+function EventPicker({ eventOrders, settings, onPick, authUser, supervisors, lang = "en", onLangChange }) {
   const _now = new Date();
   const today = _now.toLocaleDateString("en-CA"); // local date, not UTC — a function can run past midnight IST
   const [q, setQ] = useState("");
@@ -319,6 +319,17 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors }) {
             <div className="text-[11px] text-gray-500 mt-0.5">{monthTotal} event{monthTotal === 1 ? "" : "s"} this month</div>
           </div>
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {/* English / Hindi right on the calendar (owner ask 2026-12-07: "site wale mai yahan bahar hi option dedo hindi english ka") -
+                the same remembered choice as the EN | हिं by Download PDF inside an event */}
+            {onLangChange && (
+              <div role="group" aria-label="Language" data-no-hi className="inline-flex h-9 p-0.5 rounded-full bg-gray-100 ring-1 ring-gray-200">
+                {[["en", "EN"], ["hi", "हिं"]].map(([v, l]) => (
+                  <button key={v} type="button" onClick={() => onLangChange(v)} aria-pressed={lang === v} title={v === "hi" ? "हिंदी में दिखाएं" : "Show in English"}
+                    className={"min-w-10 px-3 rounded-full text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 "
+                      + (lang === v ? "bg-white text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.15)]" : "text-gray-600 hover:text-gray-900")}>{l}</button>
+                ))}
+              </div>
+            )}
             <button type="button" onClick={() => { setMyOnly((v) => !v); setPickDay(null); }} aria-pressed={myOnly}
               title={myOnly ? "Showing only the functions at your venues (and events you are the Site Supervisor of) - tap to show every event" : "Show only the functions at the venues you are fixed at (and events you are the Site Supervisor of)"}
               className={"px-3.5 h-9 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 "
