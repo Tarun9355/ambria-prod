@@ -98,6 +98,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
   }, [perDept, eventOrders]);
   // default: the first place with something to go, else ✓ Routed (an empty site tab first would say "nothing planned" wrongly)
   const activeTab = destTabs.find((t) => t.key === destTab) || destTabs.find((t) => t.n > 0 && t.key !== DONE_TAB) || destTabs.find((t) => t.key === DONE_TAB) || destTabs[0] || null;
+  const siteTab = activeTab?.type === "transfer"; // a transfer site's tab: its loading lists straight away, no department tiles
   const shownDepts = activeTab ? perDept.filter((x) => activeTab.depts.has(x.d)) : perDept;
 
   if (!sel) return null;
@@ -181,7 +182,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
           </>)}
         </div>
       )}
-      {shownDepts.length > 0 && (
+      {shownDepts.length > 0 && !siteTab && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {shownDepts.map(({ d, items, deptData }) => {
             const mv = movementsOf(deptData);
@@ -232,24 +233,25 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
           })}
         </div>
       )}
-      {(() => {
-        const x = shownDepts.find((p) => p.d === openDept);
-        if (!x) return null;
-        return (
-          <div ref={detailRef} className={CARD + " scroll-mt-4"}>
+      {/* A site tab opens straight on its loading lists, every department sending something there (owner ask 2026-12-07:
+          "kanishk test pe click kru toh sedha details khulengi") - no department tile to tap first. Production house / Routed
+          keep the tiles: there every department has a list. */}
+      {(siteTab ? shownDepts : shownDepts.filter((p) => p.d === openDept)).map((x) => (
+          <div key={x.d} ref={siteTab ? undefined : detailRef} className={CARD + " scroll-mt-4"}>
             <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
               <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{DEPT_ICON[x.d] || "📦"}</span>
               <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 truncate">{x.d} · {activeTab ? activeTab.label : "loading list"}</div>
-              <button type="button" onClick={() => setOpenDept(null)} aria-label="Close" className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100">
-                <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
-              </button>
+              {!siteTab && (
+                <button type="button" onClick={() => setOpenDept(null)} aria-label="Close" className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:text-gray-700 hover:bg-gray-100">
+                  <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
+                </button>
+              )}
             </div>
             <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
               eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
               title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} />
           </div>
-        );
-      })()}
+      ))}
       {lastBulk && lastBulk.selId === sel.id && canEdit && (
         <div role="status" className="sticky bottom-3 z-20 mx-auto w-fit max-w-full flex items-center gap-3 rounded-xl bg-gray-900 text-white pl-4 pr-2 py-2 shadow-lg">
           <span className="text-[13px] tabular-nums">{DEPT_ICON[lastBulk.d] || "📦"} {lastBulk.d}: {lastBulk.n} item{lastBulk.n === 1 ? "" : "s"} {lastBulk.what}</span>

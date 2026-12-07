@@ -203,3 +203,17 @@ describe("go-now count: − / + and typing (owner ask 2026-12-07)", () => {
     expect(html).toContain('aria-label="One more Sofa"');
   });
 });
+
+describe("a site tab opens straight on the loading list (owner ask 2026-12-07)", () => {
+  it("no department tile to tap: the list for that site is there", () => {
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: {
+      Furniture: { dismantlePlan: { "inv:truckx:inv_sofa": [{ type: "transfer", toEventId: "ev_b", qty: 10 }] } },
+    }, trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 10 }] } }] }] };
+    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    const t = text(html);
+    expect(t).toContain("Furniture · ↪️ Sharma"); // the list's own header
+    expect(t).toContain("Which truck is carrying this");
+    expect(t).not.toContain("Confirm as planned"); // no tile
+  });
+});
