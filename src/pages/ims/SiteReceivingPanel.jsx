@@ -715,13 +715,13 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                 <Fragment key={tid}>{head}
                 <div className="flex items-center gap-2.5 flex-wrap text-[14px] text-gray-800 py-1">
                   {(() => { const inv = t.invId ? (inventory || []).find((r) => String(r.id) === String(t.invId)) : null; const ph = inv?.img || (Array.isArray(inv?.photoUrls) && inv.photoUrls[0]) || ""; return ph ? <ClickablePhoto src={ph} thumbSize={40} alt={t.name || ""} name={t.name} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>; })()}
-                  <span className="min-w-0 flex-1"><b>{t.name}</b> ×{t.qty} <span className="text-[12px] text-gray-500">from {t.fromEvent} ({t.fromDept})</span>{!t.transferTruck && (t.vehicle || t.driver) ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
+                  <span className="min-w-[10rem] flex-1"><b>{t.name}</b> ×{t.qty} <span className="text-[12px] text-gray-500">from {t.fromEvent} ({t.fromDept})</span>{!t.transferTruck && (t.vehicle || t.driver) ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
                     {tr.flag ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
                       : tShort ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
                       : tr.got != null ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Confirmed OK</span> : null}
                   </span>
                   {canEdit && (
-                    <span className="flex items-center gap-2 shrink-0">
+                    <span className="ml-auto flex items-center gap-2 shrink-0 flex-wrap justify-end">
                       {/* how many came, out of how many were sent - the same shape as a truck line's (owner ask 2026-12-07: "improve ui") */}
                       <label className="inline-flex items-center gap-1.5 text-[12px] text-gray-500">
                         <GotBox value={tGot} onCommit={(v) => setT({ got: v })}

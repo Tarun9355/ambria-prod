@@ -170,9 +170,9 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                 const cls = r.loaded === r.need ? "text-emerald-600" : r.loaded > r.need ? "text-red-600" : r.loaded > 0 ? "text-amber-600" : "text-gray-400";
                 const extraAll = Object.values(r.byTruck).reduce((s, x) => s + x.extra, 0);
                 return (
-                  <div key={r.dept + r.itemKey} className="flex items-center gap-3 px-3 py-2.5">
+                  <div key={r.dept + r.itemKey} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                     <Photo src={r.it.photo} onZoom={onZoom} />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[9rem] flex-1">
                       <div className="text-[15px] font-semibold text-gray-900 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
                       <div className="text-[12px] text-gray-500 truncate">{r.dept}</div>
                       <div className={"mt-0.5 text-[13px] font-semibold tabular-nums " + cls}>
@@ -180,6 +180,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                         {extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}
                       </div>
                     </div>
+                    <div className="ml-auto flex items-center gap-2">
                     <DraftInput type="number" min="0" max={maxHere} inputMode="numeric" value={b.qty || ""} delay={600} disabled={locked} placeholder="0"
                       onCommit={(v) => setLoad(r, t, v === "" ? 0 : Math.min(maxHere, Math.max(0, Number(v) || 0)))}
                       aria-label={`${r.it.name} on this truck`} title={`On this truck (up to ${maxHere})`}
@@ -192,6 +193,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                           className={QTY_BOX + " bg-amber-50 ring-1 ring-amber-300 px-1.5 text-amber-800 placeholder:text-xs placeholder:text-amber-400 focus:ring-amber-400"} />
                       </label>
                     )}
+                    </div>
                   </div>
                 );
               })}
@@ -282,7 +284,7 @@ export function TransferChallanHistory({ sel, eventOrders = [], authUser }) {
             };
             return (
               <div key={t.id} className="px-4 py-3 flex items-center gap-3 flex-wrap">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
                   <div className="text-[15px] font-semibold text-gray-900">Challan #{t.serial || "-"} <span className="font-normal text-gray-600">→ {toEo?.clientName || t.toEventName || "site"}</span></div>
                   <div className="mt-0.5 text-[13px] text-gray-600 tabular-nums">🚚 <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "-"}</span> · {lines.length} item{lines.length === 1 ? "" : "s"} · {pcs} pc</div>
                   <div className="mt-0.5 text-[12px] text-gray-500">dispatched by {t.dispatchedBy || "—"}{t.dispatchedAt ? ` · ${stamp(t.dispatchedAt)}` : ""}</div>
@@ -306,9 +308,9 @@ export function TransferChallanHistory({ sel, eventOrders = [], authUser }) {
                   })()}
                 </div>
                 <button type="button" onClick={download} disabled={!!pdfBusy}
-                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>
+                  className="flex-1 sm:flex-none shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>
                 <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })}
-                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">Print challan</button>
+                  className="flex-1 sm:flex-none shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">Print challan</button>
               </div>
             );
           })}
