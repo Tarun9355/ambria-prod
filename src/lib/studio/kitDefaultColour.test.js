@@ -24,8 +24,8 @@ describe("kit cloth default colour from the Master palette", () => {
     expect(kitDefaultColour("Gold", [], [{ colour: "Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }])).toBe("Rose Gold");
     expect(kitDefaultColour("Hidden Gold", [], lizaStock)).toBe("Hidden Gold");
   });
-  it("a named palette preset's colours count", () => {
-    expect(kitDefaultColour("Wedding Whites", [{ name: "Wedding Whites", anchorColours: ["Ivory"] }], lizaStock)).toBe("Ivory");
+  it("a palette name that is also a preset is not swapped for the preset's colours (owner rule 2026-12-07)", () => {
+    expect(kitDefaultColour("Wedding Whites", [{ name: "Wedding Whites", anchorColours: ["Ivory"] }], lizaStock)).toBe(kitDefaultColour("Wedding Whites", [], lizaStock));
   });
   it("the salesperson's pick wins over the Master colour", () => {
     expect(kitFabricRowsOfZone([{ invId: "K", qty: 2 }], [kit], "Ivory")[0]).toMatchObject({ kind: "liza", colour: "Ivory", qty: 2.5 });

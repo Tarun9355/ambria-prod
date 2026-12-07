@@ -1,20 +1,19 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { parseFabricPalette, expandFabricPalette } from "./pricing";
+import { anchorsForPaletteByMaterial } from "./pricing";
 
-// Owner report 2026-12-07: a deal's Fabric Palette was the preset "Ivory & Navy Blue" whose anchor colours are Magenta,
-// Navy Blue, Ivory. Build split the name and showed "Ivory, Navy Blue"; IMS's Setup Book printed Magenta too.
+// Owner rule 2026-12-07 ("jo select krenge wahi uthana, preset se nahi"): a deal's Fabric Palette "Ivory & Navy Blue" is also a
+// Palette Catalogue preset holding Magenta. Only the colours ticked in Build count - no Magenta in Deal Check or the Setup Book.
 const cat = [{ name: "Ivory & Navy Blue", anchorColours: ["Magenta", "Navy Blue", "Ivory"] }];
 
-describe("Build's Fabric Palette shows a preset's real colours", () => {
-  it("a preset reads as its anchor colours, as IMS gets them", () => {
-    expect(parseFabricPalette(expandFabricPalette(cat, "Ivory & Navy Blue")).map((c) => c.name)).toEqual(["Magenta", "Navy Blue", "Ivory"]);
+describe("Fabric Palette: the colours ticked, never a preset's", () => {
+  it("each fabric's anchors are the ticked colours", () => {
+    ["liza", "masking", "curtain"].forEach((m) => expect(anchorsForPaletteByMaterial(cat, "Ivory & Navy Blue", m)).toEqual(["Ivory", "Navy Blue"]));
   });
-  it("a plain colour list is unchanged", () => {
-    expect(parseFabricPalette(expandFabricPalette(cat, "Ivory, Navy Blue:L")).map((c) => c.name)).toEqual(["Ivory", "Navy Blue"]);
-  });
-  it("Build's dropdown expands the preset before reading it", () => {
-    const src = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
-    expect(src).toContain("const curColors = parseFabricPalette(expandFabricPalette(imsPaletteCatalogue, currentStr));");
+  it("Studio sends the palette to IMS as ticked, and Build shows it as ticked", () => {
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
+    expect(app).not.toContain("expandFabricPalette");
+    expect(build).toContain("const curColors = parseFabricPalette(currentStr);");
   });
 });

@@ -1158,11 +1158,10 @@ export const fuzzyColourMatch = (anchorName, stockColourName) => {
 // A name with no matching fabric colour configured at all (e.g. "Baby Pink" with no pink Liza/
 // Masking/Curtain stock) still correctly falls through to the real "highest stock overall" fallback —
 // this doesn't invent a match that isn't there, it just stops throwing away the matches that are free.
-export const anchorsForPalette = (paletteCatalogue, paletteName) => {
-  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p.name === paletteName);
-  if (pObj?.anchorColours?.length) return pObj.anchorColours;
-  return String(paletteName || "").split(/[,&/]+/).map((s) => s.trim()).filter(Boolean);
-};
+// Only the colours ticked (owner ask 2026-12-07: "jo select krenge wahi uthana, preset se nahi"): a name that is also a Palette
+// Catalogue preset ("Ivory & Navy Blue") is NOT swapped for the preset's anchor colours (that preset also held Magenta, which the
+// Setup Book printed while Build showed Ivory and Navy Blue). paletteCatalogue is kept in the signature, unused.
+// (defined below, after parseFabricPalette)
 // ═══ Fabric Palette per-material tagging (owner ask, 2026-10-17) ═══
 // Picking "White, Maroon" in Build used to mean "try both against EVERY fabric (Liza/Masking/
 // Curtain) and let each one's own stock decide" — fine until a salesperson actually wants Maroon
@@ -1187,6 +1186,8 @@ export const parseFabricPalette = (raw) => {
     return { name, materials: materials.length ? materials : null };
   }).filter(Boolean);
 };
+// eslint-disable-next-line no-unused-vars
+export const anchorsForPalette = (paletteCatalogue, paletteName) => parseFabricPalette(paletteName).map((c) => c.name);
 // Inverse of parseFabricPalette — all 3 materials (or untagged/null) serializes back to a bare
 // name, so a colour nobody has narrowed down keeps reading exactly as it always did.
 export const stringifyFabricPalette = (colors) => {
@@ -1203,19 +1204,9 @@ export const stringifyFabricPalette = (colors) => {
 // gets handed a colour the salesperson explicitly reserved for Curtains only. A named Palette
 // Catalogue preset (pObj.anchorColours) has no per-material concept and keeps applying everywhere,
 // same as anchorsForPalette.
+// eslint-disable-next-line no-unused-vars
 export const anchorsForPaletteByMaterial = (paletteCatalogue, paletteName, material) => {
-  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p?.name === paletteName);
-  if (Array.isArray(pObj?.anchorColours) && pObj.anchorColours.length) return pObj.anchorColours;
   return parseFabricPalette(paletteName).filter((c) => !c.materials || c.materials.includes(material)).map((c) => c.name);
-};
-// A named Palette Catalogue preset spelled out as its colours ("White & Gold" -> "Ivory, Champagne"), for IMS, which has no
-// catalogue: synced into functionsDetail[].fabricPalette so IMS's Liza colours (truss and kit cloth) and the Setup Book
-// read the preset's real colours, not its name split into words (testing agent 2026-12-05). Anything else: unchanged.
-export const expandFabricPalette = (paletteCatalogue, paletteName) => {
-  const pObj = (Array.isArray(paletteCatalogue) ? paletteCatalogue : []).find((p) => p?.name === paletteName);
-  if (!Array.isArray(pObj?.anchorColours) || !pObj.anchorColours.length) return paletteName;
-  const names = pObj.anchorColours.map((a) => String(a && typeof a === "object" ? a.name || "" : a || "").trim()).filter(Boolean);
-  return names.length ? names.join(", ") : paletteName;
 };
 // An anchor is a colour name, or { name, pct } when the salesperson set a ratio between colours (Build's Fabric card,
 // zc.lizaColour "Ivory:60, Gold:40" - owner ask 2026-11-14).

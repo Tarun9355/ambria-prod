@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { kitDefaultColour, kitFabricRowsOfZone, withKitFabricFns, withKitFabricEvent } from "./kitFabric.js";
 import { buildDealFabricPlan } from "./dealFabricPlan.js";
-import { resolveFabricAllocation, anchorsForPaletteByMaterial, fabricAnchorsForRow, expandFabricPalette } from "./pricing.js";
+import { resolveFabricAllocation, anchorsForPaletteByMaterial, anchorsForPalette, fabricAnchorsForRow } from "./pricing.js";
 import { makeEventPlans } from "../ims/eventPlans.js";
 import { buildFabricGroups } from "../ims/fabricGroups.js";
 import { fabricNeedOf } from "../ims/fabricNeed.js";
@@ -88,13 +88,12 @@ describe("OK: Studio Build / Deal Check / IMS agree", () => {
     expect(kitDefaultColour("Gold, Ivory", [], [{ colour: "Gold", stockKg: 9, hideInBuild: true }, { colour: "Ivory", stockKg: 1 }])).toBe("Gold");
   });
 
-  it("no crash: null / odd stock + palette shapes; preset anchorColours as {name,pct} objects", () => {
+  it("no crash: null / odd stock + palette shapes", () => {
     expect(kitDefaultColour("Ivory", [], null)).toBe("");
     expect(kitDefaultColour("Ivory", null, [{ colour: null }, null, { colour: 5 }])).toBe("");
     expect(kitDefaultColour(42, [], lizaStock)).toBe("");
     expect(kitDefaultColour({}, [], lizaStock)).toBe("");
     expect(kitDefaultColour(["Gold"], [], lizaStock)).toBe("Gold"); // String(["Gold"]) -> "Gold"
-    expect(kitDefaultColour("P", [{ name: "P", anchorColours: [{ name: "Gold", pct: 60 }, null, { name: "Ivory", pct: 40 }] }], lizaStock)).toBe("Gold");
     expect(makeEventPlans({ sel: imsSel("Ivory", [el()]), inventory: inv, blocks: {}, eventOrders: null, settings: {}, trussInv: null }).fabricEntriesOf()[0].row.looseFabric[0].colour).toBe("");
   });
 });
@@ -113,18 +112,11 @@ describe("OK: deals Deal Check recorded BEFORE the Master default (ri 'kit', col
 });
 
 describe("problems found", () => {
-  it("FIXED (med): a named palette preset - Studio syncs it to IMS as its colours, so IMS picks Ivory too", () => {
-    const catalogue = [{ name: "White & Gold", anchorColours: ["Ivory", "Champagne"] }];
-    expect(studioBuild("White & Gold", catalogue)).toBe("Ivory");
-    const plan = dealCheck("White & Gold", [el()], catalogue);
-    expect(plan.liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]); // what Deal Check records + prices against
-    const synced = expandFabricPalette(catalogue, "White & Gold"); // what StudioApp writes to functionsDetail[].fabricPalette
-    expect(synced).toBe("Ivory, Champagne");
-    expect(ims(synced, [el()])[0].row.looseFabric[0].colour).toBe("Ivory");
-    const eo = imsSel(synced, [el()], { fabricPlan: plan });
-    expect(fabricNeedOf(eo, { inventory: inv, eventOrders: [], settings: {}, trussInv }).liza).toEqual([{ colour: "Ivory", qty: 3, qtyOld: 3, qtyNew: 0 }]);
-    expect(expandFabricPalette(catalogue, "Ivory, Gold")).toBe("Ivory, Gold"); // not a preset: unchanged
-    expect(expandFabricPalette([{ name: "P", anchorColours: [{ name: "Gold", pct: 60 }, null] }], "P")).toBe("Gold");
+  it("owner rule 2026-12-07: a palette name that is also a preset is NOT swapped for the preset's colours - Build, Deal Check and IMS all use the colours ticked", () => {
+    const catalogue = [{ name: "Ivory & Navy Blue", anchorColours: ["Magenta", "Navy Blue", "Ivory"] }];
+    expect(anchorsForPaletteByMaterial(catalogue, "Ivory & Navy Blue", "liza")).toEqual(["Ivory", "Navy Blue"]);
+    expect(anchorsForPalette(catalogue, "Ivory & Navy Blue")).toEqual(["Ivory", "Navy Blue"]);
+    expect(anchorsForPalette([], "Ivory:L, Navy Blue")).toEqual(["Ivory", "Navy Blue"]);
   });
 
   it("FIXED (low-med): kit cloth and the SAME function's truss Liza land on the same stock colour", () => {

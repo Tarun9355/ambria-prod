@@ -111,7 +111,7 @@ import {
   defaultZoneFromArea, resolveMandiFlower, calcZoneTrussPreview,
   calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
   buildTopology, trussRowCost, repeatCatFor, repeatCatsOn, REPEAT_CAT_LABELS,
-  freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice, expandFabricPalette,
+  freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice,
 } from "../../lib/studio/pricing";
 import { normalizePaintAllocation, maxRepaintCostInSubcat, paintLinesFor, paintTotalFor } from "../../lib/studio/paint";
 import { sheetItemLine } from "../../lib/studio/sheetRounding";
@@ -4793,7 +4793,7 @@ export default function StudioApp() {
           ...(gensetsOfFnRef.current?.(fd) ? { gensets: gensetsOfFnRef.current(fd) } : {}),
           // The function's Fabric Palette as Build has it right now, so IMS's Fabric block follows a palette change at once (it works the colours out from this
           // and the live fabric stock) instead of waiting for the next Deal Check sync. fabricPaletteLive marks the field as kept live (a constant, not a time, so it never changes the layout fingerprint).
-          fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fd.fnPalette || ""), // a named preset as its colours: IMS has no catalogue
+          fabricPalette: fd.fnPalette || "", // the colours ticked in Build, as they are (a preset name is not swapped for its anchor colours)
           fabricPaletteLive: true,
           // Which function, when and where. Set once at booking and never refreshed, so a date moved
           // in Studio after the deal was booked never reached IMS — the event stayed on its old date
@@ -4967,7 +4967,7 @@ export default function StudioApp() {
           ...(gensetsOfFnRef.current?.(fd) ? { gensets: gensetsOfFnRef.current(fd) } : {}),
           // The function's Fabric Palette as Build has it right now, so IMS's Fabric block follows a palette change at once (it works the colours out from this
           // and the live fabric stock) instead of waiting for the next Deal Check sync. fabricPaletteLive marks the field as kept live (a constant, not a time, so it never changes the layout fingerprint).
-          fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fd.fnPalette || ""), // a named preset as its colours: IMS has no catalogue
+          fabricPalette: fd.fnPalette || "", // the colours ticked in Build, as they are (a preset name is not swapped for its anchor colours)
           fabricPaletteLive: true,
           // the function's layout image, so the Dept Book's layout page follows an upload / remove at once
           layoutUrl: fd.fnLayoutUrl || "",
@@ -10897,7 +10897,7 @@ export default function StudioApp() {
         pax: fnData.fnPax || "",
         flowerPalette: fnData.fnFlowerPalette || "",
         layoutUrl: fnData.fnLayoutUrl || "",
-        fabricPalette: expandFabricPalette(imsPaletteCatalogueRef.current, fnData.fnPalette || ""),
+        fabricPalette: fnData.fnPalette || "",
         // This whole object is built fresh from Build's CURRENT state every time (markSold, and every
         // applyBookedChanges push after - see this function's own header comment), so fabricPalette
         // here is exactly as live as the periodic layout-only refresh's own copy (StudioApp.jsx's other
