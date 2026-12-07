@@ -122,3 +122,18 @@ describe("loading a transfer truck like Dept Ops → Trucks (owner ask 2026-12-0
     expect(setTransferTruckDetails(eoWith([]), "xt_1", { vehicle: "HR55" }).transferTrucks[0].vehicle).toBe("HR55");
   });
 });
+
+describe("a dispatched truck leaves the list for 📜 Challan history (owner ask 2026-12-07)", () => {
+  it("only the history button shows it; the loading list does not", () => {
+    const sel = { id: "e1", clientName: "Gupta", deptOps: { Furniture: { movements: [{ id: "m", itemKey: "inv:a", name: "Sofa", type: "transfer", toEventId: "ev_b", qty: 2, truckId: "xt_1" }] } },
+      transferTrucks: [{ id: "xt_1", toEventId: "ev_b", vehicle: "DL1LAN1814", driver: "Lalu", status: "dispatched", serial: 1, dispatchedAt: 5, dispatchedBy: "K" }] };
+    const t = renderToString(h(SiteTransferTrucks, { sel, toEventId: "ev_b", toLabel: "Sharma", canEdit: true, writeSel: () => {}, confirm: async () => true }));
+    expect(t).toContain("Challan history");
+    expect(t).not.toContain("Truck 1");
+    expect(t).toContain("Every truck is dispatched");
+  });
+  it("the PDF's file name says which challan", async () => {
+    const { transferChallanFileName } = await import("./transferChallanPdf.js");
+    expect(transferChallanFileName({ serial: 2, toEventName: "Sharma", vehicle: "DL1" }, { clientName: "Gupta" })).toBe("Transfer Challan 2 - Gupta to Sharma - DL1.pdf");
+  });
+});

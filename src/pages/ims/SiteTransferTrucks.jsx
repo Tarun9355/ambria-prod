@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { phone10 } from "../../lib/ims/helpers";
 import { DraftInput } from "../../components/ui";
+import { downloadTransferChallanPdf } from "../../lib/ims/transferChallanPdf";
 import { trucksToSite, truckLines, newTransferTruck, addTransferTruck, removeTransferTruck, dispatchTransferTruck, printTransferChallan, setTransferTruckDetails, truckMissing, siteLoadRows, loadOnTransferTruck } from "../../lib/ims/transferTrucks";
 
 const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden";
@@ -26,6 +27,8 @@ function Photo({ src, onZoom }) {
 //   fleet: our own trucks [{ id, vehicle, driver, phone }];  confirm(opts) → Promise<boolean>;  onZoom(photo)
 export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists = [], eventOrders = [], fleet = [], canEdit, writeSel, writeDept, confirm, authUser, onZoom: onZoomProp }) {
   const [openId, setOpenId] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false); // 📜 Challan history: the dispatched trucks
+  const [pdfBusy, setPdfBusy] = useState(null);
   const [zoomed, setZoomed] = useState(null);
   const onZoom = onZoomProp || setZoomed;
   const trucks = trucksToSite(sel, toEventId);
@@ -213,6 +216,12 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
         {canEdit && (
           <button type="button" onClick={addTruck} className="shrink-0 h-9 px-3 rounded-lg text-[13px] font-semibold bg-blue-600 hover:bg-blue-700 text-white">+ Add truck</button>
         )}
+        {sent.length > 0 && (
+          <button type="button" onClick={() => setHistoryOpen((o) => !o)} aria-expanded={historyOpen}
+            className={"shrink-0 h-9 px-3 rounded-lg text-[13px] font-semibold ring-1 transition-colors " + (historyOpen ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:bg-gray-50")}>
+            📜 Challan history <span className="tabular-nums">({sent.length})</span>
+          </button>
+        )}
       </div>
       <div className="p-3 space-y-3">
         {trucks.length === 0 && (
@@ -235,10 +244,39 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
           </div>
         )}
         {loading.map((t) => truckCard(t, trucks.indexOf(t) + 1))}
-        {sent.length > 0 && (
-          <div className="space-y-2">
-            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Dispatched</div>
-            {sent.map((t) => truckCard(t, trucks.indexOf(t) + 1))}
+        {/* a dispatched truck leaves the loading list (owner ask 2026-12-07, as Dept Ops' trucks) - its challan is in 📜 Challan history */}
+        {trucks.length > 0 && loading.length === 0 && !historyOpen && (
+          <div className="px-1 py-2 text-sm text-gray-600">Every truck is dispatched - their challans are in 📜 Challan history.{canEdit && leftRows.length ? " Add a truck for what is still to load." : ""}</div>
+        )}
+        {historyOpen && sent.length > 0 && (
+          <div className="rounded-xl ring-1 ring-gray-200 overflow-hidden">
+            <div className="px-3 py-2 bg-gray-50 text-[12px] font-semibold uppercase tracking-[0.06em] text-gray-500">📜 Challan history · {toLabel}</div>
+            <div className="divide-y divide-gray-100">
+              {[...sent].sort((a, b) => (Number(b.dispatchedAt) || 0) - (Number(a.dispatchedAt) || 0)).map((t) => {
+                const lines = truckLines(sel, t.id);
+                const pcs = lines.reduce((s, l) => s + l.qty, 0);
+                const download = async () => {
+                  if (pdfBusy) return;
+                  setPdfBusy(t.id);
+                  try { await downloadTransferChallanPdf({ fromEo: sel, toEo, truck: t, lines, userName: by }); }
+                  catch (e) { console.error("[transfer-challan] pdf:", e); }
+                  finally { setPdfBusy(null); }
+                };
+                return (
+                  <div key={t.id} className="px-3 py-3 flex items-center gap-3 flex-wrap">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[15px] font-semibold text-gray-900">Challan #{t.serial || "-"} <span className="font-normal text-gray-600" data-no-hi>· {[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></div>
+                      <div className="mt-0.5 text-[13px] text-gray-600 tabular-nums">{lines.length} item{lines.length === 1 ? "" : "s"} · {pcs} pc · dispatched by {t.dispatchedBy || "—"}{t.dispatchedAt ? ` · ${stamp(t.dispatchedAt)}` : ""}</div>
+                      <div className="mt-0.5 text-[12px] text-gray-500 line-clamp-2">{lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</div>
+                    </div>
+                    <button type="button" onClick={download} disabled={!!pdfBusy}
+                      className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>
+                    <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })}
+                      className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">Print challan</button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
