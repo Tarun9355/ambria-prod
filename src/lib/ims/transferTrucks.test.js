@@ -175,3 +175,21 @@ describe("the sending site sees what the receiving site flagged (owner ask 2026-
     expect(t).toContain("not on truck");
   });
 });
+
+describe("a site nobody planned: any item still at the venue can be loaded (owner ask 2026-12-07)", () => {
+  const items = [{ id: "a", invId: "inv_a", name: "Sofa", qty: 5 }];
+  const truck = { id: "xt_1", toEventId: "ev_n", vehicle: "DL1", status: "loading" };
+  it("rows come back unplanned, left = what is not routed anywhere", () => {
+    const deptData = { movements: [{ id: "r", itemKey: "inv:a", type: "return", qty: 1 }] };
+    expect(siteLoadRows([{ d: "Furniture", items, deptData }], "ev_n")).toEqual([]);
+    const [r] = siteLoadRows([{ d: "Furniture", items, deptData }], "ev_n", { anyItem: true });
+    expect(r).toMatchObject({ unplanned: true, left: 4, loaded: 0 });
+  });
+  it("loading one caps at what is still at the venue, and the warehouse share shrinks by it", () => {
+    const eo = { id: "e1", transferTrucks: [truck], deptOps: { Furniture: { movements: [] } } };
+    const mv = loadOnTransferTruck({ eo, dept: "Furniture", items, toEventId: "ev_n", truckId: "xt_1", itemKey: "inv:a", qty: 9, eventOrders: [], by: "K", now: 1, anyItem: true });
+    expect(mv[0]).toMatchObject({ type: "transfer", qty: 5, toEventId: "ev_n" });
+    expect(unroutedQty(items[0], mv)).toBe(0);
+    expect(loadOnTransferTruck({ eo, dept: "Furniture", items, toEventId: "ev_n", truckId: "xt_1", itemKey: "inv:a", qty: 2, eventOrders: [], by: "K", now: 1 })).toBeNull(); // without anyItem: not this site's
+  });
+});

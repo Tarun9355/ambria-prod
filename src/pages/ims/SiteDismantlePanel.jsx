@@ -8,9 +8,10 @@ import { buildLiveFloralPlan } from "../../lib/ims/liveFloralPlan";
 import { mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks } from "../../lib/ims/deptLoadList";
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { isVirtualId } from "../../lib/ims/truckExtraBlocks";
-import { eoDate } from "../../lib/ims/fabricShortfall";
+import { eoDate, eoLastDate } from "../../lib/ims/fabricShortfall";
+import { isLiveEventOrder } from "../../lib/ims/helpers";
 import { bulkConfirmOpts } from "./DismantleRoutingCard.jsx";
-import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
+import { fleetTrucksOf, transferSiteCandidates, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 import SiteTransferTrucks, { TransferChallanHistory } from "./SiteTransferTrucks.jsx";
@@ -90,6 +91,17 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         m.set(key, { key, type: "transfer", label: `↪️ ${ev?.clientName || st.name || "Event"}${ev ? " · " + (eoDate(ev) || "") : st.date ? " · " + st.date : ""}`, n: 0, depts: new Set(), byDept: {} });
       });
     });
+    // the next day's sold events, then the same day's, get a tab of their own even with nothing planned for them - the site can send
+    // items straight there from its trucks (owner ask 2026-12-07: "isme dikha kyu ni ra next day bhejne ka"); the day before never
+    if (perDept.some((x) => x.items.length > 0)) {
+      let near = [];
+      try { near = transferSiteCandidates(eventOrders, sel, { firstDate: eoDate, lastDate: eoLastDate, isLive: isLiveEventOrder }); } catch { near = []; }
+      near.forEach(({ e }) => {
+        const key = "transfer:" + e.id;
+        if (m.has(key)) return;
+        m.set(key, { key, type: "transfer", label: `↪️ ${e.clientName || "Event"} · ${eoDate(e) || ""}`, n: 0, depts: new Set(), byDept: {} });
+      });
+    }
     // a site with a truck for it keeps its tab, everything loaded or not - a loading truck still has to be dispatched from there, and a
     // dispatched one's challan is in that tab's 📜 Challan history (owner report 2026-12-07: "routed kyu aara" - after the last dispatch
     // the site's tab went and only ✓ Routed was left)

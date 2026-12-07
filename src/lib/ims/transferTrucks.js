@@ -7,7 +7,7 @@
 // department's own transfer movements (eo.deptOps[dept].movements, type "transfer") carrying that truck's id (truckId) - so the
 // routing arithmetic, undo and the movement log stay exactly as they are. The receiving site sees a truck once it is dispatched.
 
-import { movementsOf, dismantlePlanOf, destGroupsOf } from "./dismantleRouting";
+import { movementsOf, dismantlePlanOf, destGroupsOf, unroutedQty, planFor } from "./dismantleRouting";
 
 export const transferTrucksOf = (eo) => (Array.isArray(eo?.transferTrucks) ? eo.transferTrucks : []);
 export const trucksToSite = (eo, toEventId) => transferTrucksOf(eo).filter((t) => t.toEventId === toEventId);
@@ -65,7 +65,10 @@ export const truckMissing = (t) => (String(t?.vehicle || "").trim() ? [] : ["Veh
 // → [{ dept, it, itemKey, left, loaded, need, byTruck: { [truckId]: { qty, extra } } }]
 //   left: still to go there (the plan, less everything routed);  loaded: already on a truck to there (or logged there without one),
 //   extras apart;  need = left + loaded - the "Y" of "X of Y loaded".
-export function siteLoadRows(deptLists, toEventId, { eventOrders } = {}) {
+//   anyItem: also every item no department planned for this site that still has pieces at the venue (unplanned: true; left = what is
+//     not routed anywhere yet) - a next-day site the Site page offers on its own (owner ask 2026-12-07: "isme dikha kyu ni ra next day
+//     bhejne ka"), loaded from what would otherwise go to the production house
+export function siteLoadRows(deptLists, toEventId, { eventOrders, anyItem = false } = {}) {
   const key = "transfer:" + toEventId;
   const out = [];
   (deptLists || []).forEach(({ d, items, deptData }) => {
@@ -79,7 +82,9 @@ export function siteLoadRows(deptLists, toEventId, { eventOrders } = {}) {
       const k = "inv:" + it.id;
       if (seen.has(k)) return; seen.add(k);
       const mine = mv.filter((m) => m.type === "transfer" && m.toEventId === toEventId && m.itemKey === k);
-      const left = leftBy.get(k) || 0;
+      const planned = planFor(it, dismantlePlanOf(deptData)).some((row) => row.type === "transfer" && row.toEventId === toEventId);
+      const unplanned = anyItem && !planned;
+      const left = unplanned ? unroutedQty(it, mv) : (leftBy.get(k) || 0);
       if (!left && !mine.length) return;
       const byTruck = {};
       let loaded = 0;
@@ -91,7 +96,7 @@ export function siteLoadRows(deptLists, toEventId, { eventOrders } = {}) {
         if (m.extra) b.extra += q; else b.qty += q;
         byTruck[m.truckId] = b;
       });
-      out.push({ dept: d, it, itemKey: k, left, loaded, need: left + loaded, byTruck });
+      out.push({ dept: d, it, itemKey: k, left, loaded, need: left + loaded, byTruck, ...(unplanned ? { unplanned: true } : {}) });
     });
   });
   return out;
@@ -101,11 +106,11 @@ export function siteLoadRows(deptLists, toEventId, { eventOrders } = {}) {
 // item on that truck are replaced by one of `qty` (none at 0). A normal load is capped at what the item still needs there (what is on
 // this truck + what is left); `extra` (the amber box, once it is all loaded) is pieces beyond the plan, never capped.
 // Returns the department's new movements list, or null when nothing changes (the truck left / is gone / no such item).
-export function loadOnTransferTruck({ eo, dept, items, toEventId, truckId, itemKey, qty, extra = false, eventOrders, by, now = Date.now() }) {
+export function loadOnTransferTruck({ eo, dept, items, toEventId, truckId, itemKey, qty, extra = false, eventOrders, by, now = Date.now(), anyItem = false }) {
   const t = transferTrucksOf(eo).find((x) => x.id === truckId);
   if (!t || t.status !== "loading" || t.toEventId !== toEventId || truckMissing(t).length) return null;
   const deptData = eo?.deptOps?.[dept] || {};
-  const row = siteLoadRows([{ d: dept, items, deptData }], toEventId, { eventOrders }).find((r) => r.itemKey === itemKey);
+  const row = siteLoadRows([{ d: dept, items, deptData }], toEventId, { eventOrders, anyItem }).find((r) => r.itemKey === itemKey);
   const it = row?.it || (items || []).find((x) => "inv:" + x.id === itemKey);
   if (!it) return null;
   const onThis = row?.byTruck?.[truckId] || { qty: 0, extra: 0 };

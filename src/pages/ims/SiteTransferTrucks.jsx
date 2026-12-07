@@ -28,6 +28,8 @@ function Photo({ src, onZoom }) {
 //   fleet: our own trucks [{ id, vehicle, driver, phone }];  confirm(opts) → Promise<boolean>;  onZoom(photo)
 export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists = [], eventOrders = [], fleet = [], canEdit, writeSel, writeDept, confirm, authUser, onZoom: onZoomProp }) {
   const [openId, setOpenId] = useState(null);
+  const [othersOpen, setOthersOpen] = useState({}); // per truck: the items no department planned for this site, opened
+
   const [zoomed, setZoomed] = useState(null);
   const onZoom = onZoomProp || setZoomed;
   const trucks = trucksToSite(sel, toEventId);
@@ -35,7 +37,11 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
   const sent = trucks.filter((t) => t.status === "dispatched");
   const toEo = (eventOrders || []).find((e) => e.id === toEventId) || null;
   const by = authUser?.name || "—";
-  const rows = siteLoadRows(deptLists, toEventId, { eventOrders });
+  // every item: what the departments planned for this site, and (unplanned) the rest still at the venue - a next-day site with no
+  // plan of its own can be loaded straight from here (owner ask 2026-12-07)
+  const allRows = siteLoadRows(deptLists, toEventId, { eventOrders, anyItem: true });
+  const rows = allRows.filter((r) => !r.unplanned);
+  const otherRows = allRows.filter((r) => r.unplanned);
   const leftRows = rows.filter((r) => r.left > 0);
   // the truck open: the one tapped, else the newest still loading
   // (openId "" = the person shut it)
@@ -50,7 +56,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
   const setLoad = (r, t, val, extra = false) => {
     const items = deptLists.find((x) => x.d === r.dept)?.items || [];
     writeDept(r.dept, (deptData, e) => {
-      const mv = loadOnTransferTruck({ eo: e, dept: r.dept, items, toEventId, truckId: t.id, itemKey: r.itemKey, qty: val, extra, eventOrders, by });
+      const mv = loadOnTransferTruck({ eo: e, dept: r.dept, items, toEventId, truckId: t.id, itemKey: r.itemKey, qty: val, extra, eventOrders, by, anyItem: true });
       return mv ? { movements: mv } : null;
     });
   };
@@ -161,10 +167,9 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
             <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })} disabled={!lines.length}
               className="h-10 ml-auto text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">Print challan</button>
           </div>
-          {visible.length > 0 ? (
-            /* One line per item, as Dept Ops' truck: name over "X of Y loaded", the on-this-truck box at the right */
-            <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">
-              {visible.map((r) => {
+          {(() => {
+            // one line per item, as Dept Ops' truck: name over "X of Y loaded", the on-this-truck box at the right
+            const row = (r) => {
                 const b = r.byTruck[t.id] || { qty: 0, extra: 0 };
                 const maxHere = b.qty + r.left;
                 const cls = r.loaded === r.need ? "text-emerald-600" : r.loaded > r.need ? "text-red-600" : r.loaded > 0 ? "text-amber-600" : "text-gray-400";
@@ -175,17 +180,21 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                     <div className="min-w-[9rem] flex-1">
                       <div className="text-[15px] font-semibold text-gray-900 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
                       <div className="text-[12px] text-gray-500 truncate">{r.dept}</div>
+                      {r.unplanned ? (
+                        <div className="mt-0.5 text-[13px] font-semibold tabular-nums text-gray-500">{r.loaded > 0 ? `${r.loaded} sent here · ` : ""}{r.left} more at the venue <span className="font-normal">· not planned for this site</span></div>
+                      ) : (
                       <div className={"mt-0.5 text-[13px] font-semibold tabular-nums " + cls}>
                         {r.loaded} of {r.need} loaded{r.loaded > r.need ? " · too many" : r.loaded === r.need ? " ✓" : ""}
                         {extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}
                       </div>
+                      )}
                     </div>
                     <div className="ml-auto flex items-center gap-2">
                     <DraftInput type="number" min="0" max={maxHere} inputMode="numeric" value={b.qty || ""} delay={600} disabled={locked} placeholder="0"
                       onCommit={(v) => setLoad(r, t, v === "" ? 0 : Math.min(maxHere, Math.max(0, Number(v) || 0)))}
                       aria-label={`${r.it.name} on this truck`} title={`On this truck (up to ${maxHere})`}
                       className={QTY_BOX + " bg-white ring-1 ring-gray-200 placeholder:text-gray-300 focus:ring-blue-400"} />
-                    {(r.loaded >= r.need || b.extra > 0) && (
+                    {!r.unplanned && (r.loaded >= r.need || b.extra > 0) && (
                       <label className="shrink-0 inline-flex items-center gap-1 text-sm font-bold text-amber-700" title="Extra pieces on this truck beyond what the site needs">
                         +
                         <DraftInput type="number" min="0" inputMode="numeric" value={b.extra || ""} delay={600} disabled={locked} placeholder="extra"
@@ -196,9 +205,26 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                     </div>
                   </div>
                 );
-              })}
-            </div>
-          ) : <div className="text-sm text-gray-500">{isSent ? "Nothing was on this truck." : rows.length ? "Nothing left to load — it's all on another truck." : `Nothing planned for ${toLabel}.`}</div>}
+            };
+            const onThisOther = otherRows.filter((r) => { const b = r.byTruck[t.id]; return b && (b.qty > 0 || b.extra > 0); });
+            const moreOther = isSent ? [] : otherRows.filter((r) => r.left > 0 && !onThisOther.includes(r));
+            const shown = [...visible, ...onThisOther];
+            const openOthers = !!othersOpen[t.id];
+            return (<>
+              {shown.length > 0 ? (
+                <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">{shown.map(row)}</div>
+              ) : <div className="text-sm text-gray-500">{isSent ? "Nothing was on this truck." : rows.length ? "Nothing left to load — it's all on another truck." : `No department planned anything for ${toLabel} - load from the items below.`}</div>}
+              {moreOther.length > 0 && !locked && (
+                <div className="space-y-2">
+                  <button type="button" onClick={() => setOthersOpen((o) => ({ ...o, [t.id]: !openOthers }))} aria-expanded={openOthers}
+                    className="w-full min-h-11 px-3 py-2 inline-flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 text-[14px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+                    {openOthers ? "Hide the other items" : `+ Send other items here (${moreOther.length})`}
+                  </button>
+                  {openOthers && <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">{moreOther.map(row)}</div>}
+                </div>
+              )}
+            </>);
+          })()}
         </>)}
       </div>
     );
@@ -211,7 +237,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold text-gray-900 truncate">Trucks to {toLabel}</div>
           <div className={"text-[13px] tabular-nums " + (leftRows.length ? "text-amber-700" : rows.length ? "text-emerald-600" : "text-gray-500")}>
-            {leftRows.length ? `${leftRows.length} item${leftRows.length === 1 ? "" : "s"} still to load` : rows.length ? "✓ Everything is on a truck" : "Nothing planned for this site yet"}
+            {leftRows.length ? `${leftRows.length} item${leftRows.length === 1 ? "" : "s"} still to load` : rows.length ? "✓ Everything is on a truck" : "Nothing planned for this site - you can still send items"}
           </div>
         </div>
         {canEdit && (
@@ -221,7 +247,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
       <div className="p-3 space-y-3">
         {trucks.length === 0 && (
           <div className="space-y-2">
-            <div className="text-sm text-gray-600">{rows.length ? `No truck yet for this site.${canEdit ? " Add one, then load these on it:" : ""}` : "The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan."}</div>
+            <div className="text-sm text-gray-600">{rows.length ? `No truck yet for this site.${canEdit ? " Add one, then load these on it:" : ""}` : `No department planned anything for this site.${canEdit && otherRows.some((r) => r.left > 0) ? " Add a truck to send items from the venue here." : ""}`}</div>
             {leftRows.length > 0 && (
               <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">
                 {leftRows.map((r) => (

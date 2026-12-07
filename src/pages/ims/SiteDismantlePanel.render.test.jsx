@@ -249,3 +249,15 @@ describe("a site with a dispatched truck keeps its tab (owner report 2026-12-07)
     expect(t).toContain("Download PDF");
   });
 });
+
+describe("the next day's site gets a tab with nothing planned for it (owner ask 2026-12-07)", () => {
+  it("a sold event the next day is a tab; the day before is not", () => {
+    const next = { id: "ev_n", clientName: "bhaskar test", date: "2026-12-11", status: "Sold" };
+    const before = { id: "ev_p", clientName: "Yesterday", date: "2026-12-09", status: "Sold" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", status: "Sold", functionsDetail: [], deptOps: {},
+      trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 3 }] } }] }] };
+    const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, next, before], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } })));
+    expect(t).toContain("↪️ bhaskar test");
+    expect(t).not.toContain("Yesterday");
+  });
+});
