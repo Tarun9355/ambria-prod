@@ -699,7 +699,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                       <span className="text-sky-700"> · from {t.fromEvent}{tt.dispatchedAt ? ` · dispatched ${new Date(tt.dispatchedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{tt.dispatchedBy ? ` by ${tt.dispatchedBy}` : ""}</span>
                     </div>
                     <button type="button" onClick={() => printTransferChallan({ fromEo, toEo: sel, truck: tt, lines: fromEo ? truckLines(fromEo, tt.id) : [] })}
-                      className="shrink-0 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold">🖨 Print challan</button>
+                      className="shrink-0 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">🖨 Print challan</button>
                   </div>
                 );
               })() : (!tt && i > 0 && arr[i - 1].transferTruck ? <div className="pt-2.5 mt-1 border-t border-sky-100 text-[11px] font-semibold text-sky-700">Not on a truck</div> : null);
@@ -715,7 +715,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                 <Fragment key={tid}>{head}
                 <div className="flex items-center gap-2.5 flex-wrap text-[14px] text-gray-800 py-1">
                   {(() => { const inv = t.invId ? (inventory || []).find((r) => String(r.id) === String(t.invId)) : null; const ph = inv?.img || (Array.isArray(inv?.photoUrls) && inv.photoUrls[0]) || ""; return ph ? <ClickablePhoto src={ph} thumbSize={40} alt={t.name || ""} name={t.name} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>; })()}
-                  <span className="min-w-0 flex-1"><b>{t.name}</b> ×{t.qty} <span className="text-[12px] text-gray-500">from {t.fromEvent} ({t.fromDept})</span>{t.vehicle || t.driver ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
+                  <span className="min-w-0 flex-1"><b>{t.name}</b> ×{t.qty} <span className="text-[12px] text-gray-500">from {t.fromEvent} ({t.fromDept})</span>{!t.transferTruck && (t.vehicle || t.driver) ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
                     {tr.flag ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
                       : tShort ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
                       : tr.got != null ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Confirmed OK</span> : null}
@@ -730,10 +730,10 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                       </label>
                       {tr.got == null && !tr.flag && (
                         <button onClick={() => setT({ got: Number(t.qty) || 0, flag: null })} title="Arrived as planned"
-                          className="h-10 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold">✓ Arrived</button>
+                          className="h-10 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-1">✓ Arrived</button>
                       )}
                       <button onClick={() => setFlaggingKey(tOpen ? null : tfk)} aria-expanded={tOpen}
-                        className={"h-10 px-3 rounded-lg text-[13px] font-semibold transition-colors " + (tr.flag ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-white ring-1 ring-gray-200 text-gray-600 hover:bg-gray-50")}>
+                        className={"h-10 px-3 rounded-lg text-[13px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300 " + (tr.flag ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-white ring-1 ring-gray-200 text-gray-600 hover:bg-gray-50")}>
                         {tr.flag ? "⚑ Issue reported" : "⚑ Report issue"}
                       </button>
                     </span>
@@ -753,7 +753,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                     <NoteField value={tr.note || ""} onCommit={(v) => setT({ note: v })}
                       placeholder="Note for the site that sent it" className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-[13px]" />
                     {tr.flag && canSiteDel && (
-                      <button onClick={() => { setT({ flag: null }); setFlaggingKey(null); }} className="text-[12px] font-semibold text-gray-500 hover:text-gray-800">Clear this flag</button>
+                      <button onClick={() => { setT({ flag: null }); setFlaggingKey(null); }} className="h-8 text-[12px] font-semibold text-gray-600 hover:text-gray-900">Clear this flag</button>
                     )}
                   </div>
                 )}

@@ -81,7 +81,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
     return (
       <div key={t.id} className={"rounded-xl ring-1 p-3 space-y-2.5 " + (open ? "ring-blue-200" : "ring-gray-200")}>
         <div className="flex items-start justify-between gap-2">
-          <button type="button" onClick={() => setOpenId(open ? "" : t.id)} aria-expanded={open} className="min-w-0 flex-1 text-left cursor-pointer">
+          <button type="button" onClick={() => setOpenId(open ? "" : t.id)} aria-expanded={open} className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">
             <div className="flex items-center gap-2 min-w-0">
               <span aria-hidden="true" className={"shrink-0 text-gray-400 transition-transform duration-150 " + (open ? "rotate-90" : "")}>
                 <svg width="12" height="12" viewBox="0 0 14 14" fill="none"><path d="M5 3.5 L8.5 7 L5 10.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -120,11 +120,11 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
           ) : (<>
             {fleet.length > 0 && (
               <div>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Pick from fleet</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500">Pick from fleet</span>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {fleet.map((f) => { const on = t.vehicle === f.vehicle && t.driver === f.driver; return (
                     <button key={f.id} type="button" onClick={() => setDetails(t, { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" })} aria-pressed={on}
-                      className={"text-left px-2.5 py-1.5 rounded-lg ring-1 transition-colors " + (on ? "bg-blue-50 ring-blue-300" : "bg-white ring-gray-200 hover:bg-gray-50")}>
+                      className={"text-left min-h-10 px-2.5 py-1.5 rounded-lg ring-1 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (on ? "bg-blue-50 ring-blue-300" : "bg-white ring-gray-200 hover:bg-gray-50")}>
                       <span data-no-hi className={"block text-[11px] font-semibold tabular-nums " + (on ? "text-blue-700" : "text-gray-800")}>{f.vehicle || f.driver}</span>
                       {f.vehicle && f.driver && <span className={"block text-[10px] capitalize " + (on ? "text-blue-600" : "text-gray-500")}>{String(f.driver).toLowerCase()}</span>}
                     </button>
@@ -137,7 +137,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                 const miss = missing.includes(l);
                 return (
                   <div key={k} className={k === "phone" ? "col-span-2 sm:col-span-1" : ""}>
-                    <label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-400")}>{l}{miss && " *"}</label>
+                    <label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-500")}>{l}{miss && " *"}</label>
                     <DraftInput value={t[k] || ""} delay={600} onCommit={(v) => setDetails(t, { [k]: k === "phone" ? phone10(v) : v })} aria-label={l}
                       {...(k === "phone" ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" } : { placeholder: k === "vehicle" ? "outside vehicle?" : "" })}
                       className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (miss ? "ring-red-300 bg-red-50/40" : "ring-gray-200")} />
@@ -155,11 +155,11 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
           <div className="flex items-center gap-2 flex-wrap">
             {!isSent ? (canEdit && (
               <button type="button" onClick={() => dispatch(t, lines)} disabled={!lines.length || missing.length > 0} title={missing.length ? `Fill ${missing.join(", ")} first` : lines.length ? undefined : "Load items on this truck first"}
-                className="h-10 inline-flex items-center gap-1.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors">🚚 Dispatch</button>
+                className="h-10 inline-flex items-center gap-1.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">🚚 Dispatch</button>
             )) : <span className="h-10 inline-flex items-center text-sm font-bold px-3 rounded-lg ring-1 bg-emerald-50 text-emerald-700 ring-emerald-200">Dispatched{t.serial ? ` · Challan #${t.serial}` : ""}</span>}
             {t.phone && <a href={"tel:" + t.phone} className="h-10 inline-flex items-center text-sm font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-2.5 hover:bg-emerald-100" title={"Call " + (t.driver || "driver") + " · " + t.phone}>Call <span data-no-hi className="ml-1">{t.phone}</span></a>}
             <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })} disabled={!lines.length}
-              className="h-10 ml-auto text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Print challan</button>
+              className="h-10 ml-auto text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">Print challan</button>
           </div>
           {visible.length > 0 ? (
             /* One line per item, as Dept Ops' truck: name over "X of Y loaded", the on-this-truck box at the right */
@@ -213,7 +213,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
           </div>
         </div>
         {canEdit && (
-          <button type="button" onClick={addTruck} className="shrink-0 h-9 px-3 rounded-lg text-[13px] font-semibold bg-blue-600 hover:bg-blue-700 text-white">+ Add truck</button>
+          <button type="button" onClick={addTruck} className="shrink-0 h-9 px-3 rounded-lg text-[13px] font-semibold bg-blue-600 hover:bg-blue-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">+ Add truck</button>
         )}
       </div>
       <div className="p-3 space-y-3">
@@ -306,9 +306,9 @@ export function TransferChallanHistory({ sel, eventOrders = [], authUser }) {
                   })()}
                 </div>
                 <button type="button" onClick={download} disabled={!!pdfBusy}
-                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>
+                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>
                 <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })}
-                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white">Print challan</button>
+                  className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-1">Print challan</button>
               </div>
             );
           })}
