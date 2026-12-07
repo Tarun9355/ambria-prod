@@ -15,6 +15,7 @@ import { useInhouseVenues } from "./SupervisorVenues.jsx";
 import useHindiDom from "../../lib/ims/useHindiDom";
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import FixedVenueStockCard from "./FixedVenueStockCard.jsx";
+import SiteFabricPlanCard from "./SiteFabricPlanCard.jsx";
 
 const PICK_KEY = "ambria-ims-site-event";
 const MY_ONLY_KEY = "ambria-ims-site-my-events";
@@ -183,6 +184,8 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
       <FixedVenueStockCard fixedVenues={fvSettings.fixedVenues} inventory={inventory} dept="all" catToDept={catToDept} settings={fvSettings}
         eventVenue={sel?.functionsDetail?.[0]?.venue || sel?.venue} onlyVenues={myFixedVenues} className=""
         title={myFixedVenues ? "📌 Fixed at your venue" + (myFixedVenues.length > 1 ? "s" : "") : "📌 Fixed at venues"} />
+
+      <SiteFabricPlanCard sel={sel} inventory={inventory} blocks={blocks} eventOrders={eventOrders} settings={settings} trussInv={trussInv} />
 
       {/* Receiving | Crew as the Planning header's view tags: the one you are on soft blue and ringed, the other plain */}
       <div className="flex gap-2">

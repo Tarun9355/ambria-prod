@@ -520,6 +520,8 @@ add phone · 10 digits ¦ फ़ोन जोड़ें · 10 अंक
 Already at the venue · not loaded ¦ पहले से वेन्यू पर · लोड नहीं होगा
 Fixed stock standing there, set to Repeat in the build, or FOC ¦ वेन्यू पर पहले से लगा स्टॉक, बिल्ड में Repeat, या FOC
 Liza, velvet and masking - tap one for its colours and zones ¦ लीज़ा, वेलवेट और मास्किंग - रंग और ज़ोन देखने के लिए दबाएँ
+🧵 Fabric plan ¦ 🧵 फ़ैब्रिक प्लान
+Liza, velvet curtains and wall masking for this event - tap one for its colours and zones. ¦ इस इवेंट के लिए लीज़ा, वेलवेट पर्दे और वॉल मास्किंग - रंग और ज़ोन देखने के लिए किसी एक को दबाएँ।
 Added on truck · not in the deal ¦ ट्रक पर जोड़ा · डील में नहीं
 extra, added on truck ¦ एक्स्ट्रा, ट्रक पर जोड़ा
 Not in Planning's list now — loaded before a change ¦ अब प्लानिंग की लिस्ट में नहीं — बदलाव से पहले लदा था

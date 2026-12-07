@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from "vitest";
 import { renderToString } from "react-dom/server";
 vi.mock("../../lib/supabase", () => ({ supabase: { from: () => ({ select: () => ({ contains: () => Promise.resolve({ data: [], error: null }), then: (f) => f({ data: [], error: null }) }) }), channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel() {} }, fetchAll: () => Promise.resolve([]) }));
 import SiteReceivingPanel from "./SiteReceivingPanel.jsx";
+import SiteFabricPlanCard from "./SiteFabricPlanCard.jsx";
 
 const base = (sel) => renderToString(<SiteReceivingPanel sel={sel} setEventOrders={() => {}} inventory={[]} eventOrders={[sel]} authUser={{ role: "Admin" }} mode="actual" settings={{}}
   trussInv={{ lizaStock: [{ colour: "Powder Blue", photo: "https://x/liza.jpg" }] }} />);
@@ -31,14 +32,15 @@ describe("Site Receiving: fabric", () => {
       trussInv={{ lizaStock: [{ colour: "Ivory" }, { colour: "ivory ", photo: "https://x/ivory.jpg" }] }} />);
     expect(html).toContain("ivory.jpg");
   });
-  it("Planning's Fabric block on top: each fabric with its colours and total, no money", () => {
+  it("Planning's Fabric block, now the Site page's Fabric plan card: each fabric with its colours and total, no money", () => {
     const sel = { id: "E1", trucks: [], fabricPlan: { liza: [{ colour: "Ivory", qty: 160 }] },
       deptInventory: { Fabric: [{ id: "f1", name: "Liza Fabric (Old)", sub: "kg · stage", qty: 160, total: 48000 }] } };
-    const html = base(sel);
-    expect(html).toContain(">Fabric<");
+    // moved out of Receiving to the Site page's own 🧵 Fabric plan card, above the tabs (owner ask 2026-12-07)
+    const html = renderToString(<SiteFabricPlanCard sel={sel} inventory={[]} eventOrders={[sel]} settings={{}} defaultOpen />);
+    expect(html).toContain("🧵 Fabric plan");
     expect(html).toMatch(/Ivory 160 kg/);
     expect(html).not.toContain("48,000");
-    expect(html.indexOf(">Fabric<")).toBeLessThan(html.indexOf(">Receiving<"));
+    expect(base(sel)).not.toMatch(/Ivory 160 kg/);
   });
   it("the rows follow the Fabric block's colours, not a stale stored plan: a colour the plan no longer has is not asked for", () => {
     // stored plan (stale): Ivory 2 + Maroon 13. The block's groups come from the priced lines + that record, so here they agree -

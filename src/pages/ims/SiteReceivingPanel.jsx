@@ -20,7 +20,6 @@ import { buildLiveFloralPlan } from "../../lib/ims/liveFloralPlan";
 import { truckKeyOf, mappedStockRowsOf, blockedGroupedFor, blockedFlatFor, loadSplitOf, mergeLegacyTrucks, tripChallanRows, mergeAtVenueRows } from "../../lib/ims/deptLoadList";
 import { choiceNotesForRows } from "../../lib/ims/elementPlan";
 import { carpetNotesForRows } from "../../lib/ims/carpetPlan";
-import FabricBlock from "./FabricBlock.jsx";
 import ClickablePhoto from "../../components/shared/ClickablePhoto.jsx"; // tap a thumbnail for the full photo
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -773,20 +772,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           Nothing for {activeFilter} for this event yet.
         </div>
       )}
-      {fabricGroups.length > 0 && (activeFilter === "all" || activeFilter === "Fabric") && (
-        <div className="bg-white rounded-2xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden">
-          <div className="px-4 py-3 bg-gray-50 flex items-center gap-3">
-            <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12),0_4px_10px_-4px_rgba(15,23,42,0.22)] flex items-center justify-center text-base leading-none">🧵</span>
-            <div className="min-w-0 flex-1">
-              <div className="text-[15px] font-semibold text-gray-900">Fabric</div>
-              <div className="text-xs text-gray-500 truncate">Liza, velvet and masking - tap one for its colours and zones</div>
-            </div>
-          </div>
-          <div className="p-2.5">
-            <FabricBlock groups={fabricGroups} fnDates={(Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f) => String(f?.date || "").slice(0, 10))} />
-          </div>
-        </div>
-      )}
+      {/* The Fabric block moved above the tabs, the Site page's own 🧵 Fabric plan card (SiteFabricPlanCard, owner ask 2026-12-07). */}
 
       {/* One raised card holding every item, rows split by hairlines - the Planning Receiving card's look (owner ask 2026-11-25),
           instead of a floating card per item. Its head says what it is and how many items are still short. */}
