@@ -132,10 +132,11 @@ describe("undo a bulk action (owner report 2026-12-06: All → warehouse by mist
     expect(t).toContain("2 items → production house");
     expect(t.match(/Undo all/g)?.length).toBe(1);
   });
-  it("a department fully routed still has a place: the ✓ Routed tab", () => {
+  it("a department fully routed still has a place: the 📜 Challan history tab (was ✓ Routed)", () => {
     const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "return", qty: 2, at: 1 }] } } };
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
-    expect(t).toContain("✓ Routed");
+    expect(t).toContain("📜 Challan history");
+    expect(t).toContain("No truck dispatched yet");
     expect(t).toContain("Furniture");
     expect(t).toContain("open to see or undo");
   });
@@ -243,6 +244,8 @@ describe("a site with a dispatched truck keeps its tab (owner report 2026-12-07)
       transferTrucks: [{ id: "xt_1", toEventId: "ev_b", vehicle: "DL1", status: "dispatched", serial: 1, dispatchedAt: 5 }] };
     const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
     expect(t).toContain("↪️ Sharma");
-    expect(t).toContain("✓ Routed");
+    expect(t).toContain("📜 Challan history");
+    expect(t).toContain("Challan #1"); // the history tab opens first: nothing left to go anywhere
+    expect(t).toContain("Download PDF");
   });
 });

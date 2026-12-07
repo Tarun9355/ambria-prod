@@ -13,7 +13,7 @@ import { bulkConfirmOpts } from "./DismantleRoutingCard.jsx";
 import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
-import SiteTransferTrucks from "./SiteTransferTrucks.jsx";
+import SiteTransferTrucks, { TransferChallanHistory } from "./SiteTransferTrucks.jsx";
 import { transferTrucksOf } from "../../lib/ims/transferTrucks";
 
 const DONE_TAB = "__routed";
@@ -105,10 +105,13 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     // ✓ Routed: every department with something already logged - its movement log, and Undo for a bulk action done by mistake
     // (owner report 2026-12-06: "all warehouse kr diya maine glti se ... revert karwa do" - a routed department left every tab)
     const done = perDept.filter((x) => movementsOf(x.deptData).length > 0);
-    if (done.length) tabs.push({ key: DONE_TAB, type: "done", label: "✓ Routed", n: done.length, depts: new Set(done.map((x) => x.d)), byDept: {} });
+    // 📜 Challan history in its place (owner ask 2026-12-07: "challan history dikhao route ki jagah") - the dispatched transfer challans
+    // first, then each department's movement log with its Undo under it
+    const sentN = transferTrucksOf(sel).filter((t) => t.status === "dispatched").length;
+    if (done.length || sentN) tabs.push({ key: DONE_TAB, type: "done", label: "📜 Challan history", n: sentN, depts: new Set(done.map((x) => x.d)), byDept: {} });
     return tabs;
   }, [perDept, eventOrders, sel]);
-  // default: the first place with something to go, else ✓ Routed (an empty site tab first would say "nothing planned" wrongly)
+  // default: the first place with something to go, else 📜 Challan history (an empty site tab first would say "nothing planned" wrongly)
   const activeTab = destTabs.find((t) => t.key === destTab) || destTabs.find((t) => t.n > 0 && t.key !== DONE_TAB) || destTabs.find((t) => t.key === DONE_TAB) || destTabs[0] || null;
   const siteTab = activeTab?.type === "transfer"; // a transfer site's tab: its loading lists straight away, no department tiles
   const shownDepts = activeTab ? perDept.filter((x) => activeTab.depts.has(x.d)) : perDept;
@@ -200,6 +203,10 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
             );
           })}
         </div>
+      )}
+      {activeTab?.key === DONE_TAB && <TransferChallanHistory sel={sel} eventOrders={eventOrders} authUser={authUser} />}
+      {activeTab?.key === DONE_TAB && shownDepts.length > 0 && (
+        <div className="px-1 pt-1 text-[12px] font-semibold uppercase tracking-[0.06em] text-gray-500">Movement log · open a department to see or undo</div>
       )}
       {shownDepts.length > 0 && !siteTab && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
