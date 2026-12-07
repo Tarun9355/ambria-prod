@@ -193,3 +193,13 @@ describe("review fixes before ship (2026-12-06)", () => {
     expect(t).not.toContain("Nothing planned for");
   });
 });
+
+describe("go-now count: − / + and typing (owner ask 2026-12-07)", () => {
+  it("each card's count has a minus, a typed box and a plus", () => {
+    const deptData = { dismantlePlan: {}, movements: [] };
+    const html = renderToString(h(DismantleRoutingCard, { items: [sofa], deptData, saveDept: () => {}, compact: true, bodyOnly: true }));
+    expect(html).toContain('aria-label="One less Sofa"');
+    expect(html).toContain('aria-label="How many Sofa go now"');
+    expect(html).toContain('aria-label="One more Sofa"');
+  });
+});

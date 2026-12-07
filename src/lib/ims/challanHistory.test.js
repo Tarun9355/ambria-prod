@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement as h } from "react";
 import { renderToString } from "react-dom/server";
@@ -78,7 +78,9 @@ describe("timeFromId / dayOf", () => {
 
 describe("ChallanHistoryTab renders and wires up", () => {
   it("renders the list with only Download PDF per trip (owner ask 2026-12-02: no Open truck)", () => {
-    const html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()] }));
+    // the list opens on the last 7 days: pin "today" beside the fixture's trips (29-30 Nov), or the test breaks a week later
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-01T12:00:00"));
+    let html; try { html = renderToString(h(ChallanHistoryTab, { eventOrders: [eo()] })); } finally { vi.useRealTimers(); }
     expect(html).toContain("Challan History");
     expect(html).toContain("Download PDF");
     expect(html).not.toContain("Open in Dept Ops");

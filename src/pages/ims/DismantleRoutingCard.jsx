@@ -255,9 +255,20 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                         <div className="mt-auto rounded-lg bg-gray-50 divide-y divide-gray-100">
                           <div className="flex items-center gap-2 px-2.5 py-1.5">
                             <span className="min-w-0 flex-1 text-xs text-gray-600 truncate">{isTransfer ? "↪️ Going" : "🏭 To production house"}</span>
-                            <input type="number" inputMode="numeric" min="0" value={goSet ? c.go : avail} onChange={e => setManGo(ck, e.target.value)} onFocus={e => e.target.select()}
-                              aria-label={`How many ${it.name} go now`} title="how many go now - fewer: the rest stays for later; more: extra pieces sent back"
-                              className={"shrink-0 w-14 h-7 rounded-lg text-center text-sm font-bold tabular-nums ring-1 focus:outline-none focus:ring-2 focus:ring-blue-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none " + (dest > 0 ? "bg-blue-50 text-blue-700 ring-blue-100" : "bg-gray-100 text-gray-400 ring-gray-200")} />
+                            {/* − / + steppers around the count, and it still types (owner ask 2026-12-07: "+ - wala edit kro and type bhi kr sakta hai") */}
+                            <div className={"shrink-0 inline-flex items-center rounded-lg ring-1 overflow-hidden " + (dest > 0 ? "bg-blue-50 ring-blue-100" : "bg-gray-100 ring-gray-200")}>
+                              <button type="button" onClick={() => setManGo(ck, Math.max(0, dest - 1))} disabled={dest <= 0} aria-label={`One less ${it.name}`}
+                                className="w-8 h-8 flex items-center justify-center text-gray-500 hover:bg-white/70 hover:text-gray-900 disabled:opacity-30 disabled:hover:bg-transparent">
+                                <svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+                              </button>
+                              <input type="number" inputMode="numeric" min="0" value={goSet ? c.go : avail} onChange={e => setManGo(ck, e.target.value)} onFocus={e => e.target.select()}
+                                aria-label={`How many ${it.name} go now`} title="how many go now - fewer: the rest stays for later; more: extra pieces sent back"
+                                className={"w-11 h-8 bg-transparent text-center text-sm font-bold tabular-nums focus:outline-none focus:bg-white focus:ring-2 focus:ring-inset focus:ring-blue-400 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none " + (dest > 0 ? "text-blue-700" : "text-gray-400")} />
+                              <button type="button" onClick={() => setManGo(ck, dest + 1)} aria-label={`One more ${it.name}`}
+                                className="w-8 h-8 flex items-center justify-center text-gray-500 hover:bg-white/70 hover:text-gray-900">
+                                <svg width="11" height="11" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3 7h8M7 3v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+                              </button>
+                            </div>
                           </div>
                           {extraN > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-violet-700">＋ Extra sent</span><span className="shrink-0 text-sm font-bold tabular-nums text-violet-700">{extraN}</span></div>}
                           {later > 0 && <div className="flex items-center gap-2 px-2.5 py-1.5"><span className="min-w-0 flex-1 text-xs text-gray-500">⏳ Stays for later</span><span className="shrink-0 text-sm font-bold tabular-nums text-gray-500">{later}</span></div>}
