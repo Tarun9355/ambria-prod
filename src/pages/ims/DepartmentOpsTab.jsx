@@ -6890,7 +6890,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   underneath (it.qty stays sqft for every other purpose — see splitPlatformRows above). */}
                               {it.pieceQty != null
                                 ? <span className="text-sm font-semibold text-gray-700 tabular-nums" title={`${it.qty} sqft`}>×{it.pieceQty}<span className="ml-0.5 text-xs font-normal text-gray-400">pc</span>{it.pieceOverStock > 0 && <span className="ml-1 text-amber-600 font-semibold text-xs">({it.pieceOverStock} beyond stock)</span>}</span>
-                                : <span className="text-sm font-semibold text-gray-700 tabular-nums">×{qtyShown(it.qty, it.qtyUnit)}{it.qtyUnit ? <span className="ml-0.5 text-xs font-normal text-gray-400">{it.qtyUnit}</span> : null}</span>}
+                                // no unit of its own = counted in pieces - said so (owner ask 2026-12-07: "iski qty bhi likho kya hai piece hai ya kya")
+                                : <span className="text-sm font-semibold text-gray-700 tabular-nums">×{qtyShown(it.qty, it.qtyUnit)}<span className="ml-0.5 text-xs font-normal text-gray-500">{it.qtyUnit || "pc"}</span></span>}
                               {it.mappedPart && <div className="text-[10px] text-gray-400 tabular-nums mt-0.5" title={`${it.billQty} used in Build + ${it.mappedPart.qty} as the artificial version of ${it.mappedPart.mappedFor}`}>{it.billQty} + {it.mappedPart.qty} 🔗</div>}
                             </StatCell>)}
                             {/* Reserved whenever ANY row in this list needs it (anyRentalQty), not just
@@ -6900,7 +6901,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             {anyRentalQty && (
                               <StatCell label="Total qty" w={STAT_W.rentalQty}>
                                 {showRentalQty
-                                  ? (() => { const rs = shownQty(it, rentalQty); return <span className="whitespace-nowrap text-sm text-gray-600 tabular-nums" title={`Every function's qty added up (what is billed)${rs.sqft ? ` - ${rs.sqft} sqft` : ""}`}>×{rs.n}{rs.u === "pc" ? <span className="ml-0.5 text-xs font-normal text-gray-400">pc</span> : null}</span>; })()
+                                  ? (() => { const rs = shownQty(it, rentalQty); return <span className="whitespace-nowrap text-sm text-gray-600 tabular-nums" title={`Every function's qty added up (what is billed)${rs.sqft ? ` - ${rs.sqft} sqft` : ""}`}>×{rs.n}<span className="ml-0.5 text-xs font-normal text-gray-400">{rs.u || it.qtyUnit || "pc"}</span></span>; })()
                                   : <span className="text-sm text-gray-300 tabular-nums" title="Same as qty — nothing to net for this item.">—</span>}
                               </StatCell>
                             )}
@@ -6911,7 +6912,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 ? <span className="text-sm text-gray-300 tabular-nums" title="Stock/quantity only — this line has no rate of its own.">—</span>
                                 : (it.pieceRow && Number(it.sqftPerPiece) > 0)
                                 ? <span className="text-sm text-gray-600 tabular-nums" title={`${fmt(avgRate)}/sqft × ${it.sqftPerPiece} sqft a piece`}>{fmt(avgRate * Number(it.sqftPerPiece))}<span className="text-xs text-gray-400">/pc</span></span>
-                                : <span className="text-sm text-gray-600 tabular-nums" title={showRentalQty ? "Averaged across functions — a reused unit's repeat-discounted rate blends with a fresh unit's full rate." : undefined}>{fmt(avgRate)}{it.qtyUnit ? <span className="text-xs text-gray-400">/{it.qtyUnit}</span> : null}</span>}
+                                : <span className="text-sm text-gray-600 tabular-nums" title={showRentalQty ? "Averaged across functions — a reused unit's repeat-discounted rate blends with a fresh unit's full rate." : undefined}>{fmt(avgRate)}<span className="text-xs text-gray-400">/{it.qtyUnit || "pc"}</span></span>}
                             </StatCell>
                             <StatCell label="Total" w={STAT_W.total}>
                               {it.stockOnly && it.infoTotal > 0
