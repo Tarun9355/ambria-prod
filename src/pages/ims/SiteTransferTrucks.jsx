@@ -7,13 +7,13 @@ import { trucksToSite, truckLines, newTransferTruck, addTransferTruck, removeTra
 
 const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden";
 const stamp = (ms) => { try { return new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
-const QTY_BOX = "shrink-0 w-14 h-8 rounded-lg px-2 text-sm text-center font-semibold tabular-nums placeholder:font-normal focus:outline-none focus:ring-2 disabled:opacity-60 disabled:cursor-not-allowed";
+const QTY_BOX = "shrink-0 w-16 h-10 rounded-lg px-2 text-base text-center font-semibold tabular-nums placeholder:font-normal focus:outline-none focus:ring-2 disabled:opacity-60 disabled:cursor-not-allowed";
 const X_ICON = <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>;
 
 function Photo({ src, onZoom }) {
   return src
-    ? <img src={thumbUrl(src, 32)} loading="lazy" decoding="async" alt="" onClick={() => onZoom && onZoom(src)} className="w-8 h-8 rounded-lg object-cover cursor-zoom-in shrink-0" onError={(e) => { e.target.style.display = "none"; }} />
-    : <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-300 text-xs shrink-0">📦</div>;
+    ? <img src={thumbUrl(src, 48)} loading="lazy" decoding="async" alt="" onClick={() => onZoom && onZoom(src)} className="w-12 h-12 rounded-lg object-cover cursor-zoom-in shrink-0" onError={(e) => { e.target.style.display = "none"; }} />
+    : <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center text-gray-300 text-base shrink-0">📦</div>;
 }
 
 // The Site page's 🔁 Dismantle → a transfer site's tab: the trucks carrying this event's stock to that site, loaded the way a department
@@ -84,15 +84,15 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
               <span aria-hidden="true" className={"shrink-0 text-gray-400 transition-transform duration-150 " + (open ? "rotate-90" : "")}>
                 <svg width="12" height="12" viewBox="0 0 14 14" fill="none"><path d="M5 3.5 L8.5 7 L5 10.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </span>
-              <span className="text-sm font-semibold text-gray-900 shrink-0">Truck {n}</span>
-              <span className="min-w-0 truncate text-[12px] text-gray-500" data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "no vehicle yet"}</span>
+              <span className="text-[15px] font-semibold text-gray-900 shrink-0">Truck {n}</span>
+              <span className="min-w-0 truncate text-[14px] text-gray-600" data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "no vehicle yet"}</span>
               {missing.length > 0 && !isSent && <span className="shrink-0 ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-700 ring-1 ring-red-200">Details needed</span>}
             </div>
             <div className="mt-1.5 pl-5 flex items-center gap-2 flex-wrap">
-              <span className={"shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded ring-1 " + (isSent ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-amber-200")}>{isSent ? `Dispatched${t.serial ? " · #" + t.serial : ""}` : "Loading"}</span>
-              <span className="text-[11px] text-gray-500 tabular-nums">{lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"} · ${pcs} pc on it` : "nothing on it yet"}</span>
-              {isSent && <span className="text-[11px] text-gray-400">{t.dispatchedBy || "—"}{t.dispatchedAt ? ` · ${stamp(t.dispatchedAt)}` : ""}</span>}
-              {t.phone && <span className="text-[11px] text-gray-500 tabular-nums">📞 <span data-no-hi>{t.phone}</span></span>}
+              <span className={"shrink-0 text-[12px] font-bold px-2 py-0.5 rounded ring-1 " + (isSent ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-amber-200")}>{isSent ? `Dispatched${t.serial ? " · #" + t.serial : ""}` : "Loading"}</span>
+              <span className="text-[13px] text-gray-600 tabular-nums">{lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"} · ${pcs} pc on it` : "nothing on it yet"}</span>
+              {isSent && <span className="text-[13px] text-gray-500">{t.dispatchedBy || "—"}{t.dispatchedAt ? ` · ${stamp(t.dispatchedAt)}` : ""}</span>}
+              {t.phone && <span className="text-[13px] text-gray-600 tabular-nums">📞 <span data-no-hi>{t.phone}</span></span>}
             </div>
           </button>
           {canEdit && !isSent && (
@@ -153,11 +153,11 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
           <div className="flex items-center gap-2 flex-wrap">
             {!isSent ? (canEdit && (
               <button type="button" onClick={() => dispatch(t, lines)} disabled={!lines.length || missing.length > 0} title={missing.length ? `Fill ${missing.join(", ")} first` : lines.length ? undefined : "Load items on this truck first"}
-                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors">🚚 Dispatch</button>
-            )) : <span className="h-8 inline-flex items-center text-xs font-bold px-2.5 rounded-lg ring-1 bg-emerald-50 text-emerald-700 ring-emerald-200">Dispatched{t.serial ? ` · Challan #${t.serial}` : ""}</span>}
-            {t.phone && <a href={"tel:" + t.phone} className="h-8 inline-flex items-center text-xs font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-2.5 hover:bg-emerald-100" title={"Call " + (t.driver || "driver") + " · " + t.phone}>Call <span data-no-hi className="ml-1">{t.phone}</span></a>}
+                className="h-10 inline-flex items-center gap-1.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:hover:bg-emerald-600 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors">🚚 Dispatch</button>
+            )) : <span className="h-10 inline-flex items-center text-sm font-bold px-3 rounded-lg ring-1 bg-emerald-50 text-emerald-700 ring-emerald-200">Dispatched{t.serial ? ` · Challan #${t.serial}` : ""}</span>}
+            {t.phone && <a href={"tel:" + t.phone} className="h-10 inline-flex items-center text-sm font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-emerald-200 rounded-lg px-2.5 hover:bg-emerald-100" title={"Call " + (t.driver || "driver") + " · " + t.phone}>Call <span data-no-hi className="ml-1">{t.phone}</span></a>}
             <button type="button" onClick={() => printTransferChallan({ fromEo: sel, toEo, truck: t, lines })} disabled={!lines.length}
-              className="h-8 ml-auto text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white px-3 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Print challan</button>
+              className="h-10 ml-auto text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white px-4 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">Print challan</button>
           </div>
           {visible.length > 0 ? (
             /* One line per item, as Dept Ops' truck: name over "X of Y loaded", the on-this-truck box at the right */
@@ -168,12 +168,12 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                 const cls = r.loaded === r.need ? "text-emerald-600" : r.loaded > r.need ? "text-red-600" : r.loaded > 0 ? "text-amber-600" : "text-gray-400";
                 const extraAll = Object.values(r.byTruck).reduce((s, x) => s + x.extra, 0);
                 return (
-                  <div key={r.dept + r.itemKey} className="flex items-center gap-2.5 px-2.5 py-2">
+                  <div key={r.dept + r.itemKey} className="flex items-center gap-3 px-3 py-2.5">
                     <Photo src={r.it.photo} onZoom={onZoom} />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-gray-800 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
-                      <div className="text-[10px] text-gray-400 truncate">{r.dept}</div>
-                      <div className={"mt-0.5 text-[11px] font-semibold tabular-nums " + cls}>
+                      <div className="text-[15px] font-semibold text-gray-900 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
+                      <div className="text-[12px] text-gray-500 truncate">{r.dept}</div>
+                      <div className={"mt-0.5 text-[13px] font-semibold tabular-nums " + cls}>
                         {r.loaded} of {r.need} loaded{r.loaded > r.need ? " · too many" : r.loaded === r.need ? " ✓" : ""}
                         {extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}
                       </div>
@@ -183,18 +183,18 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
                       aria-label={`${r.it.name} on this truck`} title={`On this truck (up to ${maxHere})`}
                       className={QTY_BOX + " bg-white ring-1 ring-gray-200 placeholder:text-gray-300 focus:ring-blue-400"} />
                     {(r.loaded >= r.need || b.extra > 0) && (
-                      <label className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-700" title="Extra pieces on this truck beyond what the site needs">
+                      <label className="shrink-0 inline-flex items-center gap-1 text-sm font-bold text-amber-700" title="Extra pieces on this truck beyond what the site needs">
                         +
                         <DraftInput type="number" min="0" inputMode="numeric" value={b.extra || ""} delay={600} disabled={locked} placeholder="extra"
                           onCommit={(v) => setLoad(r, t, v === "" ? 0 : Math.max(0, Number(v) || 0), true)} aria-label={`${r.it.name} extra on this truck`}
-                          className={QTY_BOX + " bg-amber-50 ring-1 ring-amber-300 px-1.5 text-amber-800 placeholder:text-[10px] placeholder:text-amber-400 focus:ring-amber-400"} />
+                          className={QTY_BOX + " bg-amber-50 ring-1 ring-amber-300 px-1.5 text-amber-800 placeholder:text-xs placeholder:text-amber-400 focus:ring-amber-400"} />
                       </label>
                     )}
                   </div>
                 );
               })}
             </div>
-          ) : <div className="text-xs text-gray-400">{isSent ? "Nothing was on this truck." : rows.length ? "Nothing left to load — it's all on another truck." : `Nothing planned for ${toLabel}.`}</div>}
+          ) : <div className="text-sm text-gray-500">{isSent ? "Nothing was on this truck." : rows.length ? "Nothing left to load — it's all on another truck." : `Nothing planned for ${toLabel}.`}</div>}
         </>)}
       </div>
     );
@@ -206,7 +206,7 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
         <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-sky-50 ring-1 ring-sky-100 flex items-center justify-center text-base leading-none">🚚</span>
         <div className="min-w-0 flex-1">
           <div className="text-[15px] font-semibold text-gray-900 truncate">Trucks to {toLabel}</div>
-          <div className={"text-[11px] tabular-nums " + (leftRows.length ? "text-amber-700" : rows.length ? "text-emerald-600" : "text-gray-500")}>
+          <div className={"text-[13px] tabular-nums " + (leftRows.length ? "text-amber-700" : rows.length ? "text-emerald-600" : "text-gray-500")}>
             {leftRows.length ? `${leftRows.length} item${leftRows.length === 1 ? "" : "s"} still to load` : rows.length ? "✓ Everything is on a truck" : "Nothing planned for this site yet"}
           </div>
         </div>
@@ -217,17 +217,17 @@ export default function SiteTransferTrucks({ sel, toEventId, toLabel, deptLists 
       <div className="p-3 space-y-3">
         {trucks.length === 0 && (
           <div className="space-y-2">
-            <div className="text-xs text-gray-500">{rows.length ? `No truck yet for this site.${canEdit ? " Add one, then load these on it:" : ""}` : "The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan."}</div>
+            <div className="text-sm text-gray-600">{rows.length ? `No truck yet for this site.${canEdit ? " Add one, then load these on it:" : ""}` : "The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan."}</div>
             {leftRows.length > 0 && (
               <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">
                 {leftRows.map((r) => (
-                  <div key={r.dept + r.itemKey} className="flex items-center gap-2.5 px-2.5 py-2">
+                  <div key={r.dept + r.itemKey} className="flex items-center gap-3 px-3 py-2.5">
                     <Photo src={r.it.photo} onZoom={onZoom} />
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-medium text-gray-800 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
-                      <div className="text-[10px] text-gray-400 truncate">{r.dept}</div>
+                      <div className="text-[15px] font-semibold text-gray-900 leading-snug line-clamp-2" title={r.it.name}>{r.it.name}</div>
+                      <div className="text-[12px] text-gray-500 truncate">{r.dept}</div>
                     </div>
-                    <span className="shrink-0 text-[12px] font-semibold tabular-nums text-amber-700">{r.left} to load</span>
+                    <span className="shrink-0 text-[14px] font-semibold tabular-nums text-amber-700">{r.left} to load</span>
                   </div>
                 ))}
               </div>
