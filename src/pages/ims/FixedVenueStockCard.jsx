@@ -76,27 +76,27 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
       )}
       {venueShown && (
         <div className="fixed inset-0 z-[9000] bg-black/50 flex items-center justify-center p-4" onClick={() => setShown(null)}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={venueShown.name}>
-            <div className="flex items-center gap-2 px-4 py-3 border-b border-gray-100">
-              <span className="text-[15px] font-semibold text-[#1A1A2E]">📌 {venueShown.name}</span>
-              {venueShown.name === here && <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">This event's venue</span>}
-              <span className="text-[12px] text-gray-500">{venueShown.items.length} item{venueShown.items.length === 1 ? "" : "s"}</span>
-              <button type="button" onClick={() => setShown(null)} aria-label="Close" className="ml-auto -mr-2 w-8 h-8 flex items-center justify-center rounded-md text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-[18px] leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">×</button>
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl max-h-[88vh] flex flex-col" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={venueShown.name}>
+            <div className="flex items-center gap-2.5 px-5 py-4 border-b border-gray-100">
+              <span className="text-[18px] font-semibold text-[#1A1A2E]">📌 {venueShown.name}</span>
+              {venueShown.name === here && <span className="text-[12.5px] font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-700">This event's venue</span>}
+              <span className="text-[14px] text-gray-500">{venueShown.items.length} item{venueShown.items.length === 1 ? "" : "s"}</span>
+              <button type="button" onClick={() => setShown(null)} aria-label="Close" className="ml-auto -mr-2 w-10 h-10 flex items-center justify-center rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 text-[22px] leading-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">×</button>
             </div>
-            <div className="px-4 py-3 overflow-y-auto flex flex-col gap-2">
+            <div className="px-5 py-3 overflow-y-auto flex flex-col divide-y divide-gray-100">
               {venueShown.items.map(({ inv, qty, dept: d }) => {
                     const ph = photoOf(inv);
                     return (
-                      <div key={inv.id} className="flex items-center gap-2.5">
+                      <div key={inv.id} className="flex items-center gap-3.5 py-2.5">
                         {ph
                           ? onZoom
                             ? <button type="button" onClick={() => onZoom(ph)} aria-label={`Enlarge ${inv.name}`} className={"shrink-0 rounded-md cursor-zoom-in" + ring}>
-                                <img src={thumbUrl(ph, 80)} loading="lazy" decoding="async" alt="" className="w-10 h-10 rounded-md object-cover border border-gray-200" />
+                                <img src={thumbUrl(ph, 112)} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded-lg object-cover border border-gray-200" />
                               </button>
-                            : <img src={thumbUrl(ph, 80)} loading="lazy" decoding="async" alt="" className="w-10 h-10 rounded-md object-cover border border-gray-200 shrink-0" />
-                          : <span className="w-10 h-10 rounded-md bg-gray-100 shrink-0" />}
-                        <span className="flex-1 min-w-0 text-[13.5px] text-[#1A1A2E]">{inv.name}{allDepts && d ? <span className="block text-[11.5px] text-gray-500">{d}</span> : null}</span>
-                        <span className="text-[13.5px] font-semibold text-gray-700 tabular-nums whitespace-nowrap">×{qty}{inv.unit ? <span className="ml-0.5 text-[11px] font-normal text-gray-400">{inv.unit}</span> : null}</span>
+                            : <img src={thumbUrl(ph, 112)} loading="lazy" decoding="async" alt="" className="w-14 h-14 rounded-lg object-cover border border-gray-200 shrink-0" />
+                          : <span className="w-14 h-14 rounded-lg bg-gray-100 shrink-0" />}
+                        <span className="flex-1 min-w-0 text-[16px] font-medium text-[#1A1A2E] leading-snug">{inv.name}{allDepts && d ? <span className="block text-[13px] font-normal text-gray-500">{d}</span> : null}</span>
+                        <span className="text-[17px] font-bold text-gray-800 tabular-nums whitespace-nowrap">×{qty}{inv.unit ? <span className="ml-1 text-[13px] font-normal text-gray-500">{inv.unit}</span> : null}</span>
                       </div>
                     );
               })}
