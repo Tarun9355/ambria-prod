@@ -189,3 +189,21 @@ export function printTransferChallan(args) {
   w.document.write(transferChallanHtml(args));
   w.document.close();
 }
+
+// What the receiving site logged for a dispatched truck's lines (eo.receiving.transfers, keyed by the movement id - lib/ims/receiving),
+// so the site that sent it sees it on its challan (owner ask 2026-12-07: "flag krenge issue toh purane site supervisor ko bhi dikhega
+// jisne bheja hai"). → { status: "waiting" | "partial" | "received" | "issue", got, issues: [{ name, dept, qty, got, flag, note, by, at }] }
+export function transferReceiptOf(toEo, lines) {
+  const rec = (toEo?.receiving && typeof toEo.receiving === "object" && toEo.receiving.transfers) || {};
+  const issues = [];
+  let logged = 0;
+  (lines || []).forEach((l) => {
+    const r = rec[l.movementId];
+    if (!r) return;
+    logged++;
+    const got = r.got != null ? Number(r.got) : null;
+    if (r.flag || (got != null && got < l.qty)) issues.push({ name: l.name, dept: l.dept, qty: l.qty, got, flag: r.flag || (got != null && got < l.qty ? "short" : null), note: r.note || "", by: r.by || "", at: r.at || null });
+  });
+  const status = issues.length ? "issue" : !logged ? "waiting" : logged < (lines || []).length ? "partial" : "received";
+  return { status, got: logged, issues };
+}

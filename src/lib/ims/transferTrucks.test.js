@@ -7,7 +7,7 @@ import { siteLoadRows, loadOnTransferTruck, setTransferTruckDetails } from "./tr
 import { unroutedQty } from "./dismantleRouting";
 import { groupMovements, destGroupsOf } from "./dismantleRouting.js";
 import DismantleRoutingCard from "../../pages/ims/DismantleRoutingCard.jsx";
-import SiteTransferTrucks from "../../pages/ims/SiteTransferTrucks.jsx";
+import SiteTransferTrucks, { TransferChallanHistory } from "../../pages/ims/SiteTransferTrucks.jsx";
 
 // Owner ask 2026-12-07: a dismantle transfer goes on a truck - add it, load items on it, print the challan, dispatch; the receiving
 // site's supervisor sees the truck and its challan.
@@ -151,5 +151,27 @@ describe("the movement log names the truck; a dispatched truck's line is locked 
     expect(html).toContain("🚚 loading");
     expect(html).not.toContain('aria-label="Remove Sofa movement"');
     expect(html).toContain('aria-label="Remove Chair movement"');
+  });
+});
+
+describe("the sending site sees what the receiving site flagged (owner ask 2026-12-07)", () => {
+  const lines = [{ movementId: "m1", name: "Sofa", dept: "Furniture", qty: 4 }, { movementId: "m2", name: "Chair", dept: "Furniture", qty: 2 }];
+  it("waiting, partly received, received, issue", async () => {
+    const { transferReceiptOf } = await import("./transferTrucks.js");
+    expect(transferReceiptOf({}, lines).status).toBe("waiting");
+    expect(transferReceiptOf({ receiving: { transfers: { m1: { got: 4 } } } }, lines).status).toBe("partial");
+    expect(transferReceiptOf({ receiving: { transfers: { m1: { got: 4 }, m2: { got: 2 } } } }, lines).status).toBe("received");
+    const r = transferReceiptOf({ receiving: { transfers: { m1: { got: 3, flag: "damaged", note: "leg broken", by: "Chandan" } } } }, lines);
+    expect(r.status).toBe("issue");
+    expect(r.issues[0]).toMatchObject({ name: "Sofa", got: 3, qty: 4, flag: "damaged", note: "leg broken", by: "Chandan" });
+  });
+  it("Challan history shows it on the challan", () => {
+    const sel = { id: "e1", clientName: "Gupta", deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:a", name: "Sofa", type: "transfer", toEventId: "ev_b", qty: 4, truckId: "xt_1" }] } },
+      transferTrucks: [{ id: "xt_1", toEventId: "ev_b", vehicle: "DL1", status: "dispatched", serial: 1, dispatchedAt: 5 }] };
+    const evB = { id: "ev_b", clientName: "Sharma", receiving: { transfers: { m1: { got: 0, flag: "missing", note: "not on truck" } } } };
+    const t = renderToString(h(TransferChallanHistory, { sel, eventOrders: [sel, evB] }));
+    expect(t).toContain("1 issue");
+    expect(t).toContain("Missing");
+    expect(t).toContain("not on truck");
   });
 });

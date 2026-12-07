@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // Site Receiving reads the very list Planning loads from (lib/ims/deptLoadList) - the QA audit's gaps 1, 2, 5, 6, 15 (2026-11-26).
 import { describe, it, expect, vi } from "vitest";
 import { renderToString } from "react-dom/server";
@@ -58,6 +59,9 @@ describe("Site Receiving = Planning's to-load list", () => {
     const html = renderToString(<SiteReceivingPanel sel={sel} setEventOrders={() => {}} inventory={inv} eventOrders={[sel, other]} authUser={{ role: "Admin", id: "u_admin" }} mode="actual" settings={{}} trussInv={{}} />);
     expect(html).toContain("Coming from another site");
     expect(html).toContain('aria-label="Pieces arrived"');
+    // on top, before the receiving list (owner report 2026-12-07: the site never scrolled down to it)
+    const src = readFileSync(new URL("./SiteReceivingPanel.jsx", import.meta.url), "utf8");
+    expect(src.indexOf("Coming from another site</div>")).toBeLessThan(src.indexOf("bringing what, on which truck"));
   });
   it("a department's truck from before trucks were shared (deptOps) is folded in by vehicle, as Planning does - not 'Not loaded'", () => {
     const sel = { id: "E",

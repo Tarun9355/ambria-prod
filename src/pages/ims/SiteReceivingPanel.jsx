@@ -675,6 +675,95 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           ))}
         </div>
       )}
+      {/* on top, not under the whole receiving list (owner report 2026-12-07: "kanishk ke usme show kyu ni kr ra challan aur kya
+          items aane wale hai") - a dispatched transfer truck's challan and its items are the first thing the site sees */}
+      {visibleTransfers.length > 0 && (
+        <div className="bg-white rounded-2xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden">
+          <div className="px-4 py-3 bg-sky-50 flex items-center gap-3">
+            <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12),0_4px_10px_-4px_rgba(15,23,42,0.22)] flex items-center justify-center text-base leading-none">↪️</span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-semibold text-gray-900">Coming from another site</div>
+              <div className="text-xs text-gray-500">{visibleTransfers.length} item{visibleTransfers.length === 1 ? "" : "s"} · {visibleTransfers.reduce((n, t) => n + (Number(t.qty) || 0), 0)} pc - tick each as it arrives</div>
+            </div>
+          </div>
+          <div className="px-4 py-3 space-y-2">
+            {/* a dispatched transfer truck's lines together under it, with its challan (owner ask 2026-12-07); loose ones last */}
+            {[...visibleTransfers].sort((a, b) => (a.transferTruck ? 0 : 1) - (b.transferTruck ? 0 : 1) || String(a.transferTruck?.id || "").localeCompare(String(b.transferTruck?.id || ""))).map((t, i, arr) => {
+              const tt = t.transferTruck;
+              const head = tt && (i === 0 || arr[i - 1].transferTruck?.id !== tt.id) ? (() => {
+                const fromEo = (eventOrders || []).find((e) => e.id === t.fromEventId) || null;
+                return (
+                  <div className={"flex items-center gap-2 flex-wrap " + (i ? "pt-2.5 mt-1 border-t border-sky-100" : "")}>
+                    <div className="min-w-0 flex-1 text-[14px] text-sky-900">
+                      <span className="font-semibold">🚚 Challan{tt.serial ? " #" + tt.serial : ""}</span> · <span data-no-hi>{[tt.vehicle, tt.driver, tt.phone].filter(Boolean).join(" · ") || "Truck"}</span>
+                      <span className="text-sky-700"> · from {t.fromEvent}{tt.dispatchedAt ? ` · dispatched ${new Date(tt.dispatchedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{tt.dispatchedBy ? ` by ${tt.dispatchedBy}` : ""}</span>
+                    </div>
+                    <button type="button" onClick={() => printTransferChallan({ fromEo, toEo: sel, truck: tt, lines: fromEo ? truckLines(fromEo, tt.id) : [] })}
+                      className="shrink-0 h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[13px] font-semibold">🖨 Print challan</button>
+                  </div>
+                );
+              })() : (!tt && i > 0 && arr[i - 1].transferTruck ? <div className="pt-2.5 mt-1 border-t border-sky-100 text-[11px] font-semibold text-sky-700">Not on a truck</div> : null);
+              // received like a truck line (owner's QA audit 2026-11-26: they could only be read): how many came, a tick, or a flag
+              const tid = t.id || ("tr" + i);
+              const tr = receiving.transfers?.[tid] || {};
+              const tGot = tr.got != null ? tr.got : (Number(t.qty) || 0);
+              const tShort = tr.got != null && Number(tr.got) < (Number(t.qty) || 0);
+              const setT = (patch) => write((e) => setTransferReceiptPatch(e, tid, { got: tr.got, flag: tr.flag, note: tr.note, ...patch }, authUser?.name));
+              const tfk = "tr|" + tid;
+              const tOpen = canEdit && (flaggingKey === tfk || !!tr.flag);
+              return (
+                <Fragment key={tid}>{head}
+                <div className="flex items-center gap-2.5 flex-wrap text-[14px] text-gray-800 py-1">
+                  {(() => { const inv = t.invId ? (inventory || []).find((r) => String(r.id) === String(t.invId)) : null; const ph = inv?.img || (Array.isArray(inv?.photoUrls) && inv.photoUrls[0]) || ""; return ph ? <ClickablePhoto src={ph} thumbSize={40} alt={t.name || ""} name={t.name} className="w-10 h-10 rounded-lg object-cover border border-gray-100 shrink-0" /> : <div className="w-10 h-10 rounded-lg bg-gray-50 flex items-center justify-center text-gray-300 text-sm shrink-0">📦</div>; })()}
+                  <span className="min-w-0 flex-1"><b>{t.name}</b> ×{t.qty} <span className="text-[12px] text-gray-500">from {t.fromEvent} ({t.fromDept})</span>{t.vehicle || t.driver ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
+                    {tr.flag ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
+                      : tShort ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
+                      : tr.got != null ? <span className="ml-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Confirmed OK</span> : null}
+                  </span>
+                  {canEdit && (
+                    <span className="flex items-center gap-2 shrink-0">
+                      {/* how many came, out of how many were sent - the same shape as a truck line's (owner ask 2026-12-07: "improve ui") */}
+                      <label className="inline-flex items-center gap-1.5 text-[12px] text-gray-500">
+                        <GotBox value={tGot} onCommit={(v) => setT({ got: v })}
+                          className={"w-16 h-10 rounded-lg text-center text-[15px] font-bold tabular-nums ring-1 focus:outline-none focus:ring-2 focus:ring-blue-400 " + (tShort || tr.flag ? "bg-red-50 ring-red-200 text-red-700" : "bg-white ring-gray-200 text-gray-900")} />
+                        <span className="tabular-nums">of {t.qty}</span>
+                      </label>
+                      {tr.got == null && !tr.flag && (
+                        <button onClick={() => setT({ got: Number(t.qty) || 0, flag: null })} title="Arrived as planned"
+                          className="h-10 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[13px] font-semibold">✓ Arrived</button>
+                      )}
+                      <button onClick={() => setFlaggingKey(tOpen ? null : tfk)} aria-expanded={tOpen}
+                        className={"h-10 px-3 rounded-lg text-[13px] font-semibold transition-colors " + (tr.flag ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-white ring-1 ring-gray-200 text-gray-600 hover:bg-gray-50")}>
+                        {tr.flag ? "⚑ Issue reported" : "⚑ Report issue"}
+                      </button>
+                    </span>
+                  )}
+                </div>
+                {tOpen && (
+                  <div className="mt-1 ml-[50px] bg-red-50 rounded-lg p-3 space-y-2">
+                    <div className="text-[11px] font-semibold text-red-800">{"What is wrong? The site that sent it sees this on its challan."}</div>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {FLAG_REASONS.map((fr) => (
+                        <button key={fr.key} onClick={() => setT({ flag: fr.key, ...(fr.key === "missing" ? { got: 0 } : {}) })} aria-pressed={tr.flag === fr.key}
+                          className={"h-9 text-[13px] font-semibold px-3 rounded-full border " + (tr.flag === fr.key ? "bg-red-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
+                          {fr.label}
+                        </button>
+                      ))}
+                    </div>
+                    <NoteField value={tr.note || ""} onCommit={(v) => setT({ note: v })}
+                      placeholder="Note for the site that sent it" className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-[13px]" />
+                    {tr.flag && canSiteDel && (
+                      <button onClick={() => { setT({ flag: null }); setFlaggingKey(null); }} className="text-[12px] font-semibold text-gray-500 hover:text-gray-800">Clear this flag</button>
+                    )}
+                  </div>
+                )}
+                {!canEdit && !!tr.flag && tr.note && <div className="ml-[50px] text-[12px] text-gray-500 italic">"{tr.note}"</div>}
+                </Fragment>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {/* Only when a department IS actually picked — "all" showing zero items means this event
           genuinely has nothing to receive yet, and the panel's own top-level empty state (manifest
           and transfers both empty) already covers that; this message must never replace the
@@ -1001,59 +1090,6 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         </div>
       )}
 
-      {visibleTransfers.length > 0 && (
-        <div className="bg-sky-50 rounded-xl p-4">
-          <div className="text-[11px] font-bold uppercase tracking-wide text-sky-700 mb-2">Coming from another site</div>
-          <div className="space-y-1.5">
-            {/* a dispatched transfer truck's lines together under it, with its challan (owner ask 2026-12-07); loose ones last */}
-            {[...visibleTransfers].sort((a, b) => (a.transferTruck ? 0 : 1) - (b.transferTruck ? 0 : 1) || String(a.transferTruck?.id || "").localeCompare(String(b.transferTruck?.id || ""))).map((t, i, arr) => {
-              const tt = t.transferTruck;
-              const head = tt && (i === 0 || arr[i - 1].transferTruck?.id !== tt.id) ? (() => {
-                const fromEo = (eventOrders || []).find((e) => e.id === t.fromEventId) || null;
-                return (
-                  <div className={"flex items-center gap-2 flex-wrap " + (i ? "pt-2.5 mt-1 border-t border-sky-100" : "")}>
-                    <div className="min-w-0 flex-1 text-[12.5px] text-sky-900">
-                      <span className="font-semibold">🚚 Challan{tt.serial ? " #" + tt.serial : ""}</span> · <span data-no-hi>{[tt.vehicle, tt.driver, tt.phone].filter(Boolean).join(" · ") || "Truck"}</span>
-                      <span className="text-sky-700"> · from {t.fromEvent}{tt.dispatchedAt ? ` · dispatched ${new Date(tt.dispatchedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{tt.dispatchedBy ? ` by ${tt.dispatchedBy}` : ""}</span>
-                    </div>
-                    <button type="button" onClick={() => printTransferChallan({ fromEo, toEo: sel, truck: tt, lines: fromEo ? truckLines(fromEo, tt.id) : [] })}
-                      className="shrink-0 h-8 px-3 rounded-lg bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 text-[12px] font-semibold">🖨 Print challan</button>
-                  </div>
-                );
-              })() : (!tt && i > 0 && arr[i - 1].transferTruck ? <div className="pt-2.5 mt-1 border-t border-sky-100 text-[11px] font-semibold text-sky-700">Not on a truck</div> : null);
-              // received like a truck line (owner's QA audit 2026-11-26: they could only be read): how many came, a tick, or a flag
-              const tid = t.id || ("tr" + i);
-              const tr = receiving.transfers?.[tid] || {};
-              const tGot = tr.got != null ? tr.got : (Number(t.qty) || 0);
-              const tShort = tr.got != null && Number(tr.got) < (Number(t.qty) || 0);
-              const setT = (patch) => write((e) => setTransferReceiptPatch(e, tid, { got: tr.got, flag: tr.flag, note: tr.note, ...patch }, authUser?.name));
-              return (
-                <Fragment key={tid}>{head}
-                <div className="flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
-                  <span className="min-w-0 flex-1">↪️ <b>{t.name}</b> ×{t.qty} from {t.fromEvent} ({t.fromDept}){t.vehicle || t.driver ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
-                    {tr.flag ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
-                      : tShort ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
-                      : tr.got != null ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Confirmed OK</span> : null}
-                  </span>
-                  {canEdit && (
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      <GotBox value={tGot} onCommit={(v) => setT({ got: v })}
-                        className={"w-14 h-8 rounded-lg text-center text-[12.5px] font-bold tabular-nums ring-1 focus:outline-none focus:ring-2 " + (tShort || tr.flag ? "bg-red-50 ring-red-200 text-red-700" : "bg-white ring-sky-200 text-gray-800")} />
-                      {tr.got == null && !tr.flag && <button onClick={() => setT({ got: Number(t.qty) || 0, flag: null })} title="Arrived as planned" className="h-8 w-8 rounded-lg bg-emerald-50 text-emerald-700 text-sm font-bold hover:bg-emerald-100">✓</button>}
-                      <select value={tr.flag || ""} onChange={(e) => { const f = e.target.value; if (!f && !canSiteDel) return; setT({ flag: f || null, ...(f === "missing" ? { got: 0 } : {}) }); }} aria-label="Flag"
-                        className="h-8 rounded-lg bg-white ring-1 ring-sky-200 px-1.5 text-[11px] font-semibold text-gray-600">
-                        <option value="">⚑ Flag</option>
-                        {FLAG_REASONS.map((fr) => <option key={fr.key} value={fr.key}>{fr.label}</option>)}
-                      </select>
-                    </span>
-                  )}
-                </div>
-                </Fragment>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

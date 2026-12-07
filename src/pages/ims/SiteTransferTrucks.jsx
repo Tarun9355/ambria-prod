@@ -3,8 +3,9 @@ import { createPortal } from "react-dom";
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { phone10 } from "../../lib/ims/helpers";
 import { DraftInput } from "../../components/ui";
+import { FLAG_REASONS } from "../../lib/ims/receiving";
 import { downloadTransferChallanPdf } from "../../lib/ims/transferChallanPdf";
-import { transferTrucksOf, trucksToSite, truckLines, newTransferTruck, addTransferTruck, removeTransferTruck, dispatchTransferTruck, printTransferChallan, setTransferTruckDetails, truckMissing, siteLoadRows, loadOnTransferTruck } from "../../lib/ims/transferTrucks";
+import { transferTrucksOf, transferReceiptOf, trucksToSite, truckLines, newTransferTruck, addTransferTruck, removeTransferTruck, dispatchTransferTruck, printTransferChallan, setTransferTruckDetails, truckMissing, siteLoadRows, loadOnTransferTruck } from "../../lib/ims/transferTrucks";
 
 const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden";
 const stamp = (ms) => { try { return new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); } catch { return ""; } };
@@ -286,6 +287,23 @@ export function TransferChallanHistory({ sel, eventOrders = [], authUser }) {
                   <div className="mt-0.5 text-[13px] text-gray-600 tabular-nums">🚚 <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "-"}</span> · {lines.length} item{lines.length === 1 ? "" : "s"} · {pcs} pc</div>
                   <div className="mt-0.5 text-[12px] text-gray-500">dispatched by {t.dispatchedBy || "—"}{t.dispatchedAt ? ` · ${stamp(t.dispatchedAt)}` : ""}</div>
                   <div className="mt-0.5 text-[12px] text-gray-500 line-clamp-2">{lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</div>
+                  {/* what the receiving site logged (its Receiving → Coming from another site) */}
+                  {(() => {
+                    const rc = transferReceiptOf(toEo, lines);
+                    const pill = { waiting: ["⏳ Not received yet", "bg-gray-100 text-gray-600"], partial: [`✓ ${rc.got} of ${lines.length} received`, "bg-amber-50 text-amber-700"], received: ["✓ Received at site", "bg-emerald-50 text-emerald-700"], issue: [`⚑ ${rc.issues.length} issue${rc.issues.length === 1 ? "" : "s"} at site`, "bg-red-50 text-red-700"] }[rc.status];
+                    return (
+                      <div className="mt-1.5 space-y-1">
+                        <span className={"inline-block text-[12px] font-bold px-2 py-0.5 rounded-full " + pill[1]}>{pill[0]}</span>
+                        {rc.issues.map((x, k) => (
+                          <div key={k} className="rounded-lg bg-red-50 ring-1 ring-red-100 px-2.5 py-1.5 text-[13px] text-red-800">
+                            <b>{x.name}</b> · {FLAG_REASONS.find((f) => f.key === x.flag)?.label || "Issue"}{x.got != null ? <span className="tabular-nums"> · {x.got} of {x.qty} arrived</span> : null}
+                            {x.note && <div className="text-[12px] italic text-red-700">"{x.note}"</div>}
+                            {(x.by || x.at) && <div className="text-[11px] text-red-600/80">{x.by}{x.at ? ` · ${stamp(x.at)}` : ""}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <button type="button" onClick={download} disabled={!!pdfBusy}
                   className="shrink-0 h-10 px-4 rounded-lg text-sm font-semibold bg-white ring-1 ring-blue-200 text-blue-700 hover:bg-blue-50 disabled:opacity-60">{pdfBusy === t.id ? "Making PDF…" : "Download PDF"}</button>

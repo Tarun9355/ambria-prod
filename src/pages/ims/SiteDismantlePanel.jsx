@@ -14,7 +14,7 @@ import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, disma
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 import SiteTransferTrucks, { TransferChallanHistory } from "./SiteTransferTrucks.jsx";
-import { transferTrucksOf } from "../../lib/ims/transferTrucks";
+import { transferTrucksOf, transferReceiptOf, truckLines } from "../../lib/ims/transferTrucks";
 
 const DONE_TAB = "__routed";
 const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
@@ -107,7 +107,9 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     const done = perDept.filter((x) => movementsOf(x.deptData).length > 0);
     // 📜 Challan history in its place (owner ask 2026-12-07: "challan history dikhao route ki jagah") - the dispatched transfer challans
     const sentN = transferTrucksOf(sel).filter((t) => t.status === "dispatched").length;
-    if (done.length || sentN) tabs.push({ key: DONE_TAB, type: "done", label: "📜 Challan history", n: sentN, depts: new Set(done.map((x) => x.d)), byDept: {} });
+    // ⚑ on the tab when the receiving site flagged something on one of them (owner ask 2026-12-07)
+    const flagged = transferTrucksOf(sel).some((t) => t.status === "dispatched" && transferReceiptOf((eventOrders || []).find((e) => e.id === t.toEventId), truckLines(sel, t.id)).status === "issue");
+    if (done.length || sentN) tabs.push({ key: DONE_TAB, type: "done", label: "📜 Challan history" + (flagged ? " ⚑" : ""), n: sentN, depts: new Set(done.map((x) => x.d)), byDept: {} });
     return tabs;
   }, [perDept, eventOrders, sel]);
   // default: the first place with something to go, else 📜 Challan history (an empty site tab first would say "nothing planned" wrongly)
