@@ -24,7 +24,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, expandFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -4157,7 +4157,10 @@ undefined
       // pre-existing saved deal reads identically; parseFabricPalette/stringifyFabricPalette
       // (lib/studio/pricing.js) are the one shared place that format is written and read, same
       // helpers Deal Check's own auto-fill (anchorsForPaletteByMaterial) consumes.
-      const curColors = parseFabricPalette(currentStr);
+      // A named Palette Catalogue preset ("Ivory & Navy Blue") is shown as its real colours (its anchor colours), the ones Deal Check
+      // and IMS work with (expandFabricPalette) - split on "&" by name it read "Ivory, Navy Blue" while IMS printed the preset's
+      // Magenta too (owner report 2026-12-07). Ticking a colour then saves the list itself.
+      const curColors = parseFabricPalette(expandFabricPalette(imsPaletteCatalogue, currentStr));
       const setFabricColors = (colors) => {
         const v = stringifyFabricPalette(colors);
         if (isPrimaryFn) setClientPalette(v);
