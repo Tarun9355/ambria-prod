@@ -57,7 +57,8 @@ import { dealDaySlot, shiftDate } from "../ims/shiftWindows.js";
 //     grant in full (regression review, 2026-11-15, finding 4: a gate that over-blocks is as real a bug
 //     as one that under-catches). `eventOrders`/`settings` are optional and trailing — omitted, `others`
 //     is the exact old flat sum (every existing caller/test keeps its exact behavior).
-export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, ownEventIds, eventOrders, settings }) {
+// skipAdjacent: a booked deal - no next-day shift rule (owner ask 2026-12-07), only the same-day count.
+export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, ownEventIds, eventOrders, settings, skipAdjacent = false }) {
   const reqByFnIdx = {};
   // This deal's OWN collapsed {venueName, shift} per DATE (not per item) — needed only for the
   // sharing free-zone credit above. Tracked across EVERY function of this deal on that date,
@@ -106,7 +107,7 @@ export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, 
         const otherEntries = blockEntriesWithVenueShift(entries, eventOrders, date, [...ownIds]);
         // next-day shift rule (lib/ims/shiftWindows): other deals' holds the day before / after count too when
         // the item cannot move in time - blocksDetailByDate carries those days (StudioApp loads each date +/- 1)
-        const own = dealDaySlot(fns, date);
+        const own = skipAdjacent ? null : dealDaySlot(fns, date);
         const prevDate = shiftDate(date, -1), nextDate = shiftDate(date, 1);
         const prevEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[prevDate]?.[itemId] || [], eventOrders, prevDate, [...ownIds]);
         const nextEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[nextDate]?.[itemId] || [], eventOrders, nextDate, [...ownIds]);

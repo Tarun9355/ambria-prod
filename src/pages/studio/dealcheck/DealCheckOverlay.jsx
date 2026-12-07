@@ -500,6 +500,8 @@ export default function DealCheckOverlay({ ctx }) {
   // functions/zones/cards of this same deal have already used (qtyUsedElsewhereInDealCheck).
   // exclude = { fnIdx, zoneKey? } for whole-zone exclusion, or { fnIdx, cardKey } / { fnIdx, manualId }
   // to exclude just one row. Returns null when nothing else in the deal touches this item (no badge).
+  // Next-day shift rule only for a deal not booked yet (owner ask 2026-12-07) - a booked deal keeps its same-day count.
+  const dcDealBooked = (cliX) => cliX?.status === "booked" || ownEventOrderIds(eventOrders, activeClientId, cliX?.name).length > 0;
   const dcRemainingForItem = (imsId, fnIdx, exclude, fnDate) => {
     const it = (dcInventoryCache || []).find(i => i.id === imsId);
     if (!it || !collectAllFunctionData) return null;
@@ -518,7 +520,7 @@ export default function DealCheckOverlay({ ctx }) {
     // collapsedDealShiftFor, not per function (round 3 regression review, 2026-11-15, finding H2).
     const fvCfgHere = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
     const _dealShift = collapsedDealShiftFor(fns, targetDate);
-    const otherEventsAvail = getSharingAwareAvailable(it, blocksDetail, eventOrders, fvCfgHere, targetDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cliForAvail?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], targetDate, dealDaySlot(fns, targetDate)));
+    const otherEventsAvail = getSharingAwareAvailable(it, blocksDetail, eventOrders, fvCfgHere, targetDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cliForAvail?.name)], !dcDealBooked(cliForAvail) && adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], targetDate, dealDaySlot(fns, targetDate)));
     return Math.max(0, otherEventsAvail - usedElsewhere);
   };
 
@@ -686,7 +688,7 @@ export default function DealCheckOverlay({ ctx }) {
           // date via collapsedDealShiftFor, not per function (round 3, finding H2).
           const fvCfgHere = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
           const _dealShift = collapsedDealShiftFor(fns, fnDate);
-          return getSharingAwareAvailable(item, blocksDetail, eventOrders, fvCfgHere, fnDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cli?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], fnDate, dealDaySlot(fns, fnDate)));
+          return getSharingAwareAvailable(item, blocksDetail, eventOrders, fvCfgHere, fnDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cli?.name)], !dcDealBooked(cli) && adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], fnDate, dealDaySlot(fns, fnDate)));
         };
         // combineAvailability's overlap correction (confirmed bug, 2026-11-11 — "Emerald Green"
         // couldn't add an item with real free stock): a Fixed Venue's own event using its OWN

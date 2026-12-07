@@ -131,6 +131,25 @@ describe("the Sold gate (ledgerPreflightShortfalls) applies it", () => {
   });
 });
 
+describe("a booked deal: no next-day rule (owner ask 2026-12-07, 'booked deals mai mat lagao')", () => {
+  const fns = [{ fnIdx: 0, fnDate: D, fnVenue: "Venue B", fnShift: "Morning", enabledEls: { stage: true }, zoneElements: { stage: [{ invId: "SOFA", qty: 4 }] } }];
+  const eos = [{ id: "x", functionsDetail: [{ date: shiftDate(D, -1), venue: "Venue A", shift: "Dinner" }] }];
+  const blocksDetailByDate = { [D]: {}, [shiftDate(D, -1)]: { SOFA: [{ eventId: "x", qty: 8 }] } };
+  it("the Sold-gate count with skipAdjacent is the same-day count only", () => {
+    expect(ledgerPreflightShortfalls({ fns, inventory: [item], blocksDetailByDate, ownEventIds: ["own"], eventOrders: eos, settings: {}, skipAdjacent: true })).toEqual([]);
+  });
+  it("Studio's Build / Deal Check pass no day before / after for a booked deal", () => {
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    const bare = (src, guard) => src.split("adjacentBlocksArg((d) =>").slice(1).filter((_, i, arr) => !src.split("adjacentBlocksArg((d) =>")[i].trimEnd().endsWith(guard)).length;
+    expect(app.split("adjacentBlocksArg((d) =>").length - 1).toBe(4);
+    expect(bare(app, "!dealBookedRef.current &&")).toBe(0);
+    expect(bare(dc, "&&")).toBe(0);
+    expect(app).toContain("skipAdjacent: dealBookedRef.current");
+    expect(getSharingAwareAvailable(item, {}, eos, {}, D, "Venue B", "Morning", ["own"], false)).toBe(getSharingAwareAvailable(item, {}, eos, {}, D, "Venue B", "Morning", ["own"]));
+  });
+});
+
 describe("the database migration mirrors the same tables", () => {
   const sql = readFileSync(new URL("../../../supabase/migrations/076_adjacent_day_shift_rule.sql", import.meta.url), "utf8");
   it("shift_rank / shift_release match shiftRank / releaseRank", () => {
