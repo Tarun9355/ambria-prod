@@ -128,6 +128,9 @@ const phraseRe = () => {
   return PHRASE_RE;
 };
 
+// An Indian vehicle number: state letters, district digits, series letters, number - with or without spaces / dashes.
+const VEHICLE_RE = /(?<![A-Za-z0-9])[A-Za-z]{2}[ -]?\d{1,2}[ -]?(?:[A-Za-z]{1,3}[ -]?\d{0,4}|\d{4})(?![A-Za-z0-9])/g;
+
 const cache = new Map();
 /** One piece of screen text in Hindi: a listed label as its Hindi phrase (also with emoji / ":" / "→" around it), else every
  *  English word in Devanagari. Leading and trailing spaces are kept so text joined from pieces still reads right. */
@@ -151,8 +154,13 @@ export function uiHindi(text) {
   }
   if (out == null) {
     // A longer text: the listed phrases in it first, then every other English word in Devanagari.
-    out = core.replace(phraseRe(), (ph) => lookup(ph) ?? ph);
+    // A vehicle number stays as written - DL1LAN1814, HR55AK9613, DL 1MB 6474 (owner ask 2026-12-07: "vehicle number eng mai hi
+    // rehne do"): set aside before the words turn, put back after.
+    const keep = [];
+    out = core.replace(VEHICLE_RE, (v) => { keep.push(v); return "\uE000" + (keep.length - 1) + "\uE001"; });
+    out = out.replace(phraseRe(), (ph) => lookup(ph) ?? ph);
     out = toHindi(out.replace(/[A-Za-z]+/g, (w) => UI_WORDS[w.toLowerCase()] || w));
+    if (keep.length) out = out.replace(/\uE000(\d+)\uE001/g, (_, i) => keep[Number(i)]);
   }
   out = lead + out + trail;
   if (cache.size > 5000) cache.clear();

@@ -818,7 +818,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                     2026-11-24): "where's my item" answered without opening anything first. */}
                 <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10.5px]">
                   <span className="font-bold text-gray-500 bg-gray-50 rounded px-1.5 py-0.5">{DEPT_ICON[ln.dept] || ""} {ln.dept}</span>
-                  <span className="text-gray-500">🚛 {ln.truck.vehicle || ln.truck.driver ? [ln.truck.vehicle, ln.truck.driver].filter(Boolean).join(" · ") : "No vehicle assigned yet"}</span>
+                  <span className="text-gray-500">🚛 {ln.truck.vehicle || ln.truck.driver ? <span data-no-hi>{[ln.truck.vehicle, ln.truck.driver].filter(Boolean).join(" · ")}</span> : "No vehicle assigned yet"}</span>
                   {ln.truck.phone && (
                     <a href={`tel:${ln.truck.phone}`} className="font-semibold text-blue-600 hover:underline">📞 Call{ln.truck.driver ? ` ${ln.truck.driver}` : ""}</a>
                   )}
@@ -976,7 +976,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                   <div className="min-w-0 flex-1">
                     <div className="text-[13.5px] font-semibold text-gray-900 truncate">
                       <span>{"Truck"} {truckNum.get(t.id) || ti + 1}</span>{allTrips.length > 1 && <span className="text-gray-500 font-medium"> · <span>{"Trip"}</span> {tripN}</span>}
-                      <span className="ml-1.5 text-gray-500 font-medium tabular-nums">{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "—"}</span>
+                      <span data-no-hi className="ml-1.5 text-gray-500 font-medium tabular-nums">{[t.vehicle, t.driver].filter(Boolean).join(" · ") || "—"}</span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-[11px] flex-wrap">
                       <span className={"font-bold px-1.5 py-0.5 rounded-full " + (st === "loading" ? "bg-amber-50 text-amber-700" : st === "returned" ? "bg-gray-100 text-gray-500" : "bg-emerald-50 text-emerald-700")}>{TRIP_LABEL[st] || st}</span>
@@ -1013,7 +1013,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               const setT = (patch) => write((e) => setTransferReceiptPatch(e, tid, { got: tr.got, flag: tr.flag, note: tr.note, ...patch }, authUser?.name));
               return (
                 <div key={tid} className="flex items-center gap-2 flex-wrap text-[12px] text-sky-900">
-                  <span className="min-w-0 flex-1">↪️ <b>{t.name}</b> ×{t.qty} from {t.fromEvent} ({t.fromDept}){t.vehicle || t.driver ? ` · ${[t.vehicle, t.driver].filter(Boolean).join(" · ")}` : ""}
+                  <span className="min-w-0 flex-1">↪️ <b>{t.name}</b> ×{t.qty} from {t.fromEvent} ({t.fromDept}){t.vehicle || t.driver ? <> · <span data-no-hi>{[t.vehicle, t.driver].filter(Boolean).join(" · ")}</span></> : ""}
                     {tr.flag ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">⚑ {FLAG_REASONS.find((f) => f.key === tr.flag)?.label || "Flagged"}</span>
                       : tShort ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-red-50 text-red-700">Short — {tr.got} of {t.qty}</span>
                       : tr.got != null ? <span className="ml-1.5 text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700">Confirmed OK</span> : null}

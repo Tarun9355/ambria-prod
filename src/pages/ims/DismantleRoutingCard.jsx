@@ -193,7 +193,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                   <span className="block text-sm font-semibold text-gray-900 truncate">{g.label}</span>
                   <span className="block text-[11px] text-gray-500 tabular-nums">
                     {g.items.length} item{g.items.length > 1 ? "s" : ""}{(() => { const q = g.items.reduce((s, x) => s + x.qty, 0); return Number.isInteger(q) ? ` · ${q} pc` : ""; })()}
-                    {isTransfer && hasTruck ? <span className="text-emerald-600"> · 🚛 {truck.vehicle || truck.driver || "truck set"}</span> : null}
+                    {isTransfer && hasTruck ? <span className="text-emerald-600"> · 🚛 <span data-no-hi>{truck.vehicle || truck.driver || "truck set"}</span></span> : null}
                   </span>
                 </span>
               </button>
@@ -212,7 +212,7 @@ export default function DismantleRoutingCard({ items = [], deptData, saveDept, a
                 {eventTrucks.length > 0 && (
                   <div className="flex flex-wrap gap-1.5">
                     {eventTrucks.map(f => { const on = truck.vehicle === f.vehicle && truck.driver === f.driver; return (
-                      <button key={f.id} onClick={() => pickTruckFleet(g.key, f)} className={"text-[11px] px-2 py-1 rounded-lg border " + (on ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-200 text-gray-700 hover:bg-blue-50")}>🚛 {f.vehicle || f.driver}{f.vehicle && f.driver ? ` · ${f.driver}` : ""}</button>
+                      <button key={f.id} onClick={() => pickTruckFleet(g.key, f)} className={"text-[11px] px-2 py-1 rounded-lg border " + (on ? "bg-blue-600 border-blue-600 text-white" : "bg-white border-gray-200 text-gray-700 hover:bg-blue-50")}>🚛 <span data-no-hi>{f.vehicle || f.driver}{f.vehicle && f.driver ? ` · ${f.driver}` : ""}</span></button>
                     ); })}
                   </div>
                 )}
