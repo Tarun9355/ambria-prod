@@ -42,10 +42,10 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
   const venueShown = shown ? venues.find((v) => v.name === shown) : null;
 
   return (
-    <div className={"rounded-xl border border-gray-200 bg-white " + className}>
+    <div className={"rounded-xl border border-gray-200 bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_4px_12px_-2px_rgba(16,24,40,0.10)] transition-[transform,box-shadow] duration-200 ease-out " + (open ? "" : "hover:-translate-y-0.5 hover:shadow-[0_2px_4px_rgba(16,24,40,0.06),0_14px_28px_-8px_rgba(16,24,40,0.22)] active:translate-y-0 active:shadow-[0_1px_2px_rgba(16,24,40,0.08)] motion-reduce:transform-none ") + className}>
       {/* Folded by default: a header line with the totals; opening it shows one small card per venue, and a card opens that venue's list. */}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
-        className="w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
+        className="group w-full flex items-center gap-3 px-4 py-3 text-left cursor-pointer hover:bg-gray-50 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400">
         {/* the title on its own line, the counts and "this venue" under it - on a phone they wrapped into a ragged block (owner report 2026-12-07) */}
         <span className="min-w-0 flex-1">
           <span className="block text-[16px] font-semibold text-[#1A1A2E]">{title}</span>
@@ -54,7 +54,7 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
             {here && venues.some((v) => v.name === here) && <span className="text-[12px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">{here}{": "}{venues.find((v) => v.name === here).items.length}{" here"}</span>}
           </span>
         </span>
-        <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={"shrink-0 text-gray-400 transition-transform " + (open ? "rotate-90" : "")}>
+        <svg width="14" height="14" viewBox="0 0 15 15" fill="none" aria-hidden="true" className={"shrink-0 text-gray-400 transition-transform duration-200 group-hover:text-gray-600 " + (open ? "rotate-90" : "group-hover:translate-x-0.5 motion-reduce:transform-none")}>
           <path d="M5.5 3.5 L10 7.5 L5.5 11.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
@@ -64,7 +64,7 @@ export default function FixedVenueStockCard({ fixedVenues, inventory, dept, catT
           <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {venues.map((v) => (
               <button type="button" key={v.name} onClick={() => setShown(v.name)}
-                className={"text-left rounded-lg border p-3 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (v.name === here ? "border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50" : "border-gray-200 hover:bg-gray-50")}>
+                className={"text-left rounded-lg border p-3 cursor-pointer shadow-[0_1px_2px_rgba(16,24,40,0.05),0_3px_8px_-2px_rgba(16,24,40,0.10)] transition-[transform,box-shadow,background-color] duration-200 ease-out hover:-translate-y-1 hover:shadow-[0_2px_4px_rgba(16,24,40,0.06),0_16px_30px_-10px_rgba(16,24,40,0.25)] active:translate-y-0 active:shadow-[0_1px_2px_rgba(16,24,40,0.08)] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 " + (v.name === here ? "border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50" : "border-gray-200 bg-white hover:bg-gray-50")}>
                 <div className="flex items-center gap-2">
                   <span className="text-[15px] font-semibold text-[#1A1A2E] truncate">{v.name}</span>
                   <span className="ml-auto shrink-0 text-[13px] text-gray-500 tabular-nums">{`${v.items.length} ${v.items.length === 1 ? "item" : "items"}`}</span>
