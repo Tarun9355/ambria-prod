@@ -9,7 +9,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
-import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates } from "../../lib/ims/dismantleRouting";
+import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates, fleetTrucksOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
 import { TabsMenu, useConfirm, Modal, DraftInput } from "../../components/ui";
 import ProductionRequestsCard from "./ProductionRequestsCard.jsx";
@@ -9220,7 +9220,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             {/* Dismantle & return routing */}
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("route")}>
               <DismantleRoutingCard items={dismantleItems} deptData={deptData} saveDept={saveDept} adjustInventory={adjustInventory} askDelete={askDelete}
-                eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eventDate} authUser={authUser} onZoom={setZoomImg} />
+                eventOrders={eventOrders} eventTrucks={fleetTrucksOf(settings)} eventDate={eventDate} authUser={authUser} onZoom={setZoomImg} />
             </div>
 
             {/* On-site crew — actual held. Ops logs the real crew kept on site (count + shifts); this

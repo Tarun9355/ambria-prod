@@ -108,3 +108,15 @@ describe("Add a site: only +1 day, then the same day (owner rule 2026-12-06)", (
     expect(transferSiteCandidates([{ id: "x", date: "2026-12-07" }], { id: "me" }, { firstDate: first, lastDate: last })).toEqual([]);
   });
 });
+
+describe("dismantle truck chips: our fleet only (owner ask 2026-12-07)", () => {
+  it("settings.fleet, each once; trucks typed on the event or by a department are not chips", async () => {
+    const { fleetTrucksOf } = await import("./dismantleRouting.js");
+    const out = fleetTrucksOf({ fleet: [{ id: "v1", vehicle: "DL1LAN1814", driver: "Lalu", phone: "9" }, { id: "v2", vehicle: "dl1lan1814", driver: "lalu", phone: "9" }, { id: "v3", vehicle: "" }] });
+    expect(out.map((t) => t.vehicle)).toEqual(["DL1LAN1814"]);
+    expect(fleetTrucksOf({})).toEqual([]);
+    const fs = await import("node:fs");
+    expect(fs.readFileSync(new URL("../../pages/ims/SiteDismantlePanel.jsx", import.meta.url), "utf8")).toContain("fleetTrucksOf(settings)");
+    expect(fs.readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8")).toContain("eventTrucks={fleetTrucksOf(settings)}");
+  });
+});

@@ -104,6 +104,14 @@ export function groupMovements(group, { movements, eventOrders, truck = {}, sel 
   return out;
 }
 
+// The truck chips on a dismantle transfer: our own fleet only (settings.fleet - the vehicles saved in Dept Ops' fleet), each once
+// (owner ask 2026-12-07: "ye vehicle details wahi aayngi jo fleet added hai hmari" - every truck any department ever typed was a chip).
+export function fleetTrucksOf(settings) {
+  const seen = new Set();
+  return (Array.isArray(settings?.fleet) ? settings.fleet : []).map((f, i) => ({ id: f.id || "fl_" + i, vehicle: String(f.vehicle || "").trim(), driver: String(f.driver || "").trim(), phone: String(f.phone || "").trim() }))
+    .filter((t) => { if (!t.vehicle && !t.driver && !t.phone) return false; const k = (t.vehicle + "|" + t.driver + "|" + t.phone).toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
 // Every truck in play for this event - own fleet + any truck any department entered (trucks, dismantle movements, dispatch), one
 // tap fills vehicle / driver / phone.
 export function eventTrucksOf(sel, settings) {

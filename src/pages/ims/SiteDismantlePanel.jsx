@@ -10,7 +10,7 @@ import { tripsOf } from "../../lib/ims/eventTrucks";
 import { isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { eoDate } from "../../lib/ims/fabricShortfall";
 import { bulkConfirmOpts } from "./DismantleRoutingCard.jsx";
-import { eventTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
+import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, dismantlePlanOf, plannedMovements, warehouseMovements, destGroupsOf } from "../../lib/ims/dismantleRouting";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 
@@ -62,7 +62,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     }).filter((x) => x.items.length > 0 || movementsOf(x.deptData).length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, inventory, blocks, eventOrders, settings, trussInv, liveFloral]);
-  const eventTrucks = useMemo(() => eventTrucksOf(sel, settings), [sel, settings]);
+  const eventTrucks = useMemo(() => fleetTrucksOf(settings), [settings]); // our own fleet only (owner ask 2026-12-07)
   const perDeptRef = useRef(perDept); perDeptRef.current = perDept; // the latest lists, read after a confirm dialog's await
   // The destination tabs (owner ask 2026-12-06: "site wise dikhega tabs site 1 site 2 ... jitni bhi sites hongi") - every place
   // something still has to go, across the departments: the production house first, then repair / broken, then each transfer site.
