@@ -235,3 +235,14 @@ describe("a site tab opens straight on the loading list (owner ask 2026-12-07)",
     expect(html).toContain('max="10"'); // 4 on it + 6 still to go
   });
 });
+
+describe("a site with a dispatched truck keeps its tab (owner report 2026-12-07)", () => {
+  it("everything dispatched: the site's tab is still there, with its Challan history", () => {
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: { Furniture: { movements: [{ id: "m1", itemKey: "inv:x", name: "Chair", type: "transfer", toEventId: "ev_b", qty: 2, at: 5, truckId: "xt_1" }] } },
+      transferTrucks: [{ id: "xt_1", toEventId: "ev_b", vehicle: "DL1", status: "dispatched", serial: 1, dispatchedAt: 5 }] };
+    const t = text(renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [], settings: {}, authUser: { id: "u", role: "Admin" } })));
+    expect(t).toContain("↪️ Sharma");
+    expect(t).toContain("✓ Routed");
+  });
+});

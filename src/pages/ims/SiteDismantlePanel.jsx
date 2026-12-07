@@ -90,9 +90,11 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         m.set(key, { key, type: "transfer", label: `↪️ ${ev?.clientName || st.name || "Event"}${ev ? " · " + (eoDate(ev) || "") : st.date ? " · " + st.date : ""}`, n: 0, depts: new Set(), byDept: {} });
       });
     });
-    // a site with a truck still loading for it keeps its tab, everything on it or not - the truck still has to be dispatched from there
+    // a site with a truck for it keeps its tab, everything loaded or not - a loading truck still has to be dispatched from there, and a
+    // dispatched one's challan is in that tab's 📜 Challan history (owner report 2026-12-07: "routed kyu aara" - after the last dispatch
+    // the site's tab went and only ✓ Routed was left)
     transferTrucksOf(sel).forEach((t) => {
-      if (t.status === "dispatched" || !t.toEventId) return;
+      if (!t.toEventId) return;
       const key = "transfer:" + t.toEventId;
       if (m.has(key)) return;
       const ev = (eventOrders || []).find((e) => e.id === t.toEventId);
