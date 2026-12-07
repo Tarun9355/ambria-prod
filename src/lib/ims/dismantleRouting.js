@@ -15,10 +15,12 @@ export const movedQty = (movements, itemKey, type) =>
 
 // What is still standing at site for an item: its qty less everything already returned / transferred / broken / sent to repair.
 // FOC: never this deal's own reservation to route anywhere - it stays at the venue regardless.
+// A transfer truck's extra pieces (m.extra - beyond what the item needs, lib/ims/transferTrucks) are not part of the item's qty.
 export const unroutedQty = (it, movements) => {
   if (it?.foc) return 0;
   const k = itemKeyOf(it);
-  return Math.max(0, (Number(it.qty) || 0) - (movedQty(movements, k, "return") + movedQty(movements, k, "transfer") + movedQty(movements, k, "damage") + movedQty(movements, k, "repair")));
+  const own = (movements || []).filter((m) => !m.extra);
+  return Math.max(0, (Number(it.qty) || 0) - (movedQty(own, k, "return") + movedQty(own, k, "transfer") + movedQty(own, k, "damage") + movedQty(own, k, "repair")));
 };
 
 // The department head's split rows for an item (a legacy single-object plan → one full-qty row; none → all to the warehouse).
@@ -29,6 +31,15 @@ export const planFor = (it, plan) => {
   return [{ qty: Number(it.qty) || 0, type: "return" }];
 };
 
+// How much of one plan row is still to go: the row's qty less what already went to that same place (a transfer site's loads count
+// for that site only), so partly loading the site's list does not pull the warehouse's share onto it.
+const rowLeft = (row, it, movements) => {
+  const k = itemKeyOf(it);
+  const done = (movements || []).filter((m) => !m.extra && m.itemKey === k && m.type === (row.type || "return") && (row.type !== "transfer" || m.toEventId === row.toEventId))
+    .reduce((s, m) => s + (Number(m.qty) || 0), 0);
+  return Math.max(0, (Number(row.qty) || 0) - done);
+};
+
 const newId = (now, seq) => "mv_" + now + "_" + seq + "_" + Math.floor(Math.random() * 1000);
 
 // Movements that carry out the plan for these items, each capped to what is still unrouted (so confirming twice is safe).
@@ -37,7 +48,7 @@ export function plannedMovements(items, { movements, plan, eventOrders, by, now 
   (items || []).forEach((it) => {
     let remaining = unroutedQty(it, movements);
     planFor(it, plan).forEach((row) => {
-      const q = Math.min(Number(row.qty) || 0, remaining); if (q <= 0) return;
+      const q = Math.min(rowLeft(row, it, movements), remaining); if (q <= 0) return;
       let extra = {};
       if (row.type === "transfer") {
         if (!row.toEventId) return;
@@ -62,7 +73,7 @@ export function destGroupsOf(items, { movements, plan, eventOrders, eventDate })
   (items || []).forEach((it) => {
     let left = unroutedQty(it, movements); if (left <= 0) return;
     planFor(it, plan).forEach((row) => {
-      const q = Math.min(Number(row.qty) || 0, left); if (q <= 0) return; left -= q;
+      const q = Math.min(rowLeft(row, it, movements), left); if (q <= 0) return; left -= q;
       const key = row.type === "transfer" ? "transfer:" + (row.toEventId || "?") : row.type;
       const ev = row.type === "transfer" ? (eventOrders || []).find((e) => e.id === row.toEventId) : null;
       const label = row.type === "transfer" ? `↪️ ${ev?.clientName || row.toEventName || "Event"}${ev ? " · " + ((eventDate && eventDate(ev)) || "") : ""}` : ROUTE_LABEL[row.type];

@@ -3,9 +3,10 @@ import { createElement as h } from "react";
 import { renderToString } from "react-dom/server";
 import { trucksToSite, truckLines, newTransferTruck, addTransferTruck, removeTransferTruck, dispatchTransferTruck, incomingTransferTrucksFor, transferChallanHtml } from "./transferTrucks.js";
 import { incomingTransfersFor } from "./eventTrucks.js";
+import { siteLoadRows, loadOnTransferTruck, setTransferTruckDetails } from "./transferTrucks";
+import { unroutedQty } from "./dismantleRouting";
 import { groupMovements, destGroupsOf } from "./dismantleRouting.js";
 import SiteTransferTrucks from "../../pages/ims/SiteTransferTrucks.jsx";
-import DismantleRoutingCard from "../../pages/ims/DismantleRoutingCard.jsx";
 
 // Owner ask 2026-12-07: a dismantle transfer goes on a truck - add it, load items on it, print the challan, dispatch; the receiving
 // site's supervisor sees the truck and its challan.
@@ -79,14 +80,45 @@ describe("the Site page's truck box and the card's Load on", () => {
     expect(t).toContain("Print challan");
     expect(t).toContain("Dispatch");
   });
-  it("a transfer list picks one of the site's loading trucks (the only one: already picked)", () => {
-    const sofa = { id: "sofa", invId: "sofa", name: "Sofa", qty: 4 };
-    const deptData = { dismantlePlan: { "inv:sofa": [{ type: "transfer", toEventId: "ev_b", qty: 4 }] }, movements: [] };
-    const t = text(renderToString(h(DismantleRoutingCard, { items: [sofa], deptData, saveDept: () => {}, eventOrders: [evB], compact: true, bodyOnly: true, loadTrucksFor: () => [truck] })));
-    expect(t).toContain("Load on which truck");
-    expect(t).toContain("✓ Load on DL1LAN1814");
-    const none = text(renderToString(h(DismantleRoutingCard, { items: [sofa], deptData, saveDept: () => {}, eventOrders: [evB], compact: true, bodyOnly: true, loadTrucksFor: () => [] })));
-    expect(none).toContain("No truck loading for this site yet");
-    expect(none).toContain("Pick a truck first");
+});
+
+
+describe("loading a transfer truck like Dept Ops → Trucks (owner ask 2026-12-07)", () => {
+  const items = [{ id: "a", invId: "inv_a", name: "Sofa", qty: 10 }];
+  const plan = { "inv:a": [{ type: "transfer", toEventId: "ev_b", qty: 6 }, { type: "return", qty: 4 }] };
+  const truck = { id: "xt_1", toEventId: "ev_b", vehicle: "DL1", driver: "D", phone: "", status: "loading" };
+  const eoWith = (movements, t = truck) => ({ id: "e1", transferTrucks: [t], deptOps: { Furniture: { dismantlePlan: plan, movements } } });
+  const args = (eo, qty, extra = false) => ({ eo, dept: "Furniture", items, toEventId: "ev_b", truckId: "xt_1", itemKey: "inv:a", qty, extra, eventOrders: [], by: "K", now: 100 });
+
+  it("a row per item going to the site: left, loaded, need", () => {
+    const eo = eoWith([{ id: "m", itemKey: "inv:a", type: "transfer", toEventId: "ev_b", qty: 2, truckId: "xt_1" }]);
+    const [r] = siteLoadRows([{ d: "Furniture", items, deptData: eo.deptOps.Furniture }], "ev_b");
+    expect(r).toMatchObject({ dept: "Furniture", left: 4, loaded: 2, need: 6 });
+    expect(r.byTruck.xt_1).toEqual({ qty: 2, extra: 0 });
+  });
+  it("sets the qty on the truck, capped at what still has to go", () => {
+    const mv = loadOnTransferTruck(args(eoWith([]), 9));
+    expect(mv).toHaveLength(1);
+    expect(mv[0]).toMatchObject({ type: "transfer", qty: 6, truckId: "xt_1", toEventId: "ev_b", vehicle: "DL1" });
+    expect(loadOnTransferTruck(args(eoWith(mv), 0))).toEqual([]); // 0 takes it off
+  });
+  it("extra pieces ride apart and never eat into what the item still needs", () => {
+    const full = loadOnTransferTruck(args(eoWith([]), 6));
+    const withX = loadOnTransferTruck(args(eoWith(full), 3, true));
+    expect(withX.filter((m) => m.extra)).toHaveLength(1);
+    expect(unroutedQty(items[0], withX)).toBe(4); // the 4 for the warehouse are still there
+    const less = loadOnTransferTruck(args(eoWith(withX), 5));
+    const back = loadOnTransferTruck(args(eoWith(less), 6)); // can go back up to 6
+    expect(back.filter((m) => !m.extra)[0].qty).toBe(6);
+  });
+  it("nothing loads on a truck with no vehicle, or one already dispatched", () => {
+    expect(loadOnTransferTruck(args(eoWith([], { ...truck, vehicle: "" }), 2))).toBeNull();
+    expect(loadOnTransferTruck(args(eoWith([], { ...truck, status: "dispatched" }), 2))).toBeNull();
+  });
+  it("a loaded truck's details are locked, except an empty phone", () => {
+    const eo = eoWith([{ id: "m", itemKey: "inv:a", type: "transfer", toEventId: "ev_b", qty: 2, truckId: "xt_1" }]);
+    expect(setTransferTruckDetails(eo, "xt_1", { vehicle: "X" }).transferTrucks[0].vehicle).toBe("DL1");
+    expect(setTransferTruckDetails(eo, "xt_1", { phone: "9876543210" }).transferTrucks[0].phone).toBe("9876543210");
+    expect(setTransferTruckDetails(eoWith([]), "xt_1", { vehicle: "HR55" }).transferTrucks[0].vehicle).toBe("HR55");
   });
 });

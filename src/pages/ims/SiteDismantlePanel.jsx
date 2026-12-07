@@ -14,7 +14,7 @@ import { fleetTrucksOf, truckExtraDismantleRows, unroutedQty, movementsOf, disma
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx";
 import SiteTransferTrucks from "./SiteTransferTrucks.jsx";
-import { trucksToSite } from "../../lib/ims/transferTrucks";
+import { transferTrucksOf } from "../../lib/ims/transferTrucks";
 
 const DONE_TAB = "__routed";
 const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
@@ -90,6 +90,14 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
         m.set(key, { key, type: "transfer", label: `↪️ ${ev?.clientName || st.name || "Event"}${ev ? " · " + (eoDate(ev) || "") : st.date ? " · " + st.date : ""}`, n: 0, depts: new Set(), byDept: {} });
       });
     });
+    // a site with a truck still loading for it keeps its tab, everything on it or not - the truck still has to be dispatched from there
+    transferTrucksOf(sel).forEach((t) => {
+      if (t.status === "dispatched" || !t.toEventId) return;
+      const key = "transfer:" + t.toEventId;
+      if (m.has(key)) return;
+      const ev = (eventOrders || []).find((e) => e.id === t.toEventId);
+      m.set(key, { key, type: "transfer", label: `↪️ ${ev?.clientName || t.toEventName || "Event"}${ev ? " · " + (eoDate(ev) || "") : ""}`, n: 0, depts: new Set(), byDept: {} });
+    });
     const order = { return: 0, repair: 1, damage: 2 };
     const tabs = [...m.values()].sort((a, b) => (order[a.type] ?? 3) - (order[b.type] ?? 3));
     // ✓ Routed: every department with something already logged - its movement log, and Undo for a bulk action done by mistake
@@ -97,7 +105,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     const done = perDept.filter((x) => movementsOf(x.deptData).length > 0);
     if (done.length) tabs.push({ key: DONE_TAB, type: "done", label: "✓ Routed", n: done.length, depts: new Set(done.map((x) => x.d)), byDept: {} });
     return tabs;
-  }, [perDept, eventOrders]);
+  }, [perDept, eventOrders, sel]);
   // default: the first place with something to go, else ✓ Routed (an empty site tab first would say "nothing planned" wrongly)
   const activeTab = destTabs.find((t) => t.key === destTab) || destTabs.find((t) => t.n > 0 && t.key !== DONE_TAB) || destTabs.find((t) => t.key === DONE_TAB) || destTabs[0] || null;
   const siteTab = activeTab?.type === "transfer"; // a transfer site's tab: its loading lists straight away, no department tiles
@@ -120,8 +128,19 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
     if (!canEdit) return;
     setEventOrders((prev) => prev.map((e) => (e.id === sel.id ? fn(e) : e)));
   };
-  // a transfer list loads onto one of its site's trucks still loading (lib/ims/transferTrucks)
-  const loadTrucksFor = (toEventId) => trucksToSite(sel, toEventId).filter((t) => t.status === "loading");
+  // one department's write worked out from the latest event order: fn(deptData, eo) → a patch (or null: nothing to save)
+  const writeDept = (dept, fn) => {
+    if (!canEdit) return;
+    setEventOrders((prev) => prev.map((e) => {
+      if (e.id !== sel.id) return e;
+      const patch = fn(e.deptOps?.[dept] || {}, e);
+      if (!patch) return e;
+      const ops = { ...(e.deptOps || {}) };
+      const at = Date.now(), by = authUser?.name || "—";
+      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by) };
+      return { ...e, deptOps: ops };
+    }));
+  };
   // a broken piece leaves owned stock (Dept Ops' adjustInventory)
   const adjustInventory = (invId, delta) => {
     if (!invId || !setInventory || !canEdit) return;
@@ -180,17 +199,6 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
           })}
         </div>
       )}
-      {activeTab && activeTab.type === "transfer" && shownDepts.length === 0 && (
-        <div className={CARD + " px-4 py-6 text-center"}>
-          {perDept.some((x) => movementsOf(x.deptData).some((m) => m.type === "transfer" && "transfer:" + m.toEventId === activeTab.key)) ? (<>
-            <div className="text-sm font-semibold text-emerald-700">✓ Everything for {activeTab.label.replace("↪️ ", "")} is loaded</div>
-            <div className="mt-1 text-xs text-gray-500">See it, or undo it, under ✓ Routed.</div>
-          </>) : (<>
-            <div className="text-sm font-semibold text-gray-800">Nothing planned for {activeTab.label.replace("↪️ ", "")} yet</div>
-            <div className="mt-1 text-xs text-gray-500">The site is added, but no item has a quantity for it. Set how many go there in Planning → Dept Ops → Dismantle plan.</div>
-          </>)}
-        </div>
-      )}
       {shownDepts.length > 0 && !siteTab && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           {shownDepts.map(({ d, items, deptData }) => {
@@ -245,12 +253,14 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       {/* A site tab opens straight on its loading lists, every department sending something there (owner ask 2026-12-07:
           "kanishk test pe click kru toh sedha details khulengi") - no department tile to tap first. Production house / Routed
           keep the tiles: there every department has a list. */}
+      {/* a site tab loads its trucks the way a department head does in Dept Ops → Trucks (owner ask 2026-12-07: "loading ka same
+          dikhao jese dept head krte hai") - one card per truck, every department's items for the site as rows on it */}
       {siteTab && (
         <SiteTransferTrucks sel={sel} toEventId={activeTab.key.slice("transfer:".length)} toLabel={activeTab.label.replace("↪️ ", "")} eventOrders={eventOrders}
-          fleet={eventTrucks} canEdit={canEdit} writeSel={writeSel} confirm={confirm} authUser={authUser} />
+          deptLists={perDept} fleet={eventTrucks} canEdit={canEdit} writeSel={writeSel} writeDept={writeDept} confirm={confirm} authUser={authUser} />
       )}
-      {(siteTab ? shownDepts : shownDepts.filter((p) => p.d === openDept)).map((x) => (
-          <div key={x.d} ref={siteTab ? undefined : detailRef} className={CARD + " scroll-mt-4"}>
+      {(siteTab ? [] : shownDepts.filter((p) => p.d === openDept)).map((x) => (
+          <div key={x.d} ref={detailRef} className={CARD + " scroll-mt-4"}>
             <div className="px-4 py-3 flex items-center gap-3 border-b border-gray-100">
               <span aria-hidden="true" className="shrink-0 w-9 h-9 rounded-lg bg-gray-50 ring-1 ring-gray-100 flex items-center justify-center text-base leading-none">{DEPT_ICON[x.d] || "📦"}</span>
               <div className="min-w-0 flex-1 text-[15px] font-semibold text-gray-900 truncate">{x.d} · {activeTab ? activeTab.label : "loading list"}</div>
@@ -262,7 +272,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
             </div>
             <DismantleRoutingCard items={x.items} deptData={x.deptData} saveDept={saveDeptOf(x.d)} adjustInventory={adjustInventory} askDelete={askDelete}
               eventOrders={eventOrders} eventTrucks={eventTrucks} eventDate={eoDate} authUser={authUser}
-              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} loadTrucksFor={loadTrucksFor} />
+              title={x.d} icon={DEPT_ICON[x.d] || "📦"} emptyText={`No ${x.d} inventory to route.`} compact bodyOnly destKey={activeTab?.key || null} readOnly={!canEdit} />
           </div>
       ))}
       {lastBulk && lastBulk.selId === sel.id && canEdit && (

@@ -212,9 +212,26 @@ describe("a site tab opens straight on the loading list (owner ask 2026-12-07)",
     }, trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 10 }] } }] }] };
     const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
     const t = text(html);
-    expect(t).toContain("Furniture · ↪️ Sharma"); // the list's own header
-    expect(t).toContain("Load on which truck"); // the site's trucks (lib/ims/transferTrucks), not a vehicle typed per list
     expect(t).toContain("Trucks to Sharma");
+    expect(t).toContain("1 item still to load");
+    expect(t).toContain("10 to load"); // no truck yet: what is still to go, every department's
     expect(t).not.toContain("Confirm as planned"); // no tile
+    expect(t).not.toContain("Load on which truck"); // loaded on the truck card now, as Dept Ops → Trucks
+  });
+  it("a truck still loading: one row per item, X of Y loaded, the on-this-truck box", () => {
+    const evB = { id: "ev_b", clientName: "Sharma", date: "2026-12-12" };
+    const sel = { id: "e1", clientName: "Gupta", date: "2026-12-10", functionsDetail: [], deptOps: {
+      Furniture: { dismantlePlan: { "inv:truckx:inv_sofa": [{ type: "transfer", toEventId: "ev_b", qty: 10 }] },
+        movements: [{ id: "m1", itemKey: "inv:truckx:inv_sofa", name: "Sofa", type: "transfer", toEventId: "ev_b", qty: 4, at: 5, truckId: "xt_1" }] },
+    }, trucks: [{ trips: [{ custom: { Furniture: [{ invId: "inv_sofa", name: "Sofa", qty: 10 }] } }] }],
+      transferTrucks: [{ id: "xt_1", toEventId: "ev_b", toEventName: "Sharma", vehicle: "DL1LAN1814", driver: "Lalu", phone: "", status: "loading" }] };
+    const html = renderToString(h(SiteDismantlePanel, { sel, eventOrders: [sel, evB], setEventOrders: () => {}, inventory: [{ id: "inv_sofa", name: "Sofa" }], settings: {}, authUser: { id: "u", role: "Admin" } }));
+    const t = text(html);
+    expect(t).toContain("Truck 1");
+    expect(t).toContain("4 of 10 loaded");
+    expect(t).toContain("Dispatch");
+    expect(t).toContain("Print challan");
+    expect(html).toContain('aria-label="Sofa on this truck"');
+    expect(html).toContain('max="10"'); // 4 on it + 6 still to go
   });
 });

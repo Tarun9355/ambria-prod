@@ -120,3 +120,18 @@ describe("dismantle truck chips: our fleet only (owner ask 2026-12-07)", () => {
     expect(fs.readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8")).toContain("eventTrucks={fleetTrucksOf(settings)}");
   });
 });
+
+describe("a plan row counts what already went to its own place (2026-12-07)", () => {
+  const it0 = { id: "a", name: "Sofa", qty: 10 };
+  const plan = { "inv:a": [{ type: "transfer", toEventId: "ev_b", qty: 6 }, { type: "return", qty: 4 }] };
+  const mv = [{ itemKey: "inv:a", type: "transfer", toEventId: "ev_b", qty: 2 }];
+  it("2 of the site's 6 loaded: 4 left for the site, the warehouse keeps its 4", () => {
+    const gs = destGroupsOf([it0], { movements: mv, plan, eventOrders: [] });
+    expect(gs.find((g) => g.key === "transfer:ev_b").items[0].qty).toBe(4);
+    expect(gs.find((g) => g.key === "return").items[0].qty).toBe(4);
+  });
+  it("confirm as planned sends the rest where the plan says, not all to the site", () => {
+    const rows = plannedMovements([it0], { movements: mv, plan, eventOrders: [], by: "K", now: 1 });
+    expect(rows.map((r) => [r.type, r.qty])).toEqual([["transfer", 4], ["return", 4]]);
+  });
+});
