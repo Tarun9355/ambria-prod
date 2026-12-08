@@ -1959,10 +1959,24 @@ Rules:
           if (orig?._dimUnitMismatch) flags.push({ k: "dim", label: "Dim unit mismatch", color: "orange" });
           if (orig?._needsCatMigration) flags.push({ k: "catmig", label: "Category needs migration", color: "amber" });
           const subOpts = subcatsForCat(editForm.cat);
-          const catOptsAll = studioCatLabels.length > 0 ? studioCatLabels : (categories || INV_CATS);
-          // only categories this user can see (an item moved to another department's category would drop out of their list), plus the item's own
-          const catOptsMine = catOptsAll.filter((c) => c === editForm.cat || canSeeDept(authUser, catToDept(c, settings?.categoryDepartments)));
-          const catOpts = catOptsMine.length ? catOptsMine : catOptsAll;
+          // Every category is offered here, unlike the Add-new-item form's dept-restricted list: that restriction exists so a dept head doesn't
+          // lose track of an item they just added under another department's category (it vanishes from their own filtered view). Editing an
+          // EXISTING item is the opposite case — often the whole point is correcting a miscategorized item onto its real (possibly other-dept)
+          // category, so restricting the options here only blocked that fix (owner report 2026-12-08: a Structure item mis-filed as Florals
+          // couldn't be moved to Structure/Tenting/Transport/Fabric by a Florals/Lighting/Furniture-restricted user).
+          // studioCatLabels only ever holds Studio's RATE CARD pricing categories (e.g. "Florals", "Lighting", "Furniture") — it has no
+          // concept of the 7 ops departments (DEPTS: Furniture/Floral/Structure/Tenting/Transport/Lighting/Fabric) an inventory item's own
+          // `cat` field can carry, so "Structure"/"Tenting"/etc. were still missing from the list even after the dept-restriction fix above,
+          // on EVERY user including Admins. Same "extra" fallback addCatLabels already uses for Add-new-item (line ~146): supplement with
+          // whatever categories real inventory rows actually use, so a real, already-in-use category is never unselectable.
+          const catOpts = (() => {
+            const base = studioCatLabels.length > 0 ? studioCatLabels : (categories || INV_CATS);
+            const stem = (c) => String(c).toLowerCase().slice(0, 5);
+            const have = new Set(base.map(stem));
+            const extra = [...new Set((inventory || []).map((i) => String(i.cat || "").trim()).filter(Boolean))]
+              .filter((c) => !/^uncategori[sz]ed$/i.test(c) && !have.has(stem(c)));
+            return [...base, ...extra];
+          })();
           const isLegacy = isLegacyCat(editForm.cat);
           // kitPrice: Kit 1's - the item's rental; openKitPrice: the kit open in the editor
           const editKits = kitsOf(editForm);
