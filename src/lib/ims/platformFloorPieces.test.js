@@ -20,3 +20,15 @@ describe("All functions: a platform line merged from several functions lists eve
     expect(src).toContain('const fi = invFn !== "all" ? invFn : (!merged && b.fnIdx != null ? b.fnIdx : null);');
   });
 });
+
+describe("a piece-size row lists the floors of the function its pieces are for (owner report 2026-12-08)", () => {
+  const src = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  // 8×4 pieces all for the Wedding's Vedi read "Stage (Haldi · 11 Dec)" - the pooled line's first function
+  it("one function: that function; several: none (every function's floors); none: the pooled line's", () => {
+    expect(src).toContain("fnIdx: p.byFn.size === 1 ? [...p.byFn.keys()][0] : (p.byFn.size > 1 ? null : row.fnIdx),");
+    const pick = (byFn, rowFn) => (byFn.size === 1 ? [...byFn.keys()][0] : (byFn.size > 1 ? null : rowFn));
+    expect(pick(new Map([[2, {}]]), 0)).toBe(2);
+    expect(pick(new Map([[0, {}], [2, {}]]), 0)).toBe(null);
+    expect(pick(new Map(), 0)).toBe(0);
+  });
+});

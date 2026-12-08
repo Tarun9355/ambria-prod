@@ -1654,6 +1654,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           pieceQty: p.qty,
           pieceOverStock: p.overStock || 0,
           floorPieces: p.floorPieces,
+          // the function these pieces are for, not the pooled line's own first function: a size only one function uses listed
+          // that first function's floors ("Stage (Haldi · 11 Dec)" over 8×4 pieces all for the Wedding's Vedi, owner report
+          // 2026-12-08); pieces for several functions keep no single one (their line lists every function's floors)
+          fnIdx: p.byFn.size === 1 ? [...p.byFn.keys()][0] : (p.byFn.size > 1 ? null : row.fnIdx),
         });
       });
     });
