@@ -1964,7 +1964,19 @@ Rules:
           // EXISTING item is the opposite case — often the whole point is correcting a miscategorized item onto its real (possibly other-dept)
           // category, so restricting the options here only blocked that fix (owner report 2026-12-08: a Structure item mis-filed as Florals
           // couldn't be moved to Structure/Tenting/Transport/Fabric by a Florals/Lighting/Furniture-restricted user).
-          const catOpts = studioCatLabels.length > 0 ? studioCatLabels : (categories || INV_CATS);
+          // studioCatLabels only ever holds Studio's RATE CARD pricing categories (e.g. "Florals", "Lighting", "Furniture") — it has no
+          // concept of the 7 ops departments (DEPTS: Furniture/Floral/Structure/Tenting/Transport/Lighting/Fabric) an inventory item's own
+          // `cat` field can carry, so "Structure"/"Tenting"/etc. were still missing from the list even after the dept-restriction fix above,
+          // on EVERY user including Admins. Same "extra" fallback addCatLabels already uses for Add-new-item (line ~146): supplement with
+          // whatever categories real inventory rows actually use, so a real, already-in-use category is never unselectable.
+          const catOpts = (() => {
+            const base = studioCatLabels.length > 0 ? studioCatLabels : (categories || INV_CATS);
+            const stem = (c) => String(c).toLowerCase().slice(0, 5);
+            const have = new Set(base.map(stem));
+            const extra = [...new Set((inventory || []).map((i) => String(i.cat || "").trim()).filter(Boolean))]
+              .filter((c) => !/^uncategori[sz]ed$/i.test(c) && !have.has(stem(c)));
+            return [...base, ...extra];
+          })();
           const isLegacy = isLegacyCat(editForm.cat);
           // kitPrice: Kit 1's - the item's rental; openKitPrice: the kit open in the editor
           const editKits = kitsOf(editForm);
