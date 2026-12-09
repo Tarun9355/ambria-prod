@@ -181,6 +181,8 @@ import { registerFlushBeforeReload, unregisterFlushBeforeReload, flushBeforeRelo
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { prefetchImages, AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { eventOrderFor, ownEventOrderIds } from "../../lib/studio/eventOrderFor.js";
+import { buildDealFabricPlan } from "../../lib/studio/dealFabricPlan.js";
+import { fabricNewOverflow, othersOldOnDate } from "../../lib/studio/fabricOldFirst.js";
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../lib/ims/truckExtraBlocks"; // items IMS added on the trucks: crewed on the first function
 import { truckExtraLoadsByFn } from "../../lib/studio/truckExtraLoads"; // same items: now counted toward the truck-capacity/transport bill too (RC-236)
@@ -386,9 +388,13 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
   // qty needed. Same formula Deal Check's own zone rollup reads (calcZoneFabricCost), so the two can
   // never disagree.
   if (rates?.trussInv) {
-    trussRows.forEach((row) => {
-      r.fabric += calcZoneFabricCost(row, rates.trussInv, [], row.drapeDensity || "moderate") * guestFabricMultiplier(rates);
+    // rates.fabricNewShare (lib/studio/fabricOldFirst.js, per function): an Old-tier row past its colour's Old stock on the date
+    // bills that part at the New rate - Old stock first, then New (owner ask 2026-12-09).
+    trussRows.forEach((row, ri) => {
+      const share = rates.fabricNewShare?.[`${zk}|${ri}`];
+      r.fabric += calcZoneFabricCost(row, rates.trussInv, [], row.drapeDensity || "moderate", undefined, share) * guestFabricMultiplier(rates);
       if (row.useNewFabric) r.fabricNew = true;
+      if (share) r.fabricPastOld = true; // part of it bills at the New rate - Old stock used up on the date
     });
   }
   const platformRows = [{ plH: zc.plH, floorDims: fd, cpT: zc.cpT, plQty: zc.plQty, cpInvId: zc.cpInvId, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])];
@@ -439,7 +445,7 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
     if (rates?.trussInv) {
       const mult = guestFabricMultiplier(rates);
       const chipRep = !!flags.truss && repeatCatFor(zc, "truss");
-      const off = trussRows.reduce((s, row) => s + fabricRepeatDiscount(row, rates.trussInv, row.drapeDensity || "moderate", mult, pct, chipRep), 0);
+      const off = trussRows.reduce((s, row, ri) => s + fabricRepeatDiscount(row, rates.trussInv, row.drapeDensity || "moderate", mult, pct, chipRep, rates.fabricNewShare?.[`${zk}|${ri}`]), 0);
       r.fabric = Math.max(0, r.fabric - off);
     }
     r.total = r.truss + r.masking + r.platform + r.carpet + r.arches + r.pillars + r.glass + r.print + r.fabric;
@@ -5249,13 +5255,22 @@ export default function StudioApp() {
   // only changes identity when it is edited).
   const fnRatesCacheRef = useRef(new WeakMap());
   const fnRatesBaseRef = useRef(null);
-  if (fnRatesBaseRef.current !== structRates) { fnRatesBaseRef.current = structRates; fnRatesCacheRef.current = new WeakMap(); }
-  const structRatesFor = (zc, en, order, customZonesFn) => {
+  // fabricOverflowRef: every function's drape fabric past its colour's Old stock (fabricNewOverflow, set where allFunctionData is
+  // built, further down) - a function's rates carry its own part as fabricNewShare, so calcStructCost bills it at the New rate.
+  const fabricOverflowRef = useRef({});
+  const fnRatesOverflowRef = useRef(null);
+  if (fnRatesBaseRef.current !== structRates || fnRatesOverflowRef.current !== fabricOverflowRef.current) {
+    fnRatesBaseRef.current = structRates; fnRatesOverflowRef.current = fabricOverflowRef.current; fnRatesCacheRef.current = new WeakMap();
+  }
+  // fi: the function's index (fnIdx) - picks its fabricNewShare; leave it out and the rates carry none.
+  const structRatesFor = (zc, en, order, customZonesFn, fi) => {
     if (!zc || typeof zc !== "object") return structRates;
+    if (fnRatesOverflowRef.current !== fabricOverflowRef.current) { fnRatesOverflowRef.current = fabricOverflowRef.current; fnRatesCacheRef.current = new WeakMap(); }
     const hit = fnRatesCacheRef.current.get(zc);
-    const sig = JSON.stringify([en || {}, order || [], (customZonesFn || []).map((c) => c?.id)]);
+    const sig = JSON.stringify([en || {}, order || [], (customZonesFn || []).map((c) => c?.id), fi ?? null]);
     if (hit && hit.sig === sig) return hit.rates;
-    const rates = { ...structRates, carpetNewShare: carpetNewShares({ zoneConfig: zc, enabledEls: en || {}, zoneOrder: order || [], baseOrder: [...zoneKeys, ...(customZonesFn || []).map((c) => c?.id).filter(Boolean)], carpetMaterials: structRates.carpetMaterials }) };
+    const fabricNewShare = (fi !== undefined && fi !== null) ? (fabricOverflowRef.current?.[fi] || null) : null;
+    const rates = { ...structRates, ...(fabricNewShare ? { fabricNewShare } : {}), carpetNewShare: carpetNewShares({ zoneConfig: zc, enabledEls: en || {}, zoneOrder: order || [], baseOrder: [...zoneKeys, ...(customZonesFn || []).map((c) => c?.id).filter(Boolean)], carpetMaterials: structRates.carpetMaterials }) };
     fnRatesCacheRef.current.set(zc, { sig, rates });
     return rates;
   };
@@ -6791,7 +6806,7 @@ export default function StudioApp() {
     const zones = Object.entries(zoneConfig).filter(([zk, cfg]) => enabledEls[zk] && cfg).map(([zk, cfg]) => ({ id: zk, type: zk, name: zk, config: cfg }));
     // structDiscountFor is per-zone (zc.repeat varies per zone), unlike the old venue-only truss
     // discount this replaced.
-    const activeRates = structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones); // + this function's Carpet New roll share
+    const activeRates = structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones, activeFnIdx); // + this function's Carpet New roll share
     zones.forEach(z => { c += withPrintFlat(scaleStruct(calcStructCost(z.type, z.config, activeRates, structDiscountFor(z.config, activeFnMeta?.venue || venue))), z.type, zoneConfig, enabledEls, (zk2) => !!structDiscountFor(zoneConfig[zk2], activeFnMeta?.venue || venue).print).total; }); // the ACTIVE function's venue, not function 1's
     // Cross-function reuse (guest-facing) — same eligibility activeCrossFnReuseQty already computes
     // for StudioBuild.jsx's own per-card display (see its own declaration comment for the full
@@ -7025,6 +7040,22 @@ export default function StudioApp() {
     return all;
   }, [fn, clientDate, venue, clientShift, clientPax, clientPalette, clientFlowerPalette, clientLayoutUrl, zoneElements, zoneConfig, enabledEls, elSelectedPhoto, itemQty, itemGrades, activeZones, zoneOrder, customZones, elTiers, floralRatio, customGensets, customTripRate, elNotes, floralOverrides, extraFunctions, fnBuilds, activeFnIdx, sourceVideo]);
   const collectAllFunctionData = useCallback(() => allFunctionData, [allFunctionData]);
+  // Drape fabric: Old stock first, then the New rate (owner ask 2026-12-09, lib/studio/fabricOldFirst.js). Per function, each Old-tier
+  // truss row's part past its colour's Old stock on that date - after what other live deals on that date already take as Old
+  // (their fabricPlan), and after this deal's earlier zones (functions, then Build zone order). Read by structRatesFor(..., fi).
+  const fabricOverflow = useMemo(() => {
+    const trussInv = structRates.trussInv;
+    if (!trussInv || !allFunctionData.length) return {};
+    try {
+      const plan = buildDealFabricPlan({ fns: allFunctionData, trussInv, libItems, paletteCatalogue: imsPaletteCatalogue, inventory: imsInventory });
+      const rows = Array.isArray(plan?.rows) ? plan.rows : [];
+      if (!rows.length) return {};
+      const exclIds = ownEventOrderIds(eventOrders, activeClientId, clientName);
+      const othersOld = othersOldOnDate({ eventOrders, exclIds, dates: allFunctionData.map((f) => f.fnDate) });
+      return fabricNewOverflow({ fns: allFunctionData, planRows: rows, trussInv, othersOld, baseOrder: zoneKeys });
+    } catch { return {}; } // pricing must never break on a malformed plan - the flat tier rate stands
+  }, [allFunctionData, structRates.trussInv, libItems, imsPaletteCatalogue, imsInventory, eventOrders, activeClientId, clientName, zoneKeys]);
+  fabricOverflowRef.current = fabricOverflow;
   // What a BOOKED deal needed, per function and item (kit parts included, fnUnitQty), the moment it was opened in this tab - taken
   // once, when every function has loaded. The out-of-stock gate (shortagesRaisedHere) counts a shortage as this salesperson's only
   // when an item is now needed beyond BOTH this and the deal's last reservation: whatever was already short when the deal was
@@ -7429,7 +7460,7 @@ export default function StudioApp() {
   // each ask for the same function's grand several times a render. Keyed on the function object (allFunctionData hands
   // out the same one until something changes) and on the floral costing it used (read through a ref, so a change there
   // is checked here); the cache is new whenever any other input changes. Callers only read the result.
-  const fnCostCache = useMemo(() => new WeakMap(), [calcElsCostForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, fvCfgForRepeat, venueParents, clientLedger, activeClientId, hideDiscountFromClient, collectAllFunctionData, dealTruckExtraLoads]);
+  const fnCostCache = useMemo(() => new WeakMap(), [fabricOverflow, calcElsCostForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, fvCfgForRepeat, venueParents, clientLedger, activeClientId, hideDiscountFromClient, collectAllFunctionData, dealTruckExtraLoads]);
   const calcFunctionCost = useCallback((fnData) => {
     if (!fnData) return { decor: 0, transport: 0, grand: 0 };
     const hit = typeof fnData === "object" ? fnCostCache.get(fnData) : null;
@@ -7460,7 +7491,7 @@ export default function StudioApp() {
     // which was already emptied out elsewhere, so the loop never actually added any cost;
     // removing it just retires visibly-dead code, it doesn't change any computed total.
     const zones = Object.entries(fZoneConfig).filter(([zk, cfg]) => fEnabledEls[zk] && cfg).map(([zk, cfg]) => ({ id: zk, type: zk, name: zk, config: cfg }));
-    const fnRates = structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones); // + its Carpet New roll share
+    const fnRates = structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx); // + its Carpet New roll share
     zones.forEach(z => { decor += withPrintFlat(scaleStruct(calcStructCost(z.type, z.config, fnRates, structDiscountFor(z.config, fVenue))), z.type, fZoneConfig, fEnabledEls, (zk2) => !!structDiscountFor(fZoneConfig[zk2], fVenue).print).total; });
     // Availability-shortfall pricing now runs for EVERY function, each against its OWN date's
     // blocks (blocksByDate — warmed for every function's date, not just the active one). It used to
@@ -8183,7 +8214,7 @@ export default function StudioApp() {
           itemCount += (el2.qty || 0);
         });
       }
-      const zl = fZoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, fZoneConfig[k], structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones), structDiscountFor(fZoneConfig[k], fVenue))), k, fZoneConfig, fEnabledEls, (zk2) => !!structDiscountFor(fZoneConfig[zk2], fVenue).print) : { truss: 0, masking: 0, platform: 0, carpet: 0, total: 0 };
+      const zl = fZoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, fZoneConfig[k], structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx), structDiscountFor(fZoneConfig[k], fVenue))), k, fZoneConfig, fEnabledEls, (zk2) => !!structDiscountFor(fZoneConfig[zk2], fVenue).print) : { truss: 0, masking: 0, platform: 0, carpet: 0, total: 0 };
       const customCost = dcCustomItems
         .filter(c => c.fnIdx === fnData.fnIdx && c.zoneKey === k)
         .reduce((s, c) => s + (c.manualPrice || c.refPrice || 0) * (Number(c.qty) || 1), 0);
@@ -8505,7 +8536,7 @@ export default function StudioApp() {
         clientScale, truckTotalClient, totalClient: transportTotalClient, tripRateClient: tripRate * clientScale };
     }
     return { zones, transport, decorTotal, transportTotal, transportTotalClient, grand: decorTotal + transportTotal, grandClient: decorTotal + transportTotalClient };
-  }, [getElPriceForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, gensetCostRate, gensetCostRate62, zoneLabelsD, zoneKeys, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, collectAllFunctionData, fvCfgForRepeat, calcFnFloralSourcingCost, venueParents, clientLedger, activeClientId, hideDiscountFromClient, paintFor, dealTruckExtraLoads]);
+  }, [fabricOverflow, getElPriceForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, gensetCostRate, gensetCostRate62, zoneLabelsD, zoneKeys, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, collectAllFunctionData, fvCfgForRepeat, calcFnFloralSourcingCost, venueParents, clientLedger, activeClientId, hideDiscountFromClient, paintFor, dealTruckExtraLoads]);
 
   const cat = getCat(grandTotal);
 
@@ -13714,7 +13745,7 @@ export default function StudioApp() {
           });
         });
       }
-      const zl = fZoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, fZoneConfig[k], structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones), structDiscountFor(fZoneConfig[k], fVenue))), k, fZoneConfig, fEnabledEls, (zk2) => !!structDiscountFor(fZoneConfig[zk2], fVenue).print) : { truss: 0, masking: 0, platform: 0, carpet: 0, total: 0, arches: 0, pillars: 0, glass: 0 };
+      const zl = fZoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, fZoneConfig[k], structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx), structDiscountFor(fZoneConfig[k], fVenue))), k, fZoneConfig, fEnabledEls, (zk2) => !!structDiscountFor(fZoneConfig[zk2], fVenue).print) : { truss: 0, masking: 0, platform: 0, carpet: 0, total: 0, arches: 0, pillars: 0, glass: 0 };
       const structItems = [];
       const zc = fZoneConfig[k] || {};
       const zm = zoneMeta[k];
@@ -13843,7 +13874,7 @@ export default function StudioApp() {
         // (undiscounted, unscaled) platformRowCost output, so the rows always sum back to exactly
         // zl.platform / zl.carpet.
         const _platRows = [{ plH: zc.plH, floorDims: zc.floorDims, cpT: zc.cpT, plQty: zc.plQty, cpInvId: zc.cpInvId, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])];
-        const _platRaw = _platRows.map((row, ri) => platformRowCost(row, structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones), `${k}|${ri}`));
+        const _platRaw = _platRows.map((row, ri) => platformRowCost(row, structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx), `${k}|${ri}`));
         const _platRawSumP = _platRaw.reduce((s, r2) => s + r2.platform, 0);
         const _platRawSumC = _platRaw.reduce((s, r2) => s + r2.carpet, 0);
         _platRows.forEach((row, ri) => {
@@ -13869,7 +13900,7 @@ export default function StudioApp() {
             // "New" carpet bills in whole 1500-sqft rolls (billedCarpetSqft) — the real qty this row
             // is charged for, not the raw floor area, so Qty × Rate keeps matching this row's share.
             // and before that the 10 ft roll rule (carpetLaidDims): 24 x 6 bills 24 x 10
-            const _share = structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones).carpetNewShare?.[`${k}|${ri}`];
+            const _share = structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx).carpetNewShare?.[`${k}|${ri}`];
             const billedQty = _share ? _share.billed : billedCarpetSqft(carpetLaidDims(rFd).area * rQty, cp.label);
             const share = _platRawSumC > 0 ? _platRaw[ri].carpet / _platRawSumC : 0;
             structItems.push({
@@ -13932,7 +13963,7 @@ export default function StudioApp() {
       const ic = items.reduce((s, i) => s + i.total, 0);
       return { k, label: el.label, icon: el.icon, tier: t, items, structItems, structTotal: zl.total, itemTotal: ic, zoneTotal: ic + zl.total, roundAdj, note: fElNotes[k] || "", dims, dimLabel, photo: fElSelectedPhoto[k]?.src || null, photoName: fElSelectedPhoto[k]?.eventName || "" };
     }).filter(z => z.items.length > 0 || z.structItems.length > 0);
-  }, [getElPriceForFn, zoneLabelsD, zoneMeta, zoneKeys, dealCheckData, studioFloralData, imsDefaultPaintCost, dcCustomItems, structRates, imsInventory, fvCfgForRepeat, clientLedger, activeClientId, blocksByDate, hideDiscountFromClient, collectAllFunctionData, guestPriceMultiplier, paintInv]);
+  }, [fabricOverflow, getElPriceForFn, zoneLabelsD, zoneMeta, zoneKeys, dealCheckData, studioFloralData, imsDefaultPaintCost, dcCustomItems, structRates, imsInventory, fvCfgForRepeat, clientLedger, activeClientId, blocksByDate, hideDiscountFromClient, collectAllFunctionData, guestPriceMultiplier, paintInv]);
 
   // The cost sheet preview's quantity box → the build. The element is found by where it sits (function, zone,
   // row) and double-checked by its id/name, so a build that changed since the sheet opened is refused rather
@@ -16941,7 +16972,7 @@ export default function StudioApp() {
     imsPrintMaterials, imsCarpetMaterials,
     // Truss & masking rates (IMS Admin → Settings → 🏗️ Truss & Masking Rates) + the bundled object
     // passed to calcStructCost everywhere
-    imsTrussRates, imsMaskingRates, imsPlatformRates, structRates: structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones), structRatesBase: structRates,
+    imsTrussRates, imsMaskingRates, imsPlatformRates, structRates: structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones, activeFnIdx), structRatesBase: structRates,
     // Pure flower-recipe elements with no inventory backing (e.g. "Flower Garden") — addable
     // alongside inventory items, priced straight from the recipe
     recipeOnlyPatterns, getElPriceFromPattern,
@@ -16988,7 +17019,7 @@ export default function StudioApp() {
     dealCheckData, setDealCheckData, dealCheckLoading, setDealCheckLoading, dealCheckError, setDealCheckError, catDeptMap, saveCatDeptMap,
     // mount-loaded fallbacks so Build works before Deal Check opens (fixed-venue Repeat chip, floral auto-derive)
     studioFloralData, sharedFloralSettings, venueParents, resolveTrVenue, venueRedirectNotice, setVenueRedirectNotice, studioMandi, loadStudioMandi,
-    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
+    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, fabricOverflow, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
     imsDefaultPaintCost, setImsDefaultPaintCost, savePaletteData, paintPickerTarget, setPaintPickerTarget, fabricPickerTarget, setFabricPickerTarget,
     dcPhotoOverrides, setDcPhotoOverrides, dcSkipped, setDcSkipped, dcProductionAccepted, setDcProductionAccepted, dcManualItems, setDcManualItems,
     dcManualSearch, setDcManualSearch, dcDedupOverrides, setDcDedupOverrides, dcBlockedFnOpen, setDcBlockedFnOpen, dcBlockedSubOpen, setDcBlockedSubOpen,

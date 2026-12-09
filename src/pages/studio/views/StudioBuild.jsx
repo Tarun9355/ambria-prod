@@ -262,11 +262,14 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // bill belong with the walls, so they are shown on the Masking card instead (added to its own
   // figure below) — same total, each part under the control that causes it. Without-walls is the
   // same calculation with no walls masked.
-  const fabricAll = fabricInv ? calcZoneFabricCost(zc, fabricInv, [], zc.drapeDensity || "moderate") * fabMult : 0;
+  // Old stock first, then New (owner ask 2026-12-09): this truss row's part past its colour's Old stock on the date bills at the New
+  // rate (StudioApp's fabricOverflow -> structRates.fabricNewShare, keyed "<zone>|<row>": row 0 = the zone's own truss).
+  const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;
+  const fabricAll = fabricInv ? calcZoneFabricCost(zc, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   // What each drape preset would pull, in the units Deal Check allocates (RC-82, the preset tooltips).
   const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric(zc, fabricInv, density) : null);
   const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${roundKg(f.lizaKg)} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
-  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {} }, fabricInv, [], zc.drapeDensity || "moderate") * fabMult : 0;
+  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {} }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   const wallPanelCost = Math.max(0, fabricAll - fabricCost);
   // The Custom Ceiling panel bills inside rowCost.truss (and takes the Repeat discount with it), but
   // it replaces the ceiling drape, so it's pulled out of Truss and shown on its own under Drape
@@ -279,7 +282,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // Repeat on a Fabric-card icon (Liza / curtains) takes the flat pct off that part only; an icon never
   // touched follows the zone's Truss & Masking Repeat chip (fabricChipRepeat — the chip only, not a Fixed
   // Venue). Same helper calcStructCost uses, so card and bill agree.
-  const fabricRepOff = fabricInv ? fabricRepeatDiscount(zc, fabricInv, zc.drapeDensity || "moderate", fabMult, guestFabricDiscPct, fabricChipRepeat) : 0;
+  const fabricRepOff = fabricInv ? fabricRepeatDiscount(zc, fabricInv, zc.drapeDensity || "moderate", fabMult, guestFabricDiscPct, fabricChipRepeat, fabricNewShare) : 0;
   const fabricShown = fabricCost + wallPanelCost - fabricRepOff;
   const [fabMenu, setFabMenu] = useState(null); // which Fabric icon's menu is open ("fabLiza" | "fabCurtain")
   // Where that menu sits on screen. It is drawn in a portal (fixed), not inside the card: the card clipped it, leaving two
@@ -642,6 +645,12 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                           impossible to tell apart from a legitimately-zero one without opening devtools. */}
                       {showCosts&&<span style={{marginLeft:"auto",fontSize:12,fontWeight:600,color:textP}} title={`Liza + velvet curtains${wallPanelCost>0?` + wall fabric pieces ${fmt(wallPanelCost)}`:""} for a ${zc.drapeDensity||"moderate"} drape, ${zc.useNewFabric?"New":"Old"} stock${ceilingShown>0?" (the ceiling panel's own cost is on the Drape card)":""}`}>{fmt(fabricShown)}</span>}
                     </div>
+                    {/* Old stock first, then New: the part of this truss's fabric past its colour's Old stock on this date */}
+                    {fabricNewShare&&!zc.useNewFabric&&!zc.noFabric&&!isTrussFoc(zc)&&(()=>{
+                      const parts=[["liza","kg Liza"],["curtain","pc curtains"],["masking","pc wall masking"]].filter(([key])=>(Number(fabricNewShare[key])||0)>0).map(([key,u])=>`${Math.round((Number(fabricNewShare[key])||0)*100)/100} ${u}`);
+                      return parts.length?<div role="note" style={{marginTop:6,fontSize:11,lineHeight:1.4,color:isDark?"#FCD34D":"#B45309",background:isDark?"rgba(245,158,11,0.12)":"#FFFBEB",border:"1px solid rgba(245,158,11,0.35)",borderRadius:7,padding:"5px 8px"}}>
+                        Old stock used up on this date - {parts.join(" · ")} billed at the New rate</div>:null;
+                    })()}
                     {/* A bare frame: the truss bills at IMS's "Without fabric" rate and no Liza,
                         curtains or masking pieces are counted (see calcZoneFabric/trussRowCost). */}
                     <span onClick={()=>sZ({noFabric:!zc.noFabric})} style={{...optPill(!!zc.noFabric),marginTop:6,display:"inline-flex"}}

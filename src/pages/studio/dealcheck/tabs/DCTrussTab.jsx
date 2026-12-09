@@ -13,7 +13,7 @@ export default function DCTrussTab({ ctx }) {
     clientLedger, activeClientId, clientDate, authUser,
     // deal check state
     activeFnIdx, trussAlloc, setTrussAlloc, dcAmendDiff, setDcAmendDiff, cancelledEoIds,
-    dealCheckData, imsPaletteCatalogue, imsColourCatalogue,
+    dealCheckData, imsPaletteCatalogue, imsColourCatalogue, fabricOverflow,
     // build state writers
     setZoneConfig, setFnBuilds, setFabricPickerTarget,
     // pricing helpers
@@ -447,7 +447,7 @@ export default function DCTrussTab({ ctx }) {
                         // until the card is expanded (which is why the header total never matched
                         // the sum of the collapsed rows).
                         const fabricCostByPreviewIdx = [];
-                        previews.forEach(({ zk, pv, row }, idx) => {
+                        previews.forEach(({ zk, pv, row, rowIdx }, idx) => {
                           fnGrand += pv?.costs?.actual || 0; // already halved above for a repeat zone
                           const photoUrl = (fn.elSelectedPhoto || {})[zk];
                           let density = "moderate";
@@ -460,7 +460,7 @@ export default function DCTrussTab({ ctx }) {
                           // the zone's top-level zCfg, which used to double-count row 0's fabric once
                           // per extra row a zone had, and always missed an extra row's own fabric
                           // entirely.
-                          const fabCost = calcZoneFabricCost(row, trussInv, anchors, row.drapeDensity || density, row.dcFabricMult) * (pv?.costs?.isRepeat ? 0.75 : 1);
+                          const fabCost = calcZoneFabricCost(row, trussInv, anchors, row.drapeDensity || density, row.dcFabricMult, fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${rowIdx || 0}`]) * (pv?.costs?.isRepeat ? 0.75 : 1); // Old stock first, then New (StudioApp fabricOverflow)
                           fabricCostByPreviewIdx[idx] = fabCost;
                           fnGrand += fabCost;
                         });

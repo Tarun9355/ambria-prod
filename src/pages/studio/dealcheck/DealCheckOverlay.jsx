@@ -259,7 +259,7 @@ export default function DealCheckOverlay({ ctx }) {
     dcSaveBaselineRef, dcConflictWarnedAtRef, flushDcAutosaveRef, dcStateReadyForClientRef,
     dcZoneState, dcMpOverrides, dcMpWinCount, dcMpIncludeMinusOne, dcMpIncludeDismantle,
     setDcResolved, setDcCards, setDcZoneState, setDcPhotoOverrides, setDcSkipped, setDcProductionAccepted,
-    dealCheckData, imsPaletteCatalogue, imsPrintMaterials, imsCarpetMaterials,
+    dealCheckData, imsPaletteCatalogue, imsPrintMaterials, imsCarpetMaterials, fabricOverflow,
     // build / fn state
     activeFnIdx: activeFnIdxCommitted, fnPending, switchActiveFn, dcShowAllFns, setDcShowAllFns, dcCollapsedFnBlocks, setDcCollapsedFnBlocks,
     // Deal-Check-into-Build sync (ongoing deals only — see the effect below and dealCheckSync.js)
@@ -1274,7 +1274,7 @@ export default function DealCheckOverlay({ ctx }) {
                   // calcStructCost's area-based total, where the same helper's output has to be
                   // subtracted from a completely different formula).
                   const _venueTrussHere = fixedVenueFor({ fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} }, fn.fnVenue || "")?.truss;
-                  [zc[zk], ...(zc[zk].extraTrussRows || [])].forEach(row => {
+                  [zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {
                     if (isTrussFoc(row)) return; // FOC - left at the venue: no cost, no Tenting pull-list, no custom ceiling block
                     // Scaled by this row's own Truss Qty — calcZoneTrussPreview describes ONE truss
                     // unit; without this, raising Truss Qty above 1 in Build never reached this
@@ -1340,7 +1340,8 @@ export default function DealCheckOverlay({ ctx }) {
                         deptInv["Tenting"].push({ name: "Batta", photo: "", qtyUnit: "rft", qty: pv.batta.rftWithBuffer, unit: battaUnit, total: listRepeatTruss ? 0 : Math.round(pv.costs.battaCost), sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(pv.batta.rftWithBuffer), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] });
                       }
                     }
-                    const fabCost = calcZoneFabricCost(row, tInv, anchors, row.drapeDensity || density, row.dcFabricMult) * repeatFabMult;
+                    // Old stock first, then New (owner ask 2026-12-09) - the same per-row share the guest price bills (StudioApp fabricOverflow)
+                    const fabCost = calcZoneFabricCost(row, tInv, anchors, row.drapeDensity || density, row.dcFabricMult, fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`]) * repeatFabMult;
                     truss += fabCost; byFn[fi].truss += fabCost; addD("Fabric", "fabric", fabCost); // truss/masking fabric → Fabric
                     // Line items for the Fabric dept's own planning view (IMS Dept Ops) — this never
                     // ── CUSTOM CEILING ── the inventory panel picked in Build's Custom Ceiling picker (row.customCeilingItemId),

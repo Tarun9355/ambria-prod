@@ -33,7 +33,7 @@ describe("every Build ceiling pick becomes a real stock demand", () => {
 
 describe("Deal Check sends the ceiling to the department list Planning reads", () => {
   const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
-  const zoneLoop = dc.slice(dc.indexOf("[zc[zk], ...(zc[zk].extraTrussRows || [])].forEach(row => {"));
+  const zoneLoop = dc.slice(dc.indexOf("[zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {"));
   const block = zoneLoop.slice(zoneLoop.indexOf("if (row.customCeilingItemId && !skipTrussPull)"), zoneLoop.indexOf("// ── CUSTOM MASKING ──"));
   it("walks the zone's own row and every extra truss row, skipping only FOC", () => {
     expect(zoneLoop.indexOf("if (isTrussFoc(row)) return;")).toBeGreaterThan(-1);

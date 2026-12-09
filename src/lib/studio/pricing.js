@@ -1464,7 +1464,17 @@ export const fabricRentalRate = (rates, kind, tier) => {
   return (newRaw === undefined || newRaw === null || newRaw === "") ? oldRate : (Number(newRaw) || 0);
 };
 
-export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mults) => {
+// newShare (optional, lib/studio/fabricOldFirst.js fabricNewOverflow's row entry): an Old-tier row past the colour's Old stock on its
+// date - { liza, masking, curtain } is the qty past it, oldQty the qty that stays at Old. That part bills at the New rate (owner ask
+// 2026-12-09: Old stock first, then New). Without it, the whole row bills at its one tier's rate, as always.
+export const fabricNewPart = (newShare, kind, totalQty) => {
+  const over = Number(newShare?.[kind]) || 0;
+  if (!(over > 0) || !(totalQty > 0)) return 0;
+  const oldQty = Number(newShare?.oldQty?.[kind]);
+  const past = Number.isFinite(oldQty) ? Math.max(0, totalQty - oldQty) : over;
+  return Math.min(over, past, totalQty);
+};
+export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mults, newShare) => {
   if (!zCfg || !trussInv) return 0;
   if (isTrussFoc(zCfg)) return 0; // FOC truss - its drape, masking and loose fabric are already up at the venue
   const fab = calcZoneFabric(zCfg, trussInv, density || "moderate");
@@ -1475,7 +1485,8 @@ export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mult
   const addFab = (totalQty, kind) => {
     if (!totalQty || totalQty <= 0) return;
     const m = dcFabricMultOf({ dcFabricMult: mults }, kind);
-    cost += totalQty * fabricRentalRate(rates, kind, tier) * m;
+    const atNew = tier === "old" ? fabricNewPart(newShare, kind, totalQty) : 0;
+    cost += ((totalQty - atNew) * fabricRentalRate(rates, kind, tier) + atNew * fabricRentalRate(rates, kind, "new")) * m;
   };
   addFab(fab.maskingPieces + loose.masking, "masking");
   addFab(fab.lizaKg        + loose.liza,    "liza");
@@ -1491,14 +1502,14 @@ export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mult
 // too, the way masking follows it (maskingRepeatOn): a flag left untouched follows `trussRepeat`, true
 // is Repeat regardless, false is an explicit "not Repeat" even with the chip on.
 export const fabricPartRepeatOn = (row, repKey, trussRepeat) => !!row && row[repKey] !== false && (row[repKey] === true || !!trussRepeat);
-export const fabricRepeatDiscount = (row, trussInv, density, mult, pct, trussRepeat = false) => {
+export const fabricRepeatDiscount = (row, trussInv, density, mult, pct, trussRepeat = false, newShare) => {
   const lizaRep = fabricPartRepeatOn(row, "fabLizaRep", trussRepeat);
   const curtainRep = fabricPartRepeatOn(row, "fabCurtainRep", trussRepeat);
   if (!row || !trussInv || row.noFabric || !(lizaRep || curtainRep)) return 0;
-  const whole = calcZoneFabricCost(row, trussInv, [], density);
+  const whole = calcZoneFabricCost(row, trussInv, [], density, undefined, newShare);
   let off = 0;
-  if (lizaRep && row.fabLiza !== false) off += whole - calcZoneFabricCost({ ...row, fabLiza: false }, trussInv, [], density);
-  if (curtainRep && row.fabCurtain !== false) off += whole - calcZoneFabricCost({ ...row, fabCurtain: false }, trussInv, [], density);
+  if (lizaRep && row.fabLiza !== false) off += whole - calcZoneFabricCost({ ...row, fabLiza: false }, trussInv, [], density, undefined, newShare);
+  if (curtainRep && row.fabCurtain !== false) off += whole - calcZoneFabricCost({ ...row, fabCurtain: false }, trussInv, [], density, undefined, newShare);
   return Math.round(off * (Number(mult) || 0) * (Number(pct) || 0) / 100);
 };
 
