@@ -9400,6 +9400,28 @@ export default function StudioApp() {
     showMsg(`✓ Saved ${name} (₹${rate}/trip, ${genset125} × 125 KVA genset)`, "green");
   }, [clientVenueOther, customTripRate, customGensets, trVenues, customOutdoor, customInhouse, allInhouseVenues, saveTR, addOutdoorVenue, showMsg]);
 
+  // A new venue picked on Function 2+ (Event Info's "Others"): the same registration autoPersistCustomVenue does for Function 1, but
+  // from the name / trip rate / gensets the panel under that function's own venue field holds, not Function 1's fields.
+  // True once the venue AND its transport row are saved.
+  const registerCustomVenue = useCallback((rawName, rate, genset125) => {
+    const name = String(rawName || "").trim();
+    if (!name) return false;
+    const lcName = name.toLowerCase();
+    const inInhouse = allInhouseVenues.some(v => v.toLowerCase() === lcName);
+    const inOutside = customOutdoor.some(o => (o.name || "").toLowerCase() === lcName);
+    if (!inInhouse && !inOutside) addOutdoorVenue(name, false);
+    const r = Number(rate) || 0;
+    const g = Number(genset125);
+    if (r <= 0 || !(g >= 0)) return false;
+    const existingTR = trVenues.find(v => (v.name || "").toLowerCase() === lcName);
+    const newTR = existingTR
+      ? trVenues.map(v => v.id === existingTR.id ? { ...v, rate: r, genset125: g, genset62: 0, name } : v)
+      : [...trVenues, { id: "V" + Date.now().toString(36).slice(-5).toUpperCase(), tier: "other", name, rate: r, genset125: g, genset62: 0 }];
+    saveTR(newTR, null);
+    showMsg(`✓ Saved ${name} (₹${r}/trip, ${g} × 125 KVA genset)`, "green");
+    return true;
+  }, [trVenues, customOutdoor, allInhouseVenues, saveTR, addOutdoorVenue, showMsg]);
+
   // ── Outdoor venue list (DB + events) — VERBATIM ──
   const outdoorVenueList = useMemo(() => {
     const venueMap = {};
@@ -16866,7 +16888,7 @@ export default function StudioApp() {
     activeClient, meetingNumber, allInhouseVenues, allOutdoorDB, allInhouseGroups, subVenuesOfParent, inhouseParentNames, allInhouseVenueOrParentNames, leafInhouseVenues,
     allVenueData, outdoorVenueList, browseVideos, browseVideosAll, allVideos,
     // handlers
-    loadClientSession, loadClientSessionGuarded, startNewDeal, loadLmsLead, autoPersistCustomVenue, pickAndLoad, pickAndLoadFromVideo,
+    loadClientSession, loadClientSessionGuarded, startNewDeal, loadLmsLead, autoPersistCustomVenue, registerCustomVenue, pickAndLoad, pickAndLoadFromVideo,
     loadedClientIdentityRef, confirmClientRename, revertClientNameEdit,
     resumeSavedSession, loadAllClientSessions, toggleEl, selectElPhoto, handleZoneUpload, aiTagImage, findTemplate,
     getLibPhotosForZone, maxRepaintCostInSubcat, saveSession, markSold, applyBookedChanges, loadEvent,

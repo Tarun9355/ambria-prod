@@ -11,6 +11,8 @@ import AppSwitcher from "../../../components/AppSwitcher.jsx";
 import AgencyFeeControl from "../../../components/studio/AgencyFeeControl.jsx";
 import { clampAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { SkRows } from "../../../components/studio/Skeleton.jsx";
+import VenueSearchSelect from "../../../components/studio/VenueSearchSelect.jsx";
+import { sameVenueName } from "../../../lib/studio/venueSearch";
 
 // The brand panel's right edge, in objectBoundingBox units (0–1 on both axes) so it stretches with
 // the panel rather than being fixed to pixels. Full width at top and bottom, drawn in to a waist at
@@ -172,6 +174,8 @@ export default function StudioEventInfo({ ctx }) {
   // Pending function-removal — holds a snapshot of what's being removed so the dialog can
   // show it. null = no dialog open. Replaces the native confirm() this used to fire.
   const [confirmRemove, setConfirmRemove] = useState(null);
+  // A new venue being added on Function 2+ ("Others" in the venue picker): { idx, name, rate, gensets } until it is saved
+  const [otherVenue, setOtherVenue] = useState(null);
   // Popped once, right after loadClientSession forces this screen open because the loaded client's
   // own saved venue never resolved to a priced entry (StudioApp.jsx's venueRedirectNotice) — landing
   // here silently, with only the small inline "Missing — …" status line near Continue, is easy to
@@ -207,7 +211,7 @@ export default function StudioEventInfo({ ctx }) {
     taxonomy,
     customTripRate, setCustomTripRate, customGensets, setCustomGensets,
     setFilterFn, setBrowseVenues, setVenueGroup,
-    allInhouseVenues, allOutdoorDB, allInhouseGroups, autoPersistCustomVenue,
+    allInhouseVenues, allOutdoorDB, allInhouseGroups, autoPersistCustomVenue, registerCustomVenue,
     trVenues, venueParents, resolveTrVenue, venueRedirectNotice, setVenueRedirectNotice,
     mode, setMode, canManageAny,
   } = ctx;
@@ -1963,23 +1967,29 @@ export default function StudioEventInfo({ ctx }) {
                       blocking on Functions 2+ would trap anyone who adds the next function before
                       its venue is settled. */}
                   <div><div style={label}>Venue <span style={{color:C.red}}>*</span></div>
-                    <select value={venueVal} onChange={e => {
-                      const v = e.target.value;
-                      if (v === "Others") {
-                        if (idx === 0) { updateVenue("Others"); setClientVenueOther(""); }
-                        // Function 2+: "Others" not supported here — pre-add the venue via Venue Admin
-                        // or inherit from Function 1. Silently ignore the selection.
-                      } else {
-                        updateVenue(v);
-                        if (idx === 0) setClientVenueOther("");
-                      }
-                    }} style={{...S.select,width:"100%"}}>
-                      <option value="">Select venue</option>
-                      {allInhouseGroups.map(g => <optgroup key={g.parent} label={`Ambria ${g.parent}`}>{g.subVenues.map(sv => <option key={sv} value={sv}>{sv}</option>)}</optgroup>)}
-                      {allOutdoorDB.filter(v => v.empanelled).length > 0 && <optgroup label="Empanelled Outside Venues">{allOutdoorDB.filter(v => v.empanelled).map(v => <option key={v.name} value={v.name}>{v.name} ★</option>)}</optgroup>}
-                      {allOutdoorDB.filter(v => !v.empanelled).length > 0 && <optgroup label="Other Outside Venues">{allOutdoorDB.filter(v => !v.empanelled).map(v => <option key={v.name} value={v.name}>{v.name}</option>)}</optgroup>}
-                      {idx === 0 && <option value="Others">Others (type custom)</option>}
-                    </select>
+                    {/* Type to find a venue (lib/studio/venueSearch.js); "Others" is on every function now - Function 1 keeps its
+                        Venue Name / trip rate panel below, Function 2+ gets the same fields in a panel of their own. */}
+                    {(() => {
+                      const venueGroups = [
+                        ...allInhouseGroups.map(g => ({ label: `Ambria ${g.parent}`, items: g.subVenues.map(sv => ({ value: sv, label: sv })) })),
+                        { label: "Empanelled Outside Venues", items: allOutdoorDB.filter(v => v.empanelled).map(v => ({ value: v.name, label: v.name, badge: "★" })) },
+                        { label: "Other Outside Venues", items: allOutdoorDB.filter(v => !v.empanelled).map(v => ({ value: v.name, label: v.name })) },
+                      ].filter(g => g.items.length > 0);
+                      const flatVenues = venueGroups.flatMap(g => g.items);
+                      return (
+                        <VenueSearchSelect
+                          value={venueVal} valueLabel={venueVal === "Others" ? "Others (type custom)" : venueVal}
+                          groups={venueGroups} inputStyle={S.input} accent={accent} isDark={isDark} textP={textP} textM={textM}
+                          onPick={(v) => { updateVenue(v); if (idx === 0) setClientVenueOther(""); if (otherVenue?.idx === idx) setOtherVenue(null); }}
+                          onOther={(typed) => {
+                            const twin = sameVenueName(typed, flatVenues);
+                            if (twin) { updateVenue(twin.value); if (idx === 0) setClientVenueOther(""); return; } // typed a venue that is already listed
+                            if (idx === 0) { updateVenue(typed ? typed : "Others"); setClientVenueOther(typed || ""); }
+                            else setOtherVenue({ idx, name: typed || "", rate: "", gensets: "" });
+                          }}
+                        />
+                      );
+                    })()}
                   </div>
                   <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<select value={shiftForDropdown(f.shift)} onChange={e => updateShift(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select shift</option>{CLIENT_SHIFTS_DD.map(s => <option key={s} value={s}>{s}</option>)}{shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) && <option value={shiftForDropdown(f.shift)}>{shiftForDropdown(f.shift)}</option>}</select></div>
                 </div>
@@ -1989,6 +1999,41 @@ export default function StudioEventInfo({ ctx }) {
                     any trip rate/gensets exist, and closing the panel right then is what silently
                     let "type a name, tab away, Continue" through with ₹0 transport. See
                     needsCustomVenueSetup's own comment above for the full reasoning. */}
+                {/* Function 2+: a venue that is not in the list. Saved like Function 1's (venue list + transport row), then picked. */}
+                {idx > 0 && otherVenue?.idx === idx && (() => {
+                  const typedName = otherVenue.name.trim();
+                  const ready = typedName && Number(otherVenue.rate) > 0 && otherVenue.gensets !== "" && Number(otherVenue.gensets) >= 0;
+                  const save = () => {
+                    if (!ready) return;
+                    if (registerCustomVenue(typedName, Number(otherVenue.rate), Number(otherVenue.gensets))) { updateVenue(typedName); setOtherVenue(null); }
+                  };
+                  return (
+                    <div style={{marginTop:2,marginBottom:12,padding:"10px 12px",borderRadius:10,background:isDark?"rgba(245,158,11,0.06)":"#FFFBF0",border:`1px solid ${isDark?"rgba(245,158,11,0.2)":"#FDE68A"}`}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:8}}>
+                        <div style={{fontSize:11,fontWeight:600,color:C.amber}}>⚠️ New venue for Function {idx + 1}: name and transport estimate</div>
+                        <button type="button" onClick={() => setOtherVenue(null)} style={{fontSize:11,padding:"6px 10px",minHeight:32,borderRadius:8,border:`1px solid ${hairline}`,background:"transparent",color:textM,cursor:"pointer"}}>Cancel</button>
+                      </div>
+                      <div style={{marginBottom:8}}>
+                        <div style={{...label,fontSize:10}}>Venue Name</div>
+                        <input value={otherVenue.name} onChange={e => setOtherVenue(o => ({...o, name: e.target.value}))} placeholder="Enter venue name" autoFocus style={S.input}/>
+                      </div>
+                      <div className="ei-two" style={{gap:10,marginBottom:4}}>
+                        <div>
+                          <div style={{...label,fontSize:10}}>Est. trip rate (₹ per truck)</div>
+                          <input type="number" min="0" value={otherVenue.rate} onChange={e => setOtherVenue(o => ({...o, rate: e.target.value}))} placeholder="e.g. 5000" style={S.input}/>
+                        </div>
+                        <div>
+                          <div style={{...label,fontSize:10}}>Gensets needed (125 KVA)</div>
+                          <input type="number" min="0" step="1" value={otherVenue.gensets} onChange={e => setOtherVenue(o => ({...o, gensets: e.target.value}))} placeholder="1" style={S.input}/>
+                        </div>
+                      </div>
+                      <div style={{display:"flex",alignItems:"center",gap:10,marginTop:8}}>
+                        <button type="button" disabled={!ready} onClick={save} style={{fontSize:12,fontWeight:700,padding:"9px 16px",minHeight:40,borderRadius:8,border:"none",background:ready?accent:(isDark?"rgba(255,255,255,0.08)":"#E5E7EB"),color:ready?"#1A1A2E":textM,cursor:ready?"pointer":"not-allowed"}}>Save venue</button>
+                        <span style={{fontSize:10,color:textM,lineHeight:1.5}}>Used for transport + genset on Build. Admin can refine it later in Pricing → Transport.</span>
+                      </div>
+                    </div>
+                  );
+                })()}
                 {idx === 0 && needsCustomVenueSetup && (() => {
                   // Duplicate check: does the typed custom name match any ALREADY-COMPLETE venue
                   // (case-insensitive, trimmed)? Deliberately NOT allOutdoorDB here (regression
