@@ -1114,7 +1114,13 @@ export default function DealCheckOverlay({ ctx }) {
                   const compReused = crossFnTake(ci.id, cq);
                   const cqNet = Math.round(Math.max(0, cq - compReused) * 100) / 100;
                   const cr = imsField.rentalCost(ci);
-                  return { ci, name: ci.name, imsId: ci.id, qty: cqNet, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "" };
+                  // How many of THIS part are not free on the date (the same free-stock figure a plain element uses). The kit's own
+                  // shortfall split above only judges the kit's stock, so a part used up elsewhere (40 Maroon cushion covers for
+                  // 20 kits, 30 in stock) showed nothing; Dept Ops tags the part with it. Display only - no price change.
+                  const _fvPart = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
+                  const partFree = Math.max(0, combineAvailability(Number(ci?.qty ?? ci?.qtyOwned) || 0, dcAvailable(ci, fnBlocks, fi), availableAtVenue(_fvPart, fn.fnVenue, ci), dcOverlap(ci, fi, fn.fnVenue, _fvPart)));
+                  const partShort = Math.round(Math.max(0, cqNet - partFree) * 100) / 100;
+                  return { ci, name: ci.name, imsId: ci.id, qty: cqNet, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "", ...(partShort > 0 ? { shortQty: partShort } : {}) };
                 }).filter(Boolean);
               }
               // a kit carrying Fabric Stock cloth files under its main part's department, not Fabric (lib/studio/kitFabric.js)
@@ -1677,7 +1683,7 @@ export default function DealCheckOverlay({ ctx }) {
                   it.components.forEach(cp => {
                     const ck2 = (cp.name || "") + "|" + (cp.imsId || "");
                     const ex = base.find(b => ((b.name || "") + "|" + (b.imsId || "")) === ck2);
-                    if (ex) { ex.qty += (cp.qty || 0); ex.total += (cp.total || 0); } else base.push({ ...cp });
+                    if (ex) { ex.qty += (cp.qty || 0); ex.total += (cp.total || 0); if (cp.shortQty) ex.shortQty = Math.min(ex.qty, Math.round(((ex.shortQty || 0) + cp.shortQty) * 100) / 100); } else base.push({ ...cp });
                   });
                 }
               }

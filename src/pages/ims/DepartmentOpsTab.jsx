@@ -7104,6 +7104,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   // Hindi as a sentence (owner ask 2026-12-06): word-by-word read "0.8 पेर ... टो सेंड"
                                   ? <>हर {it.name} में {Math.round(per * 100) / 100} × {kitQ} = <b className="font-semibold">{cp.qty}</b> भेजने हैं</>
                                   : <>{Math.round(per * 100) / 100} per {it.name} × {kitQ} {it.name} = <b className="font-semibold">{cp.qty}</b> to send</>}</span>}
+                                {/* this part is not all free on the date (Deal Check checks every part, not just the kit's own stock) */}
+                                {Number(cp.shortQty) > 0 && <span title={`${cp.shortQty} of ${cp.qty} are not free on this date`} className="shrink-0 px-1.5 py-0.5 rounded bg-red-50 ring-1 ring-red-100 text-[10px] font-semibold text-red-700 tabular-nums whitespace-nowrap">{pdfLang === "hi" ? `⚠ ${cp.shortQty} कम` : `⚠ ${cp.shortQty} short`}</span>}
                                 <span className="flex-1" />
                                 {/* phone: one line, no columns */}
                                 <span className="sm:hidden shrink-0 text-xs text-gray-500 tabular-nums">×{cp.qty} · {fmt(cp.unit)} · <span className="font-semibold text-gray-700">{fmt(cp.total)}</span></span>
