@@ -7477,7 +7477,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           into functionsDetail. This is what each flower's own colour (shown further
                           below, per-mandi-row) is actually being matched/defaulted against. */}
                       {mpFns.some(f => f.flowerPalette) && (
-                        <div className="px-3 py-1.5 rounded-lg text-[10px] text-indigo-800 bg-indigo-50 border border-indigo-100 flex flex-wrap gap-x-3 gap-y-0.5">
+                        <div className="px-4 py-2.5 rounded-lg text-sm text-indigo-800 bg-indigo-50 border border-indigo-100 flex flex-wrap items-center gap-x-4 gap-y-1">
                           <span className="font-semibold text-indigo-900">🎨 Flower Palette:</span>
                           {mpFns.filter(f => f.flowerPalette).map((f, i) => (
                             <span key={i}><b>{f.type || `Function ${i + 1}`}</b>: {f.flowerPalette}</span>
