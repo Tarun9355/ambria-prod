@@ -43,6 +43,11 @@ describe("Build's Exchange Kit", () => {
     expect(src).toContain(">✎ Customise</button>");
     expect(src).toContain("✎ Customised in this function");
     expect(src).toContain("const customs=customKitsInBuild(zoneElements,item,imsInventory,enabledEls);");
-    expect(src).toContain("id={`kit-ed-${k}-${idx}`}");
+  });
+  it("✎ Customise opens the kit's parts editor inside the modal, editing this card at once (owner report 2026-12-09)", () => {
+    expect(src).toContain("const customise=()=>setKitPicker(p=>p?{...p,edit:true}:p);");
+    expect(src).toMatch(/\{editing\?\(\s*<div[^>]*>\s*<KitComponentsEditor\s+item=\{item\}\s+overrides=\{el\.kitOverrides\}\s+onChange=\{setParts\}/);
+    expect(src).toContain("elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});");
+    expect(src).toContain(">← Kits</button>");
   });
 });

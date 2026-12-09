@@ -7037,8 +7037,18 @@ undefined
         showMsg?.(`${item.name}: customised kit loaded`,"green");
         close();
       };
-      // "✎ Customise": the parts are edited on the card itself (its kit breakdown) - close and take the salesperson there
-      const customise=()=>{close();setTimeout(()=>{const n=document.getElementById(`kit-ed-${k}-${idx}`);if(n)n.scrollIntoView({behavior:"smooth",block:"start"});},60);};
+      // "✎ Customise": the kit's parts editor right here in the modal (owner report 2026-12-09: it only scrolled to the card, nothing
+      // opened to edit). Edits land on this card at once, as the card's own breakdown does (and in Deal Check's copy); the customised
+      // kit is then offered under "Customised in this function" to every card with the same kit.
+      const editing=!!kitPicker.edit;
+      const customise=()=>setKitPicker(p=>p?{...p,edit:true}:p);
+      const backToKits=()=>setKitPicker(p=>p?{...p,edit:false}:p);
+      const setParts=(next)=>{
+        const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId) return;
+        elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});
+        setZoneElements(p=>({...p,[k]:elems}));
+        if(setDcKitEdits&&buildElCardKey&&el.invId){const ck=buildElCardKey(k,el.name||"",idx);const fi=activeFnIdx||0;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:Array.isArray(next)?next:null}}));persistDcKitEditsNow?.(fi,ck,Array.isArray(next)?next:null);}
+      };
       const zoneNameOf=(zk)=>customZones.find(cz=>cz.id===zk)?.name||zoneLabelsD[zk]?.label||zk;
       const groups=[];pool.forEach(p=>{const g=groups[groups.length-1];if(g&&g.item.id===p.item.id)g.kits.push(p.kit);else groups.push({item:p.item,kits:[p.kit]});});
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
@@ -7047,15 +7057,40 @@ undefined
           <div className="ui-pop-in" role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
-                <div style={{fontSize:14.5,fontWeight:700,color:textP}}>⇄ Exchange kit - {item?.subCat||item?.name||"Kit"}</div>
-                <div style={{fontSize:11.5,color:textS,marginTop:3}}>{pool.length} kits. {item?.name} stays - only its parts are replaced by the chosen kit's{!curKit?" (including your own edits to them)":""}. Qty and the rest of the build stay as they are.</div>
+                <div style={{fontSize:14.5,fontWeight:700,color:textP}}>{editing?`✎ Customise kit - ${item?.name||"Kit"}`:`⇄ Exchange kit - ${item?.subCat||item?.name||"Kit"}`}</div>
+                <div style={{fontSize:11.5,color:textS,marginTop:3}}>{editing
+                  ? `Change qty, remove a part or add one below - it applies to this ${item?.name||"item"} at once. Every other card of this function with the same kit can then pick it under "Customised in this function".`
+                  : `${pool.length} kits. ${item?.name} stays - only its parts are replaced by the chosen kit's${!curKit?" (including your own edits to them)":""}. Qty and the rest of the build stay as they are.`}</div>
               </div>
               <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0}}>
-                <button type="button" onClick={customise} title="Edit this kit's parts on its card - the customised kit is then offered here to every card of this function with the same kit"
-                  style={{padding:"7px 12px",borderRadius:8,border:"1px solid #4F46E5",background:"#4F46E5",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>✎ Customise</button>
+                {editing
+                  ? <>
+                      <button type="button" onClick={backToKits} style={{padding:"7px 12px",borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:12.5,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>← Kits</button>
+                      <button type="button" onClick={close} style={{padding:"7px 14px",borderRadius:8,border:"1px solid #4F46E5",background:"#4F46E5",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>Done</button>
+                    </>
+                  : <button type="button" onClick={customise} title="Edit this kit's parts here - the customised kit is then offered to every card of this function with the same kit"
+                      style={{padding:"7px 12px",borderRadius:8,border:"1px solid #4F46E5",background:"#4F46E5",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",whiteSpace:"nowrap"}}>✎ Customise</button>}
                 <button autoFocus onClick={close} aria-label="Close" style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:14.5,cursor:"pointer",flexShrink:0}}>✕</button>
               </div>
             </div>
+            {editing?(
+            <div style={{padding:"14px 18px",overflowY:"auto",flex:1}}>
+              <KitComponentsEditor
+                item={item}
+                overrides={el.kitOverrides}
+                onChange={setParts}
+                imsInventory={imsInventory}
+                deletedCatalogue={deletedCatalogue}
+                flowerPatterns={sharedFloralSettings.flowerPatterns||recipeOnlyPatterns}
+                qtyMultiplier={el.qty||1}
+                rcSubcatFactors={rcSubcatFactors}
+                rcFactorByKey={rcFactorByKey}
+                mandiCatalogue={sharedFloralSettings.mandiCatalogue||[]} studioMarkup={Number(sharedFloralSettings.defaultStudioMarkup)||3} elSize={el.size}
+                floralRatio={floralRatio} rcFloralModeByKey={rcFloralModeByKey} floralSettings={sharedFloralSettings||{}}
+                textP={textP} textS={textS} border={border} cardBg={cardBg} accent={accent} isDark={isDark} fmt={fmt}
+              />
+            </div>
+            ):(
             <div style={{padding:"14px 18px",overflowY:"auto",flex:1,display:"flex",flexDirection:"column",gap:16}}>
               {customs.length>0&&(
               <div>
@@ -7120,6 +7155,7 @@ undefined
               </div>
               ))}
             </div>
+            )}
           </div>
         </div>
       ), document.body);
