@@ -50,4 +50,12 @@ describe("Build's Exchange Kit", () => {
     expect(src).toContain("elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});");
     expect(src).toContain(">← Kits</button>");
   });
+  it("a customised / loaded kit reaches Deal Check's own copy (dcKitEdits) and is saved at once - what goes to IMS Planning", () => {
+    const setParts = src.slice(src.indexOf("const setParts=(next)=>{"), src.indexOf("const zoneNameOf="));
+    expect(setParts).toContain("setDcKitEdits(prev=>");
+    expect(setParts).toContain("persistDcKitEditsNow?.(fi,ck,");
+    const useCustom = src.slice(src.indexOf("const useCustom=(c)=>{"), src.indexOf("const editing=!!kitPicker.edit;"));
+    expect(useCustom).toContain("setDcKitEdits(prev=>");
+    expect(useCustom).toContain("persistDcKitEditsNow?.(fi,ck,ov);");
+  });
 });
