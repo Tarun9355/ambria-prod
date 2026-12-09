@@ -7054,7 +7054,7 @@ undefined
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
       return createPortal((
         <div className="ui-overlay-in" onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div className="ui-pop-in" role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div className="ui-pop-in" role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
                 <div style={{fontSize:14.5,fontWeight:700,color:textP}}>{editing?`✎ Customise kit - ${item?.name||"Kit"}`:`⇄ Exchange kit - ${item?.subCat||item?.name||"Kit"}`}</div>
@@ -7074,7 +7074,7 @@ undefined
               </div>
             </div>
             {editing?(
-            <div style={{padding:"14px 18px",overflowY:"auto",flex:1}}>
+            <div style={{padding:"16px 22px",overflowY:"auto",flex:1}}>
               <KitComponentsEditor
                 item={item}
                 overrides={el.kitOverrides}
