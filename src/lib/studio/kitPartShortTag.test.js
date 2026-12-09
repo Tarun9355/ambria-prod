@@ -21,3 +21,12 @@ describe("a short kit part reaches Dept Ops", () => {
     expect(ops).toContain("`⚠ ${cp.shortQty} कम`");
   });
 });
+
+describe("Deal Check's own kit editor warns against what is FREE on the date", () => {
+  it("a part is short when the kit needs more than the free stock (not the total owned), with a count on the kit's header", () => {
+    expect(dc).toContain("const owned = cItem ? freeFor(cItem) : 0;");
+    expect(dc).toContain("const shortPartCount = comps.filter(");
+    expect(dc).toContain("part{shortPartCount === 1 ? \"\" : \"s\"} short on this date");
+    expect(dc).not.toContain("const owned = cItem ? imsField.qtyOwned(cItem) : 0;");
+  });
+});

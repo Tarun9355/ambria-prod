@@ -4448,6 +4448,12 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                           const kitBase = Number(item.kitBase) || 0;  // kit's own charge, added on top of parts
                                           const partsTotal = comps.reduce((s,c)=>{ const ci=dcInventoryCache.find(x=>x.id===c.itemId); return s + (ci?imsField.rentalCost(ci):0)*(Number(c.qty)||0); },0);
                                           const kitTotal = kitBase + partsTotal;
+                                          // A part is short against what is FREE on this function's date (other events' holds, fixed-venue stock taken
+                                          // off), not its total stock - 40 cushion covers needed with 30 free is short even if 100 are owned and 70 are out.
+                                          const _fvPartCfg = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
+                                          const _partVenue = fns[fnIdx]?.fnVenue;
+                                          const freeFor = (it) => Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, dcAvailable(it, fnBlocksForChip, fnIdx), availableAtVenue(_fvPartCfg, _partVenue, it), dcOverlap(it, fnIdx, _partVenue, _fvPartCfg)));
+                                          const shortPartCount = comps.filter((c) => { const ci = dcInventoryCache.find((x) => x.id === c.itemId); return ci && (Number(c.qty) || 0) * cardQty > freeFor(ci); }).length;
                                           return (
                                             /* ── FULL CARD WIDTH, NOT TEXT-COLUMN WIDTH ──
                                                 The kit lives inside the card's text column, which starts
@@ -4461,6 +4467,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                             <div style={{width:"100%",marginTop:2,padding:"9px 11px",borderRadius:9,background:"rgba(99,102,241,0.05)",border:"1px solid rgba(99,102,241,0.25)"}}>
                                               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
                                                 <span style={{fontSize:12,fontWeight:700,color:"#4338CA",letterSpacing:0.3}}>📦 Kit — blocks these together:{isEdited && (()=>{ const pk = matchKit(comps, item, dcInventoryCache); return pk ? <span style={{marginLeft:5}}>· {pk.label}</span> : <span style={{color:"#F59E0B",marginLeft:5}}>· edited</span>; })()}</span>
+                                                {shortPartCount > 0 && <span style={{fontSize:11,fontWeight:700,color:"#EF4444",whiteSpace:"nowrap"}}>⚠ {shortPartCount} part{shortPartCount === 1 ? "" : "s"} short on this date</span>}
                                                 {isEdited && <span onClick={resetKit} style={{fontSize:11,color:IV.ink,cursor:"pointer",textDecoration:"underline"}}>reset to default</span>}
                                               </div>
                                               <div style={{display:"flex",flexDirection:"column",gap:4}}>
@@ -4486,7 +4493,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                                   const cItem = dcInventoryCache.find(x=>x.id===c.itemId);
                                                   const qtyEach = Number(c.qty)||0;
                                                   const needed = qtyEach * cardQty;
-                                                  const owned = cItem ? imsField.qtyOwned(cItem) : 0;
+                                                  const owned = cItem ? freeFor(cItem) : 0; // free on this date (named "owned" for the lines below)
                                                   const short = cItem && needed > owned;
                                                   const unavailable = !cItem || short;
                                                   const swapComp = (id)=> setComps(comps.map((x,i)=>i===ci?{...x,itemId:id}:x));
@@ -4522,8 +4529,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                                       </span>
                                                       {cItem && (()=>{ const cr=imsField.rentalCost(cItem); return <span style={{...NUM,flex:"1 1 auto",minWidth:108,color:IV.ink3,whiteSpace:"nowrap"}}>₹{cr.toLocaleString("en-IN")} × {needed} = <b style={{color:"#4338CA"}}>₹{(cr*needed).toLocaleString("en-IN")}</b></span>; })()}
                                                       {cItem && (short
-                                                        ? <span style={{color:"#EF4444",fontWeight:700,whiteSpace:"nowrap",textAlign:"right",...NUM}}>{canFulfillShortfall(cItem,_fnDateForRepeat) ? `⚠ need ${needed}, only ${owned}` : `⚠ out of stock (need ${needed}, only ${owned})`}</span>
-                                                        : <span style={{color:"#10B981",whiteSpace:"nowrap",textAlign:"right",...NUM}}>✓ {owned} avail</span>)}
+                                                        ? <span style={{color:"#EF4444",fontWeight:700,whiteSpace:"nowrap",textAlign:"right",...NUM}}>{canFulfillShortfall(cItem,_fnDateForRepeat) ? `⚠ need ${needed}, only ${owned} free` : `⚠ out of stock (need ${needed}, only ${owned} free)`}</span>
+                                                        : <span style={{color:"#10B981",whiteSpace:"nowrap",textAlign:"right",...NUM}}>✓ {owned} free</span>)}
                                                     </div>
                                                     {unavailable && (
                                                       <div style={{marginTop:4,paddingLeft:28}}>
