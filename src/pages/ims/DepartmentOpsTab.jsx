@@ -721,7 +721,7 @@ function deriveMandiView(deptData, fpIn, mappingKeys = null) {
   const mandiTabs = fpByFn.length > 0
     ? [
         ...(legacyMandiLines ? [{ key: "legacy", label: "Already logged", flowers: legacyFlowers }] : []),
-        ...fpByFn.map(e => ({ key: `fn:${e.fnIdx}`, label: e.fnLabel + (e.fnVenue ? ` · ${e.fnVenue}` : "") + (e.fnDate ? ` · ${e.fnDate}` : ""), flowers: e.flowers, fnIdx: e.fnIdx })),
+        ...fpByFn.map(e => ({ key: `fn:${e.fnIdx}`, label: e.fnLabel + (e.fnVenue ? ` · ${e.fnVenue}` : "") + (e.fnDate ? ` · ${e.fnDate}` : ""), flowers: e.flowers, fnIdx: e.fnIdx, carried: e.carried, carriedFrom: e.carriedFrom })),
         ...orphanFnTabs,
         ...archivedTabs,
       ]
@@ -7707,6 +7707,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </div>
                         </div>
                       </div>
+                      {/* flowers this function takes over from the one before it: not in the list above because they are not bought again */}
+                      {Array.isArray(activeMandiTab?.carried) && activeMandiTab.carried.length > 0 && (
+                        <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-100 text-xs text-amber-900">
+                          <span className="font-semibold">From {activeMandiTab.carriedFrom || "the earlier function"} (not bought again):</span>{" "}
+                          {activeMandiTab.carried.map((c) => `${c.name} ${c.qty} ${c.unit || ""}`.trim()).join(" · ")}
+                        </div>
+                      )}
                       {/* Add a flower with autocomplete from the Mandi Prices tab */}
                       <div className="relative">
                         <input value={mandiQuery} onChange={e => setMandiQuery(e.target.value)} placeholder="➕ Add flower — type e.g. 'mu' for Muraya (from Mandi Prices)" className="w-full border border-emerald-200 rounded-lg px-3 py-2 text-sm" />

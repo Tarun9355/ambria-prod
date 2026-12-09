@@ -89,7 +89,18 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
   fns.forEach((fn) => {
     const r = computeFnFloralCost(fn, fns, { ...base, colorPrefsForFn: colorPrefsByFnIdx[fn.fnIdx] || {} });
     const flowers = buildMandiBreakdown(r.flowerAgg).filter((f) => (Number(f.qty) || 0) > 0);
-    if (flowers.length) byFn.push({ fnIdx: fn.fnIdx, fnLabel: fn.fnType || `Function ${fn.fnIdx + 1}`, fnDate: fn.fnDate, fnVenue: fn.fnVenue, flowers });
+    // Flowers this function takes over from the function right before it (shared palette colour, floralCost.js) - not bought
+    // again, so they are not in `flowers`; the tab names them so nobody wonders where they went.
+    const carriedMap = new Map();
+    r.flowerAgg.forEach((v) => {
+      const credit = (Number(v.totalQtyFull ?? v.totalQty) || 0) - (Number(v.totalQty) || 0);
+      if (!(credit > 0.05)) return;
+      const cur = carriedMap.get(v.name) || { name: v.name, unit: v.unit, qty: 0 };
+      cur.qty += credit;
+      carriedMap.set(v.name, cur);
+    });
+    const carried = [...carriedMap.values()].map((c) => ({ ...c, qty: rnd(c.qty, 10) })).filter((c) => c.qty > 0).sort((a, b) => b.qty - a.qty);
+    if (flowers.length) byFn.push({ fnIdx: fn.fnIdx, fnLabel: fn.fnType || `Function ${fn.fnIdx + 1}`, fnDate: fn.fnDate, fnVenue: fn.fnVenue, flowers, ...(carried.length ? { carried, carriedFrom: r.precedingFn?.fnType || "" } : {}) });
     // The whole-event list, keyed by name + colour like Deal Check's own floralPlan builder.
     flowers.forEach((f) => {
       const colourKey = f.colorVariant?.label || (Array.isArray(f.colorPrefs) ? f.colorPrefs.map((p) => p.label).join("/") : "") || "";
