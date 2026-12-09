@@ -106,6 +106,14 @@ describe("wiring", () => {
     expect(app).toContain("structRatesFor(fZoneConfig, fEnabledEls, fnData.zoneOrder, fnData.customZones, fnData.fnIdx)");
     expect(app).toContain("structRates: structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones, activeFnIdx),");
   });
+  it("the headline total reads the fabric overflow of THIS render: fabricOverflow is built above totalCost and is in its deps", () => {
+    const at = (needle) => app.indexOf(needle);
+    expect(at("const fabricOverflow = useMemo(")).toBeGreaterThan(-1);
+    expect(at("const fabricOverflow = useMemo(")).toBeLessThan(at("const totalCost = useCallback("));
+    expect(at("const allFunctionData = useMemo(")).toBeLessThan(at("const fabricOverflow = useMemo("));
+    expect(at("const fabricOverflow = useMemo(")).toBeLessThan(at("const grandTotal = useMemo("));
+    expect(app).toContain("}, [fabricOverflow, venue, enabledEls, zoneConfig, zoneElements, calcElsCost,");
+  });
   it("Build's Fabric card bills and says it", () => {
     expect(build).toContain("const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;");
     expect(build).toContain("billed at the New rate");

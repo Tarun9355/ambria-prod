@@ -6796,6 +6796,72 @@ export default function StudioApp() {
     return true;
   }), [events, filterCat, filterFn, filterSpace, filterVenue, getFullCost]);
 
+  // Every function's data, built once per change of its inputs: dozens of calls per render (every price, floral and stock
+  // check) used to each build the whole list afresh. Callers only read it - the same objects are handed to each.
+  const allFunctionData = useMemo(() => {
+    const all = [];
+    const totalFns = 1 + (extraFunctions || []).length;
+    for (let idx = 0; idx < totalFns; idx++) {
+      const meta = idx === 0
+        ? { type: fn || "", date: clientDate || "", venue: venue || "", shift: clientShift || "", pax: clientPax || "", palette: clientPalette || "Custom", flowerPalette: clientFlowerPalette || "", layoutUrl: clientLayoutUrl || "" }
+        : (() => { const ef = extraFunctions[idx - 1] || {}; return { type: ef.type || "", date: ef.date || "", venue: ef.venue || "", shift: ef.shift || "", pax: ef.pax || "", palette: ef.palette || "Custom", flowerPalette: ef.flowerPalette || "", layoutUrl: ef.layoutUrl || "" }; })();
+      const isActive = idx === activeFnIdx;
+      const snap = isActive
+        ? { zoneElements, zoneConfig, enabledEls, elSelectedPhoto, itemQty, itemGrades, activeZones, zoneOrder, customZones, elTiers, floralRatio, genset62, customGensets, customTripRate, elNotes, floralOverrides, sourceVideo }
+        : (fnBuilds[idx] || {});
+      all.push({
+        fnIdx: idx,
+        fnType: meta.type,
+        fnDate: meta.date,
+        fnVenue: meta.venue,
+        fnShift: meta.shift,
+        fnPax: meta.pax,
+        fnPalette: meta.palette,
+        fnFlowerPalette: meta.flowerPalette,
+        fnLayoutUrl: meta.layoutUrl,
+        zoneElements: snap.zoneElements || {},
+        zoneConfig: snap.zoneConfig || {},
+        enabledEls: snap.enabledEls || {},
+        elSelectedPhoto: snap.elSelectedPhoto || {},
+        itemQty: snap.itemQty || {},
+        itemGrades: snap.itemGrades || {},
+        activeZones: snap.activeZones || [],
+        zoneOrder: snap.zoneOrder || [],
+        customZones: snap.customZones || [],
+        elTiers: snap.elTiers || {},
+        floralRatio: typeof snap.floralRatio === "number" ? snap.floralRatio : floralRatio,
+        customGensets: typeof snap.customGensets === "number" ? snap.customGensets : null,
+        genset62: typeof snap.genset62 === "number" ? snap.genset62 : null,
+        customTripRate: typeof snap.customTripRate === "number" ? snap.customTripRate : 0,
+        elNotes: snap.elNotes || {},
+        floralOverrides: snap.floralOverrides && typeof snap.floralOverrides === "object"
+          ? { note: snap.floralOverrides.note || "", rows: Array.isArray(snap.floralOverrides.rows) ? snap.floralOverrides.rows : [] }
+          : { note: "", rows: [] },
+        // Read-only, for the early-warning check below (duplicateSourceVideoFnIdxs) — never part of
+        // any write-refusal guard, so it does not need the stricter care suspiciousDuplicateFnIdxs'
+        // own inputs get.
+        sourceVideo: snap.sourceVideo || null,
+      });
+    }
+    return all;
+  }, [fn, clientDate, venue, clientShift, clientPax, clientPalette, clientFlowerPalette, clientLayoutUrl, zoneElements, zoneConfig, enabledEls, elSelectedPhoto, itemQty, itemGrades, activeZones, zoneOrder, customZones, elTiers, floralRatio, customGensets, customTripRate, elNotes, floralOverrides, extraFunctions, fnBuilds, activeFnIdx, sourceVideo]);
+  // Drape fabric: Old stock first, then the New rate (owner ask 2026-12-09, lib/studio/fabricOldFirst.js). Per function, each Old-tier
+  // truss row's part past its colour's Old stock on that date - after what other live deals on that date already take as Old
+  // (their fabricPlan), and after this deal's earlier zones (functions, then Build zone order). Read by structRatesFor(..., fi).
+  const fabricOverflow = useMemo(() => {
+    const trussInv = structRates.trussInv;
+    if (!trussInv || !allFunctionData.length) return {};
+    try {
+      const plan = buildDealFabricPlan({ fns: allFunctionData, trussInv, libItems, paletteCatalogue: imsPaletteCatalogue, inventory: imsInventory });
+      const rows = Array.isArray(plan?.rows) ? plan.rows : [];
+      if (!rows.length) return {};
+      const exclIds = ownEventOrderIds(eventOrders, activeClientId, clientName);
+      const othersOld = othersOldOnDate({ eventOrders, exclIds, dates: allFunctionData.map((f) => f.fnDate) });
+      return fabricNewOverflow({ fns: allFunctionData, planRows: rows, trussInv, othersOld, baseOrder: zoneKeys });
+    } catch { return {}; } // pricing must never break on a malformed plan - the flat tier rate stands
+  }, [allFunctionData, structRates.trussInv, libItems, imsPaletteCatalogue, imsInventory, eventOrders, activeClientId, clientName, zoneKeys]);
+  fabricOverflowRef.current = fabricOverflow;
+
   const totalCost = useCallback(() => {
     let c = 0;
     // Always derive zones fresh from the live zoneConfig/enabledEls — matches calcFunctionCost and
@@ -6831,7 +6897,7 @@ export default function StudioApp() {
       c += (ci.manualPrice || ci.refPrice || 0) * (Number(ci.qty) || 1);
     });
     return c;
-  }, [venue, enabledEls, zoneConfig, zoneElements, calcElsCost, dcCustomItems, activeFnIdx, structRates, dealCheckData, studioFloralData, fvCfgForRepeat, clientLedger, activeClientId, zoneOrder, customZones]);
+  }, [fabricOverflow, venue, enabledEls, zoneConfig, zoneElements, calcElsCost, dcCustomItems, activeFnIdx, structRates, dealCheckData, studioFloralData, fvCfgForRepeat, clientLedger, activeClientId, zoneOrder, customZones]);
 
   const transportCalc = useMemo(() => {
     // The ACTIVE function's own venue and date. `venue` / `clientDate` are function 1's — using them
@@ -6990,72 +7056,7 @@ export default function StudioApp() {
     return true;
   }, [ledgerReady, restoring, pricingReady, isFnSwitching, activeClientId, clientLedger, extraFunctions, activeFnIdx, fnBuilds]);
 
-  // Every function's data, built once per change of its inputs: dozens of calls per render (every price, floral and stock
-  // check) used to each build the whole list afresh. Callers only read it - the same objects are handed to each.
-  const allFunctionData = useMemo(() => {
-    const all = [];
-    const totalFns = 1 + (extraFunctions || []).length;
-    for (let idx = 0; idx < totalFns; idx++) {
-      const meta = idx === 0
-        ? { type: fn || "", date: clientDate || "", venue: venue || "", shift: clientShift || "", pax: clientPax || "", palette: clientPalette || "Custom", flowerPalette: clientFlowerPalette || "", layoutUrl: clientLayoutUrl || "" }
-        : (() => { const ef = extraFunctions[idx - 1] || {}; return { type: ef.type || "", date: ef.date || "", venue: ef.venue || "", shift: ef.shift || "", pax: ef.pax || "", palette: ef.palette || "Custom", flowerPalette: ef.flowerPalette || "", layoutUrl: ef.layoutUrl || "" }; })();
-      const isActive = idx === activeFnIdx;
-      const snap = isActive
-        ? { zoneElements, zoneConfig, enabledEls, elSelectedPhoto, itemQty, itemGrades, activeZones, zoneOrder, customZones, elTiers, floralRatio, genset62, customGensets, customTripRate, elNotes, floralOverrides, sourceVideo }
-        : (fnBuilds[idx] || {});
-      all.push({
-        fnIdx: idx,
-        fnType: meta.type,
-        fnDate: meta.date,
-        fnVenue: meta.venue,
-        fnShift: meta.shift,
-        fnPax: meta.pax,
-        fnPalette: meta.palette,
-        fnFlowerPalette: meta.flowerPalette,
-        fnLayoutUrl: meta.layoutUrl,
-        zoneElements: snap.zoneElements || {},
-        zoneConfig: snap.zoneConfig || {},
-        enabledEls: snap.enabledEls || {},
-        elSelectedPhoto: snap.elSelectedPhoto || {},
-        itemQty: snap.itemQty || {},
-        itemGrades: snap.itemGrades || {},
-        activeZones: snap.activeZones || [],
-        zoneOrder: snap.zoneOrder || [],
-        customZones: snap.customZones || [],
-        elTiers: snap.elTiers || {},
-        floralRatio: typeof snap.floralRatio === "number" ? snap.floralRatio : floralRatio,
-        customGensets: typeof snap.customGensets === "number" ? snap.customGensets : null,
-        genset62: typeof snap.genset62 === "number" ? snap.genset62 : null,
-        customTripRate: typeof snap.customTripRate === "number" ? snap.customTripRate : 0,
-        elNotes: snap.elNotes || {},
-        floralOverrides: snap.floralOverrides && typeof snap.floralOverrides === "object"
-          ? { note: snap.floralOverrides.note || "", rows: Array.isArray(snap.floralOverrides.rows) ? snap.floralOverrides.rows : [] }
-          : { note: "", rows: [] },
-        // Read-only, for the early-warning check below (duplicateSourceVideoFnIdxs) — never part of
-        // any write-refusal guard, so it does not need the stricter care suspiciousDuplicateFnIdxs'
-        // own inputs get.
-        sourceVideo: snap.sourceVideo || null,
-      });
-    }
-    return all;
-  }, [fn, clientDate, venue, clientShift, clientPax, clientPalette, clientFlowerPalette, clientLayoutUrl, zoneElements, zoneConfig, enabledEls, elSelectedPhoto, itemQty, itemGrades, activeZones, zoneOrder, customZones, elTiers, floralRatio, customGensets, customTripRate, elNotes, floralOverrides, extraFunctions, fnBuilds, activeFnIdx, sourceVideo]);
   const collectAllFunctionData = useCallback(() => allFunctionData, [allFunctionData]);
-  // Drape fabric: Old stock first, then the New rate (owner ask 2026-12-09, lib/studio/fabricOldFirst.js). Per function, each Old-tier
-  // truss row's part past its colour's Old stock on that date - after what other live deals on that date already take as Old
-  // (their fabricPlan), and after this deal's earlier zones (functions, then Build zone order). Read by structRatesFor(..., fi).
-  const fabricOverflow = useMemo(() => {
-    const trussInv = structRates.trussInv;
-    if (!trussInv || !allFunctionData.length) return {};
-    try {
-      const plan = buildDealFabricPlan({ fns: allFunctionData, trussInv, libItems, paletteCatalogue: imsPaletteCatalogue, inventory: imsInventory });
-      const rows = Array.isArray(plan?.rows) ? plan.rows : [];
-      if (!rows.length) return {};
-      const exclIds = ownEventOrderIds(eventOrders, activeClientId, clientName);
-      const othersOld = othersOldOnDate({ eventOrders, exclIds, dates: allFunctionData.map((f) => f.fnDate) });
-      return fabricNewOverflow({ fns: allFunctionData, planRows: rows, trussInv, othersOld, baseOrder: zoneKeys });
-    } catch { return {}; } // pricing must never break on a malformed plan - the flat tier rate stands
-  }, [allFunctionData, structRates.trussInv, libItems, imsPaletteCatalogue, imsInventory, eventOrders, activeClientId, clientName, zoneKeys]);
-  fabricOverflowRef.current = fabricOverflow;
   // What a BOOKED deal needed, per function and item (kit parts included, fnUnitQty), the moment it was opened in this tab - taken
   // once, when every function has loaded. The out-of-stock gate (shortagesRaisedHere) counts a shortage as this salesperson's only
   // when an item is now needed beyond BOTH this and the deal's last reservation: whatever was already short when the deal was
