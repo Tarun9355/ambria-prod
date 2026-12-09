@@ -92,11 +92,9 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
     // Flowers this function takes over from the function right before it (shared palette colour, floralCost.js) - not bought
     // again, so they are not in `flowers`; the tab names them so nobody wonders where they went.
     const carriedMap = new Map();
-    r.flowerAgg.forEach((v) => {
-      const credit = (Number(v.totalQtyFull ?? v.totalQty) || 0) - (Number(v.totalQty) || 0);
-      if (!(credit > 0.05)) return;
+    (r.carriedAgg || new Map()).forEach((v) => {
       const cur = carriedMap.get(v.name) || { name: v.name, unit: v.unit, qty: 0 };
-      cur.qty += credit;
+      cur.qty += v.qty;
       carriedMap.set(v.name, cur);
     });
     const carried = [...carriedMap.values()].map((c) => ({ ...c, qty: rnd(c.qty, 10) })).filter((c) => c.qty > 0).sort((a, b) => b.qty - a.qty);

@@ -416,6 +416,16 @@ export function computeFnFloralCost(fn, allFns, opts) {
   }
 
   const flowerAgg = new Map();
+  // What this function takes over from the function before it, per flower: a flower carried over in full has nothing left to
+  // buy and is not in flowerAgg at all, so the credit is kept here for Dept Ops to name (liveFloralPlan.js).
+  const carriedAgg = new Map();
+  const addCarried = (id, name, unit, credit, full) => {
+    const q = Math.min(Number(credit) || 0, Number(full) || 0);
+    if (!id || !(q > 0.05)) return;
+    const cur = carriedAgg.get(id) || { flowerId: id, name, unit, qty: 0 };
+    cur.qty += q;
+    carriedAgg.set(id, cur);
+  };
   // Mapping-flower demand, keyed by the mapped INVENTORY item (not the mandi flower) — a mapping
   // flower's ARTIFICIAL share is sourced from that item (see the "mapping" branch below), so this is the
   // event's real draw on that item's stock. Feeds buildArtFlowerPlan's event-wide rollup, the
@@ -517,6 +527,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
         const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
         const reuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.realQty : 0;
         const totalQty = Math.max(0, elQty - reuseCredit);
+        addCarried(el.mandiId, displayName, parent.unit || "kg", reuseCredit, elQty);
         const lineCost = totalQty * baseRate;
         totalReal += lineCost;
         // No pattern.sizes concept for a raw mandi commodity — el.size (if any) is recorded as-is,
@@ -672,6 +683,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const totalFlowerQty = Math.max(0, totalFlowerQtyFull - reuseCredit);
           const lineCost = totalFlowerQty * unitPrice;
           const displayName = parent?.name || fl.flowerId;
+          if (parent) addCarried(parentId, displayName, parent.unit || "kg", reuseCredit, totalFlowerQtyFull);
           realLines.push({ flowerId: parentId, name: displayName, perPattern: fl.qty || 0, qty: totalFlowerQty, qtyFull: totalFlowerQtyFull, reuseCredit, unit: parent?.unit || "kg", unitPrice, lineCost, realOnly: flowerType === "real_only", variantPicked: override?.colorVariant?.label || null });
           if (totalFlowerQty > 0 && parent) {
             // colorVariant/colorPrefs (distinct from realLines' own `variantPicked` display label
@@ -849,7 +861,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
   });
 
   return {
-    elementBreakdown, flowerAgg, mappedAgg, uncosted, fixedExtras,
+    elementBreakdown, flowerAgg, carriedAgg, mappedAgg, uncosted, fixedExtras,
     totalReal, totalArtificial, grandTotal: totalReal + totalArtificial,
     income: { real: realIncome, art: artIncome },
     artFlowerBunches, artGreenBunches, artFlowerBunchesFull, artGreenBunchesFull,

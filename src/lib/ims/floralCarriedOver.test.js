@@ -7,8 +7,12 @@ const live = readFileSync(new URL("./liveFloralPlan.js", import.meta.url), "utf8
 const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
 
 describe("flowers carried over from the earlier function are named on its Actuals tab", () => {
-  it("the live plan records each carried flower (full qty minus the qty to buy) and the function it came from", () => {
-    expect(live).toContain("(Number(v.totalQtyFull ?? v.totalQty) || 0) - (Number(v.totalQty) || 0)");
+  it("the engine records every credit - also a flower carried over in full, which has nothing left in flowerAgg - and the live plan names the function it came from", () => {
+    const cost = readFileSync(new URL("../studio/floralCost.js", import.meta.url), "utf8");
+    expect(cost).toContain("addCarried(el.mandiId, displayName, parent.unit || \"kg\", reuseCredit, elQty);");
+    expect(cost).toContain("if (parent) addCarried(parentId, displayName, parent.unit || \"kg\", reuseCredit, totalFlowerQtyFull);");
+    expect(cost).toContain("elementBreakdown, flowerAgg, carriedAgg,");
+    expect(live).toContain("(r.carriedAgg || new Map()).forEach");
     expect(live).toContain('carriedFrom: r.precedingFn?.fnType || ""');
   });
   it("the tab carries it through and Dept Ops prints one line under the list", () => {

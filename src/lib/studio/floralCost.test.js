@@ -740,3 +740,32 @@ describe("a swap between a piece flower and a bundle flower converts by pieces",
     expect(run(fernNoSize).flowerAgg.get("fern").totalQty).toBe(50);
   });
 });
+
+describe("computeFnFloralCost - carriedAgg names what a function takes over from the one before it", () => {
+  const opts = (patterns) => ({
+    ...baseOpts(patterns),
+    colorPrefsForFn: { rose: pick("White") },
+    colorPrefsByFnIdx: { 0: { rose: pick("White") }, 1: { rose: pick("White") } },
+  });
+  const f1 = fn({ fnIdx: 0, fnShift: "lunch", fnFlowerPalette: "White", zoneElements: { stage: [elRose(10)] }, enabledEls: { stage: true } });
+
+  it("part carried over: the credit is recorded and the rest is still bought", () => {
+    const f2 = fn({ fnIdx: 1, fnShift: "dinner", fnFlowerPalette: "White", zoneElements: { stage: [elRose(20)] }, enabledEls: { stage: true } });
+    const r = computeFnFloralCost(f2, [f1, f2], opts([pRose]));
+    expect(r.carriedAgg.get("rose").qty).toBeCloseTo(10 * FLOWER_REUSE_RATE, 5);
+    expect(r.flowerAgg.get("rose").totalQty).toBeCloseTo(20 - 10 * FLOWER_REUSE_RATE, 5);
+  });
+
+  it("carried over in full: nothing left to buy (not in flowerAgg) but still named, capped at what the function needs", () => {
+    const f2 = fn({ fnIdx: 1, fnShift: "dinner", fnFlowerPalette: "White", zoneElements: { stage: [elRose(5)] }, enabledEls: { stage: true } });
+    const r = computeFnFloralCost(f2, [f1, f2], opts([pRose]));
+    expect(r.flowerAgg.has("rose")).toBe(false);
+    expect(r.carriedAgg.get("rose").qty).toBe(5); // credit would be 8, the function only needs 5
+    expect(r.carriedAgg.get("rose").name).toBe("Rose");
+  });
+
+  it("no overlap, no carry-over", () => {
+    const f2 = fn({ fnIdx: 1, fnShift: "dinner", fnFlowerPalette: "Maroon", zoneElements: { stage: [elRose(20)] }, enabledEls: { stage: true } });
+    expect(computeFnFloralCost(f2, [f1, f2], opts([pRose])).carriedAgg.size).toBe(0);
+  });
+});
