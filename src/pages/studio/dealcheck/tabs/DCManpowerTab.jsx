@@ -5,6 +5,7 @@
 // per-day calculation breakdown panel it drives (15416–15587).
 // ═══════════════════════════════════════════════════════════════
 import { useEffect } from "react";
+import { useConfirm } from "../../../../components/ui";
 import { CARD_SHADOW, CARD_BG, CARD_BORDER, HAIRLINE, TILE_BG, TILE_BORDER, CHIP_BG, INK, INK_2, INK_3, GOLD, GOLD_SOFT, NUM } from "../../../../lib/studio/dcTokens";
 import { freshFnForManpower, scaleTrussPreview } from "../../../../lib/studio/pricing";
 import { withTruckExtraZone, truckExtraFnIdx } from "../../../../lib/ims/truckExtraBlocks";
@@ -156,6 +157,7 @@ function CalcModal({ title, subtitle, onClose, children }) {
 }
 
 export default function DCManpowerTab({ ctx }) {
+  const [confirm, confirmDialog] = useConfirm(); // the app's own dialog, not the browser's (owner ask 2026-12-09)
   const {
     // chrome / theme
     border, textS,
@@ -905,15 +907,17 @@ export default function DCManpowerTab({ ctx }) {
                               Regenerate used to be the way to clear that, and it is gone, so this is
                               the only path back to a clean derivation. Shown only when something is
                               actually pinned, so it is not noise on an untouched deal. */}
+                          {confirmDialog}
                           {canEditMp && (Object.keys(dcMpOverrides || {}).length > 0 || Object.keys(dcMpWinCount || {}).length > 0) && (
                             <button
-                              onClick={() => {
+                              onClick={async () => {
                                 const nWin = Object.keys(dcMpWinCount || {}).length;
                                 const nWnd = Object.keys(dcMpOverrides || {}).length;
                                 const bits = [];
                                 if (nWnd) bits.push(`${nWnd} shift selection${nWnd === 1 ? "" : "s"}`);
                                 if (nWin) bits.push(`${nWin} manual head count${nWin === 1 ? "" : "s"}`);
-                                if (!window.confirm(`Reset manpower to the derived plan?\n\nDiscards ${bits.join(" and ")}.\nThe crew is recalculated from the build. This cannot be undone.`)) return;
+                                if (!(await confirm({ title: "Reset manpower to the derived plan?", body: `Discards ${bits.join(" and ")}.
+The crew is recalculated from the build. This cannot be undone.`, confirmLabel: "Reset", zIndex: 2147483100 }))) return;
                                 setDcMpOverrides({});
                                 setDcMpWinCount({});
                               }}

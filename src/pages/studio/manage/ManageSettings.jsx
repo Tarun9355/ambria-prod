@@ -6,6 +6,7 @@ import { findZoneForArea } from "../../../lib/studio/pricing";
 import { makeDeleteClient, makeDeleteClients } from "../../../lib/studio/clientDelete";
 import { clientLastTouch, clientHasBuild } from "../../../lib/studio/sessionData";
 import { SkRows } from "../../../components/studio/Skeleton.jsx";
+import { useConfirm } from "../../../components/ui";
 
 // getTaxLabel — module-scope helper in the reference (App_latest.jsx:1267). Local here.
 const getTaxLabel = (k) => TAX_LABELS[k] || k.replace(/_/g, " ").replace(/([A-Z])/g, " $1").replace(/\s+/g, " ").replace(/^./, s => s.toUpperCase()).trim();
@@ -15,6 +16,7 @@ const getTaxLabel = (k) => TAX_LABELS[k] || k.replace(/_/g, " ").replace(/([A-Z]
 // demand/supply overlay (12712–12856), the Client tracker (12652–12710), and the
 // Tag/taxonomy editor (AdminTags, 11598–11681). settingsView routes the sub-views.
 export default function ManageSettings({ ctx }) {
+  const [confirm, confirmDialog] = useConfirm(); // the app's own dialog, not the browser's (owner ask 2026-12-09)
   const {
     // theme / chrome
     S, isDark, accent, border, textS, textP, accentText, cardBg, fmt,
@@ -30,7 +32,8 @@ export default function ManageSettings({ ctx }) {
     ctFilterSp, setCtFilterSp, ctFilterStatus, setCtFilterStatus,
     ctFilterFrom, setCtFilterFrom, ctFilterTo, setCtFilterTo, ctExpandedId, setCtExpandedId,
     clientSearch, setClientSearch,
-    // calendar    // palettes
+    // calendar
+    // palettes
     imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, savePaletteData,
     // department income mapping
     // zones
@@ -276,6 +279,7 @@ export default function ManageSettings({ ctx }) {
 
   return (
     <div>
+      {confirmDialog}
       <div style={{ display: "flex", gap: 4, marginBottom: 14, flexWrap: "wrap" }}>
         {(() => {
           const allow = (v) => (studioSettingsAllowed ? studioSettingsAllowed(v) : true);
@@ -297,7 +301,7 @@ export default function ManageSettings({ ctx }) {
             <button onClick={() => stopBulkTag?.()} style={{ ...S.btn(false), fontSize: 11, padding: "6px 14px", color: "#E11D48", whiteSpace: "nowrap" }}>■ Stop</button>
           </>) : (<>
             <span style={{ fontSize: 11, color: textS, flex: 1 }}>Tags every untagged Library photo in the background (two-pass self-verify on). Resumes where it left off; a person still reviews after.</span>
-            <button onClick={() => { if (window.confirm("Start AI batch tagging of ALL untagged Library photos?\n\nRuns in the background — keep working in the app. Two Opus passes per photo (slower, higher accuracy). Stop anytime; it resumes on the next run.")) runBulkTag?.(); }} style={{ ...S.btn(true), fontSize: 11, padding: "6px 14px", background: "#7C3AED", whiteSpace: "nowrap" }}>▶ Start batch tagging</button>
+            <button onClick={async () => { if (await confirm({ title: "Start AI batch tagging of ALL untagged Library photos?", body: "Runs in the background — keep working in the app. Two Opus passes per photo (slower, higher accuracy). Stop anytime; it resumes on the next run.", confirmLabel: "Start", danger: false, zIndex: 2147483100 })) runBulkTag?.(); }} style={{ ...S.btn(true), fontSize: 11, padding: "6px 14px", background: "#7C3AED", whiteSpace: "nowrap" }}>▶ Start batch tagging</button>
           </>)}
         </div>
       )}
@@ -306,7 +310,7 @@ export default function ManageSettings({ ctx }) {
           <div><div style={{fontSize:16,fontWeight:700,color:accent}}>📐 Zone Types</div><div style={{fontSize:11,color:textS,marginTop:2}}>Define zone types used across Build, Templates, and Library. Drag ⠿ (or use the ↑ ↓ arrows) to set the order zones appear on the Build page. Changes sync to all devices via Redis.</div></div>
           <div style={{display:"flex",gap:6}}>
             <button onClick={()=>{const label=prompt("Enter zone name (e.g. 'Stage', 'Photobooth'):");if(label&&label.trim())addZoneWithAreaSync(label);}} style={{...S.btn(true),fontSize:11,padding:"8px 14px"}}>+ Add Zone</button>
-            <button onClick={()=>{if(!confirm("Reset all zones to factory defaults?"))return;const nd={elements:{},meta:JSON.parse(JSON.stringify(ZONE_META))};saveZD(nd);}} style={{...S.btn(false),fontSize:11,padding:"8px 14px"}}>↻ Reset</button>
+            <button onClick={async()=>{if(!(await confirm({ title: "Reset all zones to factory defaults?", confirmLabel: "Reset", zIndex: 2147483100 })))return;const nd={elements:{},meta:JSON.parse(JSON.stringify(ZONE_META))};saveZD(nd);}} style={{...S.btn(false),fontSize:11,padding:"8px 14px"}}>↻ Reset</button>
           </div>
         </div>
         {Object.entries(zoneDefs.meta).map(([zk,zm],zIdx)=>{const lbl=zoneLabelsD[zk];const zTotal=Object.keys(zoneDefs.meta).length;const dragOver=dragOverZoneIdx===zIdx&&dragZoneIdx!==null&&dragZoneIdx!==zIdx;return(
@@ -335,7 +339,7 @@ export default function ManageSettings({ ctx }) {
                   <div style={{fontSize:9,color:textS,marginTop:2}}>ID: {zk}</div>
                 </div>
               </div>
-              <button onClick={()=>{if(!confirm("Delete zone '"+zm.label+"'? Items assigned to this zone will lose their assignment."))return;const nm={...zoneDefs.meta};delete nm[zk];const nd={...zoneDefs,meta:nm};saveZD(nd);}} style={{padding:"4px 8px",borderRadius:6,border:"none",background:"rgba(248,113,113,0.1)",color:"#F87171",fontSize:10,cursor:"pointer"}}>🗑️ Delete</button>
+              <button onClick={async()=>{if(!(await confirm({ title: "Delete zone '"+zm.label+"'?", body: "Items assigned to this zone will lose their assignment.", zIndex: 2147483100 })))return;const nm={...zoneDefs.meta};delete nm[zk];const nd={...zoneDefs,meta:nm};saveZD(nd);}} style={{padding:"4px 8px",borderRadius:6,border:"none",background:"rgba(248,113,113,0.1)",color:"#F87171",fontSize:10,cursor:"pointer"}}>🗑️ Delete</button>
             </div>
             <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:12}}>
               <div>

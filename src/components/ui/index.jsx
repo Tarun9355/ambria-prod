@@ -155,8 +155,9 @@ export function useConfirm() {
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const dialog = !state ? null : (
-    <div className="ui-overlay-in fixed inset-0 z-[10000] flex items-center justify-center p-4"
-      style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}
+    // zIndex: a caller whose own overlay sits higher (Studio's full-screen LayoutViewer) passes one above it
+    <div className="ui-overlay-in fixed inset-0 flex items-center justify-center p-4"
+      style={{ zIndex: state.zIndex ?? 10000, background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}
       onClick={() => settle(false)}>
       <div className="ui-pop-in bg-white rounded-2xl shadow-2xl w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
         <div className="px-6 pt-5 pb-4">
@@ -179,7 +180,8 @@ export function useConfirm() {
     </div>
   );
 
-  return [confirm, dialog];
+  // portaled to the body like Modal, so it is never clipped or stacked under the caller's own layout
+  return [confirm, dialog && typeof document !== "undefined" ? createPortal(dialog, document.body) : dialog];
 }
 
 // Sub-tab strip. Only the IMS uses this (Planning, Finance, Admin, Flowers, Mandi, Settings) —
