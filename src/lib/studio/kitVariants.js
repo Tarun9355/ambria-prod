@@ -130,3 +130,39 @@ export function kitPool(item, inventory) {
     .flatMap((it) => kitVariants(it).map((kit) => ({ item: it, kit })));
   return [...own, ...others];
 }
+
+// ── Customised kits in this build (owner ask 2026-12-09) ──────────────────────────────────────────────────────────────────────
+// A kit customised once (its parts edited by hand on a card) is offered in Exchange Kit to every other element of the same
+// function whose item shares the kit pool (the same item, or another kit item of its sub-category) - so the same custom kit is
+// not built again zone by zone. zoneElements: { [zoneKey]: element[] } of ONE function; enabledEls: zones switched on (an off
+// zone is skipped). A parts list that is exactly a master kit (matchKit) is that kit, not a custom one.
+// Returns [{ sig, parts, uses: [{ k, idx, name }] }], first seen first.
+export function customKitsInBuild(zoneElements, item, inventory, enabledEls) {
+  if (!item) return [];
+  const poolIds = new Set(kitPool(item, inventory).map((p) => p.item.id));
+  poolIds.add(item.id);
+  const byId = new Map((inventory || []).filter(Boolean).map((it) => [it.id, it]));
+  const out = new Map();
+  Object.entries(zoneElements || {}).forEach(([k, list]) => {
+    if (enabledEls && enabledEls[k] === false) return;
+    (Array.isArray(list) ? list : []).forEach((el, idx) => {
+      if (!el || !poolIds.has(el.invId) || !Array.isArray(el.kitOverrides)) return;
+      const parts = normKitParts(el.kitOverrides);
+      if (!parts.length) return;
+      if (matchKit(parts, byId.get(el.invId) || item, inventory)) return;
+      const sig = JSON.stringify(parts);
+      if (!out.has(sig)) out.set(sig, { sig, parts, uses: [] });
+      out.get(sig).uses.push({ k, idx, name: el.name || "" });
+    });
+  });
+  return [...out.values()];
+}
+
+// The element with a customised parts list loaded - a copy, marked as hand-edited (kitCustom), so IMS's later edits to a master
+// kit never overwrite it; it no longer names a master kit.
+export function elementWithParts(el, parts) {
+  if (!el) return el;
+  const { kitOverrides: _o, kitId: _k, kitCustom: _c, kitLive: _l, kitFrom: _f, ...rest } = el;
+  const list = normKitParts(parts);
+  return list.length ? { ...rest, kitOverrides: list, kitCustom: true } : rest;
+}
