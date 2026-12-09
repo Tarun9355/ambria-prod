@@ -9,7 +9,8 @@ const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.
 
 describe("a short kit part reaches Dept Ops", () => {
   it("Deal Check sets shortQty on each part from the part's own free stock, and keeps it when same-kit parts merge", () => {
-    expect(dc).toContain("const partFree = Math.max(0, combineAvailability(Number(ci?.qty ?? ci?.qtyOwned) || 0, dcAvailable(ci, fnBlocks, fi)");
+    expect(dc).toContain("partFree = Math.max(0, combineAvailability(Number(ci?.qty ?? ci?.qtyOwned) || 0, dcAvailable(ci, fnBlocks, fi)");
+    expect(dc).toContain("const partFreeMemo = new Map();");
     expect(dc).toContain("const partShort = Math.round(Math.max(0, cqNet - partFree) * 100) / 100;");
     expect(dc).toContain("...(partShort > 0 ? { shortQty: partShort } : {})");
     expect(dc).toContain("if (cp.shortQty) ex.shortQty");

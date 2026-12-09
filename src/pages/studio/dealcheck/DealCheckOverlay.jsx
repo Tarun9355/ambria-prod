@@ -941,6 +941,8 @@ export default function DealCheckOverlay({ ctx }) {
             // Same blocksByDate resolution the Inventory Status tab already uses (line ~1690) —
             // one lookup per function, reused for every card's availability check below.
             const fnBlocks = (dealCheckData?.blocksByDate || {})[fn.fnDate || clientDate] || {};
+            // a kit part's free stock on this function's date, worked out once per part (every kit card of the function asks again)
+            const partFreeMemo = new Map();
             Object.entries(cards).forEach(([ck, c]) => {
               // FOC — resolved the same way the per-card chip above does, live off this card's own
               // zoneKey/idx backlink into fn.zoneElements. Bypasses rental/shortfall/crossFnTake
@@ -1118,7 +1120,11 @@ export default function DealCheckOverlay({ ctx }) {
                   // shortfall split above only judges the kit's stock, so a part used up elsewhere (40 Maroon cushion covers for
                   // 20 kits, 30 in stock) showed nothing; Dept Ops tags the part with it. Display only - no price change.
                   const _fvPart = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
-                  const partFree = Math.max(0, combineAvailability(Number(ci?.qty ?? ci?.qtyOwned) || 0, dcAvailable(ci, fnBlocks, fi), availableAtVenue(_fvPart, fn.fnVenue, ci), dcOverlap(ci, fi, fn.fnVenue, _fvPart)));
+                  let partFree = partFreeMemo.get(ci.id);
+                  if (partFree === undefined) {
+                    partFree = Math.max(0, combineAvailability(Number(ci?.qty ?? ci?.qtyOwned) || 0, dcAvailable(ci, fnBlocks, fi), availableAtVenue(_fvPart, fn.fnVenue, ci), dcOverlap(ci, fi, fn.fnVenue, _fvPart)));
+                    partFreeMemo.set(ci.id, partFree);
+                  }
                   const partShort = Math.round(Math.max(0, cqNet - partFree) * 100) / 100;
                   return { ci, name: ci.name, imsId: ci.id, qty: cqNet, unit: cr, total: cr * cq, sub: imsField.subcategory(ci) || "", photo: imsField.photos(ci)[0] || "", ...(partShort > 0 ? { shortQty: partShort } : {}) };
                 }).filter(Boolean);
