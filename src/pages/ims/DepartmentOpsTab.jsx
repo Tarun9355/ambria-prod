@@ -6441,16 +6441,31 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   worked out (floralPlan.artificial): flowers and greens in bunches and kg, and the flowers by colour - how many kg of each
                   colour's bunches to pull (the Color Split, from the Flower Palette). The whole event's, as Deal Check gives it. */}
               {dept === "Floral" && fp.artificial && ((fp.artificial.flowerBunches || 0) > 0 || (fp.artificial.greenBunches || 0) > 0) && (() => {
-                const a = fp.artificial;
+                // A function tab shows that function's OWN artificial stock and colours (owner report 2026-12-09: Mehendi's tab listed Pastel,
+                // a colour only Wedding uses, because every tab showed the whole event's split). Without that function's saved figures it
+                // falls back to the whole event, as before, and says so.
+                const a0 = fp.artificial;
+                const fdAll = sel?.floralDetail && typeof sel.floralDetail === "object" ? sel.floralDetail : {};
+                const scopedKey = invScoped ? String(mpFns[invFn]?.fnIdx ?? invFn) : null;
+                const own = scopedKey != null ? fdAll[scopedKey]?.art : null;
+                const scopedOk = !!(own && (own.flower || own.green));
+                const a = scopedOk ? {
+                  ...a0,
+                  flowerBunches: Math.round(Number(own.flower?.bunches) || 0), flowerKg: Number(own.flower?.kg) || 0, flowerRate: own.flower?.rate ?? a0.flowerRate, flowerCost: Number(own.flower?.cost) || 0,
+                  greenBunches: Math.round(Number(own.green?.bunches) || 0), greenKg: Number(own.green?.kg) || 0, greenRate: own.green?.rate ?? a0.greenRate, greenCost: Number(own.green?.cost) || 0,
+                  total: Number(own.total) || 0, colorSplit: undefined,
+                } : a0;
+                if (scopedOk && !(a.flowerBunches > 0) && !(a.greenBunches > 0)) return null; // this function uses no artificial flowers or greens
                 const split = Array.isArray(a.colorSplit) ? a.colorSplit.filter(c => Number(c.qty) > 0) : [];
                 // No Color Split made in Deal Check (or no "Artificial Flower Bunch" item matched the palette): each function's artificial
                 // flower kg divided by its own Flower Palette ratio, added up by colour (owner ask 2026-11-11: kis color ka kitna kg).
                 const paletteSplit = (() => {
                   if (split.length) return [];
-                  const fd = sel?.floralDetail && typeof sel.floralDetail === "object" ? sel.floralDetail : {};
+                  const fd = fdAll;
                   const fnsP = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
                   const by = new Map();
                   Object.entries(fd).forEach(([k, f]) => {
+                    if (scopedOk && String(k) !== scopedKey) return; // a function tab: only this function's colours
                     const fl = f?.art?.flower || {};
                     const kg = Number(fl.kg) > 0 ? Number(fl.kg) : (Number(fl.bunches) || 0) / (Number(a.flowerBPK) || 16);
                     if (!(kg > 0)) return;
@@ -6473,7 +6488,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 );
                 return (
                   <div className="m-2.5 mb-0 rounded-xl bg-pink-50/60 ring-1 ring-pink-100 overflow-hidden">
-                    <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-pink-700">Artificial flowers &amp; greens{invScoped ? " · whole event" : ""}</div>
+                    <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-pink-700">Artificial flowers &amp; greens{invScoped && !scopedOk ? " · whole event" : ""}</div>
                     <div className="divide-y divide-pink-100/70">
                       {(a.flowerBunches || 0) > 0 && line("🌸", "Artificial flowers", a.flowerBunches, a.flowerBPK, a.flowerKg, a.flowerRate, a.flowerCost)}
                       {split.length > 0 && (
