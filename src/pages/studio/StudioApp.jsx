@@ -1848,11 +1848,6 @@ export default function StudioApp() {
   const [sessionHistoryExpanded, setSessionHistoryExpanded] = useState(false);
   const [dateTypes, setDateTypes] = useState({});
   const [eventOrders, setEventOrders] = useState([]);
-  // Next-day shift rule only for a deal not booked yet (owner ask 2026-12-07: "piche wala rule abhi booked deals mai mat lagao"):
-  // a booked deal (status booked, or a live event order) keeps the same-day count it was sold on - its items never turn
-  // short because another deal holds them the day before / after. Read at call time (a ref), set every render.
-  const dealBookedRef = useRef(false);
-  dealBookedRef.current = (clientLedger.find((c) => c.id === activeClientId)?.status === "booked") || ownEventOrderIds(eventOrders, activeClientId, clientName).length > 0;
   // "loading" until loadEoRows() settles, then "ok" or "failed" — never flips back. eventOrders
   // sitting at its [] default (still loading, OR a failed load) must never be mistaken for "this
   // client has no live booking yet": pushEventOrderPlan's own dedupe (ownEventOrderIds) would
@@ -5922,7 +5917,7 @@ export default function StudioApp() {
       // H2). `opts?.venueName` (this ROW's own function's venue) is kept, unchanged, for
       // availableAtVenue/overlap below — that's a different, per-function Fixed-Venue-lock concern.
       const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, _availDate);
-      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail, !dealBookedRef.current && adjacentBlocksArg((d) => blocksDetailByDate[d], _availDate, dealDaySlot(dealFnDateVenueShift, _availDate))), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
+      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail, adjacentBlocksArg((d) => blocksDetailByDate[d], _availDate, dealDaySlot(dealFnDateVenueShift, _availDate))), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
       // otherEventsAvail alone still isn't "available for THIS card": it says nothing about a
       // SIBLING zone/function in this SAME unsaved build already drawing on the same item — e.g.
       // 3 used in zone A, then adding 1 more in zone B. dcReservedInventory only reflects the last
@@ -6137,7 +6132,7 @@ export default function StudioApp() {
     const target = opts.zoneKey != null && opts.elIdx != null ? { fnIdx: opts.fnIdx ?? activeFnIdx, zoneKey: opts.zoneKey, elIdx: opts.elIdx } : null;
     const ownIds = [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)];
     const freeFor = (part) => combineAvailability(Number(part?.qty ?? part?.qtyOwned) || 0,
-      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, !dealBookedRef.current && adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))), availableAtVenue(fvCfgForRepeat, venueName, part),
+      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))), availableAtVenue(fvCfgForRepeat, venueName, part),
       fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, part, detail?.[part.id], eventOrders, { excludeEventIds: ownIds, date: fnDate }));
     return kitPartShortfalls(item, Number(el.qty) || 0, el.kitOverrides, fns, imsInventory, target, fnDate, freeFor, opts.reusePool, venueName)
       .map((p) => ({ ...p, canMake: canFulfillShortfall((imsInventory || []).find((i) => i.id === p.id), fnDate, el?.addedAt || undefined) }));
@@ -6185,7 +6180,7 @@ export default function StudioApp() {
     // shift/venue edit (round 4 regression review, 2026-11-15, finding 1).
     const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, activeDate);
     const _fvOverlap = fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, it, activeBlocksDetailForDate?.[it.id], eventOrders, { excludeEventIds: ownIds, date: activeDate });
-    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds, !dealBookedRef.current && adjacentBlocksArg((d) => blocksDetailByDate[d], activeDate, dealDaySlot(dealFnDateVenueShift, activeDate))), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
+    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], activeDate, dealDaySlot(dealFnDateVenueShift, activeDate))), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
     const own = new Set(ownIds);
     const fixed = lockedAtFixedVenues(fvCfgForRepeat, venueName, it);
     const holders = (activeBlocksDetailForDate?.[it.id] || []).filter((b) => b && !own.has(b.eventId) && Number(b.qty) > 0)
@@ -7340,7 +7335,7 @@ export default function StudioApp() {
     // apply_block_ops' own write-time check (migration 067) — see ledgerPreflightShortfalls' own
     // comment. settings needs only fixedVenues + venueParents, same shape fixedVenueFor expects.
     const fvSettings = { fixedVenues: sharedFloralSettings?.fixedVenues || [], venueParents: venueParents || {} };
-    const shortfalls = ledgerPreflightShortfalls({ fns: allFns, inventory: imsInventory, blocksDetailByDate, ownEventIds, eventOrders, settings: fvSettings, skipAdjacent: dealBookedRef.current });
+    const shortfalls = ledgerPreflightShortfalls({ fns: allFns, inventory: imsInventory, blocksDetailByDate, ownEventIds, eventOrders, settings: fvSettings });
     // els: this deal's own elements using the short item on that date - the gate changes their qty or swaps them in place (owner ask 2026-12-03)
     const elsOf = (s) => allFns.filter((f) => f.fnDate === s.date).flatMap((f) => Object.entries(f.zoneElements || {}).flatMap(([zk, list]) => (
       (f.enabledEls || {})[zk] && Array.isArray(list) ? list.map((el, idx) => ({ el, idx })).filter(({ el }) => el && !el.foc && String(el.invId || "") === String(s.itemId) && (Number(el.qty) || 0) > 0)
@@ -14545,7 +14540,7 @@ export default function StudioApp() {
           const _addBack = (opts?.currentPartId && it.id === opts.currentPartId && currentPartRowCounted) ? (Number(opts.slotDraw) || 0) : 0;
           const free = opts?.availFn
             ? Math.round(Math.max(0, Number(opts.availFn(it)) || 0) * 1e6) / 1e6
-            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker, !dealBookedRef.current && adjacentBlocksArg((d) => _adjDetail[d], date, dealDaySlot(_dealFnsPicker, date))), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
+            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker, adjacentBlocksArg((d) => _adjDetail[d], date, dealDaySlot(_dealFnsPicker, date))), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
           return { id: it.id, name: it.name, photo: (Array.isArray(it.photoUrls) && it.photoUrls[0]) || it.img || "", free, total: Number(it.qty) || 0, reuse: carpetReuseOf(it), usedIn: usedElsewhere[it.id] || [], venueSlack: _slack, ownStanding: _ownStanding, ownVenueName: _ownStanding > 0 ? (fixedVenueFor(fvCfgForRepeat, pickerVenue)?.name || pickerVenue) : null, unit: it.unit || "", photos: Array.isArray(it.photoUrls) ? it.photoUrls : [],
             // Out of stock AND can't be made in production (IMS Inventory's "Can be made" checkbox,
             // or not enough production lead time left before `date`) — genuinely unpickable here,

@@ -155,15 +155,9 @@ and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Oth
 follow each element's real / artificial %. Until it runs, every Mapping flower follows the % (Rajni included) and the
 switch in Mandi Prices can't save.
 
-## Next-day shift rule for stock bookings (migration 076) — ⛔ DO NOT RUN (owner 2026-12-07)
-Owner decision 2026-12-07: the next-day rule is for deals NOT booked yet only ("abhi booked deals mai mat lagao").
-apply_block_ops runs for booked events only (IMS manual blocks, auto-confirm, a booked deal's reconcile), so 076 would
-apply the rule exactly where it must not. Studio applies it to an unbooked deal's Build / Deal Check / Sold gate.
-If 076 was already run, undo it by running, in this order, `supabase/migrations/067_fixed_venue_shift_sharing.sql` and then
-`supabase/migrations/068_fixed_venue_standing_qty_is_owned_qty.sql` (067 re-declares the same-day apply_block_ops but also an
-older fixed_venue_standing_qty that 068 replaces). 076's helper functions left behind are harmless.
-Check whether 076 is live: `select pg_get_functiondef('public.apply_block_ops(jsonb,text)'::regprocedure) ilike '%event_day_slot%';`
-(true = 076 is live).
+## Next-day shift rule for stock bookings (migration 076) — ⬜ pending
+Owner decision 2026-12-10: the rule applies to BOOKED deals too (it was exempt from 2026-12-07), so run 076 - it is what makes IMS manual
+blocks, auto-confirm and a booked deal's reconcile apply the rule server-side. Check if it is already live: `select pg_get_functiondef('public.apply_block_ops(jsonb,text)'::regprocedure) ilike '%event_day_slot%';` (true = nothing to run).
 Run the whole file in the SQL Editor: `supabase/migrations/076_adjacent_day_shift_rule.sql`.
 Adds `shift_rank`, `shift_release`, `event_day_slot` and re-declares `apply_block_ops` so another event's hold on the
 day before / after also competes when the item can't move in time (Dinner Day 1 -> Morning/Lunch Day 2 at a
