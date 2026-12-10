@@ -60,6 +60,7 @@
 
 import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit, mapIsFull } from "../ims/flowerHelpers";
 import { repeatCatFor, parseFlowerPalette, fuzzyColourMatch } from "./pricing";
+import { artShortFractions } from "./artStockFallback.js";
 import { shiftToTiming } from "./manpowerCount";
 import { venueKey } from "../venueKey.js";
 
@@ -364,6 +365,8 @@ export function computeFnRawFlowerUsage(fn, opts) {
  *   other deals hold), or a non-finite number / null for "unknown, no limit". A mapping flower's artificial pieces are drawn from it
  *   in element order; the pieces it cannot cover are bought as the SAME flower in real form instead (owner ask 2026-12-10: 50
  *   artificial wanted, 30 in stock -> 30 stay artificial at the artificial rate, 20 become real at the real rate).
+ * @param {object} [opts.artStock] - { flowers: [{share, freeKg}], greensFreeKg } (artStockFallback.js artStockFor): the free stock of the
+ *   colour items / green items the generic artificial kg comes from. What it cannot cover is bought as real flower (a second pass).
  * @param {boolean} [opts.ignoreRepeatCuts] - internal: compute the fully-fresh, uncredited need
  *   with no reuse applied at all. Used by this function itself when it needs a PRECEDING
  *   function's own raw usage to credit against — that function's displayed/billed figure should
@@ -371,13 +374,25 @@ export function computeFnRawFlowerUsage(fn, opts) {
  *   quantity standing at its own event is the full need regardless of how it was sourced.
  */
 export function computeFnFloralCost(fn, allFns, opts) {
+  const first = computeFnFloralCostCore(fn, allFns, opts);
+  // Generic artificial flowers / greens vs stock (artStockFallback.js): when the colour items' (or the greens') free stock cannot cover
+  // the artificial kg, the function is costed again with that share of every artificial line bought as real flower instead.
+  const st = opts?.artStock;
+  if (!st || opts?.ignoreRepeatCuts) return first;
+  const bpkF = Number(opts?.artFlowerBunchesPerKg) || 16, bpkG = Number(opts?.artGreenBunchesPerKg) || 23;
+  const fr = artShortFractions(st, (first.artFlowerBunches || 0) / bpkF, (first.artGreenBunches || 0) / bpkG);
+  if (!(fr.flowers > 0 || fr.greens > 0)) return first;
+  return computeFnFloralCostCore(fn, allFns, { ...opts, artShortFrac: fr.flowers, artShortFracG: fr.greens });
+}
+
+function computeFnFloralCostCore(fn, allFns, opts) {
   const {
     flowerPatterns = [], mandiCatalogue = [], mandiMults = {}, seasonMap = {},
     floralRatio = 70, rcItems = [], rcFloralModeByKey = {}, resolveMandiFlower,
     imsInventory = [], dcInventoryCache = [], colorPrefsForFn = {}, colorPrefsByFnIdx = {},
     artFlowerRatePerKg = 50, artFlowerBunchesPerKg = 16,
     artGreenRatePerKg = 40, artGreenBunchesPerKg = 23,
-    resolveRcRate = null, ignoreRepeatCuts = false, mappedFreeOf = null,
+    resolveRcRate = null, ignoreRepeatCuts = false, mappedFreeOf = null, artShortFrac = 0, artShortFracG = 0,
   } = opts || {};
   const artFlowerBPK = artFlowerBunchesPerKg || 16;
   const artGreenBPK = artGreenBunchesPerKg || 23;
@@ -674,6 +689,26 @@ export function computeFnFloralCost(fn, allFns, opts) {
           if (shortPcs > 0.05) mapShort.set(fIdx, { shortPcs, shortUnits: shortPcs / need.pcsPerUnit, stockPcs: got });
         });
       }
+      // generic artificial flowers / greens: the share of each artificial line the stock cannot cover (artShortFrac, set by the second
+      // pass of computeFnFloralCost) is bought real instead. genShort: comp.flowers index -> real units.
+      const genShort = new Map();
+      if ((artShortFrac > 0 || artShortFracG > 0) && comp && Array.isArray(comp.flowers) && artFrac > 0) {
+        comp.flowers.forEach((fl, fIdx) => {
+          if (fl.invItemId) return;
+          const parent = resolveMandiFlower(fl.flowerId, mandiCatalogue)?.parent || null;
+          const parentId = parent?.id || fl.flowerId;
+          const flowerType = parent?.flowerType || (parent?.isGreen ? "green" : "flower");
+          if (flowerType === "mapping" || flowerType === "real_only" || !(Number(parent?.artificialBunchesPerUnit) > 0)) return;
+          const frac = flowerType === "green" ? artShortFracG : artShortFrac;
+          if (!(frac > 0)) return;
+          const pUsage = precedingUsage?.get(fl.flowerId) || null;
+          const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
+          const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
+          const credit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
+          const replaced = Math.max(0, (fl.qty || 0) * elQty * artFrac - credit);
+          if (replaced * frac > 0.0005) genShort.set(fIdx, replaced * frac);
+        });
+      }
       // ── REAL SIDE ── one pass per recipe ingredient: fresh-flower qty/cost + the shared
       // flowerAgg (mandi shopping list) + inventory-sourced pieces (always full, no blend).
       if (comp && Array.isArray(comp.flowers)) {
@@ -712,7 +747,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const basePrice = prefRate > 0 ? prefRate : variantRate > 0 ? variantRate : (Number(parent?.currentPrice) || 0);
           const unitPrice = (prefRate > 0 || variantRate > 0) ? basePrice : basePrice * seasonMult;
           const effectiveRealFrac = flowerType === "real_only" ? 1 : realFrac;
-          const mapExtra = mapFb ? mapFb.shortUnits : 0;
+          const mapExtra = (mapFb ? mapFb.shortUnits : 0) + (genShort.get(fIdx) || 0);
           const baseFull = mapIsFull(parent) ? 0 : (fl.qty || 0) * elQty * effectiveRealFrac;
           const totalFlowerQtyFull = baseFull + mapExtra;
           // Reuse credit: the manual toggle credits by SPECIES identity alone (fl.flowerId found
@@ -802,14 +837,15 @@ export function computeFnFloralCost(fn, allFns, opts) {
           }
           const bunchesPerUnit = Number(parent?.artificialBunchesPerUnit) || 0;
           const realUnitsReplacedFull = (fl.qty || 0) * elQty * artFrac;
-          const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit);
+          const genShortUnits = genShort.get(fIdx) || 0; // the share stock cannot cover: bought real instead (real side above)
+          const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit - genShortUnits);
           const bunches = realUnitsReplaced * bunchesPerUnit;
           const bunchesFull = realUnitsReplacedFull * bunchesPerUnit;
           const isGreen = flowerType === "green";
           if (isGreen) { artGreenBunches += bunches; artGreenBunchesFull += bunchesFull; artBunchesGreenFull += bunchesFull; }
           else { artFlowerBunches += bunches; artFlowerBunchesFull += bunchesFull; artBunchesFlowerFull += bunchesFull; }
           const perBunch = isGreen ? greenPerBunchRate : flowerPerBunchRate;
-          artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, unit: parent?.unit || "?", bunchesPerUnit, bunches, isGreen, perBunch, lineCost: bunches * perBunch, missingRatio: bunchesPerUnit <= 0, realOnly: false });
+          artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, ...(genShortUnits > 0 ? { shortToReal: genShortUnits } : {}), unit: parent?.unit || "?", bunchesPerUnit, bunches, isGreen, perBunch, lineCost: bunches * perBunch, missingRatio: bunchesPerUnit <= 0, realOnly: false });
         });
       }
       // Inventory ingredients join the ARTIFICIAL total outside the artFrac gate — a

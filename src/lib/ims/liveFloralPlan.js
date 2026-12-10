@@ -43,6 +43,8 @@ export function fnFromDetail(f, i, defaultFloralRatio = 70) {
     zoneConfig: f.zones && typeof f.zones === "object" ? f.zones : {},
     // free pieces of each Mapping flower's inventory item on this date, as Deal Check last saw them (StudioApp mappedFreeSnapshotOf)
     mappedFree: f.mappedFree && typeof f.mappedFree === "object" ? f.mappedFree : null,
+    // free kg of the artificial colour / green items as Deal Check last saw them (artStockFallback.js artStockFor)
+    artStock: f.artStock && typeof f.artStock === "object" ? f.artStock : null,
   };
 }
 
@@ -89,7 +91,7 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
   const floralDetail = {};
   const agg = {};
   fns.forEach((fn) => {
-    const r = computeFnFloralCost(fn, fns, { ...base, colorPrefsForFn: colorPrefsByFnIdx[fn.fnIdx] || {}, mappedFreeOf: fn.mappedFree ? (id) => fn.mappedFree[id] : null });
+    const r = computeFnFloralCost(fn, fns, { ...base, colorPrefsForFn: colorPrefsByFnIdx[fn.fnIdx] || {}, mappedFreeOf: fn.mappedFree ? (id) => fn.mappedFree[id] : null, artStock: fn.artStock || null });
     const flowers = buildMandiBreakdown(r.flowerAgg).filter((f) => (Number(f.qty) || 0) > 0);
     // Flowers this function takes over from the function right before it (shared palette colour, floralCost.js) - not bought
     // again, so they are not in `flowers`; the tab names them so nobody wonders where they went.

@@ -38,6 +38,7 @@ import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
 import { dealDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
+import { artStockFor } from "../../lib/studio/artStockFallback";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
 import { allocateForDate, buildEventAllocation, skeletonMaterialKey } from "../../lib/ims/trussEngine";
 import { allocatePlatformForDate, buildEventPlatformAllocation } from "../../lib/ims/platformEngine";
@@ -4757,6 +4758,11 @@ export default function StudioApp() {
     const out = {};
     const mf = mappedFreeSnapshotOf(fd);
     if (Object.keys(mf).length) out.mappedFree = mf;
+    const free = mappedFreeForFnRef.current;
+    if (free) {
+      const as = artStockFor(fd, imsInventory, (itemId) => free(itemId, fd));
+      if (as.flowers.length || as.greensFreeKg !== null) out.artStock = as;
+    }
     if (fd?.floralOverrides && typeof fd.floralOverrides === "object") out.floralOverrides = { note: fd.floralOverrides.note || "", rows: Array.isArray(fd.floralOverrides.rows) ? fd.floralOverrides.rows : [] };
     if (withColourPicks && activeClientId && dcStateReadyForClientRef.current === activeClientId) out.floralColorPrefs = dcFloralColorPrefsRef.current?.[fd.fnIdx] || {};
     return out;
@@ -7695,6 +7701,8 @@ export default function StudioApp() {
       resolveRcRate,
       // a Mapping flower's artificial pieces stock cannot cover are bought real (floralCost.js mappedFreeOf)
       mappedFreeOf: (itemId) => mappedFreeForFn(itemId, fn),
+      // generic artificial flowers / greens: the colour items' / green items' free stock (artStockFallback.js)
+      artStock: artStockFor(fn, imsInventory, (itemId) => mappedFreeForFn(itemId, fn)),
   }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, mappedFreeForFn]);
   // One floral costing per function per set of inputs: the event total, transport, every function's cost and breakdown
   // and Deal Check all ask for the same function's figures, several times a render. Keyed on the function object (the

@@ -11,6 +11,7 @@ import { Fragment, useState } from "react";
 import { parseFlowerPalette, autoSplitArtificialByPalette } from "../../../../lib/studio/pricing";
 import { thumbUrl, fitUrl } from "../../../../lib/studio/thumb.js";
 import { computeFnFloralCost, effectiveColorPrefRows, mergeSwapRows } from "../../../../lib/studio/floralCost";
+import { artStockFor } from "../../../../lib/studio/artStockFallback";
 import { convertFlowerQty, piecesPerUnit } from "../../../../lib/ims/flowerHelpers";
 
 // ═══ THE FLORAL GROUND ═══
@@ -111,6 +112,7 @@ export default function DCFloralsTab({ ctx }) {
                     artGreenBunchesPerKg: Number(dealCheckData?.artificialGreenBunchesPerKg ?? 23) || 23,
                     // artificial pieces the item's free stock cannot cover are bought real (the same call the rollup makes)
                     mappedFreeOf: (itemId) => mappedFreeForFn?.(itemId, activeFn),
+                    artStock: artStockFor(activeFn, imsInventory, (itemId) => mappedFreeForFn?.(itemId, activeFn)),
                   });
                   if (elementBreakdown.length === 0) {
                     return <div style={{padding:"50px 30px",textAlign:"center",color:"#1A1A2E",fontSize:13}}>No floral elements in this function.</div>;
@@ -963,7 +965,7 @@ export default function DCFloralsTab({ ctx }) {
                                                     <td style={{...TD,textAlign:"left",whiteSpace:"normal",minWidth:140,color:al.invItem?"#3B82F6":(al.realOnly?textS:"#1A1A2E")}}>
                                                       <span style={{whiteSpace:"nowrap"}}>{al.name}<span style={{fontSize:11,marginLeft:4,color:al.invItem?"#3B82F6":(al.realOnly?"#F59E0B":(al.isGreen?"#10B981":(al.isMapped?"#7C3AED":"#EC4899")))}}>{al.invItem?"📦":(al.realOnly?"🔒":(al.isGreen?"🌿":(al.isMapped?"🔗":"🌹")))}</span></span>
                                                       {al.isMapped && al.mappedName && <span style={{display:"block",fontSize:10.5,color:"#7C3AED",lineHeight:1.35,marginTop:1}}>→ {al.mappedName}</span>}
-                                                      {al.isMapped && al.shortToReal > 0 && <span style={{display:"block",fontSize:10.5,color:"#B45309",lineHeight:1.35,marginTop:1}}>{Number((al.shortPcs||0).toFixed(1))} pc not in stock - bought as real {al.name} ({Number(al.shortToReal.toFixed(1))} {al.unit}) instead</span>}
+                                                      {al.shortToReal > 0 && <span style={{display:"block",fontSize:10.5,color:"#B45309",lineHeight:1.35,marginTop:1}}>{al.isMapped ? `${Number((al.shortPcs||0).toFixed(1))} pc not in stock` : "Artificial stock short"} - {Number(al.shortToReal.toFixed(1))} {al.unit} bought as real {al.name} instead</span>}
                                                     </td>
                                                     <td style={TD}>{pp}</td>
                                                     <td style={TD}>{eb.qty}</td>
