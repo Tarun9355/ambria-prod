@@ -155,7 +155,7 @@ and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Oth
 follow each element's real / artificial %. Until it runs, every Mapping flower follows the % (Rajni included) and the
 switch in Mandi Prices can't save.
 
-## Next-day shift rule: each hold's own window (migration 078) — ⬜ pending
+## Next-day shift rule: each hold's own window (migration 078) — ✅ run 2026-12-10 (check query returned true)
 Owner report 2026-12-10 (Yastika): 076 held an item for the event's WHOLE day (earliest function's start to latest
 function's end), so an item used only at a Night function was held from the Morning and read short against another
 deal's Sundowner the day before. Studio now stores each hold's own window (`slot`, the shifts of only the functions
