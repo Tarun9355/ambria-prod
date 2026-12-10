@@ -38,6 +38,7 @@ import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
 import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
+import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
 import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
 import { normVenue } from "../../lib/ims/fixedVenues";
@@ -14937,15 +14938,18 @@ export default function StudioApp() {
     return ids.map((id, i) => ({ id, qty: base + (i < remainder ? 1 : 0) + (i === 0 ? frac : 0) }));
   }, []);
 
-  const saveAvailSplit = useCallback((pickedIds) => {
+  // qtyById (optional): the salesperson's own qty per picked item (lib/studio/splitQty) - used when they add up to the total,
+  // else the qty divides evenly as before.
+  const saveAvailSplit = useCallback((pickedIds, qtyById) => {
     if (!availModal || !Array.isArray(pickedIds) || pickedIds.length < 2) return;
+    const allocFor = (total) => customSplitAlloc(total, pickedIds, qtyById) || allocateSplit(total, pickedIds);
     const { zoneKey, idx, items } = availModal;
     // Deal Check owns its own storage (card.split), so it commits the allocation itself rather
     // than having Build's zoneElements rewritten underneath it.
     if (availModal.onSplit) {
       const total = Number(availModal.splitQty) || 0;
       if (total < 2) return;
-      availModal.onSplit(allocateSplit(total, pickedIds).map(a => ({
+      availModal.onSplit(allocFor(total).map(a => ({
         imsId: a.id,
         qty: a.qty,
         name: (items || []).find(it => it.id === a.id)?.name || "",
@@ -14962,7 +14966,7 @@ export default function StudioApp() {
       // Same scale math as Build's own applyQty — a split line stays correctly proportioned the
       // next time this zone's Scale By changes, instead of freezing at whatever qty it was split at.
       const scale = Math.max(1, Math.round(Number(zoneConfig[zoneKey]?.scale) || 1));
-      const splitEls = allocateSplit(total, pickedIds).map(({ id, qty }) => {
+      const splitEls = allocFor(total).map(({ id, qty }) => {
         const pick = (items || []).find((it) => it.id === id);
         // Same fix as saveAvailPick's own swap, same reason — a split line's picked item can carry
         // a different real unit than the original (the picker's sub-category scoping doesn't

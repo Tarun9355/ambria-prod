@@ -5,6 +5,7 @@
 // them. These blocks live at the END of AmbriStudioInner's return in the
 // reference (App_latest.jsx). Transcribed VERBATIM here and driven off `ctx`.
 // ═══════════════════════════════════════════════════════════════
+import { customSplitStatus, splitQtyValue } from "../../lib/studio/splitQty.js";
 import { Fragment, useState, useCallback, useRef, useLayoutEffect } from "react";
 import { IconBox, IconRuler, IconCrown, IconPalette, IconFlower, IconFactory } from "../../components/icons.jsx";
 import AllocationPicker from "../../components/studio/AllocationPicker.jsx";
@@ -277,7 +278,7 @@ export default function StudioModals({ ctx }) {
         const splitIds = inSplit ? availSplit.ids : [];
         const toggleSplitId = (id) => setAvailSplit(s => {
           const ids = s?.key === modalKey ? s.ids : [];
-          return { key: modalKey, ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] };
+          return { key: modalKey, ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id], qty: s?.key === modalKey ? s.qty : undefined };
         });
         // Live preview of the split — same whole+fraction math as allocateSplit (see StudioApp.jsx),
         // so what's shown here is exactly what Save will produce. origQty can be fractional now (a
@@ -286,16 +287,18 @@ export default function StudioModals({ ctx }) {
         // sum back to the exact origQty instead of a whole-number floor+remainder silently rounding
         // it up (regression review, 2026-11-15: 2.5 split 2 ways used to preview "2 · 1" while Save
         // actually wrote [1.5, 1]).
-        const splitPreview = (() => {
-          if (!inSplit || splitIds.length < 2) return null;
+        // Own qty per picked item (owner ask 2026-12-10). Until one is typed, each item shows its even share; typing one keeps the
+        // others as they were shown. Save needs them to add up to the element's qty (lib/studio/splitQty).
+        const evenShare = (() => {
           const n = splitIds.length;
-          const whole = Math.floor(origQty);
-          const frac = origQty - whole;
-          const base = Math.floor(whole / n);
-          const remainder = whole - base * n;
-          const parts = Array.from({ length: n }, (_, i) => Math.round((base + (i < remainder ? 1 : 0) + (i === 0 ? frac : 0)) * 100) / 100);
-          return parts.join(" · ");
+          if (!inSplit || n < 1) return {};
+          const whole = Math.floor(origQty), frac = origQty - whole, base = Math.floor(whole / n), rem = whole - base * n;
+          return Object.fromEntries(splitIds.map((id, i) => [id, Math.round((base + (i < rem ? 1 : 0) + (i === 0 ? frac : 0)) * 100) / 100]));
         })();
+        const splitQtyOf = (id) => (availSplit?.qty && availSplit.qty[id] !== undefined ? availSplit.qty[id] : evenShare[id]);
+        const splitQtyMap = Object.fromEntries(splitIds.map(id => [id, splitQtyOf(id)]));
+        const splitStatus = customSplitStatus(origQty, splitIds, splitQtyMap);
+        const setSplitQty = (id, v) => setAvailSplit(s => (s?.key === modalKey ? { ...s, qty: { ...splitQtyMap, [id]: v } } : s));
         const closeModal = () => { setAvailModal(null); setAvailSplit(null); };
         // The photo viewer's ‹ › walk the photos of every card in this picker, each with its own details.
         const availDetailsFor = (x) => {
@@ -346,6 +349,31 @@ export default function StudioModals({ ctx }) {
                     modal covers whatever showed this figure behind it, so it's restated here rather
                     than making the caller remember it. Opt-in (opts.neededLabel); most callers (a
                     plain qty swap) have nothing extra to say beyond the subtitle above. */}
+                {inSplit && splitIds.length > 0 && (
+                  <div style={{marginTop:8,padding:"8px 10px",borderRadius:10,border:`1px solid ${border}`,maxWidth:640}}>
+                    <div style={{fontSize:11,fontWeight:700,color:textP,marginBottom:6}}>
+                      Qty for each item <span style={{fontWeight:400,color:textS}}>· must add up to {origQty}</span>
+                      <span style={{marginLeft:8,fontWeight:700,color:splitStatus.valid?"#059669":"#B91C1C",fontVariantNumeric:"tabular-nums"}}>{splitStatus.sum} / {origQty}</span>
+                    </div>
+                    <div style={{display:"flex",flexDirection:"column",gap:4}}>
+                      {splitIds.map(id => {
+                        const it = (availModal.items || []).find(x => x.id === id);
+                        const q = splitQtyValue(splitQtyMap[id]);
+                        const over = it && q != null && Number(it.free) < q;
+                        return (
+                          <label key={id} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:textP}}>
+                            <input type="number" inputMode="decimal" min="0" step="1" value={splitQtyMap[id] ?? ""}
+                              onChange={e => setSplitQty(id, e.target.value)}
+                              aria-label={`Qty of ${it?.name || "item"}`}
+                              style={{width:64,minHeight:32,padding:"4px 8px",borderRadius:7,border:`1px solid ${q == null ? "#EF4444" : border}`,fontSize:13,fontWeight:700,textAlign:"right",fontVariantNumeric:"tabular-nums"}} />
+                            <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}>{it?.name || id}</span>
+                            {it ? <span style={{fontSize:10.5,fontWeight:600,color:over?"#B91C1C":textS,whiteSpace:"nowrap"}}>{it.free} free{over ? " · short" : ""}</span> : null}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 {availModal.neededLabel && (
                   <div style={{fontSize:11,color:accent,marginTop:3,fontWeight:600}}>{availModal.neededLabel}</div>
                 )}
@@ -604,7 +632,9 @@ export default function StudioModals({ ctx }) {
                 {multi
                   ? <><b style={{color:multiPickList.length>=multiRequired?"#059669":"#B45309"}}>{multiIds.length} of {multiRequired} selected{multiPickList.length<multiRequired?` — pick all ${multiRequired} to save`:""}</b>{multiRequired < multi.max ? ` (only ${multiRequired} can be picked on this date)` : ""}{multi.need > 0 ? ` — ${(/^[aeiou]/i.test(mNoun) ? "an " : "a ") + mNoun} with less free on this date than the ${multi.need} ${mUnit} this ${mNeedNoun} needs is marked short and cannot be picked.${mNoun === "carpet" ? " Orange = already laid at this venue today, so it can be reused" : " Each choice must be able to supply the whole quantity"}` : ""}{availModal.pickHint ? ` — ${availModal.pickHint}` : ""}{availModal.multiNote && <b style={{color:"#B45309",marginLeft:6}}>{availModal.multiNote}</b>}</>
                   : inSplit
-                  ? (splitPreview ? `${splitIds.length} items selected — splits ${origQty} into ${splitPreview}` : "Select 2 or more items to split into")
+                  ? (splitIds.length >= 2
+                    ? (splitStatus.valid ? `${splitIds.length} items · ${splitIds.map(id => splitQtyMap[id]).join(" + ")} = ${origQty}` : <b style={{color:"#B91C1C"}}>{splitStatus.left > 0 ? `${splitStatus.left} still to place` : `${-splitStatus.left} too many`}: the split must add up to {origQty}</b>)
+                    : "Select 2 or more items to split into")
                   : (availModal.onPick ? (availModal.pickHint || "Pick an item to swap to.") : (availModal.selectedId ? "This item will be booked in Deal Check for this element." : "Pick an item to book it — or clear the current pin."))}
               </span>
               <div style={{display:"flex",gap:8}}>
@@ -616,7 +646,7 @@ export default function StudioModals({ ctx }) {
                       style={{padding:"8px 14px",borderRadius:8,border:"1px solid #059669",background:"transparent",color:canSaveMulti?"#059669":"#9CA3AF",fontSize:12,fontWeight:700,cursor:canSaveMulti?"pointer":"not-allowed"}}>Save to all</button>}
                   </>
                   : inSplit
-                  ? <button onClick={()=>{saveAvailSplit(splitIds);setAvailSplit(null);}} disabled={splitIds.length<2} style={{padding:"8px 18px",borderRadius:8,border:"none",background:splitIds.length<2?"#6B7280":"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:splitIds.length<2?"default":"pointer"}}>Save Split{splitIds.length>=2?` (${splitIds.length})`:""}</button>
+                  ? <button onClick={()=>{if(!splitStatus.valid)return;saveAvailSplit(splitIds, splitQtyMap);setAvailSplit(null);}} disabled={!splitStatus.valid} style={{padding:"8px 18px",borderRadius:8,border:"none",background:!splitStatus.valid?"#6B7280":"#059669",color:"#fff",fontSize:12,fontWeight:700,cursor:!splitStatus.valid?"default":"pointer"}}>Save Split{splitIds.length>=2?` (${splitIds.length})`:""}</button>
                   : <>
                     {/* Carpet only (the caller passes onPickAll): the same pick on every carpeted floor
                         of this function, as far as the stock goes — floors past it show short in Build. */}
