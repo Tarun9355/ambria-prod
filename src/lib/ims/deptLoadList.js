@@ -10,7 +10,7 @@ import { isLiveBlockStatus, blockEntryQty } from "./liveBlocks";
 import { TRUCK_EXTRA_SRC } from "./truckExtraBlocks";
 import { fnFromDetail } from "./liveFloralPlan";
 import { reqByDateFrom } from "../studio/soldBlocksPlan";
-import { choiceSwapsOf } from "./choiceStock.js";
+import { choiceSwapsOf, splitRowsByChoice } from "./choiceStock.js";
 import { buildFabricGroups, foldFabricLines } from "./fabricGroups";
 import { atVenueByRow } from "./atVenue";
 import { isStandingPart } from "../repeatGuard.js";
@@ -179,7 +179,10 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
     // Every truss piece together, then Batta, then Platform (owner ask 2026-12-02), then the rest; inside each: short items first,
     // then Production/Buying, then everything else. FOC last of all. Stable within each group.
     const rank = (it) => (it.shortQty > 0 ? 0 : it.prodOrBuy ? 1 : 2);
-    const sorted = rows.sort((a, b) => (a.foc - b.foc) || (structureGroupOf(a) - structureGroupOf(b)) || (rank(a) - rank(b)));
+    // A design Planning decided in place of sales' 1st: its pieces are a line of their own, the 1st design's line keeps the rest - the
+    // stock, the trucks and the challan all follow what is really loaded (lib/ims/choiceStock splitRowsByChoice)
+    const splitRows = splitRowsByChoice(rows, choiceSwapsOf(sel?.functionsDetail, sel?.deptOps?.Fabric?.itemChoice), (id) => itemById(inventory, id));
+    const sorted = splitRows.sort((a, b) => (a.foc - b.foc) || (structureGroupOf(a) - structureGroupOf(b)) || (rank(a) - rank(b)));
     if (d !== "Floral" || !mappedStockRows.length) return sorted;
     // The same item already on the list in its own right is ONE row: qty to load = both together, while ₹ stays the item's own line.
     const standalone = [];

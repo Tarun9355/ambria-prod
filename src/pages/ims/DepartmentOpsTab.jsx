@@ -1731,6 +1731,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       g.parts = [...(g.parts || []), ...(r.parts || [])];
       if (r.outOfStock) g.outOfStock = true;
       if (r.isSwapped && !g.isSwapped) { g.isSwapped = true; g.swappedFrom = r.swappedFrom; }
+      if (r.choiceFrom && !g.choiceFrom) g.choiceFrom = r.choiceFrom; // a line split off for a Planning decision keeps saying so once merged
       // A merged row can no longer point at a single kit, or a single kit's own component
       // breakdown — once two different-sourced entries combine, "part of X" would misname
       // whichever source didn't win, and a component list would describe only one of them.

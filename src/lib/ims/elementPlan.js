@@ -206,6 +206,9 @@ export function choiceNotesForRows(rows, planRows) {
   const out = new Map();
   const lineOf = (firstId) => (rows || []).find((x) => x && !x.prodOrBuy && x.invId != null && String(x.invId) === String(firstId));
   const photoOf = (it) => (Array.isArray(it?.photoUrls) && it.photoUrls[0]) || it?.img || "";
+  // A line split off for a design Planning decided (lib/ims/choiceStock splitRowsByChoice) says where it came from
+  (rows || []).forEach((x) => { if (x && x.choiceFrom) out.set(x.id, { notes: [{ text: `Chosen in Planning - sales' 1st choice: ${x.choiceFrom}`, tone: "ok" }] }); });
+  const splitOff = (decId) => (rows || []).some((x) => x && x.choiceFrom && String(x.invId) === String(decId));
   const byLine = new Map();
   (planRows || []).forEach((r) => {
     const line = lineOf(r.prefs?.[0]?.id);
@@ -220,7 +223,9 @@ export function choiceNotesForRows(rows, planRows) {
     plan.forEach((r) => {
       const dec = r.decidedId ? [...(r.options || []), r.manual].filter(Boolean).find((o) => String(o.id) === String(r.decidedId)) : null;
       if (r.other) notes.push({ text: `${r.qty} arranged separately - not from stock`, tone: "ok" });
-      else if (dec && String(dec.id) !== String(r.prefs[0].id)) {
+      else if (dec && String(dec.id) !== String(r.prefs[0].id) && splitOff(dec.id)) {
+        // already its own line on the list: nothing to say on the 1st design's line, and it must never take the design's name
+      } else if (dec && String(dec.id) !== String(r.prefs[0].id)) {
         notes.push({ text: `${r.qty} × ${dec.name} chosen in Planning (sales' 1st choice: ${firstName})`, tone: "ok" });
         if (plan.length === 1 && r.qty >= (Number(line.rentalQty ?? line.qty) || 0)) swap = { name: dec.name, photo: photoOf(dec.item) };
       } else if (dec && r.byDefault) notes.push({ text: `${r.qty} × ${dec.name} - sales' 1st choice (default, not changed in Planning)`, tone: "ok" });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { choiceSwapsOf, choiceCandidateIds, applyChoiceSwaps, planChoiceStock, choiceItemsPatches } from "./choiceStock.js";
-import { elementKey } from "./elementPlan.js";
+import { choiceSwapsOf, choiceCandidateIds, applyChoiceSwaps, planChoiceStock, choiceItemsPatches, splitRowsByChoice } from "./choiceStock.js";
+import { elementKey, choiceNotesForRows, planElements } from "./elementPlan.js";
 import { blockedNotInSnapshot } from "./deptLoadList.js";
 
 const P = (id, name = "n" + id) => ({ id, name, free: 100 });
@@ -142,6 +142,53 @@ describe("the Planning list does not list a decided design twice", () => {
     expect(blockedNotInSnapshot("Fabric", { sel, inventory, blocks, catToDept })).toEqual([]);
     const undecided = { ...sel, deptOps: { Fabric: { itemChoice: {} } } };
     expect(blockedNotInSnapshot("Fabric", { sel: undecided, inventory, blocks, catToDept }).map((r) => r.invId)).toEqual(["B"]);
+  });
+});
+
+describe("splitRowsByChoice — the list shows what is really loaded", () => {
+  const items = { A: { id: "A", name: "Emerald Green Velvet", img: "a.jpg" }, B: { id: "B", name: "Golden Sitara Premium", img: "b.jpg" } };
+  const itemOf = (id) => items[id] || null;
+  const swapB = [{ fnIdx: 0, date: DATE, from: "A", to: "B", qty: 15, key: KEY }];
+  const rowA = (extra = {}) => ({ id: "EmeraldGreen Velvet0", invId: "A", name: "Emerald Green Velvet", qty: 16, rentalQty: 16, unit: 80, total: 1280, byFn: { 0: { qty: 16, rentalQty: 16, total: 1280, calc: null } }, ...extra });
+
+  it("16 on the line, 15 decided on another design: 1 stays, 15 become the decided design's own line, the money follows", () => {
+    const out = splitRowsByChoice([rowA()], swapB, itemOf);
+    expect(out.map((r) => [r.invId, r.name, r.qty, r.total])).toEqual([["A", "Emerald Green Velvet", 1, 80], ["B", "Golden Sitara Premium", 15, 1200]]);
+    expect(out[1]).toMatchObject({ choiceFrom: "Emerald Green Velvet", rentalQty: 15, unit: 80, photo: "b.jpg", shortQty: 0 });
+    expect(out[0].byFn[0].qty).toBe(1);
+    expect(out[1].byFn[0].qty).toBe(15);
+    expect(out.reduce((s, r) => s + r.total, 0)).toBe(1280); // the deal's total does not move
+  });
+  it("the whole line decided: the 1st design's line goes, only the decided design's is left", () => {
+    const out = splitRowsByChoice([rowA({ qty: 15, rentalQty: 15, total: 1200, byFn: { 0: { qty: 15, rentalQty: 15, total: 1200, calc: null } } })], swapB, itemOf);
+    expect(out.map((r) => [r.invId, r.qty])).toEqual([["B", 15]]);
+  });
+  it("not changed when nothing is decided, when it is 'arranged separately', or for a kit / production / FOC line", () => {
+    const rows = [rowA()];
+    expect(splitRowsByChoice(rows, [], itemOf)).toBe(rows);
+    expect(splitRowsByChoice(rows, [{ ...swapB[0], to: null }], itemOf)).toBe(rows);
+    for (const x of [{ isKit: true }, { prodOrBuy: "BUY" }, { foc: true }]) {
+      expect(splitRowsByChoice([rowA(x)], swapB, itemOf).map((r) => r.invId)).toEqual(["A"]);
+    }
+  });
+  it("the rows given are never changed", () => {
+    const r = rowA();
+    splitRowsByChoice([r], swapB, itemOf);
+    expect(r.qty).toBe(16);
+  });
+  it("a line of another function is not taken from", () => {
+    const out = splitRowsByChoice([rowA({ byFn: { 1: { qty: 16, rentalQty: 16, total: 1280, calc: null } } })], swapB, itemOf);
+    expect(out.map((r) => r.invId)).toEqual(["A"]);
+  });
+  it("the list built from Deal Check's snapshot is split, and the split-off line carries its own note", async () => {
+    const { blockedGroupedFor } = await import("./deptLoadList.js");
+    const sel = { id: "E1", functionsDetail: FD, deptOps: { Fabric: { itemChoice: { [KEY]: dec("B") } } }, deptInventory: { Fabric: [{ name: "Emerald Green Velvet", imsId: "A", qty: 16, rentalQty: 16, unit: 80, total: 1280, byFn: { 0: { qty: 16, rentalQty: 16, total: 1280, calc: null } } }] } };
+    const inventory = [{ id: "A", name: "Emerald Green Velvet", cat: "fabric" }, { id: "B", name: "Golden Sitara Premium", cat: "fabric" }];
+    const list = blockedGroupedFor("Fabric", { sel, inventory, blocks: {}, catToDept: () => "Fabric" });
+    expect(list.map((r) => [r.invId, r.qty])).toEqual([["A", 1], ["B", 15]]);
+    const notes = choiceNotesForRows(list, planElements({ functionsDetail: FD, itemsById: {}, blocks: {}, eventId: "E1", choice: sel.deptOps.Fabric.itemChoice }).rows);
+    expect(notes.get(list[1].id).notes[0].text).toMatch(/sales' 1st choice: Emerald Green Velvet/);
+    expect(notes.get(list[0].id)?.name).toBeUndefined(); // the 1st design's line never takes the decided design's name
   });
 });
 

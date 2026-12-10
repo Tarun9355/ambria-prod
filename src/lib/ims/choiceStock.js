@@ -73,8 +73,56 @@ export function applyChoiceSwaps(byFn, swaps) {
   return { eff, away };
 }
 
+// The department's load list, split the way the stock now is: of a line for sales' 1st design (Emerald Green Velvet Ã—16), the pieces a
+// decision moved to another design (15) become a line of their own for THAT design (Golden Sitara Premium Ã—15) and the 1st design's line
+// keeps the rest (Ã—1). Money follows the pieces (Deal Check priced them on the 1st design, so the deal's total is unchanged). Owner report
+// 2026-12-10: "iski jagah dusra select kra toh kyu ni dikhra" - a partly swapped line used to keep the 1st design's name with a note.
+// rows: the list's lines; swaps: choiceSwapsOf(); itemOf(id): the inventory item. Returns a new list (the rows given are not changed);
+// a split-off line says where it came from (choiceFrom). "Arranged separately" swaps (to null) leave the list as it is.
+export function splitRowsByChoice(rows, swaps, itemOf) {
+  const live = (swaps || []).filter((s) => s && s.to && (Number(s.qty) || 0) > 0);
+  if (!live.length) return rows;
+  let out = rows.map((r) => r);
+  live.forEach((s) => {
+    const toItem = itemOf(s.to);
+    if (!toItem) return;
+    let left = Number(s.qty) || 0;
+    for (let i = 0; i < out.length && left > 0; i++) {
+      const r = out[i];
+      if (!r || r.isKit || r.prodOrBuy || r.foc || r.choiceFrom || r.invId == null || String(r.invId) !== String(s.from)) continue;
+      const have = Number(r.qty) || 0;
+      const fnHave = r.byFn && Object.keys(r.byFn).length ? Number(r.byFn[s.fnIdx]?.qty) || 0 : have;
+      const t = Math.min(left, have, fnHave);
+      if (!(t > 0)) continue;
+      const ratio = (n) => (have > 0 ? n * (have - t) / have : 0);
+      const moved = (Number(r.total) || 0) * (t / have);
+      const byFnA = r.byFn ? { ...r.byFn } : null;
+      let byFnB = null;
+      if (byFnA && byFnA[s.fnIdx]) {
+        const e = byFnA[s.fnIdx];
+        const eq = Number(e.qty) || 0;
+        byFnB = { [s.fnIdx]: { qty: t, rentalQty: t, total: (Number(e.total) || 0) * (eq > 0 ? t / eq : 0), calc: null } };
+        if (eq - t > 0) byFnA[s.fnIdx] = { qty: eq - t, rentalQty: Math.max(0, (Number(e.rentalQty ?? e.qty) || 0) - t), total: (Number(e.total) || 0) * (eq - t) / eq, calc: null };
+        else delete byFnA[s.fnIdx];
+      }
+      const rest = have - t;
+      const photo = toItem.img || (Array.isArray(toItem.photoUrls) && toItem.photoUrls[0]) || "";
+      const split = {
+        ...r, id: `${r.id}~${s.to}`, invId: s.to, name: toItem.name, photo, qty: t, rentalQty: t, total: moved, byFn: byFnB, calc: null, pieceRow: true,
+        components: null, recipeParts: null, kitPartsTotal: 0, parts: null, shortQty: 0, shortCost: 0, outOfStock: false, isSwapped: false, swappedFrom: null,
+        choiceFrom: r.name,
+      };
+      const kept = rest > 0 ? { ...r, qty: rest, rentalQty: Math.max(0, (Number(r.rentalQty ?? r.qty) || 0) - t), total: ratio(Number(r.total) || 0), byFn: byFnA, calc: null, pieceRow: true } : null;
+      out = [...out.slice(0, i), ...(kept ? [kept] : []), split, ...out.slice(i + 1)];
+      i += kept ? 1 : 0;
+      left -= t;
+    }
+  });
+  return out;
+}
+
 // reqByDateFrom needs fn.fnIdx / fnDate / fnVenue - what an event order's saved layout calls fnIdx / date / venue.
-export const fnsOfEventOrder = (eo) => (Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : []).map((fn, i) => ({ fnIdx: fn?.fnIdx ?? i, fnDate: fn?.date || "", fnVenue: fn?.venue || "", fnType: fn?.type || fn?.name || "" }));
+export const fnsOfEventOrder = (eo) => (Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : []).map((fn, i) => ({ fnIdx: fn?.fnIdx ?? i, fnDate: fn?.date || "", fnVenue: fn?.venue || "", fnShift: fn?.shift ?? eo?.shift ?? "", fnType: fn?.type || fn?.name || "" }));
 
 const restrictTo = (byFn, idSet) => {
   const out = {};
