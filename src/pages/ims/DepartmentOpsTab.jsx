@@ -25,6 +25,7 @@ import { useInhouseVenues } from "./SupervisorVenues.jsx";
 import { carpetStockFor, validDecision, carpetNotesForRows, carpetPrefNotesForRows } from "../../lib/ims/carpetPlan";
 import CarpetPickerModal from "./CarpetPickerModal.jsx";
 import ElementChoicePlan from "./ElementChoicePlan.jsx";
+import { syncChoiceStock, choiceSwapsOf } from "../../lib/ims/choiceStock";
 import { elementStockFor, choiceNotesForRows, preferenceNotesForRows } from "../../lib/ims/elementPlan";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs.js";
 import { loadOnDate, sumOnDate } from "../../lib/ims/loadByDate";
@@ -3365,6 +3366,32 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       if (res?.error) delete truckExtraSentRef.current[eventId]; // failed (applyBlocksRpc said so): the next render may try again
     })();
   }, [sel?.id, sel?.date, sel?.status, truckExtrasAll, blocks, applyBlocksRpc, canEditPlanning, onsiteOnly, mpFns, inventory]);
+  // ── A DESIGN DECIDED IN PLANNING MOVES THE STOCK ── (owner report 2026-12-10: "2nd choose kra hai but inventory block mai update ni hora")
+  // The Fabric head decided another overlay / cushion cover than sales' 1st: the pieces leave the 1st design's block (and the function's
+  // items) and land on the decided one - live, through the locked RPC ('cap'), from the event's own raw requirement (lib/ims/choiceStock).
+  // Studio's reconcile applies the same decisions on every sync, so the two never disagree. The first look at an event only syncs one that
+  // already has a design decided (a decision made before this existed gets put right); after that, every change to the decisions syncs.
+  // Calls run one after another, so two quick decisions can never land out of order.
+  const choiceStockSeenRef = useRef({});
+  const choiceStockChainRef = useRef(Promise.resolve());
+  const [choiceStockNote, setChoiceStockNote] = useState("");
+  const choiceSig = sel ? JSON.stringify(sel.deptOps?.Fabric?.itemChoice || {}) : "";
+  useEffect(() => {
+    if (!sel?.id || !applyBlocksRpc || !canEditPlanning || onsiteOnly || sel.status === "cancelled") return;
+    const seen = choiceStockSeenRef.current;
+    const first = !(sel.id in seen);
+    if (seen[sel.id] === choiceSig) return;
+    seen[sel.id] = choiceSig;
+    if (first && !choiceSwapsOf(sel.functionsDetail, sel.deptOps?.Fabric?.itemChoice).length) return;
+    const eo = sel;
+    choiceStockChainRef.current = choiceStockChainRef.current.then(async () => {
+      const res = await syncChoiceStock({ supabase, applyBlocksRpc, eo, inventory });
+      const nm = (id) => (inventory || []).find(x => String(x.id) === String(id))?.name || id;
+      if (!res.ok) setChoiceStockNote("Stock could not be moved to the chosen design - try the choice again.");
+      else if (res.short?.length) setChoiceStockNote(`Not all pieces could be held on the chosen design - other bookings hold the rest: ${res.short.slice(0, 3).map(s => `${nm(s.item_id)} short ${Math.round(s.short)} on ${s.date}`).join("; ")}`);
+      else setChoiceStockNote("");
+    });
+  }, [sel?.id, sel?.status, choiceSig, applyBlocksRpc, canEditPlanning, onsiteOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   // A truck "has room" when its current (newest) trip is still loading and not full - an earlier trip has already left.
   // A trip carrying items with no truck capacity set can't be judged (its fill reads low), so it is never the one named.
   const truckRoomOf = (t) => {
@@ -8711,7 +8738,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
               // removed or renumbered in Studio (carpetPlan.validDecision).
               const put = (r, entry) => saveDept({ itemChoice: { ...choiceAll, [r.key]: { ...entry, date: r.date, fnType: r.fnLabel, by: authUser?.name || "—", at: Date.now() } } });
               return (
-                <ElementChoicePlan className={modalCls("fabreq")} plan={elementPlanOf()} onZoom={setZoomImg}
+                <ElementChoicePlan className={modalCls("fabreq")} plan={elementPlanOf()} onZoom={setZoomImg} notice={choiceStockNote}
                   stockOf={(r) => elementStockFor(r, inventory, blocks, sel?.id, sel?.functionsDetail, elementPlanOf().rows, choiceAll)}
                   onDecide={(r, o, byHand) => put(r, { id: o.id, name: o.name, ...(byHand ? { manual: true } : {}) })}
                   // The same design on every undecided row that offers it (and is not short there) — the

@@ -10,6 +10,7 @@ import { isLiveBlockStatus, blockEntryQty } from "./liveBlocks";
 import { TRUCK_EXTRA_SRC } from "./truckExtraBlocks";
 import { fnFromDetail } from "./liveFloralPlan";
 import { reqByDateFrom } from "../studio/soldBlocksPlan";
+import { choiceSwapsOf } from "./choiceStock.js";
 import { buildFabricGroups, foldFabricLines } from "./fabricGroups";
 import { atVenueByRow } from "./atVenue";
 import { isStandingPart } from "../repeatGuard.js";
@@ -110,6 +111,10 @@ export function blockedNotInSnapshot(d, { sel, inventory, blocks, catToDept, map
     (Array.isArray(x?.parts) ? x.parts : []).forEach((c) => { if (c?.imsId) known.add(String(c.imsId)); });
   }));
   (mappedStockRows || []).forEach((m) => { if (m?.invId) known.add(String(m.invId)); });
+  // A design Planning decided in place of sales' 1st (lib/ims/choiceStock): the stock now sits on it, but Deal Check's line for the
+  // element is still the 1st design - shown under the decided design's name (elementPlan choiceNotesForRows) - so it is that line, not a
+  // stray block "not in Deal Check", and is never listed twice.
+  choiceSwapsOf(sel?.functionsDetail, sel?.deptOps?.Fabric?.itemChoice).forEach((s) => { if (s.to) known.add(String(s.to)); });
   // A kit inside a kit (Vedi -> Mattress -> Booster Cover): Studio's reconcile reserves every level (walkKitUnits), but Deal Check sends
   // the inner kit as one line with no parts ("Mattress · 0 parts"), so its parts read "not in Deal Check" though the deal needs them
   // (owner report 2026-12-02, Simran: Booster Cover / Bed Sheet of the Mattress, Table Top / underlay of the Fabric Cocktail Table).

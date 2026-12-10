@@ -174,6 +174,7 @@ import { reqByDateFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD }
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
 import { applyBlockOps, shortfallsOf } from "../../lib/ims/blocksRpc.js";
+import { choiceSwapsOf, applyChoiceSwaps } from "../../lib/ims/choiceStock.js";
 import { mergeManualSwaps } from "../../lib/studio/dealCheckCardMerge.js";
 import { isFoc, isTrussFoc, isPlatformFoc, withoutTrussFoc, buildWithoutTrussFoc, cardIsFoc as sharedCardIsFoc, parseCardKeyLite } from "../../lib/studio/foc.js";
 import { reindexFnIdxObject, reindexFnIdxArray, reindexCompositeKeyObject, ZONE_PIPE_KEY, TRUSS_ZONE_PIPE_KEY, TRANSPORT_COLLAPSE_KEY, FLORAL_CALC_OPEN_KEY } from "../../lib/studio/dealCheckReindex.js";
@@ -15763,6 +15764,14 @@ export default function StudioApp() {
       manualByFn[fnIdx] = byItem;
     });
 
+    // ── PLANNING'S DESIGN DECISIONS MOVE THE STOCK ── (owner report 2026-12-10, lib/ims/choiceStock) the Fabric head decided another
+    // overlay / cushion cover than sales' 1st for an element (deptOps.Fabric.itemChoice, IMS-owned): the pieces are reserved on THAT
+    // design, not the 1st. requiredByFn stays the RAW requirement (what Build / Deal Check say) - it is the diff baseline and what
+    // dcReservedInventory stores, so a Planning decision never reads as an edit by sales; requiredEff is what is actually reserved
+    // (blocks, functions.items). choiceAway: what left each 1st design - releases an old untagged hold on it.
+    const choiceSwaps = choiceSwapsOf(eo.functionsDetail, eo.deptOps?.Fabric?.itemChoice);
+    const { eff: requiredEff, away: choiceAway } = choiceSwaps.length ? applyChoiceSwaps(requiredByFn, choiceSwaps) : { eff: requiredByFn, away: {} };
+
     // the baseline fresh from the row (fetchReservedInventory) - the in-memory one can be another session's old copy
     let reservedNow = cli.dcReservedInventory;
     try { const fresh = await fetchReservedInventory(cli.id); if (fresh !== undefined) reservedNow = fresh; }
@@ -15781,7 +15790,7 @@ export default function StudioApp() {
     // to release it; see planStudioBlocks's own file comment, lib/studio/soldBlocksPlan.js, for the
     // full design this replaces the old `ids`-driven release logic with).
     const legacyScopeIds = new Set();
-    Object.values(requiredByFn).forEach((m) => Object.keys(m).forEach((id) => legacyScopeIds.add(id)));
+    Object.values(requiredEff).forEach((m) => Object.keys(m).forEach((id) => legacyScopeIds.add(id)));
     Object.values(prevByFn).forEach((m) => Object.keys(m).forEach((id) => legacyScopeIds.add(id)));
 
     // Read this event's OWN blocks entries straight from the ledger — every item it currently holds
@@ -15793,7 +15802,7 @@ export default function StudioApp() {
     let rowsById = null;
     try {
       const requiredIds = new Set();
-      Object.values(requiredByFn).forEach((m) => Object.keys(m).forEach((id) => requiredIds.add(id)));
+      Object.values(requiredEff).forEach((m) => Object.keys(m).forEach((id) => requiredIds.add(id)));
       // .filter(..., "cs", ...) with an explicit JSON string, not .contains(eventId: ...) — .contains()
       // on a JSONB ARRAY column (blocks.data is an array of entries, not one object) is a known
       // supabase-js footgun: passing a plain JS array/object through it doesn't reliably serialize to
@@ -15837,8 +15846,12 @@ export default function StudioApp() {
     // the blocks-planning section) so the empty-build glitch guard right below can see it BEFORE this
     // run touches anything else — functions.items, the blocks ledger, and the department log must
     // never disagree about whether this run is trusted or frozen.
-    const cardReq = reqByDateFrom(fnsToProcess, requiredByFn);
+    const cardReq = reqByDateFrom(fnsToProcess, requiredEff);
     const focReq = reqByDateFrom(fnsToProcess, focByFn);
+    // what a Planning decision moved off a 1st design, by date: only the planner sees it (releases an old untagged hold on that design
+    // when the event needs none of it any more) - the empty-build guard and functions.focItems keep reading the real focReq
+    const choiceAwayReq = reqByDateFrom(fnsToProcess, choiceAway);
+    const focReqForPlan = Object.keys(choiceAwayReq).length ? Object.entries(choiceAwayReq).reduce((acc, [d, m]) => ({ ...acc, [d]: { ...(acc[d] || {}), ...Object.fromEntries(Object.entries(m).map(([id, q]) => [id, Math.max(Number(acc[d]?.[id]) || 0, q)])) } }), { ...focReq }) : focReq;
     const manualReq = reqByDateFrom(fnsToProcess, manualByFn);
     // manualReady: computed once at the top of this function together with the manual list itself —
     // see dcsAtStart/manualItemsNow there for why reading it again here, separately, was the bug.
@@ -15924,7 +15937,7 @@ export default function StudioApp() {
       for (let i = 0; i < fnsToProcess.length; i++) {
         const fn = fnsToProcess[i];
         const fnIdx = fn.fnIdx ?? i;
-        const req = requiredByFn[fnIdx] || {};
+        const req = requiredEff[fnIdx] || {}; // what is reserved (a Planning design decision applied), not the raw build
         // Studio fully owns this key end to end (nothing else ever writes it), so a full replace
         // every run is correct — unlike `items`, which merges with whatever `kept` preserves from
         // other sources (ops' own manpower/expenses live elsewhere on the row, untouched by either).
@@ -16133,7 +16146,7 @@ export default function StudioApp() {
     if (!rowsById) return;   // the blocks fetch above failed — same posture as the old code's own fetch failure.
 
     const plan = planStudioBlocks({
-      eventId: eo.id, rowsById, cardReq, manualReq, focReq, processedDates, liveDates,
+      eventId: eo.id, rowsById, cardReq, manualReq, focReq: focReqForPlan, processedDates, liveDates,
       legacyScopeIds, manualReady, freezeCard: false, now: Date.now(),
     });
 

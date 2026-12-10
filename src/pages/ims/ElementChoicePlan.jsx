@@ -9,12 +9,13 @@ import { thumbUrl } from "../../lib/studio/thumb.js";
 //   stockOf(r)  every design of that kind in stock, with this element's date free quantity (for "choose another design…")
 //   onDecide(r, option, byHand) / onOther(r) / onUndo(key)   write the decision (IMS-owned, deptOps.Fabric.itemChoice)
 //   onDecideAll(option)   the same design for every undecided row that has it as a (non-short) choice
+//   notice                a line shown when the stock could not follow a decision (lib/ims/choiceStock's live sync)
 const RANK = ["1st", "2nd", "3rd", "4th"];
 const dayLbl = (d) => { try { return d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "the event date"; } catch { return d || "the event date"; } };
 const photoOf = (it) => (it ? (it.img || (Array.isArray(it.photoUrls) && it.photoUrls[0]) || "") : "");
 const nounOf = (r) => (/cover/i.test(r.options[0]?.name || r.name || "") ? "cushion cover" : "overlay");
 
-export default function ElementChoicePlan({ plan, stockOf, onDecide, onDecideAll, onOther, onUndo, onZoom, className = "" }) {
+export default function ElementChoicePlan({ plan, stockOf, onDecide, onDecideAll, onOther, onUndo, onZoom, notice = "", className = "" }) {
   // Rows a design could go on in one go — the same filter the parent's onDecideAll applies, so the
   // count on the button is exactly what the click decides. Decided rows are never touched.
   // A row still on its default (sales' 1st choice) is not a decision yet, so "Use on all" may move it.
@@ -32,6 +33,9 @@ export default function ElementChoicePlan({ plan, stockOf, onDecide, onDecideAll
         </div>
       </div>
       <div className="p-3 sm:p-4 space-y-3">
+        {notice && (
+          <div role="status" className="rounded-lg bg-amber-50 ring-1 ring-amber-100 px-3 py-2 text-xs text-amber-800">⚠ {notice}</div>
+        )}
         {overNames.length > 0 && (
           <div className="rounded-lg bg-red-50 ring-1 ring-red-100 px-3 py-2 text-xs text-red-700">
             ⚠ {overNames.map((o) => `${o.name}: the event needs ${Math.round(o.committed)} together${o.date ? ` on ${dayLbl(o.date)}` : ""}, only ${Math.round(o.free)} free`).join(" · ")}
