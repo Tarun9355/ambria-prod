@@ -691,3 +691,75 @@ export function mergeLmsFunctions(restored, lms, opts = {}) {
 
   return { toAppend, adoptedIdxs, evictIdxs, dateConflicts, droppedDuplicates, unmatchedRestoredCount: restoredList.length - usedRestored.size, blocked: null };
 }
+
+/**
+ * Keep a function's saved build when this save has none for it (incident Yastika, 2026-12-10 15:17): the deal came up with all three
+ * functions in its list but only Function 1 in memory, empty. saveSession skips a function with no in-memory build, so that save had
+ * just an empty Function 1 - Mehendi and Wedding dropped out of the newest session, every reload after restored that, and Apply
+ * changes pushed both functions to IMS as "removed".
+ *
+ * For each function of the deal (i < totalFns):
+ *  - no snapshot in this save (its build was never loaded - not one that was cleared, that is present but empty): the previous
+ *    session's build for the same index is carried forward;
+ *  - an AUTOSAVE whose snapshot holds no build while the previous session's same function does: the previous build is kept too, so
+ *    a blank screen is never laid over a built function by a background save (a deliberate save still goes through).
+ * Only when the previous build is the SAME function - its fnType / fnDate stamp matches what the deal has at that index now (a
+ * deleted function shifts the indices; its build must not land on the function that moved up). A previous build with no stamp is
+ * taken as matching.
+ *
+ * @param {object} o
+ * @param {object} o.fnSnapshots   this save's snapshots by index (not mutated)
+ * @param {number} o.totalFns
+ * @param {object|null} o.prevSession  the deal's newest saved session (client.sessions[0]): its fnSnapshots by index
+ * @param {(i:number)=>{fnType?:string, fnDate?:string}} o.metaOf  the deal's function at index i now
+ * @param {boolean} o.auto
+ * @returns {{ snapshots: object, carried: number[], keptEmpty: number[] }}
+ */
+export function carryForwardFnBuilds({ fnSnapshots, totalFns, prevSession, metaOf, auto }) {
+  const snapshots = { ...(fnSnapshots || {}) };
+  const carried = [], keptEmpty = [];
+  const prevSnaps = prevSession && prevSession.fnSnapshots && typeof prevSession.fnSnapshots === "object" ? prevSession.fnSnapshots : null;
+  if (!prevSnaps) return { snapshots, carried, keptEmpty };
+  const low = (v) => String(v || "").trim().toLowerCase();
+  const sameFn = (prev, i) => {
+    const m = (typeof metaOf === "function" ? metaOf(i) : null) || {};
+    if (prev.fnType && m.fnType && low(prev.fnType) !== low(m.fnType)) return false;
+    if (prev.fnDate && m.fnDate && String(prev.fnDate).slice(0, 10) !== String(m.fnDate).slice(0, 10)) return false;
+    return true;
+  };
+  const n = Number(totalFns) || 0;
+  for (let i = 0; i < n; i++) {
+    const prev = prevSnaps[i] ?? prevSnaps[String(i)];
+    if (!prev || !fnSnapHasBuild(prev) || !sameFn(prev, i)) continue;
+    const cur = snapshots[i] ?? snapshots[String(i)];
+    if (cur == null) { snapshots[i] = prev; carried.push(i); }
+    else if (auto && !fnSnapHasBuild(cur)) { snapshots[i] = prev; keptEmpty.push(i); }
+  }
+  return { snapshots, carried, keptEmpty };
+}
+
+/**
+ * Functions a push to IMS would EMPTY: the booked order's copy (event_orders.functionsDetail) has items for the function, the plan
+ * about to be pushed has none. Yastika 2026-12-10: Mehendi and Wedding were not in memory, Apply changes pushed them empty and IMS
+ * logged every item as "Removed". StudioApp's pushEventOrderPlan asks before doing that.
+ * @param {Array} existingFns  the booked order's functionsDetail
+ * @param {Array} newFns       the plan to push ([{ fnIdx, fnType, zoneElements }])
+ * @returns {Array<{ fnIdx: number, type: string, items: number }>}
+ */
+export function fnsEmptiedVsBooked(existingFns, newFns) {
+  const countItems = (ze) => Object.values(ze && typeof ze === "object" ? ze : {})
+    .reduce((t, els) => t + (Array.isArray(els) ? els.filter((e) => e && (Number(e.qty) || 0) > 0).length : 0), 0);
+  const byIdx = new Map();
+  (Array.isArray(newFns) ? newFns : []).forEach((f, i) => { if (f) byIdx.set(Number.isInteger(f.fnIdx) ? f.fnIdx : i, f); });
+  const out = [];
+  (Array.isArray(existingFns) ? existingFns : []).forEach((f, i) => {
+    if (!f) return;
+    const idx = Number.isInteger(f.fnIdx) ? f.fnIdx : i;
+    const had = countItems(f.zoneElements);
+    if (had <= 0) return;
+    const next = byIdx.get(idx);
+    if (next && countItems(next.zoneElements) > 0) return;
+    out.push({ fnIdx: idx, type: String(f.type || f.fnType || next?.fnType || "").trim(), items: had });
+  });
+  return out;
+}

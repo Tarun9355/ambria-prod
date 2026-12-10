@@ -171,7 +171,7 @@ import { logPhotoCorrection, fetchPhotoCorrections } from "../../lib/studio/phot
 import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CATS, MATCH, assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher.js";
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
-import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave } from "../../lib/studio/sessionData.js";
+import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, carryForwardFnBuilds, fnsEmptiedVsBooked } from "../../lib/studio/sessionData.js";
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
@@ -2746,6 +2746,7 @@ export default function StudioApp() {
   // HERE" comment — not merely the next save that runs, since a held-back autosave must not burn the
   // one use this gets before the save that actually needs it.
   const pendingFnTotalsRemapRef = useRef(null);
+  const emptyFnWarnedRef = useRef(false); // "Function N shows empty but has a saved build" (carryForwardFnBuilds), said once per page
   const emptySaveWarnedRef = useRef(false); // the "deal shows empty but has a saved build" warning, said once until a build is back
   useEffect(() => { activeFnIdxRef.current = activeFnIdx; switchingRef.current = false; }, [activeFnIdx]);
   useEffect(() => { fnBuildsRef.current = fnBuilds; }, [fnBuilds]);
@@ -7091,6 +7092,9 @@ export default function StudioApp() {
     }
     return true;
   }, [ledgerReady, restoring, pricingReady, isFnSwitching, activeClientId, clientLedger, extraFunctions, activeFnIdx, fnBuilds]);
+  // for pushEventOrderPlan (declared further down, called from timers/awaits) - the current value, not a closed-over one
+  const allFnsLoadedRef = useRef(false);
+  useEffect(() => { allFnsLoadedRef.current = allFnsLoaded; }, [allFnsLoaded]);
 
   const collectAllFunctionData = useCallback(() => allFunctionData, [allFunctionData]);
   // What a BOOKED deal needed, per function and item (kit parts included, fnUnitQty), the moment it was opened in this tab - taken
@@ -9931,6 +9935,25 @@ export default function StudioApp() {
       showMsg?.(`Function ${i + 1} looks like it duplicated another function's build — not saved this time. Reload and check it.`, "red");
       delete fnSnapshots[i];
     });
+    // ── A FUNCTION NEVER DROPS OUT OF A SAVE JUST BECAUSE ITS BUILD ISN'T IN MEMORY ── (Yastika, 2026-12-10 15:17: the deal came up
+    // with its 3 functions but only an empty Function 1 in memory; the saves that followed had no Mehendi / Wedding, and Apply changes
+    // then pushed both to IMS as removed). A function with no build in this save keeps the deal's last saved one; an autosave also
+    // never blanks a built function (lib/studio/sessionData.js carryForwardFnBuilds).
+    {
+      const prevSession = (((clientLedgerRef.current || clientLedger).find((c) => c.id === activeClientId)?.sessions) || [])[0] || null;
+      const cf = carryForwardFnBuilds({
+        fnSnapshots, totalFns, prevSession, auto: !!opts.auto,
+        metaOf: (i) => ({ fnType: (i === 0 ? liveMeta.fn : liveMeta.extraFunctions[i - 1]?.type) || "", fnDate: (i === 0 ? liveMeta.clientDate : liveMeta.extraFunctions[i - 1]?.date) || "" }),
+      });
+      if (cf.carried.length || cf.keptEmpty.length) {
+        Object.assign(fnSnapshots, cf.snapshots);
+        console.warn("[saveSession] kept the last saved build of function(s)", [...cf.carried, ...cf.keptEmpty].map((i) => i + 1), "- not in memory / blank on screen");
+        if (cf.keptEmpty.length && !emptyFnWarnedRef.current) {
+          emptyFnWarnedRef.current = true;
+          showMsg?.(`Function ${cf.keptEmpty.map((i) => i + 1).join(", ")} shows empty but has a saved build - autosave kept the saved one. Reload to see it.`, "red");
+        }
+      }
+    }
     // ── AN AUTOSAVE NEVER LAYS AN EMPTY DEAL OVER A BUILT ONE ──
     // Confirmed incident (Sahiba, 2026-11-06): the deal came up blank on screen after a reload, and the autosave kept saving that
     // blank - 8 empty saves in 15 minutes - until the real build (₹9.7L across three functions) had dropped out of the 10 saves
@@ -10992,6 +11015,21 @@ export default function StudioApp() {
       // this before writing anything, so reaching here with a block is not the normal path.
       return false;
     }
+    // ── NEVER PUSH A FUNCTION EMPTY BY ACCIDENT ── (Yastika, 2026-12-10: Mehendi and Wedding were not in memory, Apply changes pushed
+    // them empty and IMS logged every one of their items as "Removed"). Checked before anything is stamped or written.
+    if (!allFnsLoadedRef.current) {
+      showMsg("Not pushed to IMS: this deal's functions are still loading. Wait a moment and try again.", "red");
+      return false;
+    }
+    {
+      const ids = new Set(ownEventOrderIds(eventOrdersRef2.current, client.id, client.name));
+      const booked = eventOrdersRef2.current.filter((e) => ids.has(e.id)).sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0))[0];
+      const emptied = booked ? fnsEmptiedVsBooked(booked.functionsDetail, collectAllFunctionData()) : [];
+      if (emptied.length) {
+        const list = emptied.map((f) => `${f.type || `Function ${f.fnIdx + 1}`} (${f.items} item${f.items === 1 ? "" : "s"})`).join(", ");
+        if (!confirm(`${list} would be pushed to IMS with NO items - every one of them is removed from the booking and its stock released.\n\nIf you did not empty ${emptied.length === 1 ? "this function" : "these functions"} on purpose, press Cancel and reload the deal first.\n\nPush anyway?`)) return false;
+      }
+    }
     const allFns = collectAllFunctionData();
     const soldDateStamp = todayStr();
     const stampZoneElements = (ze) => {
@@ -12030,6 +12068,10 @@ export default function StudioApp() {
     if (buildRestoredRef.current) return;
     if (activeClientId) { buildRestoredRef.current = true; restoreSettledRef.current = true; setRestoring(false); return; }   // a live deal is already open
     if (!Array.isArray(clientLedger) || clientLedger.length === 0) return; // ledger not loaded yet
+    // ...and its saved builds loaded too. A client_ledger realtime event during boot adds the client with `sessions: []` before the
+    // session rows arrive; restoring then gave a deal with all its functions but no builds, and the next save wrote that emptiness
+    // over the real work (Yastika, 2026-12-10 15:17: Mehendi + Wedding lost, then pushed to IMS as removed). A failed load waits too.
+    if (!ledgerReady || ledgerLoadError) return;
     const savedId = restoreRef.current?.id || null;   // snapshotted at first render — see restoreRef
     if (!savedId) { buildRestoredRef.current = true; restoreSettledRef.current = true; setRestoring(false); return; }
     // Used to also bail out here whenever restoreRef.current?.step === 0 (Event Info), on the theory
@@ -12062,7 +12104,7 @@ export default function StudioApp() {
     // to land on BEFORE it decides what to restore into live state, or the label and the canvas
     // disagree (see loadClientSession's own comment on this).
     loadClientSession(client, session, landingStep, { isNewVisit: false, landingFnIdx: savedFn });
-  }, [clientLedger, activeClientId, loadClientSession]);
+  }, [clientLedger, activeClientId, loadClientSession, ledgerReady, ledgerLoadError]);
 
   // ── RE-CHECK VENUE PRICING ONCE REAL DATA LANDS (owner report, 2026-11-22) ──
   // loadClientSession's own venue-pricing check (its own comment has the full reasoning) is
