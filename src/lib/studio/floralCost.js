@@ -360,6 +360,10 @@ export function computeFnRawFlowerUsage(fn, opts) {
  * @param {number} [opts.artGreenBunchesPerKg]
  * @param {function} [opts.resolveRcRate] - (rc, sizeUpper) => {realRate, artRate}; only the
  *   billed-income figure needs this — omit it (the tab does) and income stays {real:0, art:0}.
+ * @param {function} [opts.mappedFreeOf] - (inventoryItemId) => pieces of that item FREE on this function's date (stock less what
+ *   other deals hold), or a non-finite number / null for "unknown, no limit". A mapping flower's artificial pieces are drawn from it
+ *   in element order; the pieces it cannot cover are bought as the SAME flower in real form instead (owner ask 2026-12-10: 50
+ *   artificial wanted, 30 in stock -> 30 stay artificial at the artificial rate, 20 become real at the real rate).
  * @param {boolean} [opts.ignoreRepeatCuts] - internal: compute the fully-fresh, uncredited need
  *   with no reuse applied at all. Used by this function itself when it needs a PRECEDING
  *   function's own raw usage to credit against — that function's displayed/billed figure should
@@ -373,7 +377,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
     imsInventory = [], dcInventoryCache = [], colorPrefsForFn = {}, colorPrefsByFnIdx = {},
     artFlowerRatePerKg = 50, artFlowerBunchesPerKg = 16,
     artGreenRatePerKg = 40, artGreenBunchesPerKg = 23,
-    resolveRcRate = null, ignoreRepeatCuts = false,
+    resolveRcRate = null, ignoreRepeatCuts = false, mappedFreeOf = null,
   } = opts || {};
   const artFlowerBPK = artFlowerBunchesPerKg || 16;
   const artGreenBPK = artGreenBunchesPerKg || 23;
@@ -432,6 +436,19 @@ export function computeFnFloralCost(fn, allFns, opts) {
   // Studio-side input to the artificial-flower auto-purchase pipeline (lib/ims/artFlowerShortfall.js)
   // — same role flowerAgg plays for the mandi shopping list, just for stock instead of mandi cost.
   const mappedAgg = new Map();
+  // Free pieces left per mapped inventory item, drawn down element by element (see opts.mappedFreeOf). Unknown stock = no limit.
+  const mappedLeft = new Map();
+  const drawMapped = (itemId, pcs) => {
+    if (!mappedFreeOf || !itemId || !(pcs > 0)) return pcs;
+    if (!mappedLeft.has(itemId)) {
+      const raw = mappedFreeOf(itemId);
+      const f = raw == null || raw === "" ? NaN : Number(raw); // null / blank = stock unknown, no limit
+      mappedLeft.set(itemId, Number.isFinite(f) ? Math.max(0, f) : Infinity);
+    }
+    const take = Math.min(mappedLeft.get(itemId), pcs);
+    mappedLeft.set(itemId, mappedLeft.get(itemId) - take);
+    return take;
+  };
   const elementBreakdown = [];
   const uncosted = [];
   let totalReal = 0, totalArtificial = 0, realIncome = 0, artIncome = 0, fixedExtras = 0;
@@ -630,10 +647,37 @@ export function computeFnFloralCost(fn, allFns, opts) {
       if (patternExtraCost > 0) { fixedExtras += patternExtraCost; if (resolveRcRate) realIncome += patternExtraCost; }
       const season = seasonMap[fn.fnDate] || "non_saya";
       const seasonMult = mandiMults[season] || 1;
+      // ── MAPPING-FLOWER STOCK FALLBACK ── (owner ask 2026-12-10) the pieces of a mapped item this element needs are drawn from the
+      // item's free stock first; what stock cannot cover is bought as the same flower in REAL form (real rate), the rest stays
+      // artificial (artificial rate). mapShort: comp.flowers index -> { shortPcs, shortUnits (real units), stockPcs }.
+      const mappingNeedOf = (fl, parent, parentId) => {
+        const pUsage = precedingUsage?.get(fl.flowerId) || null;
+        const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
+        const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
+        const credit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
+        const full = (fl.qty || 0) * elQty * (mapIsFull(parent) ? 1 : artFrac);
+        const replaced = Math.max(0, full - credit);
+        const pcsPerUnit = mapPcsPerUnit(parent);
+        return { full, replaced, pcsPerUnit, pcs: replaced * pcsPerUnit };
+      };
+      const mapShort = new Map();
+      if (mappedFreeOf && comp && Array.isArray(comp.flowers)) {
+        comp.flowers.forEach((fl, fIdx) => {
+          if (fl.invItemId) return;
+          const parent = resolveMandiFlower(fl.flowerId, mandiCatalogue)?.parent || null;
+          if (!parent || parent.flowerType !== "mapping" || !parent.artificialMapItemId) return;
+          if (artFrac <= 0 && !mapIsFull(parent)) return;
+          const need = mappingNeedOf(fl, parent, parent.id || fl.flowerId);
+          if (!(need.pcs > 0)) return;
+          const got = drawMapped(parent.artificialMapItemId, need.pcs);
+          const shortPcs = need.pcs - got;
+          if (shortPcs > 0.05) mapShort.set(fIdx, { shortPcs, shortUnits: shortPcs / need.pcsPerUnit, stockPcs: got });
+        });
+      }
       // ── REAL SIDE ── one pass per recipe ingredient: fresh-flower qty/cost + the shared
       // flowerAgg (mandi shopping list) + inventory-sourced pieces (always full, no blend).
       if (comp && Array.isArray(comp.flowers)) {
-        comp.flowers.forEach(fl => {
+        comp.flowers.forEach((fl, fIdx) => {
           if (fl.invItemId) {
             const item = findInv(fl.invItemId);
             const rawPrice = item ? (Number(item.price ?? item.rentalCost) || 0) : 0;
@@ -659,7 +703,8 @@ export function computeFnFloralCost(fn, allFns, opts) {
           // and Planning drew 100% artificial for a piece billed 30% real.
           // A Mapping flower switched to "100% inventory" in Mandi Prices (mapIsFull - the Rajni chain flowers, owner ask 2026-12-02)
           // is never bought: its whole quantity comes from the mapped item on the artificial side below.
-          if (mapIsFull(parent)) return;
+          const mapFb = mapShort.get(fIdx) || null; // stock could not cover its artificial pieces: they are bought real, below
+          if (mapIsFull(parent) && !mapFb) return;
           const override = overrideByParentId.get(parentId);
           const prefArr = effectiveColorPrefRows(colorPrefsForFn, parentId, fn, parent);
           const prefRate = Array.isArray(prefArr) && prefArr.length > 0 ? Number(prefArr[0].rate) : 0;
@@ -667,7 +712,9 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const basePrice = prefRate > 0 ? prefRate : variantRate > 0 ? variantRate : (Number(parent?.currentPrice) || 0);
           const unitPrice = (prefRate > 0 || variantRate > 0) ? basePrice : basePrice * seasonMult;
           const effectiveRealFrac = flowerType === "real_only" ? 1 : realFrac;
-          const totalFlowerQtyFull = (fl.qty || 0) * elQty * effectiveRealFrac;
+          const mapExtra = mapFb ? mapFb.shortUnits : 0;
+          const baseFull = mapIsFull(parent) ? 0 : (fl.qty || 0) * elQty * effectiveRealFrac;
+          const totalFlowerQtyFull = baseFull + mapExtra;
           // Reuse credit: the manual toggle credits by SPECIES identity alone (fl.flowerId found
           // in the preceding function's own raw usage) — see this function's own top comment. The
           // automatic path additionally requires an explicit, MATCHING colour preference on this
@@ -680,11 +727,11 @@ export function computeFnFloralCost(fn, allFns, opts) {
           const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
           const reuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.realQty : 0;
-          const totalFlowerQty = Math.max(0, totalFlowerQtyFull - reuseCredit);
+          const totalFlowerQty = Math.max(0, baseFull - reuseCredit) + mapExtra;
           const lineCost = totalFlowerQty * unitPrice;
           const displayName = parent?.name || fl.flowerId;
           if (parent) addCarried(parentId, displayName, parent.unit || "kg", reuseCredit, totalFlowerQtyFull);
-          realLines.push({ flowerId: parentId, name: displayName, perPattern: fl.qty || 0, qty: totalFlowerQty, qtyFull: totalFlowerQtyFull, reuseCredit, unit: parent?.unit || "kg", unitPrice, lineCost, realOnly: flowerType === "real_only", variantPicked: override?.colorVariant?.label || null });
+          realLines.push({ flowerId: parentId, name: displayName, perPattern: fl.qty || 0, qty: totalFlowerQty, qtyFull: totalFlowerQtyFull, reuseCredit, ...(mapExtra > 0 ? { fromArtStock: mapExtra } : {}), unit: parent?.unit || "kg", unitPrice, lineCost, realOnly: flowerType === "real_only", variantPicked: override?.colorVariant?.label || null });
           if (totalFlowerQty > 0 && parent) {
             // colorVariant/colorPrefs (distinct from realLines' own `variantPicked` display label
             // above): which colour IMS's mandi list should show a reference photo for — the ranked
@@ -713,7 +760,7 @@ export function computeFnFloralCost(fn, allFns, opts) {
       const artLines = [];
       let artBunchesFlowerFull = 0, artBunchesGreenFull = 0;
       if (comp && Array.isArray(comp.flowers)) {
-        comp.flowers.forEach(fl => {
+        comp.flowers.forEach((fl, fIdx) => {
           if (fl.invItemId) return; // physical prop — already counted on the real side, in full
           const resolved = resolveMandiFlower(fl.flowerId, mandiCatalogue);
           const parent = resolved?.parent || null;
@@ -732,14 +779,15 @@ export function computeFnFloralCost(fn, allFns, opts) {
             // × artFrac like any flower: only the artificial share comes from the mapped item (owner call 2026-12-06) -
             // the whole quantity for a "100% inventory" one (mapIsFull)
             const realUnitsReplacedFull = (fl.qty || 0) * elQty * (mapIsFull(parent) ? 1 : artFrac);
-            const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit);
+            const mapFb = mapShort.get(fIdx) || null;
+            const realUnitsReplaced = Math.max(0, realUnitsReplacedFull - artReuseCredit - (mapFb ? mapFb.shortUnits : 0)); // minus what stock could not cover (bought real instead)
             const mapCost = Number(parent?.artificialMapCost) || 0;
             // pieces of the mapped item standing in for the real flower (migration 071; unset = 1 per unit)
             const pcsPerUnit = mapPcsPerUnit(parent);
             const mappedPcs = realUnitsReplaced * pcsPerUnit;
             const lineCost = mappedPcs * mapCost;
             // perPattern / realUnitsReplacedFull / reuseCredit: Deal Check's "how" table writes the artificial side step by step, like the real side
-            artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
+            artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, ...(mapFb ? { shortToReal: mapFb.shortUnits, shortPcs: mapFb.shortPcs } : {}), unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
             // Roll the pieces needed into mappedAgg, keyed by the mapped item — an orphaned mapping
             // (artificialMapItemId never picked yet) can't be bought against, same treatment
             // fabricDemandByDate gives an "(unassigned)" colour, so it's skipped here rather than

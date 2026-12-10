@@ -4737,8 +4737,26 @@ export default function StudioApp() {
   // a layout effect, so the ref has the restored picks in the same commit openDealCheck marks the client ready
   // in — a plain effect left a moment where "ready" read the previous client's picks (test-agent finding R8)
   useLayoutEffect(() => { dcFloralColorPrefsRef.current = dcFloralColorPrefs; }, [dcFloralColorPrefs]);
+  // set every render from mappedFreeForFn (below); read at snapshot time
+  const mappedFreeForFnRef = useRef(null);
+  const sharedFloralSettingsRef = useRef(null);
+  // The free pieces of every Mapping flower's inventory item on this function's date, so IMS's live mandi plan (it has no
+  // availability of its own) makes the same "stock first, the rest bought real" call Deal Check made (floralCost.js mappedFreeOf).
+  const mappedFreeSnapshotOf = (fd) => {
+    const free = mappedFreeForFnRef.current;
+    const out = {};
+    if (!free) return out;
+    (sharedFloralSettingsRef.current?.mandiCatalogue || []).forEach((m) => {
+      if (m?.flowerType !== "mapping" || !m.artificialMapItemId || out[m.artificialMapItemId] !== undefined) return;
+      const f = free(m.artificialMapItemId, fd);
+      if (f !== null && f !== undefined && Number.isFinite(f)) out[m.artificialMapItemId] = Math.round(f * 100) / 100;
+    });
+    return out;
+  };
   const floralLiveFieldsOf = (fd, withColourPicks) => {
     const out = {};
+    const mf = mappedFreeSnapshotOf(fd);
+    if (Object.keys(mf).length) out.mappedFree = mf;
     if (fd?.floralOverrides && typeof fd.floralOverrides === "object") out.floralOverrides = { note: fd.floralOverrides.note || "", rows: Array.isArray(fd.floralOverrides.rows) ? fd.floralOverrides.rows : [] };
     if (withColourPicks && activeClientId && dcStateReadyForClientRef.current === activeClientId) out.floralColorPrefs = dcFloralColorPrefsRef.current?.[fd.fnIdx] || {};
     return out;
@@ -5332,6 +5350,7 @@ export default function StudioApp() {
     mandiPriceMultipliers: dealCheckData?.mandiPriceMultipliers,
     seasonMap: dealCheckData?.seasonMap,
   }), [studioFloralData, dealCheckData, dealFeePct]);
+  sharedFloralSettingsRef.current = sharedFloralSettings;
   // ── RECIPES LIVE IN DEAL CHECK TOO (owner ask 2026-11-11) ── Build reads recipes and mandi flowers from studioFloralData, which
   // the flower_patterns / mandi_flowers realtime keeps current; Deal Check reads its own copy (dealCheckData), fetched when it
   // opens - so a recipe edited in IMS while Deal Check was open (or opened earlier this session) reached Build but not Deal Check.
@@ -6137,6 +6156,26 @@ export default function StudioApp() {
     return kitPartShortfalls(item, Number(el.qty) || 0, el.kitOverrides, fns, imsInventory, target, fnDate, freeFor, opts.reusePool, venueName)
       .map((p) => ({ ...p, canMake: canFulfillShortfall((imsInventory || []).find((i) => i.id === p.id), fnDate, el?.addedAt || undefined) }));
   }, [imsInventory, activeFnMeta, clientDate, activeBlocksDetailForDate, blocksDetailByDate, eventOrders, activeClientId, clientName, activeFnIdx, fvCfgForRepeat, dealFnDateVenueShift]);
+  // Free pieces of one inventory item on a function's date: stock less what OTHER deals hold (this deal's own reservation netted
+  // back out), the Fixed-Venue lock and the next-day shift rule - the same free figure kitPartShorts judges a kit part by. null
+  // when it can't be known (item not found, no date, that date's blocks not loaded yet): the floral engine then puts no limit.
+  // Feeds the mapping-flower stock fallback (floralCost.js opts.mappedFreeOf: artificial pieces stock cannot cover are bought real).
+  const mappedFreeForFn = useCallback((itemId, fnLike) => {
+    const item = itemId ? (imsInventory || []).find((i) => i.id === itemId) : null;
+    const fnDate = fnLike?.fnDate || fnLike?.date || "";
+    if (!item || !fnDate) return null;
+    const detail = blocksDetailByDate[fnDate];
+    if (detail === undefined) return null;
+    const eo = eventOrderFor(eventOrders, activeClientId, clientName);
+    const venueName = fnLike?.fnVenue || fnLike?.venue || "";
+    const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, fnDate);
+    const ownIds = [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)];
+    return Math.max(0, combineAvailability(Number(item.qty ?? item.qtyOwned) || 0,
+      getSharingAwareAvailable(item, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))),
+      availableAtVenue(fvCfgForRepeat, venueName, item),
+      fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, item, detail?.[item.id], eventOrders, { excludeEventIds: ownIds, date: fnDate })));
+  }, [imsInventory, blocksDetailByDate, eventOrders, activeClientId, clientName, fvCfgForRepeat, dealFnDateVenueShift]);
+  mappedFreeForFnRef.current = mappedFreeForFn;
   // Free stock of an item on the active function's date, for Build's pickers (+ Add element's "0 free" badge, "left for this
   // event", the choices picker): this deal's OWN reservation netted back out, as the price check does - the raw blocks counted a
   // sold deal's own chandeliers against itself, so the search said "0 free" for stock reserved for this very event. why: who holds
@@ -7654,7 +7693,9 @@ export default function StudioApp() {
       artGreenRatePerKg: Number(sharedFloralSettings.artificialGreenRatePerKg ?? 40),
       artGreenBunchesPerKg: Number(sharedFloralSettings.artificialGreenBunchesPerKg ?? 23) || 23,
       resolveRcRate,
-  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache]);
+      // a Mapping flower's artificial pieces stock cannot cover are bought real (floralCost.js mappedFreeOf)
+      mappedFreeOf: (itemId) => mappedFreeForFn(itemId, fn),
+  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, mappedFreeForFn]);
   // One floral costing per function per set of inputs: the event total, transport, every function's cost and breakdown
   // and Deal Check all ask for the same function's figures, several times a render. Keyed on the function object (the
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
@@ -17037,7 +17078,7 @@ export default function StudioApp() {
     dealCheckData, setDealCheckData, dealCheckLoading, setDealCheckLoading, dealCheckError, setDealCheckError, catDeptMap, saveCatDeptMap,
     // mount-loaded fallbacks so Build works before Deal Check opens (fixed-venue Repeat chip, floral auto-derive)
     studioFloralData, sharedFloralSettings, venueParents, resolveTrVenue, venueRedirectNotice, setVenueRedirectNotice, studioMandi, loadStudioMandi,
-    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, fabricOverflow, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
+    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, fabricOverflow, mappedFreeForFn, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
     imsDefaultPaintCost, setImsDefaultPaintCost, savePaletteData, paintPickerTarget, setPaintPickerTarget, fabricPickerTarget, setFabricPickerTarget,
     dcPhotoOverrides, setDcPhotoOverrides, dcSkipped, setDcSkipped, dcProductionAccepted, setDcProductionAccepted, dcManualItems, setDcManualItems,
     dcManualSearch, setDcManualSearch, dcDedupOverrides, setDcDedupOverrides, dcBlockedFnOpen, setDcBlockedFnOpen, dcBlockedSubOpen, setDcBlockedSubOpen,
