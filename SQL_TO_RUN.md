@@ -155,7 +155,7 @@ and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Oth
 follow each element's real / artificial %. Until it runs, every Mapping flower follows the % (Rajni included) and the
 switch in Mandi Prices can't save.
 
-## Next-day shift rule for stock bookings (migration 076) — ⬜ pending
+## Next-day shift rule for stock bookings (migration 076) — ✅ run 2026-12-10 (check query returned true)
 Owner decision 2026-12-10: the rule applies to BOOKED deals too (it was exempt from 2026-12-07), so run 076 - it is what makes IMS manual
 blocks, auto-confirm and a booked deal's reconcile apply the rule server-side. Check if it is already live: `select pg_get_functiondef('public.apply_block_ops(jsonb,text)'::regprocedure) ilike '%event_day_slot%';` (true = nothing to run).
 Run the whole file in the SQL Editor: `supabase/migrations/076_adjacent_day_shift_rule.sql`.
