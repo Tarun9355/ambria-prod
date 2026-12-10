@@ -6,6 +6,7 @@ import { fmt } from "../../lib/format";
 import { mpDayWise, mpBaseDay, mpDayCost, mpDayDihari, aggregateEventManpower, isLiveEventOrder, phone10, walkKitUnits, flowerPaletteHexFor } from "../../lib/ims/helpers";
 import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
+import { splitTripLoad, tripLoadShown } from "../../lib/ims/tripLoadSplit";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
 import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
@@ -8458,14 +8459,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         (owner ask 2026-12-10, the separate amber "extra" box is gone). A retired row (grandfathered
                                         sqft, or a piece size dropped from the plan) can only ever be reduced - no extra there. */}
                                     <div className="shrink-0 flex flex-col items-end gap-0.5">
-                                      <TruckTextBox type="number" min="0" max={retired ? maxHere : undefined} value={(onThis + (retired ? 0 : extraHere)) || ""}
+                                      <TruckTextBox type="number" min="0" max={retired ? maxHere : undefined} value={tripLoadShown(onThis, extraHere, retired)}
                                         onCommit={v => {
-                                          if (v === "") { if (retired) setTripItem(t.id, trip.id, k, ""); else setTripLoadSplit(t.id, trip.id, k, "", ""); return; }
-                                          const typed = Math.max(0, Number(v) || 0);
-                                          if (retired) { setTripItem(t.id, trip.id, k, Math.min(maxHere, typed)); return; }
-                                          const normal = Math.min(maxHere, typed);
-                                          const extra = Math.round((typed - normal) * 100) / 100;
-                                          setTripLoadSplit(t.id, trip.id, k, normal || "", extra > 0 ? extra : "");
+                                          const { normal, extra } = splitTripLoad(v, maxHere, retired);
+                                          if (retired) setTripItem(t.id, trip.id, k, normal);
+                                          else setTripLoadSplit(t.id, trip.id, k, normal, extra);
                                         }}
                                         disabled={locked || it.platPending} placeholder="0" aria-label={`${it.name} on this trip`}
                                         title={retired ? `On this trip (up to ${maxHere})` : `On this trip - ${maxHere} still needed; anything above that is extra`}
