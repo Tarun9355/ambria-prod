@@ -634,6 +634,24 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     return !!nd && nd.qty > (loadedByKey.get(row.ln.dept + "|" + row.ln.key) || 0);
   };
   combinedRows.sort((a, b) => Number(rowIsShort(b)) - Number(rowIsShort(a)));
+  const searchBox = (
+    <>
+          {/* Search (owner ask 2026-12-10): left of the function chips, or of the department chips when the event has one function. Full width on a phone, 16px text there so iOS
+              doesn't zoom the page on focus. Esc or ✕ clears it. lib/ims/receivingSearch says what it matches. */}
+          <div className="relative w-full sm:w-64 shrink-0">
+            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
+              placeholder="Search item, truck, driver, short…" aria-label="Search receiving"
+              enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false}
+              className="w-full h-10 sm:h-9 pl-9 pr-10 rounded-full border border-gray-200 bg-white text-base sm:text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus:border-blue-500 [&::-webkit-search-cancel-button]:hidden" />
+            {searching && (
+              <button type="button" onClick={() => setQuery("")} aria-label="Clear search"
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">✕</button>
+            )}
+          </div>
+    </>
+  );
 
   return (
     <div className="space-y-3">
@@ -658,7 +676,9 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       {/* One function, like Planning's chips: its own items, its own venue's standing stock, its own fabric and platform */}
       {fnsOfSel.length > 1 && (
         <div className="space-y-1.5">
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-2">
+          {searchBox}
+          <div className="flex gap-2 flex-wrap min-w-0">
             {!allowedFns && (
               <button type="button" onClick={() => setFnPick({ id: sel.id, fi: "all" })} aria-pressed={fnSel === "all"}
                 className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (fnSel === "all" ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
@@ -672,6 +692,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               </button>
             ))}
           </div>
+          </div>
           {fnSel !== "all" && (
             <div className="text-[11px] text-gray-500">{"Showing this function's items and the trips going to it. A trip with no destination set in Planning counts for every function."}</div>
           )}
@@ -679,20 +700,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       )}
       {allDepts.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-start gap-2">
-          {/* Search, on the left of the department chips (owner ask 2026-12-10). Full width on a phone, 16px text there so iOS
-              doesn't zoom the page on focus. Esc or ✕ clears it. lib/ims/receivingSearch says what it matches. */}
-          <div className="relative w-full sm:w-64 shrink-0">
-            <span aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
-              placeholder="Search item, truck, driver, short…" aria-label="Search receiving"
-              enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false}
-              className="w-full h-10 sm:h-9 pl-9 pr-10 rounded-full border border-gray-200 bg-white text-base sm:text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus:border-blue-500 [&::-webkit-search-cancel-button]:hidden" />
-            {searching && (
-              <button type="button" onClick={() => setQuery("")} aria-label="Clear search"
-                className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">✕</button>
-            )}
-          </div>
+          {fnsOfSel.length > 1 ? null : searchBox}
         <div className="flex gap-2 flex-wrap min-w-0">
           <button onClick={() => setDeptFilter("all")}
             className={"h-9 inline-flex items-center gap-1.5 text-[13px] font-semibold px-3.5 rounded-full border transition-colors " + (activeFilter === "all" ? "bg-gray-900 text-white border-transparent" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50")}>
