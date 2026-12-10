@@ -609,8 +609,8 @@ Pick where this trip goes (Goes to, above) to see that function's items. ¦ उ�
 Repeat with nothing set up here before: ¦ यहाँ पहले कुछ नहीं लगा, फिर भी रिपीट:
 its items are listed to bring. Ask sales to check the Repeat chips in Build. ¦ इसका सामान लाने की लिस्ट में है। सेल्स से बिल्ड में रिपीट चिप जाँचने को कहें।
 Goes to: ¦ कहाँ जाएगा:
-not set - counts for every function on the Site page ¦ तय नहीं - साइट पेज पर हर फ़ंक्शन में गिना जाएगा
-Showing this function's items and the trips going to it. A trip with no destination set in Planning counts for every function. ¦ इस फ़ंक्शन का सामान और इसके लिए जाने वाली ट्रिप दिख रही हैं। जिस ट्रिप की मंज़िल प्लानिंग में तय नहीं, वह हर फ़ंक्शन में गिनी जाती है।
+not set - counts at the venue of the date it goes out ¦ तय नहीं - जिस दिन जाएगी, उस दिन के वेन्यू में गिना जाएगा
+Showing this function's items and the trips going to it. A trip with no destination set in Planning counts at the venue it was loaded for. ¦ इस फ़ंक्शन का सामान और इसके लिए जाने वाली ट्रिप दिख रही हैं। जिस ट्रिप की मंज़िल प्लानिंग में तय नहीं, वह उसी वेन्यू में गिनी जाती है जिसके लिए लोड हुई थी।
 BLOCKED · NOT IN DEAL CHECK ¦ ब्लॉक है · डील चेक में नहीं
 Blocked for this event in Inventory - not in Deal Check's list ¦ इन्वेंटरी में इस इवेंट के लिए ब्लॉक है - डील चेक की लिस्ट में नहीं
 Only an Admin can change rates, the conversion factors and the In Build switch - you can update stock, photos and colours ¦ रेट, कन्वर्ज़न फ़ैक्टर और बिल्ड वाला स्विच सिर्फ़ एडमिन बदल सकता है - आप स्टॉक, फ़ोटो और रंग बदल सकते हैं

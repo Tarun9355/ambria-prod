@@ -325,8 +325,8 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
   const planAll = plans.all;
   const fabricGroups = plan.fabricGroups;
 
-  // one function picked: only the trips going to it (and trips with no destination set)
-  const trucksShown = trucksForFn(plan.trucks, fnSel);
+  // one function picked: only the trips going to it (a trip with no destination: only at the venue of the function it was loaded for)
+  const trucksShown = trucksForFn(plan.trucks, fnSel, Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []);
   const manifest = truckManifest(sel ? { ...sel, trucks: trucksShown } : sel, inventory, { trussInv });
   const transfers = incomingTransfersFor(eventOrders, sel?.id);
   const receiving = receivingOf(sel);
@@ -694,7 +694,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           {searchBox}
           </div>
           {fnSel !== "all" && (
-            <div className="text-[11px] text-gray-500">{"Showing this function's items and the trips going to it. A trip with no destination set in Planning counts for every function."}</div>
+            <div className="text-[11px] text-gray-500">{"Showing this function's items and the trips going to it. A trip with no destination set in Planning counts at the venue it was loaded for."}</div>
           )}
         </div>
       )}

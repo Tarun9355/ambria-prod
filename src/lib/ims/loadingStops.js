@@ -2,7 +2,7 @@
 // loading, and a client with two venues gets each venue's loading on its own. A stop is every function of the booking on one
 // date at one venue (Haldi + Mehendi at the same hotel on the 11th load together as one stop; the Wedding at another venue
 // on the 12th is a stop of its own).
-import { tripFnOf } from "./eventTrucks.js";
+import { tripFnOf, tripServesFn } from "./eventTrucks.js";
 import { normVenue } from "./fixedVenues.js";
 
 const dateOf = (f) => String(f?.date || "").slice(0, 10);
@@ -32,21 +32,27 @@ export function stopKeyForDate(fns, date) {
   return loadingStops(list).find((s) => s.fis.includes(fi))?.key || null;
 }
 
-// Does this trip belong on a stop's loading screen? Its own "Goes to" function is in the stop. A trip with no single function
-// ("All functions", loaded before it had a destination, or a fresh trip not yet pointed anywhere) shows on every stop, so
-// nothing loaded and no truck just added is ever hidden.
-export function tripInStop(trip, stop) {
+const hasLoads = (trip) =>
+  Object.values(trip?.loads || {}).some((d) => Object.values(d || {}).some((q) => Number(q) > 0))
+  || Object.values(trip?.extra || {}).some((d) => Object.values(d || {}).some((q) => Number(q) > 0))
+  || Object.values(trip?.custom || {}).some((arr) => Array.isArray(arr) && arr.length > 0);
+
+// Does this trip belong on a stop's loading screen? Its own "Goes to" function is in the stop. "All functions", and a fresh trip
+// not yet pointed anywhere with nothing on it, show on every stop (a truck just added is never hidden). A trip loaded with no
+// destination shows at the venue of the function it was loaded for - the same rule the Site page uses (tripServesFn).
+export function tripInStop(trip, stop, mpFns) {
   if (!stop) return true;
   const fi = tripFnOf(trip);
   if (fi != null) return stop.fis.includes(fi);
-  return true;
+  if (trip?.fnAll || !hasLoads(trip)) return true;
+  return stop.fis.some((f) => tripServesFn(trip, f, mpFns));
 }
 
 // A truck shows on a stop when any of its trips does. A truck whose every trip goes to another date / venue is hidden there.
-export function truckInStop(truck, stop) {
+export function truckInStop(truck, stop, mpFns) {
   if (!stop) return true;
   const trips = Array.isArray(truck?.trips) && truck.trips.length ? truck.trips : [truck || {}];
-  return trips.some((tr) => tripInStop(tr, stop));
+  return trips.some((tr) => tripInStop(tr, stop, mpFns));
 }
 
 // "Goes to" for a new trip started on a stop: its one function; a stop with several functions leaves it to be picked.

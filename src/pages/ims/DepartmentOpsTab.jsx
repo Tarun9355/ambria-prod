@@ -2911,7 +2911,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return { ...t, trips };
   });
   // the trucks of the open date + venue (all of them when none is open); a truck going to another date / venue is left out
-  const stopTrucks = loadStop ? trucks.filter((t) => truckInStop(t, loadStop)) : trucks;
+  const stopTrucks = loadStop ? trucks.filter((t) => truckInStop(t, loadStop, mpFns)) : trucks;
   const otherStopTrucks = trucks.filter(truckStillLoading).length - stopTrucks.filter(truckStillLoading).length;
   // A truck's own number is its creation order (oldest = Truck 1), never its position in the list -
   // a new truck goes to the TOP of the list (owner ask, 2026-11-23: it's the one about to be filled
@@ -3434,7 +3434,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // vehicle no. / driver / phone stays shut for loading on its own card, and the new truck is itself saved only once its
     // details are in (the New truck form). The one nudge left: a truck still loading with room left - fill it first, with
     // "Add new truck anyway". A truck with no details can't be loaded yet, so it is never the one named.
-    const roomy = eventTruckList.filter(t => !truckMissing(t).length && truckInStop(t, loadStop)).map(t => ({ t, used: truckRoomOf(t) })).find(x => x.used != null);
+    const roomy = eventTruckList.filter(t => !truckMissing(t).length && truckInStop(t, loadStop, mpFns)).map(t => ({ t, used: truckRoomOf(t) })).find(x => x.used != null);
     if (!roomy) { addTruckNow(); return; }
     pointAtTruck({ kind: "space", id: roomy.t.id, no: truckNumById.get(roomy.t.id), freePct: Math.max(1, Math.round((1 - roomy.used) * 100)), empty: !truckLoadedOf(roomy.t) });
   };
@@ -8366,7 +8366,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     </button>
                                   );
                                 })}
-                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - counts for every function on the Site page"}</span>}
+                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - counts at the venue of the date it goes out"}</span>}
                               </div>
                             )}
                             <div className="flex items-center gap-2 flex-wrap">
