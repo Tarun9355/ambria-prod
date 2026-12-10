@@ -478,7 +478,8 @@ function EventPicker({ eventOrders, settings, onPick, authUser, supervisors, lan
                     const shift = dayFn?.shift || eo.shift || "";
                     const fnsText = fnsLabelForDate(eo, ds);
                     // an ADD (outdoor) event's own venue - ADD alone does not say where (owner ask 2026-12-03)
-                    const outVenue = vc.code === "ADD" ? String(dayFn?.venue || eo.venue || "").trim() : "";
+                    // full venue name on every chip, in-house ones too ("Exotica › Aura", not just AE) - owner ask 2026-12-10
+                    const outVenue = venueWithParent(settings, dayFn?.venue || eo.venue || "") || (vc.code === "ADD" ? "" : vc.label);
                     return (
                       <button key={eo.id} onClick={() => onPick(eo.id, ds)} title={`Open ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                         className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
