@@ -38,6 +38,7 @@ import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
 import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
+import { holdersOfItem } from "../../lib/studio/itemHolders";
 import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
 import { normVenue } from "../../lib/ims/fixedVenues";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
@@ -6190,27 +6191,21 @@ export default function StudioApp() {
   // header, so a salesperson whose item is short sees whose event took it, sold by whom, at which venue (owner ask 2026-11-06).
   // The venue is that order's own function on the date (functionsDetail), else the order's venue; the salesperson is who sold it,
   // else who created the client.
-  const holdersOnDate = useCallback((itemId, date, blocksDetailForDate) => {
+  // Now also the holds the day before / after that the next-day shift rule counts against this booking, each with WHEN (the functions and
+  // their shifts that day) - lib/studio/itemHolders (owner ask 2026-12-10). adj: { [date]: blocksDetail } for the neighbouring days; ownSlot:
+  // this booking's window (itemDaySlot).
+  const holdersOnDate = useCallback((itemId, date, blocksDetailForDate, adj, ownSlot) => {
     if (!itemId || !date) return [];
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
-    const own = new Set([eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)].filter(Boolean));
-    const byEvent = new Map();
-    (blocksDetailForDate?.[itemId] || []).forEach((b) => {
-      if (!b || own.has(b.eventId) || !(Number(b.qty) > 0)) return;
-      byEvent.set(b.eventId, (byEvent.get(b.eventId) || 0) + Number(b.qty));
+    const cliOf = (o) => (o ? (clientLedger || []).find((c) => c && c.id === o.clientId) : null);
+    return holdersOfItem({
+      itemId, date, eventOrders, ownSlot,
+      ownIds: [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)],
+      detailFor: (d) => (d === date ? blocksDetailForDate : adj?.[d]),
+      clientOf: (o) => cliOf(o)?.name || "",
+      salespersonOf: (o) => cliOf(o)?.bookedBy || cliOf(o)?.createdBy || "",
+      venueOf: (o) => cliOf(o)?.venue || "",
     });
-    return [...byEvent.entries()].map(([eventId, qty]) => {
-      const o = (eventOrders || []).find((x) => x.id === eventId) || null;
-      const cli = o ? (clientLedger || []).find((c) => c && c.id === o.clientId) : null;
-      const fd = (Array.isArray(o?.functionsDetail) ? o.functionsDetail : []).find((f) => String(f?.fnDate || f?.date || "") === date);
-      return {
-        client: o?.clientName || cli?.name || "Unknown event",
-        cancelled: o?.status === "cancelled",
-        salesperson: o?.salesperson || cli?.bookedBy || cli?.createdBy || "",
-        venue: fd?.fnVenue || fd?.venue || o?.venue || cli?.venue || "",
-        qty,
-      };
-    }).sort((a, b) => b.qty - a.qty);
   }, [eventOrders, activeClientId, clientName, clientLedger]);
   const freeOnActiveDate = useCallback((it) => {
     if (!it) return { free: 0, why: "" };
@@ -14427,7 +14422,7 @@ export default function StudioApp() {
       const _adjDetail = {};
       await Promise.all(withAdjacentDates([date]).filter((d) => d !== date).map((d) => loadAvailability(d).then((r) => { _adjDetail[d] = r?.blocksDetailForDate || {}; }).catch(() => {})));
       // whose events hold the opened item that date - the header names them (holdersOnDate)
-      const heldBy = invItem ? holdersOnDate(invItem.id, date, blocksDetailForDate) : [];
+      const heldBy = invItem ? holdersOnDate(invItem.id, date, blocksDetailForDate, _adjDetail, itemDaySlot(collectAllFunctionDataRef.current ? collectAllFunctionDataRef.current() : [], date, invItem.id, opts?.fnIdx ?? (opts?.date ? undefined : activeFnIdx))) : [];
       setAvailModal(m => (m && m.reqId === reqId) ? { ...m, heldBy } : m);
       const target = String(subcat).toLowerCase().trim();
       const pickerVenue = opts?.venue || activeFnMeta?.venue || venue || "";
