@@ -5694,7 +5694,15 @@ undefined
                             document.body
                           )}
                         </div>
-                        <span title={isUnavail?"Not available for this date — tap the stock icon to pick a different item":undefined} style={{fontSize:12,fontWeight:500,color:isUnavail?"#EF4444":(rc||el.invId||el.patternId||el.mandiId)?textP:"#F59E0B",textDecoration:isUnavail?"line-through":"none",minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere"}}>{invItem?.name || el.name}</span>
+                        {/* isUnavail only ever fires with (el.qty||0)>0 (its own condition, above) - this item is
+                            ALWAYS already added whenever this shows, so the old "Not available - pick a different
+                            item" wording was backwards (owner report 2026-12-10, Alok Jain/Alstonia-Sweta clash:
+                            every salesperson read it as the add having failed). Still red for visibility/severity
+                            (unchanged from before - same condition, same consequence further down, e.g. the
+                            Sold gate), just no longer claiming it isn't there; strikethrough dropped for the same
+                            reason (looked "removed"). Nothing else reads this color/text (regression check,
+                            2026-12-10) - purely cosmetic. */}
+                        <span title={isUnavail?`Already added at ${el.qty} — stock can't fully cover it for this date, see the ⚠ badge`:undefined} style={{fontSize:12,fontWeight:500,color:isUnavail?"#EF4444":(rc||el.invId||el.patternId||el.mandiId)?textP:"#F59E0B",minWidth:0,whiteSpace:"normal",overflowWrap:"anywhere"}}>{invItem?.name || el.name}</span>
                         {showCosts&&<span title={el.swappedFrom?`Swapped within the same category — the original item had none free on this date`:_siblingFns?`Also used in ${_siblingFns.join(", ")} — same venue, same/next day`+(_rateDiscounted?" (Repeat discount applied)":""):_rateDiscounted?"Rate per unit — Repeat/standing-venue discount applied":"Rate per unit"} style={{flexShrink:0,fontSize:11,fontWeight:600,color:(el.swappedFrom||_siblingFns)?"#F97316":_rateDiscounted?"#10B981":textS,whiteSpace:"nowrap"}}>{_effUp>0?`₹${_rateTxt}/${isTrussSqft?"truss sqft":(invItem?.unit||rc?.unit||el.unit)}`:"₹0"}</span>}
                         {isKit&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(99,102,241,0.15)",color:"#6366F1",fontWeight:700}}>KIT</span>}
                         {!rc&&!el.invId&&!el.patternId&&!el.mandiId&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(245,158,11,0.15)",color:"#F59E0B",fontWeight:700}}>NEW</span>}
@@ -5705,7 +5713,16 @@ undefined
                             telling the salesperson "short" against stock that's free again (confirmed on a real
                             deal: Manaktala stock freed up, the live cap moved, and this badge kept showing). */}
                         {el.invId&&(el.wantedQty||0)>(el.qty||0)&&priceInfo.warning&&<span title={`Asked for ${el.wantedQty}, only ${el.qty} available for this date — held at ${el.qty}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>⚠ short · {el.wantedQty} asked</span>}
-                        {el.invId&&priceInfo.warning&&!priceInfo.madeToOrder&&<span title={priceInfo.shortWhy?`${priceInfo.warning}\n\n${priceInfo.shortWhy}`:priceInfo.warning} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{priceInfo.outOfStock?"⚠ out of stock":"⚠ short"}</span>}
+                        {/* priceInfo.warning only ever fires with el.qty>0 (same precondition as isUnavail above) - this
+                            item is ALWAYS already added whenever this badge shows, so "pick an alternative"/"pick a
+                            different item" in the raw warning text was backwards (owner report 2026-12-10). Same
+                            unconditional trigger, same red color, same outOfStock/short severity split as before
+                            (unchanged - still agrees with Deal Check's own card and still trips the Sold gate
+                            exactly as before) - only the trailing instruction is swapped for what's actually true.
+                            The .replace is a display-only patch on the shared priceInfo.warning string (StudioApp.jsx)
+                            - that field itself, and every other screen reading it, is untouched; if its wording ever
+                            changes upstream and the .replace stops matching, this just falls back to the raw text. */}
+                        {el.invId&&priceInfo.warning&&!priceInfo.madeToOrder&&<span title={`${(priceInfo.warning||"").replace("out of stock for this date — pick an alternative","already added, but stock can't fully cover it for this date — may block Mark Sold unless resolved").replace("not free in stock for this date — priced at cost%","already added, but not free in stock for this date — priced at cost%")}${priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:""}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{priceInfo.outOfStock?"⚠ not enough stock":"⚠ short"}</span>}
                         {/* Catalogue-deleted (migration 059) — a SEPARATE field from priceInfo.warning
                             (stock-shortfall only, unchanged above), so this never mislabels a deleted
                             inventory item/kit part/flower recipe as merely short on stock. Not gated
