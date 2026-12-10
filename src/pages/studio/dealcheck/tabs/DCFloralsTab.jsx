@@ -11,7 +11,6 @@ import { Fragment, useState } from "react";
 import { parseFlowerPalette, autoSplitArtificialByPalette } from "../../../../lib/studio/pricing";
 import { thumbUrl, fitUrl } from "../../../../lib/studio/thumb.js";
 import { computeFnFloralCost, effectiveColorPrefRows, mergeSwapRows } from "../../../../lib/studio/floralCost";
-import { artStockFor } from "../../../../lib/studio/artStockFallback";
 import { convertFlowerQty, piecesPerUnit } from "../../../../lib/ims/flowerHelpers";
 
 // ═══ THE FLORAL GROUND ═══
@@ -40,7 +39,7 @@ export default function DCFloralsTab({ ctx }) {
     // floral state
     dcFloralCalcOpen, setDcFloralCalcOpen,
     dcArtFlowerAlloc, setDcArtFlowerAlloc, dcArtFlowerAllocSrc, setDcArtFlowerAllocSrc, dcArtFlowerModal, setDcArtFlowerModal,
-    dcFloralColorPrefs, setDcFloralColorPrefs, mappedFreeForFn,
+    dcFloralColorPrefs, setDcFloralColorPrefs, floralStockOptsFor,
     dcColorModal, setDcColorModal, dcPrefModal, setDcPrefModal,
     setFloralOverrides,
     // swap modal state
@@ -111,8 +110,7 @@ export default function DCFloralsTab({ ctx }) {
                     artGreenRatePerKg: Number(dealCheckData?.artificialGreenRatePerKg ?? 40),
                     artGreenBunchesPerKg: Number(dealCheckData?.artificialGreenBunchesPerKg ?? 23) || 23,
                     // artificial pieces the item's free stock cannot cover are bought real (the same call the rollup makes)
-                    mappedFreeOf: (itemId) => mappedFreeForFn?.(itemId, activeFn),
-                    artStock: artStockFor(activeFn, imsInventory, (itemId) => mappedFreeForFn?.(itemId, activeFn)),
+                    ...(floralStockOptsFor ? floralStockOptsFor(activeFn) : {}),
                   });
                   if (elementBreakdown.length === 0) {
                     return <div style={{padding:"50px 30px",textAlign:"center",color:"#1A1A2E",fontSize:13}}>No floral elements in this function.</div>;

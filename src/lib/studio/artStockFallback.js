@@ -9,6 +9,22 @@ const subOf = (it) => String(it?.subCat ?? it?.subcategory ?? it?.sub_cat ?? "")
 const unitOf = (it) => String(it?.unit ?? "").trim().toLowerCase();
 const isKg = (it) => /^kgs?$|^kilo/.test(unitOf(it));
 
+// [{ id, share (0..1) }] - which colour item each palette colour goes to and how much of the function's artificial flower kg: one row
+// per ITEM (two palette colours can fuzzy-match the same item, White / Off-White - its stock is only there once). Same matching
+// as Deal Check's auto Colour Split (autoSplitArtificialByPalette).
+export function artColourSharesOf(fn, inventory) {
+  const colourItems = (Array.isArray(inventory) ? inventory : []).filter((it) => subOf(it) === "artificial flower bunch" && isKg(it));
+  const byItem = new Map();
+  parseFlowerPalette(fn?.fnFlowerPalette || "").forEach((c) => {
+    const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
+    if (!it) return;
+    const cur = byItem.get(it.id) || { id: it.id, share: 0 };
+    cur.share += (Number(c.pct) || 0) / 100;
+    byItem.set(it.id, cur);
+  });
+  return [...byItem.values()];
+}
+
 // { flowers: [{ share (0..1), freeKg }], greensFreeKg } - what the engine needs.
 //  - a palette colour with no matching colour item gets no row (the auto split gives it none either), so that share is never limited;
 //  - an item whose stock is unknown (freeOf null) or not counted in kg is left out: no limit, never a guess;
@@ -17,19 +33,12 @@ const isKg = (it) => /^kgs?$|^kilo/.test(unitOf(it));
 export function artStockFor(fn, inventory, freeOf, { greenPiecesPerKg = 0 } = {}) {
   const items = Array.isArray(inventory) ? inventory : [];
   const free = typeof freeOf === "function" ? freeOf : () => null;
-  const colourItems = items.filter((it) => subOf(it) === "artificial flower bunch");
-  // One row per ITEM: two palette colours can fuzzy-match the same item (White / Off-White), and its stock is only there once.
-  const byItem = new Map();
-  parseFlowerPalette(fn?.fnFlowerPalette || "").forEach((c) => {
-    const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
-    if (!it || !isKg(it)) return;
-    const f = free(it.id);
-    if (f === null || f === undefined || !Number.isFinite(Number(f))) return;
-    const cur = byItem.get(it.id) || { share: 0, freeKg: Math.max(0, Number(f)) };
-    cur.share += (Number(c.pct) || 0) / 100;
-    byItem.set(it.id, cur);
+  const flowers = [];
+  artColourSharesOf(fn, items).forEach((c) => {
+    const f = free(c.id);
+    if (f === null || f === undefined || !Number.isFinite(Number(f))) return; // unknown stock: no limit
+    flowers.push({ share: c.share, freeKg: Math.max(0, Number(f)) });
   });
-  const flowers = [...byItem.values()];
   const greenItems = items.filter((it) => subOf(it) === "artificial green bunch");
   let greensFreeKg = null;
   if (greenItems.length) {

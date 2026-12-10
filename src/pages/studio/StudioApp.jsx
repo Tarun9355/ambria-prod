@@ -38,7 +38,8 @@ import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
 import { dealDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
-import { artStockFor } from "../../lib/studio/artStockFallback";
+import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
+import { normVenue } from "../../lib/ims/fixedVenues";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
 import { allocateForDate, buildEventAllocation, skeletonMaterialKey } from "../../lib/ims/trussEngine";
 import { allocatePlatformForDate, buildEventPlatformAllocation } from "../../lib/ims/platformEngine";
@@ -4738,18 +4739,18 @@ export default function StudioApp() {
   // a layout effect, so the ref has the restored picks in the same commit openDealCheck marks the client ready
   // in — a plain effect left a moment where "ready" read the previous client's picks (test-agent finding R8)
   useLayoutEffect(() => { dcFloralColorPrefsRef.current = dcFloralColorPrefs; }, [dcFloralColorPrefs]);
-  // set every render from mappedFreeForFn (below); read at snapshot time
-  const mappedFreeForFnRef = useRef(null);
+  // set every render from floralStockOptsFor (below); read at snapshot time
+  const floralStockOptsForRef = useRef(null);
   const sharedFloralSettingsRef = useRef(null);
   // The free pieces of every Mapping flower's inventory item on this function's date, so IMS's live mandi plan (it has no
   // availability of its own) makes the same "stock first, the rest bought real" call Deal Check made (floralCost.js mappedFreeOf).
   const mappedFreeSnapshotOf = (fd) => {
-    const free = mappedFreeForFnRef.current;
+    const free = floralStockOptsForRef.current ? floralStockOptsForRef.current(fd).mappedFreeOf : null;
     const out = {};
     if (!free) return out;
     (sharedFloralSettingsRef.current?.mandiCatalogue || []).forEach((m) => {
       if (m?.flowerType !== "mapping" || !m.artificialMapItemId || out[m.artificialMapItemId] !== undefined) return;
-      const f = free(m.artificialMapItemId, fd);
+      const f = free(m.artificialMapItemId);
       if (f !== null && f !== undefined && Number.isFinite(f)) out[m.artificialMapItemId] = Math.round(f * 100) / 100;
     });
     return out;
@@ -4758,9 +4759,8 @@ export default function StudioApp() {
     const out = {};
     const mf = mappedFreeSnapshotOf(fd);
     if (Object.keys(mf).length) out.mappedFree = mf;
-    const free = mappedFreeForFnRef.current;
-    if (free) {
-      const as = artStockFor(fd, imsInventory, (itemId) => free(itemId, fd));
+    if (floralStockOptsForRef.current) {
+      const as = floralStockOptsForRef.current(fd).artStock;
       if (as.flowers.length || as.greensFreeKg !== null) out.artStock = as;
     }
     if (fd?.floralOverrides && typeof fd.floralOverrides === "object") out.floralOverrides = { note: fd.floralOverrides.note || "", rows: Array.isArray(fd.floralOverrides.rows) ? fd.floralOverrides.rows : [] };
@@ -6181,7 +6181,6 @@ export default function StudioApp() {
       availableAtVenue(fvCfgForRepeat, venueName, item),
       fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, item, detail?.[item.id], eventOrders, { excludeEventIds: ownIds, date: fnDate })));
   }, [imsInventory, blocksDetailByDate, eventOrders, activeClientId, clientName, fvCfgForRepeat, dealFnDateVenueShift]);
-  mappedFreeForFnRef.current = mappedFreeForFn;
   // Free stock of an item on the active function's date, for Build's pickers (+ Add element's "0 free" badge, "left for this
   // event", the choices picker): this deal's OWN reservation netted back out, as the price check does - the raw blocks counted a
   // sold deal's own chandeliers against itself, so the search said "0 free" for stock reserved for this very event. why: who holds
@@ -7681,6 +7680,38 @@ export default function StudioApp() {
   // has one place to land. This rollup still does its own two things the tab doesn't need: bills
   // income (resolveRcRate) and re-prices the real side at whole mandi-bundle quantities (owner
   // ask — P&L must cost what will actually be PAID at the mandi, not a fractional estimate).
+  // The free stock the floral engine works from for one function (floralCost.js mappedFreeOf / artStock): the item's free stock on the
+  // function's date, LESS what this deal's earlier functions on that same date at a DIFFERENT venue already draw (a same-venue pair
+  // shares one set - soldBlocksPlan reqByDateFrom - so it takes nothing off). Those earlier functions are costed first (cached), each
+  // with its own such reduction, so a chain of functions stays consistent; it only ever looks at lower function indexes.
+  const earlierSameDayDrawOf = useCallback((fnLike) => {
+    const out = { mapped: new Map(), flowerKg: new Map(), greenKg: 0 };
+    const calc = calcFnFloralSourcingCostRef.current;
+    const fns = collectAllFunctionDataRef.current ? collectAllFunctionDataRef.current() : [];
+    const me = fnLike?.fnIdx, date = fnLike?.fnDate;
+    if (!calc || !date || me === undefined || me === null) return out;
+    const bpkF = Number(sharedFloralSettings.artificialFlowerBunchesPerKg ?? 16) || 16;
+    const bpkG = Number(sharedFloralSettings.artificialGreenBunchesPerKg ?? 23) || 23;
+    (fns || []).forEach((f) => {
+      if (!f || f === fnLike || f.fnIdx === undefined || f.fnIdx === null || !(f.fnIdx < me) || f.fnDate !== date) return;
+      if (normVenue(f.fnVenue || "") === normVenue(fnLike.fnVenue || "")) return;
+      const r = calc(f);
+      if (!r) return;
+      (r.mappedItems || []).forEach((m) => { if (m?.itemId) out.mapped.set(m.itemId, (out.mapped.get(m.itemId) || 0) + (Number(m.qty) || 0)); });
+      const kgF = (Number(r.artFlowerBunches) || 0) / bpkF;
+      if (kgF > 0) artColourSharesOf(f, imsInventory).forEach((c) => out.flowerKg.set(c.id, (out.flowerKg.get(c.id) || 0) + kgF * c.share));
+      out.greenKg += (Number(r.artGreenBunches) || 0) / bpkG;
+    });
+    return out;
+  }, [sharedFloralSettings, imsInventory]);
+  const floralStockOptsFor = useCallback((fn) => {
+    const earlier = earlierSameDayDrawOf(fn);
+    const left = (free, used) => (free === null || free === undefined ? free : Math.max(0, Number(free) - (used || 0)));
+    const artStock = artStockFor(fn, imsInventory, (id) => left(mappedFreeForFn(id, fn), earlier.flowerKg.get(id)));
+    if (artStock.greensFreeKg !== null) artStock.greensFreeKg = Math.max(0, artStock.greensFreeKg - earlier.greenKg);
+    return { mappedFreeOf: (id) => left(mappedFreeForFn(id, fn), earlier.mapped.get(id)), artStock };
+  }, [earlierSameDayDrawOf, imsInventory, mappedFreeForFn]);
+  floralStockOptsForRef.current = floralStockOptsFor;
   const floralOptsFor = useCallback((fn) => ({
       flowerPatterns: sharedFloralSettings.flowerPatterns,
       mandiCatalogue: sharedFloralSettings.mandiCatalogue,
@@ -7699,11 +7730,9 @@ export default function StudioApp() {
       artGreenRatePerKg: Number(sharedFloralSettings.artificialGreenRatePerKg ?? 40),
       artGreenBunchesPerKg: Number(sharedFloralSettings.artificialGreenBunchesPerKg ?? 23) || 23,
       resolveRcRate,
-      // a Mapping flower's artificial pieces stock cannot cover are bought real (floralCost.js mappedFreeOf)
-      mappedFreeOf: (itemId) => mappedFreeForFn(itemId, fn),
-      // generic artificial flowers / greens: the colour items' / green items' free stock (artStockFallback.js)
-      artStock: artStockFor(fn, imsInventory, (itemId) => mappedFreeForFn(itemId, fn)),
-  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, mappedFreeForFn]);
+      // what stock cannot cover is bought real: mapping pieces (mappedFreeOf) and generic artificial kg (artStock) - floralStockOptsFor
+      ...floralStockOptsFor(fn),
+  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, floralStockOptsFor]);
   // One floral costing per function per set of inputs: the event total, transport, every function's cost and breakdown
   // and Deal Check all ask for the same function's figures, several times a render. Keyed on the function object (the
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
@@ -17086,7 +17115,7 @@ export default function StudioApp() {
     dealCheckData, setDealCheckData, dealCheckLoading, setDealCheckLoading, dealCheckError, setDealCheckError, catDeptMap, saveCatDeptMap,
     // mount-loaded fallbacks so Build works before Deal Check opens (fixed-venue Repeat chip, floral auto-derive)
     studioFloralData, sharedFloralSettings, venueParents, resolveTrVenue, venueRedirectNotice, setVenueRedirectNotice, studioMandi, loadStudioMandi,
-    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, fabricOverflow, mappedFreeForFn, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
+    imsColourCatalogue, setImsColourCatalogue, imsPaletteCatalogue, setImsPaletteCatalogue, fabricOverflow, mappedFreeForFn, floralStockOptsFor, paletteCatalogueLoaded, imsPaintableCategories, setImsPaintableCategories,
     imsDefaultPaintCost, setImsDefaultPaintCost, savePaletteData, paintPickerTarget, setPaintPickerTarget, fabricPickerTarget, setFabricPickerTarget,
     dcPhotoOverrides, setDcPhotoOverrides, dcSkipped, setDcSkipped, dcProductionAccepted, setDcProductionAccepted, dcManualItems, setDcManualItems,
     dcManualSearch, setDcManualSearch, dcDedupOverrides, setDcDedupOverrides, dcBlockedFnOpen, setDcBlockedFnOpen, dcBlockedSubOpen, setDcBlockedSubOpen,

@@ -86,10 +86,11 @@ describe("wiring", () => {
   it("Studio feeds the engine from the item's free stock on the function's date, saves it with the plan and Deal Check's Florals tab uses it", () => {
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
     const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCFloralsTab.jsx", import.meta.url), "utf8");
-    expect(app).toContain("mappedFreeOf: (itemId) => mappedFreeForFn(itemId, fn),");
+    expect(app).toContain("...floralStockOptsFor(fn),");
+    expect(app).toContain("return { mappedFreeOf: (id) => left(mappedFreeForFn(id, fn), earlier.mapped.get(id)), artStock };");
     expect(app).toContain("if (Object.keys(mf).length) out.mappedFree = mf;");
-    expect(app).toContain("fabricOverflow, mappedFreeForFn, paletteCatalogueLoaded");
-    expect(tab).toContain("mappedFreeOf: (itemId) => mappedFreeForFn?.(itemId, activeFn),");
+    expect(app).toContain("fabricOverflow, mappedFreeForFn, floralStockOptsFor, paletteCatalogueLoaded");
+    expect(tab).toContain("...(floralStockOptsFor ? floralStockOptsFor(activeFn) : {}),");
     expect(tab).toContain("{rl.fromArtStock > 0 && <tr>"); // the real table explains a quantity that the real % alone does not
   });
 });

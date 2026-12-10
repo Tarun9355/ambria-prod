@@ -89,3 +89,21 @@ describe("computeFnFloralCost with artStock: what stock cannot cover is bought r
     expect(r.totalReal).toBeCloseTo(10 * 200 + 10 * 80, 5);
   });
 });
+
+describe("same-day pooling helper + wiring", () => {
+  it("artColourSharesOf: one row per item with its summed share, the item ids the pooling subtracts from", async () => {
+    const { artColourSharesOf } = await import("./artStockFallback");
+    expect(artColourSharesOf(fnP("Maroon:60, White:40"), inv)).toEqual([{ id: "c_m", share: 0.6 }, { id: "c_w", share: 0.4 }]);
+    const two = [{ id: "w", name: "White", subCat: "Artificial Flower Bunch", unit: "Kg" }];
+    expect(artColourSharesOf(fnP("White:50, Off-White:50"), two)).toEqual([{ id: "w", share: 1 }]);
+    expect(artColourSharesOf(fnP("Maroon"), [{ id: "p", name: "Maroon", subCat: "Artificial Flower Bunch", unit: "Piece" }])).toEqual([]);
+  });
+  it("Studio takes what this deal's earlier functions on the same date at a different venue already draw off the free stock", async () => {
+    const { readFileSync } = await import("node:fs");
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    expect(app).toContain("f.fnDate !== date) return;");
+    expect(app).toContain("if (normVenue(f.fnVenue || \"\") === normVenue(fnLike.fnVenue || \"\")) return;");
+    expect(app).toContain("!(f.fnIdx < me)");
+    expect(app).toContain("artStock.greensFreeKg = Math.max(0, artStock.greensFreeKg - earlier.greenKg)");
+  });
+});
