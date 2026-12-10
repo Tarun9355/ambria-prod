@@ -7,7 +7,9 @@ const round2 = (n) => Math.round(n * 100) / 100;
 // The qty typed for an item: a positive number (decimals kept to 2 places), else null.
 export function splitQtyValue(v) {
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? round2(n) : null;
+  if (!Number.isFinite(n)) return null;
+  const r = round2(n);
+  return r > 0 ? r : null; // rounded first: 0.004 is 0, not a piece
 }
 
 // How a custom split stands: { sum, left, valid } - left = total - sum (negative when over). valid only when every picked item
@@ -16,7 +18,8 @@ export function customSplitStatus(total, ids, qtyById) {
   const list = Array.isArray(ids) ? ids : [];
   const qs = list.map((id) => splitQtyValue(qtyById?.[id]));
   const sum = round2(qs.reduce((s, q) => s + (q || 0), 0));
-  const left = round2((Number(total) || 0) - sum);
+  // the total as the picker shows it (2 places) - the same figure the salesperson is adding up to, on screen and at save
+  const left = round2(round2(Number(total) || 0) - sum);
   const valid = list.length >= 2 && qs.every((q) => q != null) && Math.abs(left) < 0.005;
   return { sum, left, valid };
 }

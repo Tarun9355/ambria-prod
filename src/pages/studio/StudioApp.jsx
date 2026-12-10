@@ -14942,14 +14942,25 @@ export default function StudioApp() {
   // else the qty divides evenly as before.
   const saveAvailSplit = useCallback((pickedIds, qtyById) => {
     if (!availModal || !Array.isArray(pickedIds) || pickedIds.length < 2) return;
-    const allocFor = (total) => customSplitAlloc(total, pickedIds, qtyById) || allocateSplit(total, pickedIds);
+    // typed quantities that no longer add up (the element's qty changed while the picker was open) are never quietly swapped for an
+    // even split - nothing is saved and the salesperson is told (QA 2026-12-10)
+    let customBroken = false;
+    const allocFor = (total) => {
+      if (!qtyById) return allocateSplit(total, pickedIds);
+      const a = customSplitAlloc(total, pickedIds, qtyById);
+      if (!a) customBroken = true;
+      return a || [];
+    };
+    const splitBrokenMsg = () => showMsg("Split not saved: the quantities no longer add up to this element's qty. Open the picker again.", "warn");
     const { zoneKey, idx, items } = availModal;
     // Deal Check owns its own storage (card.split), so it commits the allocation itself rather
     // than having Build's zoneElements rewritten underneath it.
     if (availModal.onSplit) {
       const total = Number(availModal.splitQty) || 0;
       if (total < 2) return;
-      availModal.onSplit(allocFor(total).map(a => ({
+      const alloc = allocFor(total);
+      if (customBroken) { splitBrokenMsg(); return; }
+      availModal.onSplit(alloc.map(a => ({
         imsId: a.id,
         qty: a.qty,
         name: (items || []).find(it => it.id === a.id)?.name || "",
@@ -14958,6 +14969,7 @@ export default function StudioApp() {
       return;
     }
     if (availModal.onPick) return;   // a kit-component swap has nothing to split
+    if (qtyById && !customSplitAlloc(Number(zoneElements[zoneKey]?.[idx]?.qty) || 0, pickedIds, qtyById)) { splitBrokenMsg(); return; }
     setZoneElements(p => {
       const elems = [...(p[zoneKey] || [])];
       const original = elems[idx];
@@ -14966,7 +14978,9 @@ export default function StudioApp() {
       // Same scale math as Build's own applyQty — a split line stays correctly proportioned the
       // next time this zone's Scale By changes, instead of freezing at whatever qty it was split at.
       const scale = Math.max(1, Math.round(Number(zoneConfig[zoneKey]?.scale) || 1));
-      const splitEls = allocFor(total).map(({ id, qty }) => {
+      const alloc = allocFor(total);
+      if (!alloc.length) return p;
+      const splitEls = alloc.map(({ id, qty }) => {
         const pick = (items || []).find((it) => it.id === id);
         // Same fix as saveAvailPick's own swap, same reason — a split line's picked item can carry
         // a different real unit than the original (the picker's sub-category scoping doesn't
@@ -14997,7 +15011,7 @@ export default function StudioApp() {
       return { ...p, [zoneKey]: elems };
     });
     setAvailModal(null);
-  }, [availModal, setZoneElements, zoneConfig, allocateSplit]);
+  }, [availModal, setZoneElements, zoneConfig, allocateSplit, zoneElements, showMsg]);
 
   // ═══ DEAL CHECK — open handler (fetches IMS data on demand from Supabase) ═══
   const openDealCheck = useCallback(async () => {

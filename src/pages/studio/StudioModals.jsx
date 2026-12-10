@@ -295,7 +295,11 @@ export default function StudioModals({ ctx }) {
           const whole = Math.floor(origQty), frac = origQty - whole, base = Math.floor(whole / n), rem = whole - base * n;
           return Object.fromEntries(splitIds.map((id, i) => [id, Math.round((base + (i < rem ? 1 : 0) + (i === 0 ? frac : 0)) * 100) / 100]));
         })();
-        const splitQtyOf = (id) => (availSplit?.qty && availSplit.qty[id] !== undefined ? availSplit.qty[id] : evenShare[id]);
+        // Once a qty has been typed, an item picked after that starts at what is still to place (8 as 7 + 1, then a third item
+        // starts at 0, not an even share that would overshoot) - QA 2026-12-10.
+        const typedQty = availSplit?.qty || null;
+        const typedLeft = typedQty ? Math.max(0, Math.round((origQty - splitIds.filter(id => typedQty[id] !== undefined).reduce((t, id) => t + (splitQtyValue(typedQty[id]) || 0), 0)) * 100) / 100) : 0;
+        const splitQtyOf = (id) => (typedQty ? (typedQty[id] !== undefined ? typedQty[id] : typedLeft) : evenShare[id]);
         const splitQtyMap = Object.fromEntries(splitIds.map(id => [id, splitQtyOf(id)]));
         const splitStatus = customSplitStatus(origQty, splitIds, splitQtyMap);
         const setSplitQty = (id, v) => setAvailSplit(s => (s?.key === modalKey ? { ...s, qty: { ...splitQtyMap, [id]: v } } : s));
@@ -353,21 +357,27 @@ export default function StudioModals({ ctx }) {
                   <div style={{marginTop:8,padding:"8px 10px",borderRadius:10,border:`1px solid ${border}`,maxWidth:640}}>
                     <div style={{fontSize:11,fontWeight:700,color:textP,marginBottom:6}}>
                       Qty for each item <span style={{fontWeight:400,color:textS}}>· must add up to {origQty}</span>
-                      <span style={{marginLeft:8,fontWeight:700,color:splitStatus.valid?"#059669":"#B91C1C",fontVariantNumeric:"tabular-nums"}}>{splitStatus.sum} / {origQty}</span>
+                      <span style={{marginLeft:8,fontWeight:700,color:splitStatus.valid?"#059669":"#B91C1C",fontVariantNumeric:"tabular-nums"}}><span aria-live="polite">{splitStatus.sum} / {origQty}</span></span>
                     </div>
                     <div style={{display:"flex",flexDirection:"column",gap:4}}>
                       {splitIds.map(id => {
                         const it = (availModal.items || []).find(x => x.id === id);
                         const q = splitQtyValue(splitQtyMap[id]);
-                        const over = it && q != null && Number(it.free) < q;
+                        // a kit part's split qty is per kit (or in kits) - the stock it needs is that times what one unit takes
+                        const perUnit = origQty > 0 ? (Number(availModal.need) || origQty) / origQty : 1;
+                        const over = it && q != null && Number(it.free) < q * perUnit;
+                        // a pick with a different unit is saved as 1 (saveAvailSplit), whatever is typed
+                        const unitDiffers = !!(original && it && (it.unit || original.unit) !== original.unit);
                         return (
                           <label key={id} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:textP}}>
                             <input type="number" inputMode="decimal" min="0" step="1" value={splitQtyMap[id] ?? ""}
                               onChange={e => setSplitQty(id, e.target.value)}
-                              aria-label={`Qty of ${it?.name || "item"}`}
-                              style={{width:64,minHeight:32,padding:"4px 8px",borderRadius:7,border:`1px solid ${q == null ? "#EF4444" : border}`,fontSize:13,fontWeight:700,textAlign:"right",fontVariantNumeric:"tabular-nums"}} />
+                              aria-label={`Qty of ${it?.name || "item"}`} aria-invalid={q == null}
+                              onWheel={e => e.currentTarget.blur()}
+                              style={{width:68,minHeight:38,padding:"4px 8px",borderRadius:7,border:`1px solid ${q == null ? "#EF4444" : border}`,fontSize:13,fontWeight:700,textAlign:"right",fontVariantNumeric:"tabular-nums"}} />
                             <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}>{it?.name || id}</span>
                             {it ? <span style={{fontSize:10.5,fontWeight:600,color:over?"#B91C1C":textS,whiteSpace:"nowrap"}}>{it.free} free{over ? " · short" : ""}</span> : null}
+                            {unitDiffers ? <span style={{fontSize:10.5,fontWeight:600,color:"#B45309",whiteSpace:"nowrap"}}>different unit ({it.unit}): saved as 1</span> : null}
                           </label>
                         );
                       })}
