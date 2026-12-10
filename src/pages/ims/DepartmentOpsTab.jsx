@@ -3173,11 +3173,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     if (!k) return;
     setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, loads: { ...(tr.loads || {}), [dept]: { ...((tr.loads || {})[dept] || {}), [k]: qty } } } : tr));
   };
-  const setTripExtra = (id, tripId, key, qty) => {
+  // One box for a trip's load (owner ask 2026-12-10: "extra ka box hata do, jitna type karein utna bhejo, extra niche likho"): whatever is
+  // typed goes on the trip - up to what the item still needs is its normal load, the rest its extra (overload). Written in ONE save:
+  // saveEventTrucks builds from the render-time list, so two separate writes back to back would lose the first.
+  const setTripLoadSplit = (id, tripId, key, normal, extra) => {
     if (!isActiveTrip(id, tripId)) return;
     const k = keyByListId.get(key);
     if (!k) return;
-    setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr, extra: { ...(tr.extra || {}), [dept]: { ...((tr.extra || {})[dept] || {}), [k]: qty } } } : tr));
+    setTrips(id, trips => trips.map(tr => tr.id === tripId ? { ...tr,
+      loads: { ...(tr.loads || {}), [dept]: { ...((tr.loads || {})[dept] || {}), [k]: normal } },
+      extra: { ...(tr.extra || {}), [dept]: { ...((tr.extra || {})[dept] || {}), [k]: extra } } } : tr));
   };
   // Items picked straight from this department's own inventory (deptInventoryBySub), never a Build/Deal
   // Check row — kept as a flat array, not truckKey'd, since there is nothing in the deal to match
@@ -3246,7 +3251,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return lists.map((l) => [...l, ...unclaimed]);
   }, [multiFnTrucks, mpFns, blockedItems, loadItems, truckLoadItems, inventory, blocks, sel, atVenueOf, dept, trussInv, platMode.mode]); // eslint-disable-line react-hooks/exhaustive-deps
   const truckLoadedQtyFn = (key, fi) => trucks.reduce((s, t) => s + t.trips.reduce((s2, tr) => s2 + (tripFnOf(tr) === fi ? (Number(tr.items?.[key]) || 0) : 0), 0), 0);
-  const truckExtraQty = (key) => trucks.reduce((s, t) => s + t.trips.reduce((s2, tr) => s2 + (Number(tr.extras?.[key]) || 0), 0), 0);
   const TRUCK_STATUS_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
   const TRUCK_STATUS_CLS = { loading: "bg-blue-50 text-blue-700 ring-blue-200", dispatched: "bg-amber-50 text-amber-700 ring-amber-200", "at-site": "bg-emerald-50 text-emerald-700 ring-emerald-200", returned: "bg-gray-100 text-gray-600 ring-gray-200" };
   // How full a TRIP is: every department's loads on it, each piece counted at its share of a truck —
@@ -8410,7 +8414,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                  lines of their own at any width under ~500px. Only what is to be loaded:
                                  fixed / repeat items are listed apart below, not filled in (atVenueOf). */
                               <div className="rounded-lg bg-gray-50 divide-y divide-gray-100">
-                                {visibleLoadItems.map(it => { const k = "inv:" + it.id; const onThis = Number(trip.items?.[k]) || 0; const totalLoaded = loadedOf(k, it); const extraHere = Number(trip.extras?.[k]) || 0; const extraAll = truckExtraQty(k); const retired = it.grandfathered || it.platOrphan; const maxHere = Math.max(onThis, (Number(it.qty) || 0) - (totalLoaded - onThis)); const matchCls = retired ? (totalLoaded > 0 ? "text-amber-600" : "text-gray-400") : totalLoaded === it.qty ? "text-emerald-600" : totalLoaded > it.qty ? "text-red-600" : totalLoaded > 0 ? "text-amber-600" : "text-gray-400"; return (
+                                {visibleLoadItems.map(it => { const k = "inv:" + it.id; const onThis = Number(trip.items?.[k]) || 0; const totalLoaded = loadedOf(k, it); const extraHere = Number(trip.extras?.[k]) || 0; const retired = it.grandfathered || it.platOrphan; const maxHere = Math.max(onThis, (Number(it.qty) || 0) - (totalLoaded - onThis)); const matchCls = retired ? (totalLoaded > 0 ? "text-amber-600" : "text-gray-400") : totalLoaded === it.qty ? "text-emerald-600" : totalLoaded > it.qty ? "text-red-600" : totalLoaded > 0 ? "text-amber-600" : "text-gray-400"; return (
                                   <div key={k} className="flex items-center gap-2.5 px-2.5 py-2">
                                     {(() => { const cv = choiceViewAll.get(it.id); const ph = cv?.name ? cv.photo : it.photo; return ph ? <img src={thumbUrl(ph, 32)} loading="lazy" decoding="async" alt="" onClick={() => setZoomImg(ph)} className="w-8 h-8 rounded-lg object-cover cursor-zoom-in shrink-0" onError={e => { e.target.style.display = "none"; }} /> : it.hex ? <div aria-hidden="true" className="w-8 h-8 rounded-lg ring-1 ring-black/10 shrink-0" style={{ background: it.hex }} /> : <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center text-gray-300 text-xs shrink-0">📦</div>; })()}
                                     <div className="min-w-0 flex-1">
@@ -8439,7 +8443,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         <div className={"mt-0.5 text-[11px] font-semibold tabular-nums " + matchCls}>{/* Hindi puts the whole first: "12.59 किलो में से 6 लोड हुआ" (word by word it read "6 में से 12.59") */}{retired
                                           ? <>{totalLoaded}{it.qtyUnit ? ` ${it.qtyUnit}` : ""} loaded here</>
                                           : pdfLang === "hi" ? <><span>{it.qty}</span>{it.qtyUnit ? <> <span>{it.qtyUnit}</span></> : null}{" में से "}<span>{totalLoaded}</span>{" लोड हुआ"}</> : <>{totalLoaded} of {it.qty}{it.qtyUnit ? ` ${it.qtyUnit}` : ""} loaded</>}
-                                          {!retired && (totalLoaded > it.qty ? " · too many" : totalLoaded === it.qty ? " ✓" : "")}{extraAll > 0 && <span className="text-amber-600"> · +{extraAll} extra</span>}</div>
+                                          {!retired && (totalLoaded > it.qty ? " · too many" : totalLoaded === it.qty ? " ✓" : "")}</div>
                                       )}
                                       {/* This item's share of the trip, and how many more of it the space left takes. */}
                                       {!it.platPending && (() => {
@@ -8449,19 +8453,27 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         return <div className="text-[10px] text-gray-500 tabular-nums">{onThis > 0 ? `${Math.round(onThis * sh.perUnit * 100)}% of this trip · ` : ""}{left > 0 ? `fits ~${Math.floor(left / sh.perUnit + 1e-9)} more` : "no space left"} · ~{Math.round(sh.perTruck)} per truck</div>;
                                       })()}
                                     </div>
-                                    {/* Normal load, capped at what the item still needs across every trip of every
-                                        truck. Once it is fully loaded, the amber box takes any extra (overload).
-                                        A retired row (grandfathered sqft, or a piece size dropped from the plan)
-                                        can only ever be reduced from here - maxHere already floors at onThis. */}
-                                    <TruckTextBox type="number" min="0" max={maxHere} value={onThis || ""} onCommit={v => setTripItem(t.id, trip.id, k, v === "" ? "" : Math.min(maxHere, Math.max(0, Number(v) || 0)))} disabled={locked || it.platPending} placeholder="0" aria-label={`${it.name} on this trip`} title={`On this trip (up to ${maxHere})`}
-                                      className="shrink-0 w-14 h-8 rounded-lg bg-white ring-1 ring-gray-200 px-2 text-sm text-center font-semibold tabular-nums placeholder:font-normal placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60 disabled:cursor-not-allowed" />
-                                    {!retired && (totalLoaded >= (Number(it.qty) || 0) || extraHere > 0) && (
-                                      <label className="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-700" title="Extra pieces on this trip beyond what the item needs (overload)">
-                                        +
-                                        <TruckTextBox type="number" min="0" value={extraHere || ""} onCommit={v => setTripExtra(t.id, trip.id, k, v === "" ? "" : Math.max(0, Number(v) || 0))} disabled={locked} placeholder="extra" aria-label={`${it.name} extra on this trip`}
-                                          className="w-14 h-8 rounded-lg bg-amber-50 ring-1 ring-amber-300 px-1.5 text-sm text-center font-semibold tabular-nums text-amber-800 placeholder:font-normal placeholder:text-[10px] placeholder:text-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400 disabled:opacity-60 disabled:cursor-not-allowed" />
-                                      </label>
-                                    )}
+                                    {/* One box: what is typed goes on this trip. Up to what the item still needs (across every trip of
+                                        every truck) is its normal load, anything above that its extra - said in a line under the box
+                                        (owner ask 2026-12-10, the separate amber "extra" box is gone). A retired row (grandfathered
+                                        sqft, or a piece size dropped from the plan) can only ever be reduced - no extra there. */}
+                                    <div className="shrink-0 flex flex-col items-end gap-0.5">
+                                      <TruckTextBox type="number" min="0" max={retired ? maxHere : undefined} value={(onThis + (retired ? 0 : extraHere)) || ""}
+                                        onCommit={v => {
+                                          if (v === "") { if (retired) setTripItem(t.id, trip.id, k, ""); else setTripLoadSplit(t.id, trip.id, k, "", ""); return; }
+                                          const typed = Math.max(0, Number(v) || 0);
+                                          if (retired) { setTripItem(t.id, trip.id, k, Math.min(maxHere, typed)); return; }
+                                          const normal = Math.min(maxHere, typed);
+                                          const extra = Math.round((typed - normal) * 100) / 100;
+                                          setTripLoadSplit(t.id, trip.id, k, normal || "", extra > 0 ? extra : "");
+                                        }}
+                                        disabled={locked || it.platPending} placeholder="0" aria-label={`${it.name} on this trip`}
+                                        title={retired ? `On this trip (up to ${maxHere})` : `On this trip - ${maxHere} still needed; anything above that is extra`}
+                                        className={"w-14 h-8 rounded-lg bg-white px-2 text-sm text-center font-semibold tabular-nums placeholder:font-normal placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-400 disabled:opacity-60 disabled:cursor-not-allowed " + (!retired && extraHere > 0 ? "ring-1 ring-amber-300" : "ring-1 ring-gray-200")} />
+                                      {!retired && extraHere > 0 && (
+                                        <span className="text-[10px] font-semibold text-amber-700 tabular-nums whitespace-nowrap">{pdfLang === "hi" ? <>{"+"}{extraHere}{" एक्स्ट्रा"}</> : <>+{extraHere} extra</>}</span>
+                                      )}
+                                    </div>
                                   </div>
                                 ); })}
                               </div>
