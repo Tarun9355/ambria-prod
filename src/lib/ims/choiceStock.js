@@ -13,7 +13,7 @@
 
 import { choiceElementsOf } from "./elementPlan.js";
 import { validDecision } from "./carpetPlan.js";
-import { reqByDateFrom, planStudioBlocks, planToOps, ownedIds, SRC_STUDIO_CARD } from "../studio/soldBlocksPlan.js";
+import { reqByDateFrom, slotReqFrom, planStudioBlocks, planToOps, ownedIds, SRC_STUDIO_CARD } from "../studio/soldBlocksPlan.js";
 import { shortfallsOf } from "./blocksRpc.js";
 
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
@@ -73,9 +73,9 @@ export function applyChoiceSwaps(byFn, swaps) {
   return { eff, away };
 }
 
-// The department's load list, split the way the stock now is: of a line for sales' 1st design (Emerald Green Velvet Ã—16), the pieces a
-// decision moved to another design (15) become a line of their own for THAT design (Golden Sitara Premium Ã—15) and the 1st design's line
-// keeps the rest (Ã—1). Money follows the pieces (Deal Check priced them on the 1st design, so the deal's total is unchanged). Owner report
+// The department's load list, split the way the stock now is: of a line for sales' 1st design (Emerald Green Velvet ×16), the pieces a
+// decision moved to another design (15) become a line of their own for THAT design (Golden Sitara Premium ×15) and the 1st design's line
+// keeps the rest (×1). Money follows the pieces (Deal Check priced them on the 1st design, so the deal's total is unchanged). Owner report
 // 2026-12-10: "iski jagah dusra select kra toh kyu ni dikhra" - a partly swapped line used to keep the 1st design's name with a note.
 // rows: the list's lines; swaps: choiceSwapsOf(); itemOf(id): the inventory item. Returns a new list (the rows given are not changed);
 // a split-off line says where it came from (choiceFrom). "Arranged separately" swaps (to null) leave the list as it is.
@@ -160,6 +160,8 @@ export function planChoiceStock({ eo, rawByFn, rowsById, inventory, now = Date.n
   const plan = planStudioBlocks({
     eventId: eo.id, rowsById, cardReq, manualReq: {}, focReq, processedDates, liveDates,
     legacyScopeIds: new Set(), manualReady: false, freezeCard: false, now,
+    // each hold's own window (the functions the design is in), the same one Studio's reconcile stores
+    cardSlots: slotReqFrom(fns, restrictTo(eff, idSet)),
   });
   const allowOver = (id) => {
     const item = (inventory || []).find((x) => String(x.id) === String(id));

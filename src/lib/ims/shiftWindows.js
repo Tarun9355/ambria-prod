@@ -15,7 +15,9 @@
 // Model: a booking on day d at shift rank r holds the item over [4d + r, 4d + 4 + release(r)). Two bookings
 // compete exactly when those intervals overlap - which gives the table above, keeps every same-day pair
 // overlapping, and never lets bookings two days apart overlap. Within a day an event with several functions
-// holds from its earliest function's start to its latest function's end.
+// holds from its earliest function's start to its latest function's end - unless the hold carries its own
+// window (entry.slot, migration 078): the shifts of only the functions that need that item (owner report
+// 2026-12-10). Studio's own checks use each build row's own function (itemDaySlot).
 //
 // MIRRORED IN SQL: supabase/migrations/076_adjacent_day_shift_rule.sql (shift_rank / shift_release /
 // event_day_slot) - keep both in step (shiftWindows.test.js checks the tables match).
@@ -57,12 +59,54 @@ export function eventDaySlot(eo, date) {
 }
 
 // This deal's own hold window on `date`, from Studio's function data (fnDate/fnVenue/fnShift, or date/venue/shift).
-export function dealDaySlot(fns, date) {
-  const pairs = (fns || [])
-    .filter((fn) => (fn?.fnDate ?? fn?.date) === date)
-    .map((fn) => ({ venue: fn?.fnVenue ?? fn?.venue, shift: fn?.fnShift ?? fn?.shift ?? "" }));
+// useFn(fn, fnIdx) (optional): only the functions that pass - the ones a given item is really in (owner report
+// 2026-12-10: Yastika's 11 Dec had Haldi Morning + Mehendi Night, so an item used only at the Night function was
+// held from Morning and read short against another deal's Sundowner the day before). When no function on the
+// date passes (the item's function is not known), the whole day of the deal, as before.
+export function dealDaySlot(fns, date, useFn) {
+  const onDate = [];
+  (fns || []).forEach((fn, i) => { if ((fn?.fnDate ?? fn?.date) === date) onDate.push([fn, fn?.fnIdx ?? i]); });
+  const picked = typeof useFn === "function" ? onDate.filter(([fn, i]) => useFn(fn, i)) : onDate;
+  const pairs = (picked.length ? picked : onDate).map(([fn]) => ({ venue: fn?.fnVenue ?? fn?.venue, shift: fn?.fnShift ?? fn?.shift ?? "" }));
   if (!pairs.length) return { venue: null, start: null, end: null };
   return slotOfPairs(pairs);
+}
+
+// Does this function of a Studio deal use the inventory item directly (an enabled zone element with a qty, not FOC)?
+export function fnUsesItem(fn, itemId) {
+  if (!fn || !itemId) return false;
+  const enabled = fn.enabledEls || {};
+  return Object.entries(fn.zoneElements || {}).some(([zk, els]) => enabled[zk] && Array.isArray(els)
+    && els.some((el) => el && el.invId === itemId && !el.foc && (Number(el.qty) || 0) > 0));
+}
+
+// The deal's hold window for ONE item on `date`, as one row of the build sees it: the row's own function (fnIdx)
+// when it is on that date - each row's need is checked over its own function's window (another function's row of
+// the same item checks its own); without a row, every function that date that uses the item; else the whole day.
+// Window data from `fns`; usage from `usageFns` (defaults to fns) - Studio reads windows from its render-fresh
+// function list and usage from the full function data.
+export function itemDaySlot(fns, date, itemId, fnIdx, usageFns) {
+  if (fnIdx != null && (fns || []).some((fn, i) => (fn?.fnIdx ?? i) === fnIdx && (fn?.fnDate ?? fn?.date) === date)) {
+    return dealDaySlot(fns, date, (fn, i) => i === fnIdx);
+  }
+  const use = usageFns || fns;
+  return dealDaySlot(fns, date, (fn, i) => fnUsesItem(use?.[i] ?? fn, itemId));
+}
+
+// A stored hold's own window: entry.slot = [start, end] in that day's ranks (start 0..3, end 4..6), written by
+// Studio for the functions the item is in. null when absent or not a valid window (then the event's whole day).
+// MIRRORED IN SQL: block_entry_slot_rank (supabase/migrations/078_item_hold_window.sql).
+export function entrySlotRanks(entry) {
+  const s = entry?.slot;
+  if (!Array.isArray(s) || s.length !== 2) return null;
+  const a = s[0], b = s[1];
+  if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || a > 3 || b < 4 || b > 6) return null;
+  return [a, b];
+}
+
+// A window's [start, end] for storing on a hold, or null when its shift is not known.
+export function slotRanks(slot) {
+  return slot && slot.start != null && slot.end != null ? [slot.start, slot.end] : null;
 }
 
 // "YYYY-MM-DD" +/- n days (UTC arithmetic, so no timezone drift); "" for a blank or unreadable date.

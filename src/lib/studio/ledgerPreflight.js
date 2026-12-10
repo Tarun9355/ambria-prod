@@ -106,7 +106,8 @@ export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, 
         const otherEntries = blockEntriesWithVenueShift(entries, eventOrders, date, [...ownIds]);
         // next-day shift rule (lib/ims/shiftWindows): other deals' holds the day before / after count too when
         // the item cannot move in time - blocksDetailByDate carries those days (StudioApp loads each date +/- 1)
-        const own = dealDaySlot(fns, date);
+        // this deal's window for THIS item: only the functions that date that use it (a Night-only item is not held from Morning)
+        const own = dealDaySlot(fns, date, (fn, fi) => (Number(reqByFnIdx[fi]?.[itemId]) || 0) > 0);
         const prevDate = shiftDate(date, -1), nextDate = shiftDate(date, 1);
         const prevEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[prevDate]?.[itemId] || [], eventOrders, prevDate, [...ownIds]);
         const nextEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[nextDate]?.[itemId] || [], eventOrders, nextDate, [...ownIds]);

@@ -27,7 +27,7 @@
 // every item with no registration step, matching the original "all items" instruction.)
 import { fixedVenueFor } from "./fixedVenues.js";
 import { isCancelledEO, isLiveBlockStatus } from "./liveBlocks.js";
-import { eventDaySlot, shiftDate } from "./shiftWindows.js";
+import { eventDaySlot, shiftDate, entrySlotRanks } from "./shiftWindows.js";
 
 const DAY_SHIFTS = new Set(["brunch", "morning", "lunch"]);
 const NIGHT_SHIFTS = new Set(["dinner", "night", "latenight", "late night"]);
@@ -195,7 +195,8 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
     if (qty <= 0) return;
     const eo = eoById.get(b.eventId);
     if (eo && isCancelledEO(eo)) return; // a cancelled event's hold is never real competing demand (see lib/ims/liveBlocks.js)
-    if (!eo) { out.push({ qty, venueName: null, shift: "", slot: null }); return; } // unresolvable event id — keep counting it (fails toward the old, safe flat sum), just can't classify it
+    const ownWin = entrySlotRanks(b); // the hold's own window when Studio stored one (the functions the item is in)
+    if (!eo) { out.push({ qty, venueName: null, shift: "", slot: ownWin ? { venue: null, start: ownWin[0], end: ownWin[1] } : null }); return; } // unresolvable event id — keep counting it (fails toward the old, safe flat sum), just can't classify it
     const fd = Array.isArray(eo.functionsDetail) ? eo.functionsDetail : null;
     const matches = fd ? fd.filter((f) => (f?.date || f?.fnDate) === date) : [];
     let venueName, shift;
@@ -206,8 +207,10 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
       venueName = collapsed.venueName;
       shift = collapsed.shift;
     }
-    // slot: the event's hold window that day (lib/ims/shiftWindows) - read only by the next-day shift rule
-    out.push({ qty, venueName, shift, slot: eventDaySlot(eo, date) });
+    // slot: the hold's window that day (lib/ims/shiftWindows) - read only by the next-day shift rule. Its own stored
+    // window (the functions that use the item) when Studio wrote one, else the event's whole day.
+    const evSlot = eventDaySlot(eo, date);
+    out.push({ qty, venueName, shift, slot: ownWin ? { venue: evSlot.venue, start: ownWin[0], end: ownWin[1] } : evSlot });
   });
   return out;
 }

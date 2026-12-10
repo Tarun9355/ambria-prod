@@ -155,6 +155,17 @@ and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Oth
 follow each element's real / artificial %. Until it runs, every Mapping flower follows the % (Rajni included) and the
 switch in Mandi Prices can't save.
 
+## Next-day shift rule: each hold's own window (migration 078) — ⬜ pending
+Owner report 2026-12-10 (Yastika): 076 held an item for the event's WHOLE day (earliest function's start to latest
+function's end), so an item used only at a Night function was held from the Morning and read short against another
+deal's Sundowner the day before. Studio now stores each hold's own window (`slot`, the shifts of only the functions
+that need the item); 078 teaches `apply_block_ops` to read it (this booking's window from the adds' `extra.slot`,
+another deal's from its stored `slot`, else the event's whole day as before). Needs 076. Safe to re-run.
+Run the whole file in the SQL Editor: `supabase/migrations/078_item_hold_window.sql`.
+Check: `select pg_get_functiondef('public.apply_block_ops(jsonb,text)'::regprocedure) ilike '%block_entry_slot_rank%';` (true = done).
+Until it runs, Studio's screens and gates already use the item's own window; the server keeps the whole-day window
+(it still never takes away a hold a deal already has).
+
 ## Next-day shift rule for stock bookings (migration 076) — ✅ run 2026-12-10 (check query returned true)
 Owner decision 2026-12-10: the rule applies to BOOKED deals too (it was exempt from 2026-12-07), so run 076 - it is what makes IMS manual
 blocks, auto-confirm and a booked deal's reconcile apply the rule server-side. Check if it is already live: `select pg_get_functiondef('public.apply_block_ops(jsonb,text)'::regprocedure) ilike '%event_day_slot%';` (true = nothing to run).

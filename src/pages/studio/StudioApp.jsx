@@ -37,7 +37,7 @@ import { makeAmendRequest } from "../../lib/ims/amend";
 import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 import { availableAtVenue, lockedAtFixedVenues, isStandingAt, rentalSplit, fixedVenueDealDiscount, fixedVenueDiscountPctFor, proratedVenueDiscount, fixedVenueFor, builtQty, kitBuiltQty, venueSlackFor, standingReductionBySubcat, standingQty, combineAvailability, assembleFixedVenuesFromRows, fixedVenueOverlapOnDate } from "../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../lib/ims/fixedVenueSharing";
-import { dealDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
+import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
 import { normVenue } from "../../lib/ims/fixedVenues";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
@@ -170,7 +170,7 @@ import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CA
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
 import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave } from "../../lib/studio/sessionData.js";
-import { reqByDateFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
+import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
 import { applyBlockOps, shortfallsOf } from "../../lib/ims/blocksRpc.js";
@@ -5943,7 +5943,7 @@ export default function StudioApp() {
       // H2). `opts?.venueName` (this ROW's own function's venue) is kept, unchanged, for
       // availableAtVenue/overlap below — that's a different, per-function Fixed-Venue-lock concern.
       const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, _availDate);
-      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail, adjacentBlocksArg((d) => blocksDetailByDate[d], _availDate, dealDaySlot(dealFnDateVenueShift, _availDate))), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
+      const otherEventsAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, getSharingAwareAvailable(item, blocksDetailForDate, eventOrders, fvCfgForRepeat, _availDate, _dealShift.venueName, _dealShift.shift, _ownIdsForAvail, adjacentBlocksArg((d) => blocksDetailByDate[d], _availDate, itemDaySlot(dealFnDateVenueShift, _availDate, item.id, fnIdx, collectAllFunctionDataRef.current?.()))), availableAtVenue(fvCfgForRepeat, opts?.venueName, item), _fvOverlap);
       // otherEventsAvail alone still isn't "available for THIS card": it says nothing about a
       // SIBLING zone/function in this SAME unsaved build already drawing on the same item — e.g.
       // 3 used in zone A, then adding 1 more in zone B. dcReservedInventory only reflects the last
@@ -6158,7 +6158,7 @@ export default function StudioApp() {
     const target = opts.zoneKey != null && opts.elIdx != null ? { fnIdx: opts.fnIdx ?? activeFnIdx, zoneKey: opts.zoneKey, elIdx: opts.elIdx } : null;
     const ownIds = [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)];
     const freeFor = (part) => combineAvailability(Number(part?.qty ?? part?.qtyOwned) || 0,
-      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))), availableAtVenue(fvCfgForRepeat, venueName, part),
+      getSharingAwareAvailable(part, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, itemDaySlot(dealFnDateVenueShift, fnDate, part.id, opts.fnIdx ?? activeFnIdx, fns))), availableAtVenue(fvCfgForRepeat, venueName, part),
       fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, part, detail?.[part.id], eventOrders, { excludeEventIds: ownIds, date: fnDate }));
     return kitPartShortfalls(item, Number(el.qty) || 0, el.kitOverrides, fns, imsInventory, target, fnDate, freeFor, opts.reusePool, venueName)
       .map((p) => ({ ...p, canMake: canFulfillShortfall((imsInventory || []).find((i) => i.id === p.id), fnDate, el?.addedAt || undefined) }));
@@ -6178,7 +6178,7 @@ export default function StudioApp() {
     const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, fnDate);
     const ownIds = [eo?.id, ...ownEventOrderIds(eventOrders, activeClientId, clientName)];
     return Math.max(0, combineAvailability(Number(item.qty ?? item.qtyOwned) || 0,
-      getSharingAwareAvailable(item, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, dealDaySlot(dealFnDateVenueShift, fnDate))),
+      getSharingAwareAvailable(item, detail, eventOrders, fvCfgForRepeat, fnDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], fnDate, itemDaySlot(dealFnDateVenueShift, fnDate, item.id, fnLike?.fnIdx, collectAllFunctionDataRef.current?.()))),
       availableAtVenue(fvCfgForRepeat, venueName, item),
       fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, item, detail?.[item.id], eventOrders, { excludeEventIds: ownIds, date: fnDate })));
   }, [imsInventory, blocksDetailByDate, eventOrders, activeClientId, clientName, fvCfgForRepeat, dealFnDateVenueShift]);
@@ -6225,7 +6225,7 @@ export default function StudioApp() {
     // shift/venue edit (round 4 regression review, 2026-11-15, finding 1).
     const _dealShift = collapsedDealShiftFor(dealFnDateVenueShift, activeDate);
     const _fvOverlap = fixedVenueOverlapOnDate(fvCfgForRepeat, venueName, it, activeBlocksDetailForDate?.[it.id], eventOrders, { excludeEventIds: ownIds, date: activeDate });
-    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], activeDate, dealDaySlot(dealFnDateVenueShift, activeDate))), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
+    const free = combineAvailability(total, getSharingAwareAvailable(it, activeBlocksDetailForDate, eventOrders, fvCfgForRepeat, activeDate, _dealShift.venueName, _dealShift.shift, ownIds, adjacentBlocksArg((d) => blocksDetailByDate[d], activeDate, itemDaySlot(dealFnDateVenueShift, activeDate, it.id, activeFnIdx, collectAllFunctionDataRef.current?.()))), availableAtVenue(fvCfgForRepeat, venueName, it), _fvOverlap);
     const own = new Set(ownIds);
     const fixed = lockedAtFixedVenues(fvCfgForRepeat, venueName, it);
     const holders = (activeBlocksDetailForDate?.[it.id] || []).filter((b) => b && !own.has(b.eventId) && Number(b.qty) > 0)
@@ -6239,7 +6239,7 @@ export default function StudioApp() {
     // reason: the short line Build prints under a 0-free item - who holds it, without hovering
     const reason = [holders.length ? `Booked by ${holders.join(", ")}` : "", fixed.length ? `Kept at ${fixed.map((f) => `${f.name} ${f.qty}`).join(", ")}` : "", imsBlocked > 0 ? `${imsBlocked} blocked in IMS` : "", total <= 0 ? "No stock in IMS" : ""].filter(Boolean).join(" · ");
     return { free, why, reason };
-  }, [eventOrders, activeClientId, clientName, activeBlocksDetailForDate, blocksDetailByDate, activeFnMeta, venue, fvCfgForRepeat, clientDate, dealFnDateVenueShift]);
+  }, [eventOrders, activeClientId, clientName, activeBlocksDetailForDate, blocksDetailByDate, activeFnMeta, venue, fvCfgForRepeat, clientDate, dealFnDateVenueShift, activeFnIdx]);
   // Shared SMB/flat rate resolution — the one place `getElPrice`, `getElPriceForFn`, and
   // `calcFullEventCost` all resolve a rate-card item's base rate for an element's size, now with
   // the sub-category scaling factor applied. Previously duplicated verbatim in all three
@@ -14619,7 +14619,7 @@ export default function StudioApp() {
           const _addBack = (opts?.currentPartId && it.id === opts.currentPartId && currentPartRowCounted) ? (Number(opts.slotDraw) || 0) : 0;
           const free = opts?.availFn
             ? Math.round(Math.max(0, Number(opts.availFn(it)) || 0) * 1e6) / 1e6
-            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker, adjacentBlocksArg((d) => _adjDetail[d], date, dealDaySlot(_dealFnsPicker, date))), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
+            : Math.round(Math.max(0, combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getSharingAwareAvailable(it, blocksDetailForDate, eventOrders, fvCfgForRepeat, date, _dealShiftPicker.venueName, _dealShiftPicker.shift, _ownIdsPicker, adjacentBlocksArg((d) => _adjDetail[d], date, itemDaySlot(_dealFnsPicker, date, it.id, opts?.fnIdx ?? (opts?.date ? undefined : activeFnIdx)))), availableAtVenue(fvCfgForRepeat, pickerVenue, it), _fvOverlap) - (usedQty[it.id] || 0) + _addBack) * 1e6) / 1e6;
           return { id: it.id, name: it.name, photo: (Array.isArray(it.photoUrls) && it.photoUrls[0]) || it.img || "", free, total: Number(it.qty) || 0, reuse: carpetReuseOf(it), usedIn: usedElsewhere[it.id] || [], venueSlack: _slack, ownStanding: _ownStanding, ownVenueName: _ownStanding > 0 ? (fixedVenueFor(fvCfgForRepeat, pickerVenue)?.name || pickerVenue) : null, unit: it.unit || "", photos: Array.isArray(it.photoUrls) ? it.photoUrls : [],
             // Out of stock AND can't be made in production (IMS Inventory's "Can be made" checkbox,
             // or not enough production lead time left before `date`) — genuinely unpickable here,
@@ -16148,6 +16148,8 @@ export default function StudioApp() {
     const plan = planStudioBlocks({
       eventId: eo.id, rowsById, cardReq, manualReq, focReq: focReqForPlan, processedDates, liveDates,
       legacyScopeIds, manualReady, freezeCard: false, now: Date.now(),
+      // each hold's own window: the shifts of only the functions that need the item that date (next-day shift rule)
+      cardSlots: slotReqFrom(fnsToProcess, requiredEff), manualSlots: slotReqFrom(fnsToProcess, manualByFn),
     });
 
     if (plan.changedIds.length) {

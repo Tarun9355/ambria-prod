@@ -115,7 +115,7 @@ import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../.
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
-import { dealDaySlot } from "../../../lib/ims/shiftWindows";
+import { itemDaySlot } from "../../../lib/ims/shiftWindows";
 import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
 import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
@@ -518,7 +518,7 @@ export default function DealCheckOverlay({ ctx }) {
     // collapsedDealShiftFor, not per function (round 3 regression review, 2026-11-15, finding H2).
     const fvCfgHere = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
     const _dealShift = collapsedDealShiftFor(fns, targetDate);
-    const otherEventsAvail = getSharingAwareAvailable(it, blocksDetail, eventOrders, fvCfgHere, targetDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cliForAvail?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], targetDate, dealDaySlot(fns, targetDate)));
+    const otherEventsAvail = getSharingAwareAvailable(it, blocksDetail, eventOrders, fvCfgHere, targetDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cliForAvail?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], targetDate, itemDaySlot(fns, targetDate, imsId, fnIdx)));
     return Math.max(0, otherEventsAvail - usedElsewhere);
   };
 
@@ -686,7 +686,7 @@ export default function DealCheckOverlay({ ctx }) {
           // date via collapsedDealShiftFor, not per function (round 3, finding H2).
           const fvCfgHere = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
           const _dealShift = collapsedDealShiftFor(fns, fnDate);
-          return getSharingAwareAvailable(item, blocksDetail, eventOrders, fvCfgHere, fnDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cli?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], fnDate, dealDaySlot(fns, fnDate)));
+          return getSharingAwareAvailable(item, blocksDetail, eventOrders, fvCfgHere, fnDate, _dealShift.venueName, _dealShift.shift, [eoForAvail?.id, ...ownEventOrderIds(eventOrders, activeClientId, cli?.name)], adjacentBlocksArg((d) => (dealCheckData?.blocksDetailByDate || {})[d], fnDate, itemDaySlot(fns, fnDate, item.id, fnIdx)));
         };
         // combineAvailability's overlap correction (confirmed bug, 2026-11-11 — "Emerald Green"
         // couldn't add an item with real free stock): a Fixed Venue's own event using its OWN

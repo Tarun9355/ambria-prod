@@ -38,6 +38,7 @@
 
 import { venueKey } from "../venueKey.js";
 import { normVenue } from "../ims/fixedVenues.js";
+import { dealDaySlot, slotRanks, entrySlotRanks } from "../ims/shiftWindows.js";
 // normVenue alone does not collapse internal whitespace the way venueKey does (regression review,
 // 2026-11-15, round 4): "Exotica  Lawn" (stray double space) and "Exotica Lawn" were the SAME bucket
 // via the old fnVenueKey/venueKey path, but normVenue on its own would read them as different strings
@@ -111,6 +112,32 @@ export function reqByDateFrom(fns, reqByFnIdx) {
   return out;
 }
 
+// { [date]: { [itemId]: [start, end] } } — each hold's own window (lib/ims/shiftWindows): the shift ranks of only
+// the functions that date that need the item, so the next-day shift rule (apply_block_ops, migration 078) does not
+// hold a Night-only item from the Morning just because the deal also has a Morning function that day (owner report
+// 2026-12-10). A date/item whose functions have no known shift gets no window (the event's whole day is used).
+export function slotReqFrom(fns, reqByFnIdx) {
+  const out = {};
+  const dates = new Set((fns || []).map((fn) => fn?.fnDate).filter(Boolean));
+  dates.forEach((date) => {
+    const ids = new Set();
+    (fns || []).forEach((fn, i) => {
+      if (fn?.fnDate !== date) return;
+      Object.entries(reqByFnIdx?.[fn?.fnIdx ?? i] || {}).forEach(([id, q]) => { if ((Number(q) || 0) > 0) ids.add(id); });
+    });
+    ids.forEach((id) => {
+      const r = slotRanks(dealDaySlot(fns, date, (fn, fi) => (Number(reqByFnIdx?.[fi]?.[id]) || 0) > 0));
+      if (r) (out[date] || (out[date] = {}))[id] = r;
+    });
+  });
+  return out;
+}
+
+const sameSlot = (a, b) => {
+  const x = entrySlotRanks({ slot: a }), y = entrySlotRanks({ slot: b });
+  return (!x && !y) || (!!x && !!y && x[0] === y[0] && x[1] === y[1]);
+};
+
 // Every item id that has at least one entry of the given owned class ("card"/"manual") for this event —
 // used to widen the functions.items resync scope safely: only by items Studio can PROVE it owns a
 // reservation for, never by every invId a functions row happens to list (that was the earlier, reverted
@@ -141,7 +168,8 @@ export function ownedIds(rowsById, eventId, cls) {
 //   all, but this event still holds Studio-owned ("card") reservations on a date this run processed, do
 //   NOT release them. A genuinely emptied build is rare and should be confirmed by a human, not by a
 //   possibly-transient glitch (a stale card list, a mid-edit autosave) wiping every reservation at once.
-export function planStudioBlocks({ eventId, rowsById, cardReq, manualReq, focReq, processedDates, liveDates, legacyScopeIds, manualReady, freezeCard, now }) {
+// cardSlots / manualSlots (optional, slotReqFrom): each hold's own window, stored on the entry as `slot`.
+export function planStudioBlocks({ eventId, rowsById, cardReq, manualReq, focReq, processedDates, liveDates, legacyScopeIds, manualReady, freezeCard, now, cardSlots, manualSlots }) {
   const allIds = new Set(rowsById.keys());
   Object.values(cardReq || {}).forEach((m) => Object.keys(m).forEach((id) => allIds.add(id)));
   if (manualReady) Object.values(manualReq || {}).forEach((m) => Object.keys(m).forEach((id) => allIds.add(id)));
@@ -150,7 +178,7 @@ export function planStudioBlocks({ eventId, rowsById, cardReq, manualReq, focReq
   const changedIds = [];
   const log = { released: [], added: [], adopted: [] };
 
-  const manage = (id, next, byDate, req, src) => {
+  const manage = (id, next, byDate, req, src, slots) => {
     const dates = new Set(Object.keys(byDate));
     processedDates.forEach((d) => { if ((req[d]?.[id] || 0) > 0) dates.add(d); });
     dates.forEach((d) => {
@@ -175,11 +203,12 @@ export function planStudioBlocks({ eventId, rowsById, cardReq, manualReq, focReq
       // composite total (8, not the true want of 5) once it forces a re-send for any held group,
       // locking 3 phantom "to produce" units against a real need of 5. Falling through here instead
       // always emits a FRESH, qtyToProduce-free entry at the true current want whenever a hold exists.
-      if (existing.length === 1 && Number(existing[0].qty) === want && !(Number(existing[0].qtyToProduce) > 0) && existing[0].status !== "released") {
+      const slot = entrySlotRanks({ slot: slots?.[d]?.[id] });
+      if (existing.length === 1 && Number(existing[0].qty) === want && !(Number(existing[0].qtyToProduce) > 0) && existing[0].status !== "released" && sameSlot(existing[0].slot, slot)) {
         next.push(existing[0]);
         return;
       }
-      next.push({ date: d, eventId, qty: want, status: "confirmed", createdAt: now, source: src });
+      next.push({ date: d, eventId, qty: want, status: "confirmed", createdAt: now, source: src, ...(slot ? { slot } : {}) });
       log.added.push({ id, date: d, qty: want, source: src });
     });
   };
@@ -218,10 +247,10 @@ export function planStudioBlocks({ eventId, rowsById, cardReq, manualReq, focReq
     if (freezeCard) {
       Object.values(cardByDate).forEach((arr) => next.push(...arr));
     } else {
-      manage(id, next, cardByDate, cardReq, SRC_STUDIO_CARD);
+      manage(id, next, cardByDate, cardReq, SRC_STUDIO_CARD, cardSlots);
     }
     if (manualReady) {
-      manage(id, next, manualByDate, manualReq, SRC_STUDIO_MANUAL);
+      manage(id, next, manualByDate, manualReq, SRC_STUDIO_MANUAL, manualSlots);
     } else {
       Object.values(manualByDate).forEach((arr) => next.push(...arr));
     }
@@ -264,8 +293,8 @@ function groupBlocksByKey(entries, eventId) {
     const qtyToProduce = Number(b.qtyToProduce) || 0;
     const qty = (Number(b.qty) || 0) + qtyToProduce;
     const existing = m.get(key);
-    if (existing) { existing.qty += qty; existing.qtyToProduce += qtyToProduce; return; }
-    m.set(key, { source: b.source, date: b.date, qty, qtyToProduce, status: b.status });
+    if (existing) { existing.qty += qty; existing.qtyToProduce += qtyToProduce; existing.slot = existing.slot || entrySlotRanks(b); return; }
+    m.set(key, { source: b.source, date: b.date, qty, qtyToProduce, status: b.status, slot: entrySlotRanks(b) });
   });
   return m;
 }
@@ -297,7 +326,8 @@ export function planToOps({ eventId, rowsById, plan, allowOver = () => false }) 
       // every other group in the event on each reconcile, should a future writer ever reuse this same
       // field name for something else.
       const curHasHold = !!(c && c.qtyToProduce > 0 && (c.source === SRC_STUDIO_CARD || c.source === SRC_STUDIO_MANUAL));
-      if (c && n && !curHasHold && c.qty === n.qty && (c.status || "confirmed") === (n.status || "confirmed")) return; // unchanged
+      // a changed window (the item moved to another function's shift) is a change too - the hold is re-sent with it
+      if (c && n && !curHasHold && c.qty === n.qty && (c.status || "confirmed") === (n.status || "confirmed") && sameSlot(c.slot, n.slot)) return; // unchanged
       const [source, date] = key.includes("|") ? [key.slice(0, key.indexOf("|")), key.slice(key.indexOf("|") + 1)] : ["", key];
       // Always remove this exact (source, date) group when we're about to add it back — not only
       // when `c` (this run's own, possibly-stale read) happened to have seen it (regression review,
@@ -307,7 +337,9 @@ export function planToOps({ eventId, rowsById, plan, allowOver = () => false }) 
       // it already wrote, double-counting this group's own qty from then on). A remove that matches
       // nothing (the group genuinely wasn't there) is a harmless no-op inside the RPC.
       if (c || n) remove.push({ source, date });
-      if (n) add.push({ date: n.date, qty: n.qty, status: n.status || "confirmed", source: n.source, allowOver: !!allowOver(id, n.date, n.source) });
+      // the window rides in `extra`, which apply_block_ops stores on the entry as it is (migration 066) and reads as
+      // this booking's own window (migration 078)
+      if (n) add.push({ date: n.date, qty: n.qty, status: n.status || "confirmed", source: n.source, allowOver: !!allowOver(id, n.date, n.source), ...(n.slot ? { extra: { slot: n.slot } } : {}) });
     });
     if (!remove.length && !add.length) return;
     ops.push({ item_id: id, event_id: eventId, remove, add });
