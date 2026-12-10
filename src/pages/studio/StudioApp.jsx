@@ -2260,6 +2260,9 @@ export default function StudioApp() {
   // above THIS gate), so the gate modal is hidden (not stacked under it) for the duration instead.
   // Restored once availModal closes — see the effect right below.
   const oosGateStashRef = useRef(null);
+  // Admin "Push anyway" for the Deal Check push-to-IMS gate (owner ask 2026-12-10): syncToOps
+  // (DealCheckOverlay.jsx) leaves the push it was blocked from here; the gate modal offers it to an admin.
+  const oosGatePushAnywayRef = useRef(null);
   // The active function's live zoneElements for the gate's kit-part Fix (openOosPicker), read when the pick lands.
   const oosZoneElsRef = useRef(zoneElements);
   useLayoutEffect(() => { oosZoneElsRef.current = zoneElements; });
@@ -17209,7 +17212,7 @@ export default function StudioApp() {
     dcArtFlowerAlloc, setDcArtFlowerAlloc, dcArtFlowerAllocSrc, setDcArtFlowerAllocSrc, dcArtFlowerModal, setDcArtFlowerModal, dcFloralColorPrefs, setDcFloralColorPrefs, dcPrefModal, setDcPrefModal,
     dcCustomItems, setDcCustomItems: setDcCustomItemsAndFlush, dcCustomModal, setDcCustomModal,
     availModal, setAvailModal, openAvailModal, saveAvailPick, saveAvailSplit,
-    oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix, kitPartShorts, scanOutOfStockElements,
+    oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix, kitPartShorts, scanOutOfStockElements, oosGatePushAnywayRef,
     trussStockGateModal, setTrussStockGateModal,
     carpetPrefGateModal, setCarpetPrefGateModal, openCarpetFix,
     setGateItemQty, swapFromLedgerGate, applyTrussAltFromGate,

@@ -98,7 +98,7 @@ export default function StudioModals({ ctx }) {
     availModal, setAvailModal, openAvailModal, saveAvailPick, saveAvailSplit,
     // Pre-Sold gate (markSold's scanOutOfStockElements, StudioApp.jsx) — a hard block, not a
     // warning, so closing it just cancels the Sold confirm rather than letting it proceed.
-    oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix,
+    oosGateModal, setOosGateModal, oosGateReason, setOosGateReason, openOosFix, oosGatePushAnywayRef, isAdmin,
     // Pre-Sold gate #2 (markSold's scanTrussStockShortage, StudioApp.jsx) — truss/platform/batta
     // stock instead of a tagged inventory item. Same hard-block treatment, no per-item fix button.
     trussStockGateModal, setTrussStockGateModal,
@@ -709,7 +709,7 @@ export default function StudioModals({ ctx }) {
         // and some of those (stock held at Fixed Venues) are not the salesperson's to fix - a gate with no way out stranded them.
         const locked = false;
         return (
-      <div onClick={locked ? undefined : () => { setOosGateModal(null); setOosGateReason(null); }} style={{position:"fixed",inset:0,zIndex:9400,background:"rgba(10,10,20,0.85)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+      <div onClick={locked ? undefined : () => { if (oosGatePushAnywayRef) oosGatePushAnywayRef.current = null; setOosGateModal(null); setOosGateReason(null); }} style={{position:"fixed",inset:0,zIndex:9400,background:"rgba(10,10,20,0.85)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
           <div onClick={e => e.stopPropagation()} style={{width:"min(520px, 100%)",maxHeight:"80vh",background:isDark?"#0F0F1A":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"18px 20px",borderBottom:`1px solid ${border}`}}>
               <div style={{fontSize:16,fontWeight:700,color:"#EF4444",display:"flex",alignItems:"center",gap:8}}><IconBox size={16}/> {headline}</div>
@@ -749,7 +749,14 @@ export default function StudioModals({ ctx }) {
             <div style={{padding:"12px 20px",borderTop:`1px solid ${border}`,textAlign:"right"}}>
               {locked
                 ? <div style={{fontSize:11.5,fontWeight:600,color:"#EF4444",textAlign:"left"}}>Fix every item above to continue — this closes by itself once the last one is fixed.</div>
-                : <button onClick={() => { setOosGateModal(null); setOosGateReason(null); }} style={{padding:"8px 16px",borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:12,fontWeight:600,cursor:"pointer"}}>Close</button>}
+                : <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                    {/* Admin only (owner ask 2026-12-10): push the breakdown to IMS as it is, these items included as normal lines.
+                        It only writes the IMS Dept Ops display snapshot - it never reserves stock, so the clash with the other deals stays. */}
+                    {oosGateReason === "syncToOps" && isAdmin && oosGatePushAnywayRef?.current && (
+                      <button onClick={async () => { const n = oosGateModal.length; if (!window.confirm(`${n} item${n === 1 ? " is" : "s are"} out of stock for this date. Push to IMS anyway? They will show in IMS as normal items.`)) return; const push = oosGatePushAnywayRef.current; oosGatePushAnywayRef.current = null; setOosGateModal(null); setOosGateReason(null); await push(); }} style={{padding:"8px 16px",minHeight:36,borderRadius:8,border:"1px solid #EF4444",background:"transparent",color:"#EF4444",fontSize:12,fontWeight:700,cursor:"pointer"}}>Push anyway (admin)</button>
+                    )}
+                    <button onClick={() => { if (oosGatePushAnywayRef) oosGatePushAnywayRef.current = null; setOosGateModal(null); setOosGateReason(null); }} style={{padding:"8px 16px",minHeight:36,borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:12,fontWeight:600,cursor:"pointer"}}>Close</button>
+                  </div>}
             </div>
           </div>
         </div>

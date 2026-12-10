@@ -287,7 +287,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
-    scanOutOfStockElements, setOosGateModal, setOosGateReason,
+    scanOutOfStockElements, setOosGateModal, setOosGateReason, oosGatePushAnywayRef,
   } = ctx;
 
   // Effective per-unit rental for a card's item — the ONE answer to "what does this cost", used by
@@ -6618,12 +6618,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
                   // display-only, buildDeptSnapshot/persistDeptSnapshot never touch the real `blocks`
                   // reservation, but the owner asked for "the Deal Check button itself" gated too).
+                  const pushNow = async () => { const r = await (persistDeptSnapshot && persistWithDetail(buildDeptSnapshot())); showMsg && (r === false ? showMsg("Deal Check is still loading — try again in a moment", "orange") : showMsg("📤 Department breakdown pushed to IMS Dept Ops", "green")); };
                   const syncToOps = async () => {
                     if (isSoldForSync) {
                       const oosFlagged = scanOutOfStockElements();
-                      if (oosFlagged.length > 0) { setOosGateReason("syncToOps"); setOosGateModal(oosFlagged); return; }
+                      if (oosFlagged.length > 0) { if (oosGatePushAnywayRef) oosGatePushAnywayRef.current = pushNow; setOosGateReason("syncToOps"); setOosGateModal(oosFlagged); return; }
                     }
-                    const r = await (persistDeptSnapshot && persistWithDetail(buildDeptSnapshot())); showMsg && (r === false ? showMsg("Deal Check is still loading — try again in a moment", "orange") : showMsg("📤 Department breakdown pushed to IMS Dept Ops", "green"));
+                    await pushNow();
                   };
                   return (
                     <div style={{ padding: "4px" }}>
@@ -6672,12 +6673,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
               // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
               // display-only, buildDeptSnapshot/persistDeptSnapshot never touch the real `blocks`
               // reservation, but the owner asked for "the Deal Check button itself" gated too).
+              const pushNow = async () => { const r = await (persistDeptSnapshot && persistWithDetail(buildDeptSnapshot())); showMsg && (r === false ? showMsg("Deal Check is still loading — try again in a moment", "orange") : showMsg("📤 Department breakdown pushed to IMS Dept Ops", "green")); };
               const syncToOps = async () => {
                 if (isSoldForSync) {
                   const oosFlagged = scanOutOfStockElements();
-                  if (oosFlagged.length > 0) { setOosGateReason("syncToOps"); setOosGateModal(oosFlagged); return; }
+                  if (oosFlagged.length > 0) { if (oosGatePushAnywayRef) oosGatePushAnywayRef.current = pushNow; setOosGateReason("syncToOps"); setOosGateModal(oosFlagged); return; }
                 }
-                const r = await (persistDeptSnapshot && persistWithDetail(buildDeptSnapshot())); showMsg && (r === false ? showMsg("Deal Check is still loading — try again in a moment", "orange") : showMsg("📤 Department breakdown pushed to IMS Dept Ops", "green"));
+                await pushNow();
               };
               return (
                 <div onClick={()=>setDcDeptModalOpen(false)} style={{position:"fixed",inset:0,zIndex:9100,background:"rgba(10,10,20,0.85)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
