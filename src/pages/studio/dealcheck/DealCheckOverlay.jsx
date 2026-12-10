@@ -116,7 +116,7 @@ import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitU
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
 import { dealDaySlot } from "../../../lib/ims/shiftWindows";
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate } from "../../../lib/studio/pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
 import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
 import { platformRisersOf, riserDemandOfParts, PLATFORM_SUPPORT_NAME, PLATFORM_RISER_SUB, LEGACY_PLATFORM_SUPPORT_SUB } from "../../../lib/ims/platformRisers";
@@ -1396,16 +1396,25 @@ export default function DealCheckOverlay({ ctx }) {
                     if (deptInv["Fabric"]) {
                       const fab = calcZoneFabric(row, tInv, row.drapeDensity || density);
                       const tierLabel = row.useNewFabric ? "New" : "Old";
-                      const rateFor = (oldKey, newKey) => {
+                      const rateFor = (oldKey, newKey, asNew = row.useNewFabric) => {
                         const oldR = Number(tInv.rates?.[oldKey]) || 0;
                         const newRaw = tInv.rates?.[newKey];
                         const newR = (newRaw === undefined || newRaw === null || newRaw === "") ? oldR : (Number(newRaw) || 0);
-                        return row.useNewFabric ? newR : oldR;
+                        return asNew ? newR : oldR;
                       };
+                      // Old stock first, then New: the qty past the colour's Old stock is its own "(New)" line at the New rate - the same
+                      // split the cost above bills (fabricOverflow), so these lines add up to it.
+                      const fabShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`];
                       const pushFab = (qty, unitLabel, name, oldKey, newKey, part) => {
                         if (!(qty > 0)) return;
-                        const unit = rateFor(oldKey, newKey) * dcFabricMultOf(row, part);
-                        deptInv["Fabric"].push({ name: `${name} (${tierLabel})`, photo: "", qty: Math.round(qty * 100) / 100, unit: Math.round(unit * repeatFabMult), total: Math.round(qty * unit * repeatFabMult), sub: `${unitLabel} · ${zk}`, fnIdx: fi }); // fnIdx: listed in its own function's view (see the truss lines)
+                        const atNewQty = row.useNewFabric ? 0 : Math.min(qty, fabricNewPart(fabShare, part, qty));
+                        const line = (q, label, asNew) => {
+                          if (!(q > 0)) return;
+                          const unit = rateFor(oldKey, newKey, asNew) * dcFabricMultOf(row, part);
+                          deptInv["Fabric"].push({ name: `${name} (${label})`, photo: "", qty: Math.round(q * 100) / 100, unit: Math.round(unit * repeatFabMult), total: Math.round(q * unit * repeatFabMult), sub: `${unitLabel} · ${zk}`, fnIdx: fi }); // fnIdx: listed in its own function's view (see the truss lines)
+                        };
+                        line(qty - atNewQty, tierLabel, !!row.useNewFabric);
+                        line(atNewQty, "New", true);
                       };
                       pushFab(fab.maskingPieces, "pc", "Wall Masking", "maskingPieceRate", "maskingPieceRateNew", "masking");
                       pushFab(fab.lizaKg, "kg", "Liza Fabric", "lizaKgRate", "lizaKgRateNew", "liza");

@@ -118,4 +118,13 @@ describe("wiring", () => {
     expect(build).toContain("const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;");
     expect(build).toContain("billed at the New rate");
   });
+  it("Deal Check's own fabric lines (Truss tab rows, Fabric dept lines) bill the same New part, not one flat Old rate", () => {
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCTrussTab.jsx", import.meta.url), "utf8");
+    expect(dc).toContain("const fabShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`];");
+    expect(dc).toContain('line(atNewQty, "New", true);');
+    expect(tab).toContain("const newShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${rowIdx || 0}`];");
+    expect(tab).toContain("atNeed(calcFabricAllocationTotal(lizaAlloc,");
+    expect(tab).toContain("lizaNewQty, lizaNewRate)");
+  });
 });

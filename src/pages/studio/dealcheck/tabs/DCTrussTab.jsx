@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview } from "../../../../lib/studio/pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview, fabricNewPart } from "../../../../lib/studio/pricing";
 import { fixedVenueFor } from "../../../../lib/ims/fixedVenues";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/trussEngine";
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
@@ -723,16 +723,27 @@ export default function DCTrussTab({ ctx }) {
                                       // real physical split, for ops planning — it just no longer drives
                                       // the price).
                                       const useNewFabric = !!row.useNewFabric;
-                                      const flatRateFor = (oldKey, newKey) => {
+                                      const rateAt = (oldKey, newKey, asNew) => {
                                         const oldR = Number(trussInv.rates?.[oldKey]) || 0;
                                         const newRaw = trussInv.rates?.[newKey];
                                         const newR = (newRaw === undefined || newRaw === null || newRaw === "") ? oldR : (Number(newRaw) || 0);
-                                        return useNewFabric ? newR : oldR;
+                                        return asNew ? newR : oldR;
                                       };
+                                      const flatRateFor = (oldKey, newKey) => rateAt(oldKey, newKey, useNewFabric);
+                                      // Old stock first, then New: the part of an Old-tier row past its colour's Old stock bills at the New rate
+                                      // (StudioApp fabricOverflow) - the same split calcZoneFabricCost bills, so this line agrees with the total.
+                                      const newShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${rowIdx || 0}`];
+                                      const newQtyOf = (kind, need) => (useNewFabric ? 0 : fabricNewPart(newShare, kind, Number(need) || 0));
                                       // x this row's own per-line multiplier (row.dcFabricMult, the "x N" box on each line).
                                       const maskRate = flatRateFor("maskingPieceRate", "maskingPieceRateNew") * dcFabricMultOf(row, "masking");
                                       const lizaRate = flatRateFor("lizaKgRate", "lizaKgRateNew") * dcFabricMultOf(row, "liza");
                                       const curtainRate = flatRateFor("curtainPieceRate", "curtainPieceRateNew") * dcFabricMultOf(row, "curtain");
+                                      const maskNewRate = rateAt("maskingPieceRate", "maskingPieceRateNew", true) * dcFabricMultOf(row, "masking");
+                                      const lizaNewRate = rateAt("lizaKgRate", "lizaKgRateNew", true) * dcFabricMultOf(row, "liza");
+                                      const curtainNewRate = rateAt("curtainPieceRate", "curtainPieceRateNew", true) * dcFabricMultOf(row, "curtain");
+                                      const maskNewQty = newQtyOf("masking", fab.maskingPieces);
+                                      const lizaNewQty = newQtyOf("liza", fab.lizaKg);
+                                      const curtainNewQty = newQtyOf("curtain", fab.curtainPieces);
                                       // Saved on the same truss row the allocations live on (row 0 = the zone, else
                                       // extraTrussRows[rowIdx-1]); blank or 1 removes the key.
                                       const setFabricMult = (part, val) => {
@@ -757,10 +768,10 @@ export default function DCTrussTab({ ctx }) {
                                       // (calcZoneFabricCost) and Build bill on. The allocation is whole kg / pieces
                                       // pulled from stock (14 kg for a 13.45 kg need), so pricing it made this panel
                                       // disagree with Build by the rounding. Allocation still drives stock/shortfall.
-                                      const atNeed = (t, need, rate) => ({ ...t, total: Math.round((Number(need) || 0) * rate * repeatFabMult * 100) / 100 });
-                                      const maskingTotals = atNeed(calcFabricAllocationTotal(maskingAlloc, trussInv.maskingStock, "stockPieces", maskRate, undefined, undefined, maskRate), fab.maskingPieces, maskRate);
-                                      const lizaTotals    = atNeed(calcFabricAllocationTotal(lizaAlloc,    trussInv.lizaStock,    "stockKg",     lizaRate, undefined, undefined, lizaRate), fab.lizaKg, lizaRate);
-                                      const curtainTotals = atNeed(calcFabricAllocationTotal(curtainAlloc, trussInv.curtainStock, "stockPieces", curtainRate, undefined, undefined, curtainRate), fab.curtainPieces, curtainRate);
+                                      const atNeed = (t, need, rate, newQty, newRate) => { const n = Number(need) || 0, q = Math.min(newQty || 0, n); return { ...t, total: Math.round(((n - q) * rate + q * newRate) * repeatFabMult * 100) / 100 }; };
+                                      const maskingTotals = atNeed(calcFabricAllocationTotal(maskingAlloc, trussInv.maskingStock, "stockPieces", maskRate, undefined, undefined, maskRate), fab.maskingPieces, maskRate, maskNewQty, maskNewRate);
+                                      const lizaTotals    = atNeed(calcFabricAllocationTotal(lizaAlloc,    trussInv.lizaStock,    "stockKg",     lizaRate, undefined, undefined, lizaRate), fab.lizaKg, lizaRate, lizaNewQty, lizaNewRate);
+                                      const curtainTotals = atNeed(calcFabricAllocationTotal(curtainAlloc, trussInv.curtainStock, "stockPieces", curtainRate, undefined, undefined, curtainRate), fab.curtainPieces, curtainRate, curtainNewQty, curtainNewRate);
 
                                       // Write allocation to the correct row — row 0 sits directly on the zone,
                                       // extra rows sit on zoneConfig[zk].extraTrussRows[rowIdx-1].
@@ -807,12 +818,13 @@ export default function DCTrussTab({ ctx }) {
                                         </span>
                                       );
 
-                                      const FabricRow = ({ emoji, label, qty, unitLabel, allocs, totals, fabricType, allocField, breakdown, discounted, useNewFabric, multPart }) => {
+                                      const FabricRow = ({ emoji, label, qty, unitLabel, allocs, totals, fabricType, allocField, breakdown, discounted, useNewFabric, multPart, newQty }) => {
                                         const mult = dcFabricMultOf(row, multPart);
                                         const shortQty = totals.totalShort || 0;
                                         const hasShort = shortQty > 0;
                                         const marginLoss = totals.freshCost || 0;
-                                        const tierNote = useNewFabric ? "New fabric picked in Build" : "Old fabric (default)";
+                                        const tierNote = useNewFabric ? "New fabric picked in Build" : newQty > 0 ? `Old stock used up · ${roundKg(newQty)}${unitLabel} at New rate` : "Old fabric (default)";
+                                        const tierNew = useNewFabric || newQty > 0;
                                         // Stripe repeats the status shown on the right, so the state
                                         // is readable once these sit side by side and the status text
                                         // is no longer in a single scannable column.
@@ -824,7 +836,7 @@ export default function DCTrussTab({ ctx }) {
                                                 <span>{emoji}</span>
                                                 <span style={{color:INK,fontWeight:700,letterSpacing:-0.1}}>{label}</span>
                                                 <span style={{...NUM,color:INK_2,fontSize:12}}>· {qty}{unitLabel} needed</span>
-                                                <span style={{fontSize:10,fontWeight:600,color:useNewFabric?"#7C3AED":INK_3,padding:"0 5px",borderRadius:4,background:useNewFabric?"rgba(124,58,237,0.1)":"transparent"}}>{tierNote}</span>
+                                                <span style={{fontSize:10,fontWeight:600,color:tierNew?"#7C3AED":INK_3,padding:"0 5px",borderRadius:4,background:tierNew?"rgba(124,58,237,0.1)":"transparent"}}>{tierNote}</span>
                                                 {breakdown && <span style={{color:INK_3,fontSize:11,fontStyle:"italic"}}>({breakdown})</span>}
                                               </div>
                                               <button
@@ -846,7 +858,7 @@ export default function DCTrussTab({ ctx }) {
                                               <AllocChips allocs={allocs} unitLabel={unitLabel} />
                                               {hasShort ? (
                                                 <span style={{...NUM,fontSize:12,color:"#B45309",whiteSpace:"nowrap",fontWeight:700}}>
-                                                  ⚠️ {shortQty}{unitLabel} beyond physical stock (this zone alone) · <span title={discounted?"Repeat-zone discount applied":undefined} style={{color:discounted?"#10B981":undefined}}>{fmtRs(totals.total)}</span> <span style={{color:INK_2,fontWeight:400}}>(whole line billed at the same {useNewFabric?"New":"Old"} rate — total to buy in 🛒 Buying)</span>
+                                                  ⚠️ {shortQty}{unitLabel} beyond physical stock (this zone alone) · <span title={discounted?"Repeat-zone discount applied":undefined} style={{color:discounted?"#10B981":undefined}}>{fmtRs(totals.total)}</span> <span style={{color:INK_2,fontWeight:400}}>({newQty > 0 ? "Old stock first, the rest at the New rate" : `whole line billed at the same ${useNewFabric?"New":"Old"} rate`} — total to buy in 🛒 Buying)</span>
                                                 </span>
                                               ) : allocs.length > 0 ? (
                                                 <span style={{...NUM,fontSize:12,color:"#059669",whiteSpace:"nowrap",fontWeight:600}}>✓ in stock · <span title={discounted?"Repeat-zone discount applied":undefined} style={{color:discounted?"#10B981":INK,fontWeight:700}}>{fmtRs(totals.total)}</span> <span style={{color:INK_2,fontWeight:400}}>rental</span></span>
@@ -875,13 +887,13 @@ export default function DCTrussTab({ ctx }) {
                                             emoji="🧱" label="Wall Masking" qty={fab.maskingPieces} unitLabel="pc"
                                             allocs={maskingAlloc} totals={maskingTotals} fabricType="masking" allocField="maskingAllocation"
                                             breakdown={/* the walls actually masked (it always added back + both sides) */ fab.maskRft != null ? `RFT ${Math.round(fab.maskRft)} ÷ 13${fab.maskExtPieces > 0 ? ` + ${fab.maskExtPieces} extension` : ""}${fab.maskQty > 1 ? ` × ${fab.maskQty} trusses` : ""}` : `RFT ${Math.round((fab.maskL || 0) + 2*(fab.maskW || 0))} ÷ 13`}
-                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="masking"
+                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="masking" newQty={maskNewQty}
                                           />}
                                           {showLiza && <FabricRow
                                             emoji="🧣" label="Liza" qty={roundKg(fab.lizaKg)} unitLabel="kg"
                                             allocs={lizaAlloc} totals={lizaTotals} fabricType="liza" allocField="lizaAllocation"
                                             breakdown={fab.lizaModel === "wrap+ceiling" ? `wrap ${roundKg(fab.lizaWrapKg)}kg + ceiling ${roundKg(fab.lizaCeilingKg)}kg (${density})` : `wrap only`}
-                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="liza"
+                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="liza" newQty={lizaNewQty}
                                           />}
                                           {showCurtain && <FabricRow
                                             emoji="🎀" label="Velvet Curtains" qty={fab.curtainPieces} unitLabel="pc"
@@ -895,7 +907,7 @@ export default function DCTrussTab({ ctx }) {
                                               const perPillar = pc > 0 ? Math.round((fab.curtainPieces || 0) / pc) : (row.curtainsPerPillar || 4);
                                               return `${pc} ${fab.curtainPillarCount && fab.curtainPillarCount < fab.pillarCount ? "front " : ""}pillars × ${perPillar} curtains/pillar`;
                                             })()}
-                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="curtain"
+                                            discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="curtain" newQty={curtainNewQty}
                                           />}
                                           </div>
                                         </div>
