@@ -369,13 +369,13 @@ export default function StudioModals({ ctx }) {
                         // a pick with a different unit is saved as 1 (saveAvailSplit), whatever is typed
                         const unitDiffers = !!(original && it && (it.unit || original.unit) !== original.unit);
                         return (
-                          <label key={id} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:textP}}>
+                          <label key={id} style={{display:"flex",alignItems:"center",flexWrap:"wrap",columnGap:8,rowGap:2,fontSize:12,color:textP}}>
                             <input type="number" inputMode="decimal" min="0" step="1" value={splitQtyMap[id] ?? ""}
                               onChange={e => setSplitQty(id, e.target.value)}
                               aria-label={`Qty of ${it?.name || "item"}`} aria-invalid={q == null}
                               onWheel={e => e.currentTarget.blur()}
                               style={{width:68,minHeight:38,padding:"4px 8px",borderRadius:7,border:`1px solid ${q == null ? "#EF4444" : border}`,fontSize:13,fontWeight:700,textAlign:"right",fontVariantNumeric:"tabular-nums"}} />
-                            <span style={{flex:1,minWidth:0,overflowWrap:"anywhere"}}>{it?.name || id}</span>
+                            <span style={{flex:"1 1 120px",minWidth:0,overflowWrap:"anywhere"}}>{it?.name || id}</span>
                             {it ? <span style={{fontSize:10.5,fontWeight:600,color:over?"#B91C1C":textS,whiteSpace:"nowrap"}}>{it.free} free{over ? " · short" : ""}</span> : null}
                             {unitDiffers ? <span style={{fontSize:10.5,fontWeight:600,color:"#B45309",whiteSpace:"nowrap"}}>different unit ({it.unit}): saved as 1</span> : null}
                           </label>

@@ -644,7 +644,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }}
               placeholder="Search item, truck, driver, short…" aria-label="Search receiving"
               enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false}
-              className="w-full h-10 sm:h-9 pl-9 pr-10 rounded-full border border-gray-200 bg-white text-base sm:text-[13px] text-gray-900 placeholder:text-gray-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus:border-blue-500 [&::-webkit-search-cancel-button]:hidden" />
+              className="w-full h-10 sm:h-9 pl-9 pr-10 rounded-full border border-gray-200 bg-white text-base sm:text-[13px] text-gray-900 placeholder:text-gray-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus:border-blue-500 [&::-webkit-search-cancel-button]:hidden" />
             {searching && (
               <button type="button" onClick={() => setQuery("")} aria-label="Clear search"
                 className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 inline-flex items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">✕</button>
@@ -718,7 +718,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
       {searching && (
         <div role="status" aria-live="polite" className="text-[12px] text-gray-500 px-1">
           {combinedRows.length + visibleTransfers.length + visibleAtVenue.length === 0
-            ? <>No match for <b className="text-gray-700">“{query.trim()}”</b>{activeFilter !== "all" ? ` in ${activeFilter}` : ""}. <button type="button" onClick={() => setQuery("")} className="font-semibold text-blue-600 hover:underline">Clear search</button></>
+            ? <>No match for <b className="text-gray-700">“{query.trim()}”</b>{activeFilter !== "all" ? ` in ${activeFilter}` : ""}. <button type="button" onClick={() => setQuery("")} className="font-semibold text-blue-600 hover:underline rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">Clear search</button></>
             : <>{combinedRows.length + visibleTransfers.length + visibleAtVenue.length} match{combinedRows.length + visibleTransfers.length + visibleAtVenue.length === 1 ? "" : "es"} for <b className="text-gray-700">“{query.trim()}”</b></>}
         </div>
       )}
