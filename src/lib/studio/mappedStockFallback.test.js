@@ -90,5 +90,6 @@ describe("wiring", () => {
     expect(app).toContain("if (Object.keys(mf).length) out.mappedFree = mf;");
     expect(app).toContain("fabricOverflow, mappedFreeForFn, paletteCatalogueLoaded");
     expect(tab).toContain("mappedFreeOf: (itemId) => mappedFreeForFn?.(itemId, activeFn),");
+    expect(tab).toContain("{rl.fromArtStock > 0 && <tr>"); // the real table explains a quantity that the real % alone does not
   });
 });

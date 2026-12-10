@@ -898,7 +898,8 @@ export default function DCFloralsTab({ ctx }) {
                                               </tr></thead>
                                               <tbody>
                                                 {mandiLines.map((rl, ri) => (
-                                                  <tr key={ri} style={ROW}>
+                                                  <Fragment key={ri}>
+                                                  <tr style={ROW}>
                                                     <td style={{...TD,textAlign:"left",whiteSpace:"normal"}}>{rl.name}{rl.realOnly && <span title="Real Only — 100% always" style={{marginLeft:4,fontSize:11,color:"#F59E0B"}}>🔒</span>}</td>
                                                     <td style={TD} title={String(rl.perPattern)}>{n3(rl.perPattern)} {rl.unit}</td>
                                                     <td style={TD}>{eb.qty}</td>
@@ -910,6 +911,8 @@ export default function DCFloralsTab({ ctx }) {
                                                     <td style={TD}>{rs(rl.unitPrice)}/{rl.unit}</td>
                                                     <td style={{...TD,color:"#10B981"}}>{rs(rl.lineCost)}</td>
                                                   </tr>
+                                                  {rl.fromArtStock > 0 && <tr><td colSpan={7} style={{...TD,textAlign:"left",whiteSpace:"normal",fontSize:10.5,color:"#B45309",paddingTop:0}}>Includes {Number(rl.fromArtStock.toFixed(2))} {rl.unit} bought real because the artificial pieces are not in stock (the {eb.realPct}% above is the real share you set).</td></tr>}
+                                                  </Fragment>
                                                 ))}
                                                 <tr>
                                                   <td colSpan={6} style={{...TD,fontWeight:600}}>Real subtotal</td>
