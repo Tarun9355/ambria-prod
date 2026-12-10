@@ -351,30 +351,59 @@ export default function StudioModals({ ctx }) {
                 )}
                 {/* Who else has this item on the date - the client, the salesperson who sold it and the venue - so a short item says
                     whose event took the stock (StudioApp holdersOnDate). This deal's own reservation is never listed. */}
-                {Array.isArray(availModal.heldBy) && availModal.heldBy.length > 0 && (
-                  <div style={{marginTop:8,padding:"8px 10px",borderRadius:8,background:"rgba(239,68,68,0.07)",border:"1px solid rgba(239,68,68,0.25)",maxWidth:620}}>
-                    <div style={{fontSize:11,fontWeight:700,color:"#B91C1C",marginBottom:4}}>
-                      {availModal.elName} is booked on {availModal.date || "this date"}{availModal.heldBy.some(h => h.rel) ? " and around it" : ""} by:
+                {Array.isArray(availModal.heldBy) && availModal.heldBy.length > 0 && (() => {
+                  // Owner ask 2026-12-10: the banner has to add up - "10 total, 2 booked" next to a red 7 read as wrong. The sum line
+                  // says total - booked = free, and every hold (the day before / after too) gets its own row with date, function, shift.
+                  const fmtDay = (d) => { const t = d ? new Date(d + "T00:00:00") : null; return t && !isNaN(t) ? t.toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : (d || "this date"); };
+                  const sel = (availModal.items || []).find(x => x.id === availModal.selectedId);
+                  const unit = availModal.unitLabel || sel?.unit || "pc";
+                  const booked = availModal.heldBy.reduce((s, h) => s + (Number(h.qty) || 0), 0);
+                  const total = Number(sel?.total);
+                  const free = Number(sel?.free);
+                  const known = sel && Number.isFinite(total) && Number.isFinite(free);
+                  const otherQty = known ? Math.max(0, total - free - booked) : 0;
+                  const short = known && singleRowCompare && needQty > 0 ? Math.max(0, needQty - free) : 0;
+                  return (
+                    <div style={{marginTop:8,padding:"10px 12px",borderRadius:10,background:"rgba(239,68,68,0.06)",border:"1px solid rgba(239,68,68,0.25)",maxWidth:640}}>
+                      <div style={{fontSize:12,fontWeight:800,color:"#B91C1C"}}>
+                        Why {availModal.elName} {known ? `has only ${Math.max(0, free)} free` : "is short"} on {fmtDay(availModal.date)}
+                      </div>
+                      {known && (
+                        <div style={{fontSize:11.5,color:textP,marginTop:3,fontVariantNumeric:"tabular-nums"}}>
+                          {total} total − {booked} booked{otherQty > 0 ? ` − ${otherQty} kept at fixed venue / blocked in IMS` : ""} = <b>{Math.max(0, free)} free</b>
+                          {short > 0 ? <span style={{color:"#B91C1C",fontWeight:700}}> · you need {needQty}, short by {short}</span> : null}
+                        </div>
+                      )}
+                      <div style={{display:"flex",flexDirection:"column",gap:6,marginTop:8,maxHeight:190,overflowY:"auto"}}>
+                        {availModal.heldBy.map((h, i) => {
+                          const near = h.rel === "before" || h.rel === "after";
+                          return (
+                            <div key={i} style={{display:"flex",alignItems:"flex-start",gap:10,padding:"6px 8px",borderRadius:8,background:"rgba(255,255,255,0.7)",border:"1px solid rgba(239,68,68,0.15)"}}>
+                              <div style={{minWidth:44,textAlign:"center",fontSize:13,fontWeight:800,color:"#B91C1C",fontVariantNumeric:"tabular-nums"}}>{h.qty}<div style={{fontSize:9,fontWeight:600,color:textS}}>{unit}</div></div>
+                              <div style={{flex:1,minWidth:0,fontSize:11.5,color:textP,lineHeight:1.45,overflowWrap:"anywhere"}}>
+                                <div>
+                                  <b>{h.client}</b>
+                                  {h.cancelled ? <span style={{color:"#B91C1C",fontWeight:700}}> (cancelled, not released)</span> : null}
+                                  {h.salesperson ? <span style={{color:textS}}> · sold by {h.salesperson}</span> : null}
+                                </div>
+                                <div style={{color:textS}}>
+                                  <b style={{color:textP}}>{fmtDay(h.date)}</b>
+                                  {h.times ? <> · {h.times}</> : null}
+                                  {h.venue ? <> · {h.venue}</> : null}
+                                </div>
+                                {near ? (
+                                  <div style={{marginTop:2,fontSize:10.5,fontWeight:600,color:"#B45309"}}>
+                                    {h.rel === "before" ? "Day before" : "Day after"} at another venue: it can't be moved in time for your function, so it counts here
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <div style={{display:"flex",flexDirection:"column",gap:4,maxHeight:170,overflowY:"auto"}}>
-                      {availModal.heldBy.map((h, i) => {
-                        const dayLbl = (() => { try { return new Date(h.date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); } catch { return h.date; } })();
-                        const rel = h.rel === "before" ? "day before" : h.rel === "after" ? "day after" : "";
-                        return (
-                          <div key={i} style={{fontSize:11.5,color:textP,lineHeight:1.4,overflowWrap:"anywhere"}}>
-                            <b>{h.client}</b>{h.cancelled ? <span style={{color:"#B91C1C",fontWeight:700}}> (cancelled - not released)</span> : null}
-                            {h.salesperson ? <span style={{color:textS}}> · {h.salesperson}</span> : null}
-                            {h.venue ? <span style={{color:textS}}> · {h.venue}</span> : null}
-                            <span style={{color:textS}}> · {dayLbl}</span>
-                            {h.times ? <span style={{color:textS}}> · {h.times}</span> : null}
-                            <span style={{color:"#B91C1C",fontWeight:700}}> · {h.qty}</span>
-                            {rel ? <span title="A different venue's hold the day before / after - the item cannot be moved in time for this booking (next-day shift rule), so it counts against this booking" style={{marginLeft:6,fontSize:10,fontWeight:700,color:"#B45309",background:"rgba(245,158,11,0.14)",borderRadius:5,padding:"1px 6px",whiteSpace:"nowrap"}}>{rel} · counts here</span> : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
               <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
                 {/* Paint — hands off to the element's existing paint-allocation picker (the same one
