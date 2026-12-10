@@ -468,6 +468,11 @@ export default function StudioModals({ ctx }) {
             <div style={{padding:16,overflowY:"auto",flex:1}}>
               {availModal.loading ? (
                 <SkRows n={6} label="Loading availability" />
+              ) : availModal.loadError ? (
+                <div role="alert" style={{padding:"40px 16px",textAlign:"center",fontSize:13,color:"#B91C1C"}}>
+                  Couldn't load availability for "{availModal.subcat||"this sub-category"}". Close this and open it again.
+                  <div style={{marginTop:6,fontSize:11,color:textS,overflowWrap:"anywhere"}}>{availModal.loadError}</div>
+                </div>
               ) : (availModal.items.length===0 ? (
                 <div style={{padding:"48px 0",textAlign:"center",color:textS,fontSize:13}}>No inventory found in "{availModal.subcat||"this sub-category"}".</div>
               ) : (

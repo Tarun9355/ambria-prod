@@ -14422,7 +14422,9 @@ export default function StudioApp() {
       const _adjDetail = {};
       await Promise.all(withAdjacentDates([date]).filter((d) => d !== date).map((d) => loadAvailability(d).then((r) => { _adjDetail[d] = r?.blocksDetailForDate || {}; }).catch(() => {})));
       // whose events hold the opened item that date - the header names them (holdersOnDate)
-      const heldBy = invItem ? holdersOnDate(invItem.id, date, blocksDetailForDate, _adjDetail, itemDaySlot(collectAllFunctionDataRef.current ? collectAllFunctionDataRef.current() : [], date, invItem.id, opts?.fnIdx ?? (opts?.date ? undefined : activeFnIdx))) : [];
+      // the banner is extra - a failure here must not empty the picker
+      let heldBy = [];
+      try { heldBy = invItem ? holdersOnDate(invItem.id, date, blocksDetailForDate, _adjDetail, itemDaySlot(collectAllFunctionDataRef.current ? collectAllFunctionDataRef.current() : [], date, invItem.id, opts?.fnIdx ?? (opts?.date ? undefined : activeFnIdx))) : []; } catch (err) { console.error("Availability picker: holders banner failed", err); }
       setAvailModal(m => (m && m.reqId === reqId) ? { ...m, heldBy } : m);
       const target = String(subcat).toLowerCase().trim();
       const pickerVenue = opts?.venue || activeFnMeta?.venue || venue || "";
@@ -14638,7 +14640,12 @@ export default function StudioApp() {
       // grid paints. Same URL the modal's <img> asks for (AVAIL_THUMB), so these land in its cache.
       prefetchImages(items.map(i => i.photo && thumbUrl(i.photo, AVAIL_THUMB)), { concurrency: 8 });
       setAvailModal(m => (m && m.reqId === reqId && m.zoneKey === zoneKey && m.idx === idx) ? { ...m, loading: false, items } : m);
-    } catch { setAvailModal(m => (m && m.reqId === reqId) ? { ...m, loading: false } : m); }
+    } catch (err) {
+      // An error used to fall through to "No inventory found in <sub-category>" - read as "we own none" (owner report 2026-12-10,
+      // Cane Console from Deal Check). Now the picker says it could not load, with the reason.
+      console.error("Availability picker failed to load", err);
+      setAvailModal(m => (m && m.reqId === reqId) ? { ...m, loading: false, loadError: String(err?.message || err || "unknown error") } : m);
+    }
   }, [imsInventory, deletedCatalogue, activeFnMeta, clientDate, loadAvailability, getStudioAvailable, rcFactorByKey, zoneConfig, venue, guestPriceMultiplier, hideDiscountFromClient, fvCfgForRepeat, dealCheckData, studioFloralData, collectAllFunctionData, activeFnIdx, eventOrders, activeClientId, clientName, holdersOnDate]);
   // Opens the availability picker straight from the pre-Sold out-of-stock gate (StudioModals.jsx's
   // oosGateModal), for a flagged row {fnIdx, zoneKey, idx, invId, name} — instead of the old "Go
