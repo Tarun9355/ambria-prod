@@ -18,14 +18,18 @@ export function artStockFor(fn, inventory, freeOf, { greenPiecesPerKg = 0 } = {}
   const items = Array.isArray(inventory) ? inventory : [];
   const free = typeof freeOf === "function" ? freeOf : () => null;
   const colourItems = items.filter((it) => subOf(it) === "artificial flower bunch");
-  const flowers = [];
+  // One row per ITEM: two palette colours can fuzzy-match the same item (White / Off-White), and its stock is only there once.
+  const byItem = new Map();
   parseFlowerPalette(fn?.fnFlowerPalette || "").forEach((c) => {
     const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
     if (!it || !isKg(it)) return;
     const f = free(it.id);
     if (f === null || f === undefined || !Number.isFinite(Number(f))) return;
-    flowers.push({ share: (Number(c.pct) || 0) / 100, freeKg: Math.max(0, Number(f)) });
+    const cur = byItem.get(it.id) || { share: 0, freeKg: Math.max(0, Number(f)) };
+    cur.share += (Number(c.pct) || 0) / 100;
+    byItem.set(it.id, cur);
   });
+  const flowers = [...byItem.values()];
   const greenItems = items.filter((it) => subOf(it) === "artificial green bunch");
   let greensFreeKg = null;
   if (greenItems.length) {
@@ -47,7 +51,11 @@ export function artShortFractions(artStock, flowerKg, greenKg) {
   let flowers = 0, greens = 0;
   if (artStock && flowerKg > 0 && Array.isArray(artStock.flowers)) {
     let short = 0;
-    artStock.flowers.forEach((c) => { short += Math.max(0, flowerKg * (Number(c.share) || 0) - (Number(c.freeKg) || 0)); });
+    artStock.flowers.forEach((c) => {
+      // a row with no known stock (old / hand-edited saved plan) is no limit, not zero stock
+      if (c?.freeKg === null || c?.freeKg === undefined || (typeof c.freeKg === "string" && !c.freeKg.trim()) || !Number.isFinite(Number(c.freeKg))) return;
+      short += Math.max(0, flowerKg * (Number(c.share) || 0) - Number(c.freeKg));
+    });
     flowers = Math.min(1, short / flowerKg);
   }
   if (artStock && greenKg > 0 && Number.isFinite(artStock.greensFreeKg)) greens = Math.min(1, Math.max(0, greenKg - artStock.greensFreeKg) / greenKg);

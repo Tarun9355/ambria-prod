@@ -457,7 +457,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
     if (!mappedFreeOf || !itemId || !(pcs > 0)) return pcs;
     if (!mappedLeft.has(itemId)) {
       const raw = mappedFreeOf(itemId);
-      const f = raw == null || raw === "" ? NaN : Number(raw); // null / blank = stock unknown, no limit
+      const f = raw == null || (typeof raw === "string" && !raw.trim()) ? NaN : Number(raw); // null / blank = stock unknown, no limit
       mappedLeft.set(itemId, Number.isFinite(f) ? Math.max(0, f) : Infinity);
     }
     const take = Math.min(mappedLeft.get(itemId), pcs);
@@ -822,7 +822,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
             const mappedPcs = realUnitsReplaced * pcsPerUnit;
             const lineCost = mappedPcs * mapCost;
             // perPattern / realUnitsReplacedFull / reuseCredit: Deal Check's "how" table writes the artificial side step by step, like the real side
-            artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, ...(mapFb ? { shortToReal: mapFb.shortUnits, shortPcs: mapFb.shortPcs } : {}), unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
+            artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: Math.min(artReuseCredit, realUnitsReplacedFull), realUnitsReplaced, ...(mapFb ? { shortToReal: mapFb.shortUnits, shortPcs: mapFb.shortPcs } : {}), unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
             // Roll the pieces needed into mappedAgg, keyed by the mapped item — an orphaned mapping
             // (artificialMapItemId never picked yet) can't be bought against, same treatment
             // fabricDemandByDate gives an "(unassigned)" colour, so it's skipped here rather than
@@ -845,7 +845,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
           if (isGreen) { artGreenBunches += bunches; artGreenBunchesFull += bunchesFull; artBunchesGreenFull += bunchesFull; }
           else { artFlowerBunches += bunches; artFlowerBunchesFull += bunchesFull; artBunchesFlowerFull += bunchesFull; }
           const perBunch = isGreen ? greenPerBunchRate : flowerPerBunchRate;
-          artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: realUnitsReplacedFull - realUnitsReplaced, realUnitsReplaced, ...(genShortUnits > 0 ? { shortToReal: genShortUnits } : {}), unit: parent?.unit || "?", bunchesPerUnit, bunches, isGreen, perBunch, lineCost: bunches * perBunch, missingRatio: bunchesPerUnit <= 0, realOnly: false });
+          artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: Math.min(artReuseCredit, realUnitsReplacedFull), realUnitsReplaced, ...(genShortUnits > 0 ? { shortToReal: genShortUnits } : {}), unit: parent?.unit || "?", bunchesPerUnit, bunches, isGreen, perBunch, lineCost: bunches * perBunch, missingRatio: bunchesPerUnit <= 0, realOnly: false });
         });
       }
       // Inventory ingredients join the ARTIFICIAL total outside the artFrac gate — a
