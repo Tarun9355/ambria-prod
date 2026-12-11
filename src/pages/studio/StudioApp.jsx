@@ -1652,6 +1652,9 @@ export default function StudioApp() {
   // Artificial flowers short in stock, billed at the real rate (lib/studio/floralStockBilling.js): { [fnIdx]: stockShareByEl } from
   // the floral engine, set by the effect after calcFnFloralSourcingCost (declared further down). {} on a booked deal.
   const [floralStockShare, setFloralStockShare] = useState({});
+  // true while Deal Check's own figures are worked out: Deal Check prices and splits income as before this billing (owner ask
+  // 2026-12-11 - "deal check iss logic se pehle jese thi vesi dikhni chaiye"); only Build's client price follows stock.
+  const stockBillingOffRef = useRef(false);
   const [fnBuilds, setFnBuilds] = useState({});
   const [showClientForm, setShowClientForm] = useState(false);
   const [clientLedger, setClientLedger] = useState([]);
@@ -5447,6 +5450,7 @@ export default function StudioApp() {
   // The stock-short share of one element (or a kit's recipe part "p:<patternId>"): by its place when the caller knows it (the
   // per-function rollup), else found in the open function's zones (Build passes the element itself).
   const stockShareFor = useCallback((el, fnIdx, zoneKey, elIdx, part = null) => {
+    if (stockBillingOffRef.current) return 0; // Deal Check: as before (plainPricing)
     if (zoneKey != null && elIdx != null) return stockShareAt(floralStockShare, fnIdx ?? activeFnIdx, zoneKey, elIdx, part);
     if (fnIdx != null && fnIdx !== activeFnIdx) return 0;
     const at = locateEl(zoneElements, el);
@@ -7529,15 +7533,18 @@ export default function StudioApp() {
   // out the same one until something changes) and on the floral costing it used (read through a ref, so a change there
   // is checked here); the cache is new whenever any other input changes. Callers only read the result.
   const fnCostCache = useMemo(() => new WeakMap(), [fabricOverflow, calcElsCostForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, fvCfgForRepeat, venueParents, clientLedger, activeClientId, hideDiscountFromClient, collectAllFunctionData, dealTruckExtraLoads]);
+  // Deal Check's plain figures (stockBillingOffRef) are cached apart, so they never stand in for Build's.
+  const fnCostPlainCache = useMemo(() => new WeakMap(), [fnCostCache]);
   const calcFunctionCost = useCallback((fnData) => {
     if (!fnData) return { decor: 0, transport: 0, grand: 0 };
-    const hit = typeof fnData === "object" ? fnCostCache.get(fnData) : null;
+    const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;
+    const hit = typeof fnData === "object" ? cache.get(fnData) : null;
     if (hit && hit.floral === calcFnFloralSourcingCostRef.current) return hit.result;
     const floralUsed = calcFnFloralSourcingCostRef.current;
     const result = calcFunctionCostUncached(fnData);
-    if (typeof fnData === "object") fnCostCache.set(fnData, { floral: floralUsed, result });
+    if (typeof fnData === "object") cache.set(fnData, { floral: floralUsed, result });
     return result;
-  }, [fnCostCache]);
+  }, [fnCostCache, fnCostPlainCache]);
   const calcFunctionCostUncached = (fnData) => {
     if (!fnData) return { decor: 0, transport: 0, grand: 0 };
     const fZoneElements = fnData.zoneElements || {};
@@ -7761,9 +7768,8 @@ export default function StudioApp() {
       resolveRcRate,
       // what stock cannot cover is bought real: mapping pieces (mappedFreeOf) and generic artificial kg (artStock) - floralStockOptsFor
       ...floralStockOptsFor(fn),
-      // ...and billed real (income split) while the deal is not booked - a booked deal's agreed price never moves with stock
-      billStockShortAsReal: !activeDealBooked,
-  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, floralStockOptsFor, activeDealBooked]);
+      // income split stays on the slider's real % (billStockShortAsReal off): Deal Check shows it as before (owner ask 2026-12-11)
+  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, floralStockOptsFor]);
   // One floral costing per function per set of inputs: the event total, transport, every function's cost and breakdown
   // and Deal Check all ask for the same function's figures, several times a render. Keyed on the function object (the
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
@@ -8151,7 +8157,8 @@ export default function StudioApp() {
     }).filter(r => r.count > 0);
   }, [dealCheckData, imsInventory, dcCards, dcMpIncludeMinusOne, venueParents, zoneLabelsD]);
 
-  const eventGrandTotal = useMemo(() => {
+  const grandTotalWith = (priceFn) => {
+    const calcFunctionCost = priceFn;
     const all = collectAllFunctionData();
     // Each function priced once: the fixed-venue discount below asks for the same grands again, and every
     // calcFunctionCost is a full price run of that function.
@@ -8169,7 +8176,10 @@ export default function StudioApp() {
     // and the negotiated-amount placeholder all read, so the fee has to sit inside it, not beside it.
     const feePct = sharedFloralSettings.agencyFeePct;
     return discounted + Math.round(discounted * feePct / 100);
-  }, [collectAllFunctionData, calcFunctionCost, dealCheckData, studioFloralData, sharedFloralSettings, venueParents]);
+  };
+  const eventGrandTotal = useMemo(() => grandTotalWith(calcFunctionCost),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [collectAllFunctionData, calcFunctionCost, dealCheckData, studioFloralData, sharedFloralSettings, venueParents]);
 
   // ── A NEGOTIATED AMOUNT ALWAYS FOLLOWS THE BUILD ──
   // Owner ask: no "fixed" amount any more — every negotiated amount moves with the build. An EDIT to
@@ -8658,6 +8668,24 @@ export default function StudioApp() {
     }
     return { zones, transport, decorTotal, transportTotal, transportTotalClient, grand: decorTotal + transportTotal, grandClient: decorTotal + transportTotalClient };
   }, [fabricOverflow, getElPriceForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, gensetCostRate, gensetCostRate62, zoneLabelsD, zoneKeys, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, collectAllFunctionData, fvCfgForRepeat, calcFnFloralSourcingCost, venueParents, clientLedger, activeClientId, hideDiscountFromClient, paintFor, dealTruckExtraLoads]);
+  // Deal Check's pricing helpers: the same functions with the stock-short billing switched off while they run (stockBillingOffRef),
+  // so Deal Check shows prices, totals and the income split exactly as before it. A deal with no stock-short share gets the
+  // originals (nothing differs).
+  const dcPlainPricing = useMemo(() => {
+    if (!Object.keys(floralStockShare).length) return null;
+    const plain = (f) => (typeof f !== "function" ? f : (...a) => {
+      const prev = stockBillingOffRef.current;
+      stockBillingOffRef.current = true;
+      try { return f(...a); } finally { stockBillingOffRef.current = prev; }
+    });
+    const calcFunctionCostPlain = plain(calcFunctionCost);
+    return {
+      getElPrice: plain(getElPrice), getElPriceForFn: plain(getElPriceForFn), calcElsCost: plain(calcElsCost), calcElsCostForFn: plain(calcElsCostForFn),
+      calcFunctionCost: calcFunctionCostPlain, calcFunctionBreakdown: plain(calcFunctionBreakdown),
+      eventGrandTotal: plain(grandTotalWith)(calcFunctionCostPlain),
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [floralStockShare, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal]);
 
   const cat = getCat(grandTotal);
 
@@ -17971,7 +17999,7 @@ export default function StudioApp() {
               {[0, 1].map(i => <div key={i} style={{ border: "1px solid rgba(26,26,46,0.08)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}><Sk w={160} h={16} /><Sk h={64} r={12} /><SkTiles n={3} min={240} ratio="5 / 1" caption={false} label="" /></div>)}
             </div>
           </div>}>
-          <DealCheckOverlay ctx={ctx} />
+          <DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />
         </Suspense>
       )}
       {/* The unseen run (dcHeadless). translate makes this box the containing block for the overlay's
@@ -17981,7 +18009,7 @@ export default function StudioApp() {
         <div aria-hidden="true" className="fixed top-0 -left-[20000px] w-[1400px] h-[900px] overflow-hidden translate-x-0 invisible pointer-events-none">
           <Suspense fallback={null}>
             {/* dcHeadless reaches only this instance, never the visible overlay. */}
-            <DealCheckOverlay ctx={{ ...ctx, dcHeadless: true }} />
+            <DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />
           </Suspense>
         </div>
       )}

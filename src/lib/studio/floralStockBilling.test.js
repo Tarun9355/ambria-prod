@@ -114,8 +114,15 @@ describe("Studio wiring", () => {
     expect(app).toContain("stockShareOf: (id) => stockShareFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, `i:${id}`)");
     expect(app).toContain("`p:${pattern.id}`");
   });
-  it("a booked deal is not re-priced by stock (no shares, income not moved)", () => {
-    expect(app).toContain("billStockShortAsReal: !activeDealBooked,");
+  it("a booked deal is not re-priced by stock (no shares)", () => {
     expect(app).toMatch(/if \(!activeDealBooked\) \{\s*try \{\s*allFunctionData\.forEach/);
+  });
+  it("Deal Check shows prices, totals and the income split as before (owner ask 2026-12-11)", () => {
+    expect(app).not.toContain("billStockShortAsReal: !activeDealBooked");
+    expect(app).toContain("if (stockBillingOffRef.current) return 0;");
+    expect(app).toContain("const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;");
+    expect(app).toContain("<DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />");
+    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />");
+    for (const k of ["getElPrice: plain(getElPrice)", "getElPriceForFn: plain(getElPriceForFn)", "calcElsCost: plain(calcElsCost)", "calcElsCostForFn: plain(calcElsCostForFn)", "calcFunctionBreakdown: plain(calcFunctionBreakdown)", "eventGrandTotal: plain(grandTotalWith)(calcFunctionCostPlain)"]) expect(app).toContain(k);
   });
 });
