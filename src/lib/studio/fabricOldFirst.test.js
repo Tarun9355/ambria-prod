@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { fabricNewOverflow, othersOldOnDate } from "./fabricOldFirst.js";
+import { fabricNewOverflow, othersOldOnDate, soldAtOf } from "./fabricOldFirst.js";
 import { calcZoneFabricCost, fabricNewPart } from "./pricing.js";
 
 // Ivory Liza: 35 kg Old, 50 kg New in Fabric Stock; Old ₹167/kg, New ₹314/kg (owner's example 2026-12-09)
@@ -76,6 +76,36 @@ describe("othersOldOnDate", () => {
   it("falls back to the per-colour Old totals on the event's date", () => {
     const out = othersOldOnDate({ eventOrders: [eo("a", { fabricPlan: { liza: [{ colour: "Ivory", qty: 12, qtyOld: 9, qtyNew: 3 }] } })], dates: ["2026-12-20"] });
     expect(out["2026-12-20"].liza.get("ivory")).toBe(9);
+  });
+});
+
+describe("deals take Old stock in the order they were sold (double-counting fix 2026-12-11)", () => {
+  // 35 kg Ivory Old; deal A (sold first) and deal B (sold later) each want 30 kg on 2026-12-20
+  const plan = (qty) => ({ rows: [{ fi: 0, kind: "liza", colour: "Ivory", qty, tier: "old" }] });
+  const A = { id: "eo_a", createdAt: 1000, status: "confirmed", functionsDetail: [{ fnIdx: 0, date: "2026-12-20" }], fabricPlan: plan(30) };
+  const B = { id: "eo_b", createdAt: 2000, status: "confirmed", functionsDetail: [{ fnIdx: 0, date: "2026-12-20" }], fabricPlan: plan(30) };
+  const C = { id: "eo_c", createdAt: 3000, status: "confirmed", functionsDetail: [{ fnIdx: 0, date: "2026-12-20" }], fabricPlan: plan(30) };
+  const newKgFor = (me, all) => {
+    const othersOld = othersOldOnDate({ eventOrders: all, exclIds: [me.id], dates: ["2026-12-20"], mySoldAt: soldAtOf(me), myId: me.id });
+    return fabricNewOverflow({ fns: [fn("2026-12-20")], planRows: [row({ qty: 30 })], trussInv, othersOld })[0]?.["stage|0"]?.liza || 0;
+  };
+  it("A sold first keeps all 30 kg Old; B gets the 5 kg left and 25 at New - 25 kg New in all, the real shortfall", () => {
+    expect(newKgFor(A, [A, B])).toBe(0);
+    expect(newKgFor(B, [A, B])).toBe(25);
+  });
+  it("a deal sold later never changes an earlier one", () => {
+    expect(newKgFor(A, [A, B, C])).toBe(0);
+    expect(newKgFor(C, [A, B, C])).toBe(30); // A + B already took all 35
+  });
+  it("a deal still being quoted counts every sold deal", () => {
+    const othersOld = othersOldOnDate({ eventOrders: [A, B], exclIds: [], dates: ["2026-12-20"] });
+    expect(othersOld["2026-12-20"].liza.get("ivory")).toBe(60);
+    expect(fabricNewOverflow({ fns: [fn("2026-12-20")], planRows: [row({ qty: 10 })], trussInv, othersOld })[0]["stage|0"].liza).toBe(10);
+  });
+  it("sold time: createdAt, else the eo_<base36> id; a same-instant tie counts exactly one of the two", () => {
+    expect(soldAtOf({ id: "eo_" + (5000).toString(36) })).toBe(5000);
+    const X = { ...A, id: "eo_x" }, Y = { ...A, id: "eo_y" };
+    expect(newKgFor(X, [X, Y]) + newKgFor(Y, [X, Y])).toBe(25);
   });
 });
 

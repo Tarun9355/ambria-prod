@@ -1,6 +1,9 @@
 // Drape fabric bills Old stock first, then the New rate (owner ask 2026-12-09). Ivory Liza with 35 kg Old stock:
 // 35 kg booked bills 35 x Old; 40 kg booked is still allowed and bills 35 x Old + 5 x New. Owner decisions:
 //  - Old stock left = the colour's IMS Old stock - what OTHER live deals on the same date already take as Old-tier fabric;
+//    deals take it in the order they were SOLD (fix 2026-12-11): a sold deal counts only the deals sold before it, a deal still
+//    being quoted counts every sold deal. Before this each deal subtracted every other deal's Old, so two deals over the stock
+//    together were both billed New for the same missing kg, and a deal sold earlier changed when a later one was booked;
 //  - inside this deal (same date) it is used up in order - functions, zones in Build order, truss rows - so the New rate lands on
 //    the zone that crosses the limit;
 //  - the extra is billed at the IMS New rate (blank New = Old, fabricRentalRate) x the same guest fabric multiplier.
@@ -14,6 +17,16 @@ import { isLiveEventOrder } from "../ims/helpers.js";
 const KINDS = ["liza", "masking", "curtain"];
 const UNASSIGNED = colourKey("(unassigned)");
 
+// When an event order was first sold: createdAt (kept on every re-push), else the time in its "eo_<base36 ms>" id.
+export const soldAtOf = (eo) => Number(eo?.createdAt) || parseInt(String(eo?.id || "").replace(/^eo_/, ""), 36) || 0;
+// Is `eo` sold before a deal sold at `mySoldAt` (Infinity = not sold yet)? A same-instant tie goes by id, so of two deals exactly
+// one counts the other.
+const soldBefore = (eo, mySoldAt, myId) => {
+  if (!Number.isFinite(mySoldAt)) return true;
+  const t = soldAtOf(eo);
+  return t < mySoldAt || (t === mySoldAt && String(eo?.id || "") < String(myId || ""));
+};
+
 // The date of function `fi` of an event order: its functionsDetail slot for that fnIdx (else that position), else the event's date.
 const fnDateOf = (eo, fi) => {
   const fns = Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : [];
@@ -24,7 +37,9 @@ const fnDateOf = (eo, fi) => {
 // { date: { kind: Map(colourKey -> Old-tier qty) } } that OTHER live deals take on the given dates - read from the fabric plan
 // Studio's Deal Check pushes to IMS (event_orders.fabricPlan): its per-row list (rows, each with its function), else its per-colour
 // totals on the event's date.
-export function othersOldOnDate({ eventOrders, exclIds = [], dates = [] } = {}) {
+// mySoldAt / myId: when this deal was sold and its event order id (soldAtOf of its own order; leave out when not sold) - only deals
+// sold before it are counted.
+export function othersOldOnDate({ eventOrders, exclIds = [], dates = [], mySoldAt = Infinity, myId = "" } = {}) {
   const want = new Set((dates || []).filter(Boolean));
   const excl = new Set((exclIds || []).filter(Boolean));
   const out = {};
@@ -40,6 +55,7 @@ export function othersOldOnDate({ eventOrders, exclIds = [], dates = [] } = {}) 
   };
   (Array.isArray(eventOrders) ? eventOrders : []).forEach((eo) => {
     if (!eo || excl.has(eo.id) || !isLiveEventOrder(eo)) return;
+    if (!soldBefore(eo, Number.isFinite(Number(mySoldAt)) ? Number(mySoldAt) : Infinity, myId)) return; // sold after this deal: takes what is left
     const plan = eo.fabricPlan;
     if (!plan || typeof plan !== "object") return;
     if (Array.isArray(plan.rows) && plan.rows.length) {

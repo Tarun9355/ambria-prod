@@ -188,7 +188,7 @@ import { thumbUrl } from "../../lib/studio/thumb.js";
 import { prefetchImages, AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { eventOrderFor, ownEventOrderIds } from "../../lib/studio/eventOrderFor.js";
 import { buildDealFabricPlan } from "../../lib/studio/dealFabricPlan.js";
-import { fabricNewOverflow, othersOldOnDate } from "../../lib/studio/fabricOldFirst.js";
+import { fabricNewOverflow, othersOldOnDate, soldAtOf } from "../../lib/studio/fabricOldFirst.js";
 import { tripsOf } from "../../lib/ims/eventTrucks";
 import { truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../lib/ims/truckExtraBlocks"; // items IMS added on the trucks: crewed on the first function
 import { truckExtraLoadsByFn } from "../../lib/studio/truckExtraLoads"; // same items: now counted toward the truck-capacity/transport bill too (RC-236)
@@ -6974,7 +6974,10 @@ export default function StudioApp() {
       const rows = Array.isArray(plan?.rows) ? plan.rows : [];
       if (!rows.length) return {};
       const exclIds = ownEventOrderIds(eventOrders, activeClientId, clientName);
-      const othersOld = othersOldOnDate({ eventOrders, exclIds, dates: allFunctionData.map((f) => f.fnDate) });
+      // first-come by sale: a sold deal counts only deals sold before it (its own first-sold order), a quote counts every sold deal
+      const mine = (eventOrders || []).filter((e) => e && exclIds.includes(e.id));
+      const first = mine.length ? mine.reduce((a, e) => (soldAtOf(e) < soldAtOf(a) ? e : a)) : null;
+      const othersOld = othersOldOnDate({ eventOrders, exclIds, dates: allFunctionData.map((f) => f.fnDate), mySoldAt: first ? soldAtOf(first) : Infinity, myId: first?.id || "" });
       return fabricNewOverflow({ fns: allFunctionData, planRows: rows, trussInv, othersOld, baseOrder: zoneKeys });
     } catch { return {}; } // pricing must never break on a malformed plan - the flat tier rate stands
   }, [allFunctionData, structRates.trussInv, libItems, imsPaletteCatalogue, imsInventory, eventOrders, activeClientId, clientName, zoneKeys]);
