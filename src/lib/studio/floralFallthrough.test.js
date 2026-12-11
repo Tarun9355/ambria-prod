@@ -26,7 +26,7 @@ describe("non-kit floral pricing falls through to the availability check (bug 1)
     const start = src.indexOf('const isFloral = String(item.cat || item.category || "").toLowerCase() === "florals";');
     const end = src.indexOf("if (opts?.checkAvailability && liveItem)", start);
     const branch = src.slice(start, end);
-    expect(branch).toMatch(/kitFlowerCost = Math\.round\(/);
+    expect(branch).toMatch(/kitFlowerCost = stockBilledUnit\(realPct, rates, stockShare\) \+ rates\.extra;/);
     expect(branch).toMatch(/kitFlowerSMB = pattern\.mode === "smb"/);
     expect(branch).toMatch(/floralBlend = \{ realPct, stockShare, locked: artLocked \|\| !ratioInfo\.hasRatio/);
   });

@@ -1,4 +1,5 @@
 // Flower recipe/cost helpers (faithful to the reference IMS app).
+import { stockBilledUnit } from "../studio/floralStockBilling.js";
 
 // Shared by every mandi-catalogue consumer: FlowerMandiTab.jsx, AdminSettingsTab.jsx, IMS.jsx, and
 // StudioApp.jsx's two independent settings-fetch sites. The `mandi_flowers` TABLE (migration 039) is
@@ -265,10 +266,17 @@ export const patternRatioInfo = (pattern, sizeKey, mandiCatalogue) => {
   return { hasRatio: false, label: inv && real ? "Fixed" : inv ? "From inventory" : "Real" };
 };
 
-export const floralPatternUnitRates = (pattern, sizeKey, mandiCatalogue, settings, inventory, rcFactorByKey, flowerRate) => {
+// stockLines (optional, Studio): { pid, size, by: { "<index in the size's flowers>:<flowerId>": share 0..1 } } from the floral engine
+// (floralCost.js selfLines / partLines) - the share of each recipe line's artificial part the stock cannot cover. Returns
+// stockDelta = sum over those lines of share x (the line's real money - the line's artificial money), each worked out exactly as
+// realRate / artRate work it out here, so the guest price is  realPct x realRate + artPct x (artRate + stockDelta)  (+ extra).
+// stockDelta is left undefined when stockLines is for another recipe / size column or names a line this size does not have
+// (the caller then falls back to the blended share).
+export const floralPatternUnitRates = (pattern, sizeKey, mandiCatalogue, settings, inventory, rcFactorByKey, flowerRate, stockLines) => {
   if (!pattern) return null;
   const sizes = pattern.sizes || {};
-  const sizeData = sizes[resolveSizeKey(sizes, sizeKey)];
+  const usedKey = resolveSizeKey(sizes, sizeKey);
+  const sizeData = sizes[usedKey];
   if (!sizeData) return null;
   const markup = effectiveMarkup(pattern, settings);
   const realRate = Math.round((computePatternSizeCost(sizeData, mandiCatalogue, inventory, flowerRate) || 0) * markup);
@@ -278,7 +286,22 @@ export const floralPatternUnitRates = (pattern, sizeKey, mandiCatalogue, setting
   const agBPK = Number(settings?.artificialGreenBunchesPerKg ?? 23) || 23;
   const artMarkup = Number(settings?.defaultStudioMarkup ?? 3) || 3;
   let artCost = 0, mappedFinal = 0, invItemCost = 0;
-  (sizeData.flowers || []).forEach((fl) => {
+  // one line's real money, as realRate counts it (computePatternSizeCost x markup)
+  const lineRealMoney = (fl, res) => {
+    const chosen = flowerRate ? Number(flowerRate(fl, res)) || 0 : 0;
+    return (Number(fl?.qty) || 0) * (chosen > 0 ? chosen : (res ? res.price : 0)) * markup;
+  };
+  const lineShort = stockLines?.by && typeof stockLines.by === "object" ? stockLines.by : null;
+  let stockOk = !!lineShort && stockLines.pid === pattern.id && stockLines.size === usedKey;
+  let stockDelta = 0, linesSeen = 0;
+  const shortOf = (fl, fIdx) => {
+    if (!stockOk) return 0;
+    const k = `${fIdx}:${fl?.flowerId}`;
+    if (!(k in lineShort)) return 0;
+    linesSeen++;
+    return Math.max(0, Math.min(1, Number(lineShort[k]) || 0));
+  };
+  (sizeData.flowers || []).forEach((fl, fIdx) => {
     if (fl?.invItemId) {
       // A direct IMS Inventory ingredient (the "Artificial included?" toggle, or picked directly as
       // the recipe's own ingredient with no mandi-flower counterpart) has no "real flower" side to
@@ -319,14 +342,21 @@ export const floralPatternUnitRates = (pattern, sizeKey, mandiCatalogue, setting
       // found (e.g. deleted from inventory since).
       const invItem = (inventory || []).find((i) => i.id === parent?.artificialMapItemId);
       const rawRate = invItem ? (Number(invItem.price ?? invItem.rentalCost) || 0) : (Number(parent?.artificialMapPrice) || Number(parent?.artificialMapCost) || 0);
-      mappedFinal += (Number(fl?.qty) || 0) * mapPcsPerUnit(parent) * rawRate * Math.max(markup, artMarkup);
+      const lineArt = (Number(fl?.qty) || 0) * mapPcsPerUnit(parent) * rawRate * Math.max(markup, artMarkup);
+      mappedFinal += lineArt;
+      const s = shortOf(fl, fIdx);
+      if (s > 0) stockDelta += s * (lineRealMoney(fl, res) - lineArt);
       return;
     }
     const bpu = Number(parent?.artificialBunchesPerUnit) || 0;
-    artCost += (Number(fl?.qty) || 0) * bpu * (ft === "green" ? agRate / agBPK : afRate / afBPK);
+    const lineArtCost = (Number(fl?.qty) || 0) * bpu * (ft === "green" ? agRate / agBPK : afRate / afBPK);
+    artCost += lineArtCost;
+    const s = shortOf(fl, fIdx);
+    if (s > 0) stockDelta += s * (lineRealMoney(fl, res) - lineArtCost * artMarkup);
   });
+  if (stockOk && linesSeen !== Object.keys(lineShort).length) stockOk = false; // a line this size does not have: not this recipe's split
   const artRate = Math.round(artCost * artMarkup) + Math.round(mappedFinal) + Math.round(invItemCost * markup);
-  return { realRate, artRate, extra: Number(sizeData.extraCost) || 0 };
+  return { realRate, artRate, extra: Number(sizeData.extraCost) || 0, ...(stockOk ? { stockDelta } : {}) };
 };
 
 // ─── Floral content beneath a kit, at ANY nesting depth ───────────────────────────────────────
@@ -411,8 +441,9 @@ export function walkKitFloralParts(item, qty, allInventory, overrideSubItems, vi
 // applied here too now, so a component that is itself a kit with its own floral component inside
 // contributes its own top-up as well, not just comps' own direct entries.
 // stockShareOf(itemId) (optional, Studio): the share (0..1) of that component's artificial part short in stock - billed at the real
-// rate (lib/studio/floralStockBilling.js). Omitted (the editor footer, IMS): no change.
-export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCatalogue, floralSettings, rcFloralModeByKey, floralRatio, elSize, rcFactorByKey, stockShareOf }) => {
+// rate (lib/studio/floralStockBilling.js). stockLinesOf(itemId) (optional): its per-line split (floralPatternUnitRates' stockLines),
+// used instead when it fits the recipe. Omitted (the editor footer, IMS): no change.
+export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCatalogue, floralSettings, rcFloralModeByKey, floralRatio, elSize, rcFactorByKey, stockShareOf, stockLinesOf }) => {
   if (!Array.isArray(comps) || comps.length === 0) return 0;
   const modes = rcFloralModeByKey || {};
   const globalReal = Math.max(0, Math.min(100, 100 - (Number(floralRatio) || 0)));
@@ -421,15 +452,15 @@ export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCata
     if (!pat) return 0;                // not a floral component — the overwhelming majority
     // A component may pin its own size; with none it inherits the element's, and a missing size
     // means "big" — the same fallback every other kit-pricing call site uses.
-    const rates = floralPatternUnitRates(pat, sizeClassToPatternKey(size || elSize || "B"), mandiCatalogue || [], floralSettings || {}, inventory, rcFactorByKey);
+    const lines = typeof stockLinesOf === "function" ? stockLinesOf(cItem.id) : null;
+    const rates = floralPatternUnitRates(pat, sizeClassToPatternKey(size || elSize || "B"), mandiCatalogue || [], floralSettings || {}, inventory, rcFactorByKey, undefined, lines);
     if (!rates) return 0;
     const sk = String(cItem.subCat || cItem.subcategory || pat.sub || "").trim().toLowerCase();
     const subMode = sk ? modes[sk] : undefined;
     const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : globalReal;
     const realPct0 = (typeof realPctOverride === "number" && realPctOverride >= 0 && realPctOverride <= 100) ? realPctOverride : modeDefault;
     const sh = typeof stockShareOf === "function" ? Math.max(0, Math.min(1, Number(stockShareOf(cItem.id)) || 0)) : 0;
-    const realPct = realPct0 + (100 - realPct0) * sh;
-    const recipeMoney = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
+    const recipeMoney = stockBilledUnit(realPct0, rates, sh) + rates.extra;
     return recipeMoney * (Number(qty) || 0);
   };
   const direct = comps.reduce((sum, c) => {

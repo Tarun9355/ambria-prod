@@ -58,7 +58,7 @@
 // "flower" rows (IMS Admin UI) — greens/real-only/mapping items have no palette picker at all,
 // so they're simply never reuse-eligible under this mechanism.
 
-import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit, mapIsFull } from "../ims/flowerHelpers";
+import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit, mapIsFull, resolveSizeKey } from "../ims/flowerHelpers";
 import { repeatCatFor, parseFlowerPalette, fuzzyColourMatch } from "./pricing";
 import { artShortFractions } from "./artStockFallback.js";
 import { shiftToTiming } from "./manpowerCount";
@@ -307,9 +307,8 @@ export function computeFnRawFlowerUsage(fn, opts) {
       const realFrac = realPct / 100, artFrac = 1 - realFrac;
       const sizeKey = (invItem || elPattern) ? sizeClassToPatternKey(normalizeSizeClass(el.size || "B")) : sizeFromMode(el.size); // a recipe element with no size saved is B, as Build shows and prices it (getElPriceFromPattern) - it was M here
       const sizes = pattern.sizes || {};
-      let comp = sizes[sizeKey] || sizes.medium;
-      if (!comp && sizeKey === "big" && sizes.large) comp = sizes.large;
-      if (!comp && Object.keys(sizes).length > 0) comp = sizes[Object.keys(sizes)[0]];
+      const sk = resolveSizeKey(sizes, sizeKey); // same column as computeFnFloralCost and the guest price
+      const comp = sk ? sizes[sk] : null;
       if (!comp || !Array.isArray(comp.flowers)) return;
       comp.flowers.forEach((fl) => {
         if (fl.invItemId) return; // a physical rented prop, never a flower-reuse candidate
@@ -474,7 +473,10 @@ function computeFnFloralCostCore(fn, allFns, opts) {
   // the artificial value of each flower line. The guest price bills that share at the real rate (lib/studio/floralStockBilling.js);
   // `parts` is the same for a kit's attached recipes (p:<patternId>) / floral components (i:<invId>). Reuse-credited units count in
   // neither side (they are not drawn from stock nor bought).
-  const shareAcc = new Map(); // key -> { self: acc, parts: Map(sub -> acc) }; acc = { nV, dV, nU, dU }
+  // Each acc also keeps the short share of every recipe LINE (lines: "<index in the size's flowers>:<flowerId>" -> { short, need },
+  // with the recipe id + size column it came from): the price moves only those lines to the real rate, each at its own real and
+  // artificial rate (floralPatternUnitRates' stockLines), so a mixed recipe is billed exactly, not by one blended share.
+  const shareAcc = new Map(); // key -> { self: acc, parts: Map(sub -> acc) }; acc = { nV, dV, nU, dU, lines, pid, size }
   const srcIdxOf = new Map(); // top-level element object -> its index in the zone
   const accOf = (zk, el) => {
     const idx = el._srcIdx ?? srcIdxOf.get(el);
@@ -482,7 +484,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
     const key = `${zk}|${idx}`;
     if (!shareAcc.has(key)) shareAcc.set(key, { self: null, parts: new Map() });
     const rec = shareAcc.get(key);
-    const blank = () => ({ nV: 0, dV: 0, nU: 0, dU: 0 });
+    const blank = () => ({ nV: 0, dV: 0, nU: 0, dU: 0, lines: new Map(), pid: undefined, size: undefined });
     if (el._srcIdx === undefined) return rec.self || (rec.self = blank());
     const sub = el.patternId ? `p:${el.patternId}` : el.invId ? `i:${el.invId}` : null;
     if (!sub) return null;
@@ -490,6 +492,14 @@ function computeFnFloralCostCore(fn, allFns, opts) {
     return rec.parts.get(sub);
   };
   const shareOfAcc = (a) => (!a ? 0 : a.dV > 0 ? Math.min(1, a.nV / a.dV) : a.dU > 0 ? Math.min(1, a.nU / a.dU) : 0);
+  // { pid, size, by: { lineKey: short share 0..1 } } - null when nothing is short, or when the same place was costed from two
+  // different recipes / sizes (then the price falls back to the blended share).
+  const linesOfAcc = (a) => {
+    if (!a || !a.pid || !a.size || !a.lines.size) return null;
+    const by = {};
+    a.lines.forEach((v, k) => { if (v.need > 0 && v.short > 0) by[k] = Math.min(1, v.short / v.need); });
+    return Object.keys(by).length ? { pid: a.pid, size: a.size, by } : null;
+  };
 
   const fnOverrides = fn?.floralOverrides || { rows: [] };
   const overrideByParentId = new Map();
@@ -680,10 +690,9 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       const sizes = pattern.sizes || {};
       // usedSizeKey: which column of the recipe actually priced this (shown in Deal Check's "how" box
       // so nobody has to guess which recipe/size the per-pattern numbers came from — 2026-11-20).
-      let usedSizeKey = sizes[sizeKey] ? sizeKey : sizes.medium ? "medium" : null;
-      let comp = usedSizeKey ? sizes[usedSizeKey] : null;
-      if (!comp && sizeKey === "big" && sizes.large) { comp = sizes.large; usedSizeKey = "large"; }
-      if (!comp && Object.keys(sizes).length > 0) { usedSizeKey = Object.keys(sizes)[0]; comp = sizes[usedSizeKey]; }
+      // resolveSizeKey: the same column the guest price (floralPatternUnitRates) uses, so a line here is the same line there
+      const usedSizeKey = resolveSizeKey(sizes, sizeKey);
+      const comp = usedSizeKey ? sizes[usedSizeKey] : null;
       if (comp) patternExtraCost = (Number(comp.extraCost) || 0) * elQty;
       if (patternExtraCost > 0) { fixedExtras += patternExtraCost; if (resolveRcRate) realIncome += patternExtraCost; }
       const season = seasonMap[fn.fnDate] || "non_saya";
@@ -820,13 +829,15 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       // artificial bunches/cost. Nothing to do at 100% real.
       const artLines = [];
       let artBunchesFlowerFull = 0, artBunchesGreenFull = 0;
-      const sh = { nV: 0, dV: 0, nU: 0, dU: 0 }; // this element's stock-short share (see shareAcc)
-      const addSh = (full, credit, shortUnits, unitValue) => {
+      const sh = { nV: 0, dV: 0, nU: 0, dU: 0, lines: new Map() }; // this element's stock-short share (see shareAcc)
+      const addSh = (full, credit, shortUnits, unitValue, lineKey) => {
         const need = Math.max(0, (Number(full) || 0) - Math.min(Number(credit) || 0, Number(full) || 0));
         if (!(need > 0)) return;
         const short = Math.min(need, Math.max(0, Number(shortUnits) || 0));
         const w = Number(unitValue) > 0 ? Number(unitValue) : 0;
         sh.dU += need; sh.nU += short; sh.dV += need * w; sh.nV += short * w;
+        const ln = sh.lines.get(lineKey) || { short: 0, need: 0 };
+        ln.short += short; ln.need += need; sh.lines.set(lineKey, ln);
       };
       if (comp && Array.isArray(comp.flowers)) {
         comp.flowers.forEach((fl, fIdx) => {
@@ -855,7 +866,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
             const pcsPerUnit = mapPcsPerUnit(parent);
             const mappedPcs = realUnitsReplaced * pcsPerUnit;
             const lineCost = mappedPcs * mapCost;
-            addSh(realUnitsReplacedFull, artReuseCredit, mapFb ? mapFb.shortUnits : 0, pcsPerUnit * mapCost);
+            addSh(realUnitsReplacedFull, artReuseCredit, mapFb ? mapFb.shortUnits : 0, pcsPerUnit * mapCost, `${fIdx}:${fl.flowerId}`);
             // perPattern / realUnitsReplacedFull / reuseCredit: Deal Check's "how" table writes the artificial side step by step, like the real side
             artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: Math.min(artReuseCredit, realUnitsReplacedFull), realUnitsReplaced, ...(mapFb ? { shortToReal: mapFb.shortUnits, shortPcs: mapFb.shortPcs } : {}), unit: parent?.unit || "?", bunchesPerUnit: 0, bunches: 0, isGreen: false, perBunch: mapCost, lineCost, missingRatio: mapCost <= 0, realOnly: false, isMapped: true, mappedName: parent?.artificialMapName || null, mappedItemId: parent?.artificialMapItemId || null, pcsPerUnit, mappedPcs });
             // Roll the pieces needed into mappedAgg, keyed by the mapped item — an orphaned mapping
@@ -880,7 +891,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
           if (isGreen) { artGreenBunches += bunches; artGreenBunchesFull += bunchesFull; artBunchesGreenFull += bunchesFull; }
           else { artFlowerBunches += bunches; artFlowerBunchesFull += bunchesFull; artBunchesFlowerFull += bunchesFull; }
           const perBunch = isGreen ? greenPerBunchRate : flowerPerBunchRate;
-          addSh(realUnitsReplacedFull, artReuseCredit, genShortUnits, bunchesPerUnit * perBunch);
+          addSh(realUnitsReplacedFull, artReuseCredit, genShortUnits, bunchesPerUnit * perBunch, `${fIdx}:${fl.flowerId}`);
           artLines.push({ flowerId: parentId, name: parent?.name || fl.flowerId, perPattern: fl.qty || 0, realUnitsReplacedFull, reuseCredit: Math.min(artReuseCredit, realUnitsReplacedFull), realUnitsReplaced, ...(genShortUnits > 0 ? { shortToReal: genShortUnits } : {}), unit: parent?.unit || "?", bunchesPerUnit, bunches, isGreen, perBunch, lineCost: bunches * perBunch, missingRatio: bunchesPerUnit <= 0, realOnly: false });
         });
       }
@@ -888,7 +899,12 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       // manufactured piece is never fresh, and it goes out whatever the blend says.
       artLines.push(...invItemLines);
       const stockRealShare = shareOfAcc(sh);
-      { const a = accOf(zk, el); if (a) { a.nV += sh.nV; a.dV += sh.dV; a.nU += sh.nU; a.dU += sh.dU; } }
+      { const a = accOf(zk, el); if (a) {
+        a.nV += sh.nV; a.dV += sh.dV; a.nU += sh.nU; a.dU += sh.dU;
+        // a second recipe / size at the same place: the per-line split no longer names one recipe - drop it (blended share stays)
+        if (a.pid === undefined) { a.pid = pattern.id; a.size = usedSizeKey; } else if (a.pid !== pattern.id || a.size !== usedSizeKey) { a.pid = null; a.size = null; }
+        sh.lines.forEach((v, k) => { const cur = a.lines.get(k) || { short: 0, need: 0 }; cur.short += v.short; cur.need += v.need; a.lines.set(k, cur); });
+      } }
       addIncome(stockRealShare);
       const realCost = realLines.reduce((s, l) => s + l.qty * l.unitPrice, 0) + patternExtraCost;
       const artCost = artLines.reduce((s, l) => s + (l.lineCost || 0), 0);
@@ -990,8 +1006,12 @@ function computeFnFloralCostCore(fn, allFns, opts) {
   shareAcc.forEach((rec, key) => {
     const self = shareOfAcc(rec.self);
     const parts = {};
-    rec.parts.forEach((a, sub) => { const v = shareOfAcc(a); if (v > 0.0005) parts[sub] = v; });
-    if (self > 0.0005 || Object.keys(parts).length) stockShareByEl[key] = { self: self > 0.0005 ? self : 0, parts };
+    const partLines = {};
+    rec.parts.forEach((a, sub) => { const v = shareOfAcc(a); if (v > 0.0005) { parts[sub] = v; const l = linesOfAcc(a); if (l) partLines[sub] = l; } });
+    if (self > 0.0005 || Object.keys(parts).length) {
+      const selfLines = self > 0.0005 ? linesOfAcc(rec.self) : null;
+      stockShareByEl[key] = { self: self > 0.0005 ? self : 0, parts, ...(selfLines ? { selfLines } : {}), ...(Object.keys(partLines).length ? { partLines } : {}) };
+    }
   });
 
   return {

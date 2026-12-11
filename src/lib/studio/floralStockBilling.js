@@ -22,6 +22,27 @@ export function stockBilledRealPct(realPct, share) {
   return r + (100 - r) * s;
 }
 
+// The blended flower money for one unit (before the recipe's extra): realPct x realRate + the rest x artRate, with the stock-short
+// artificial part billed real. rates.stockDelta (floralPatternUnitRates, per recipe line - exact for a mixed recipe) when there is
+// one, else the blended share moves the whole artificial rate by that share.
+export function stockBilledUnit(realPct, rates, share) {
+  if (!rates) return 0;
+  const r = Math.max(0, Math.min(100, Number(realPct) || 0)) / 100;
+  const real = Number(rates.realRate) || 0, art = Number(rates.artRate) || 0;
+  if (Number.isFinite(rates.stockDelta)) return Math.round(r * real + (1 - r) * (art + rates.stockDelta));
+  const b = stockBilledRealPct(realPct, share) / 100;
+  return Math.round(b * real + (1 - b) * art);
+}
+
+// The per-line split for one element (or kit part): { pid, size, by } or null - floralPatternUnitRates' stockLines.
+export function stockLinesAt(byFn, fnIdx, zoneKey, elIdx, part = null) {
+  if (!byFn || fnIdx === null || fnIdx === undefined || zoneKey === null || zoneKey === undefined || elIdx === null || elIdx === undefined) return null;
+  const rec = byFn[fnIdx]?.[`${zoneKey}|${elIdx}`];
+  if (!rec) return null;
+  const l = part ? rec.partLines?.[part] : rec.selfLines;
+  return l && l.by ? l : null;
+}
+
 // Where an element object sits in a function's zones (Build passes the element itself, not its place): { zoneKey, elIdx } or null.
 export function locateEl(zoneElements, el) {
   if (!el || !zoneElements) return null;
