@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeReuseSeasons, reusePctForDate, monthOfDate, monthsInRange, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
+import { normalizeReuseSeasons, reusePctForDate, monthOfDate, monthsInRange, reuseRuns, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
 import { computeFnFloralCost } from "./floralCost";
 import { resolveMandiFlower } from "../ims/flowerHelpers";
 
@@ -32,6 +32,11 @@ describe("reusePctForDate", () => {
     expect(monthsInRange(5, 5)).toEqual([5]);
     expect(monthsInRange(11, 2)).toEqual([11, 12, 1, 2]);
     expect(monthsInRange(0, 3)).toEqual([]);
+  });
+  it("reuseRuns groups months with the same %", () => {
+    expect(reuseRuns(normalizeReuseSeasons(summer).byMonth)).toEqual([
+      { from: 1, to: 3, pct: 80 }, { from: 4, to: 6, pct: 30 }, { from: 7, to: 7, pct: 0 }, { from: 8, to: 12, pct: 80 },
+    ]);
   });
   it("monthOfDate", () => {
     expect(monthOfDate("2027-01-31")).toBe(1);

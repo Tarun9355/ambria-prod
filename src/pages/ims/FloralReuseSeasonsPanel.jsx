@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { normalizeReuseSeasons, monthsInRange, MONTH_SHORT, DEFAULT_FLOWER_REUSE_PCT } from "../../lib/studio/floralReuseSeasons";
+import { normalizeReuseSeasons, monthsInRange, reuseRuns, MONTH_SHORT, DEFAULT_FLOWER_REUSE_PCT } from "../../lib/studio/floralReuseSeasons";
 
 // IMS → Admin → Settings → 🌸 Mandi Prices: for each month, how much of the flowers of the function right before can be
 // used again (owner ask 2026-12-11: in summer flowers wilt and can't be reused). Set a range of months in one go
-// (From → To → %), or fix one month in its own box. Saved as settings key "floralReuseSeasons" = { byMonth }; the floral
+// (From → To → %); below, one line shows what each month is set to. Saved as settings key "floralReuseSeasons" = { byMonth }; the floral
 // engine (floralCost.js) reads it in Studio Build, Deal Check and the IMS floral plan.
 const toPct = (raw) => { const n = parseFloat(raw); return Number.isFinite(n) ? Math.max(0, Math.min(100, Math.round(n))) : 0; };
 
@@ -65,26 +65,15 @@ export default function FloralReuseSeasonsPanel({ settings, setSettings }) {
         {done && <span className="text-xs text-green-700" role="status">✓ {done}</span>}
       </div>
 
-      {/* Result per month - each box can still be changed on its own */}
-      <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-2">
-        {MONTH_SHORT.map((name, k) => {
-          const m = k + 1;
-          const changed = byMonth[m] !== DEFAULT_FLOWER_REUSE_PCT;
-          const inRange = range.includes(m);
-          return (
-            <label key={name} className={"rounded-lg border px-2 py-2 text-center " + (changed ? "bg-amber-50 border-amber-300" : "bg-gray-50 border-gray-200") + (inRange ? " ring-2 ring-green-400" : "")}>
-              <span className="block text-xs font-medium text-gray-600 mb-1">{name}</span>
-              <span className="inline-flex items-center gap-0.5">
-                <input type="number" min="0" max="100" step="5" value={byMonth[m]} aria-label={`${name} reuse percent`}
-                  onChange={(e) => { saveMonths([m], toPct(e.target.value)); setDone(""); }}
-                  className="w-12 border rounded px-1 py-1 text-sm font-bold text-center bg-white focus:outline-none focus:ring-2 focus:ring-green-400" />
-                <span className="text-xs text-gray-400">%</span>
-              </span>
-            </label>
-          );
-        })}
+      {/* What is set now - one line, months with the same % grouped */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-gray-500 mr-1">Now:</span>
+        {reuseRuns(byMonth).map((r) => (
+          <span key={r.from} className={"text-xs px-2.5 py-1 rounded-full border " + (r.pct === DEFAULT_FLOWER_REUSE_PCT ? "bg-gray-50 border-gray-200 text-gray-600" : "bg-amber-50 border-amber-300 text-amber-800")}>
+            {r.from === r.to ? MONTH_SHORT[r.from - 1] : `${MONTH_SHORT[r.from - 1]} – ${MONTH_SHORT[r.to - 1]}`} <b className="tabular-nums">{r.pct}%</b>
+          </span>
+        ))}
       </div>
-      <p className="text-[11px] text-gray-400 mt-2">Green outline = the months picked above. Amber = changed from {DEFAULT_FLOWER_REUSE_PCT}%.</p>
     </div>
   );
 }

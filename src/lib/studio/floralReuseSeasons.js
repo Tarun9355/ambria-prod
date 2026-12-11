@@ -55,3 +55,14 @@ export function monthsInRange(from, to) {
   for (let m = f; ; m = m === 12 ? 1 : m + 1) { out.push(m); if (m === t) break; }
   return out;
 }
+
+/** Runs of consecutive months with the same % for a summary: [{ from, to, pct }], Jan..Dec in order. */
+export function reuseRuns(byMonth) {
+  const runs = [];
+  for (let m = 1; m <= 12; m++) {
+    const last = runs[runs.length - 1];
+    if (last && last.pct === byMonth[m]) last.to = m;
+    else runs.push({ from: m, to: m, pct: byMonth[m] });
+  }
+  return runs;
+}
