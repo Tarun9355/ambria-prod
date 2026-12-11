@@ -1,7 +1,9 @@
 // Build's Flower Palette picker: a colour whose artificial stock is short is struck through in red, still pickable (owner ask 2026-12-11).
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { paletteColourStock } from "./artStockFallback";
+import { paletteColourStock, artStockFor } from "./artStockFallback";
+import { computeFnFloralCost } from "./floralCost";
+import { resolveMandiFlower } from "../ims/flowerHelpers";
 
 const inv = [
   { id: "OR", name: "Orange", subCat: "Artificial Flower Bunch", unit: "kg" },
@@ -49,4 +51,24 @@ describe("paletteColourStock", () => {
     expect(build).toContain('textDecoration:"line-through",textDecorationColor:red');
     expect(build).toContain("onClick={()=>toggleFlowerColour(name)} title={tip}");
   });
+});
+
+// The picker and the billing must agree: struck <=> the engine bills part of the artificial flowers real.
+describe("palette strike agrees with the billing", () => {
+  const rose = { id: "rose", name: "Rose", unit: "kg", flowerType: "flower", currentPrice: 200, artificialBunchesPerUnit: 2 };
+  const pat = { id: "p", sub: "S", sizes: { big: { flowers: [{ flowerId: "rose", qty: 1 }] } } };
+  const opts = (artStock) => ({ flowerPatterns: [pat], mandiCatalogue: [rose], mandiMults: {}, seasonMap: {}, floralRatio: 70, rcItems: [], rcFloralModeByKey: {}, resolveMandiFlower, imsInventory: inv, dcInventoryCache: [], artFlowerRatePerKg: 50, artFlowerBunchesPerKg: 16, artGreenRatePerKg: 40, artGreenBunchesPerKg: 23, artStock });
+  const fnOf = (palette, qty) => ({ fnVenue: "V", fnDate: "2026-12-20", fnShift: "dinner", fnIdx: 0, fnFlowerPalette: palette, zoneElements: { stage: [{ name: "X", patternId: "p", qty, realPct: 0, size: "B" }] }, enabledEls: { stage: true }, zoneConfig: {}, floralOverrides: { rows: [] } });
+  // 1 kg rose per piece x 2 bunches / 16 per kg = 0.125 kg per piece, all artificial
+  for (const [palette, qty] of [["Orange", 8], ["Orange", 40], ["Orange:50,Maroon:50", 40], ["Orange:50,Maroon:50", 64], ["Maroon", 400]]) {
+    it(`${palette} x ${qty}`, () => {
+      const fn = fnOf(palette, qty);
+      const r = computeFnFloralCost(fn, [fn], opts(artStockFor(fn, inv, (id) => free[id] ?? null)));
+      const billedShort = Object.keys(r.stockShareByEl).length > 0;
+      const pal = palette.split(",").map((x) => { const [name, pct] = x.split(":"); return { name, pct: pct ? Number(pct) : 100 }; });
+      const anyStruck = pal.some((c) => paletteColourStock({ name: c.name, palette: pal, needKg: r.artNeedKg.flowers, inventory: inv, freeOf: (id) => free[id] ?? null }).short);
+      expect(r.artNeedKg.flowers).toBeCloseTo(qty * 0.125, 9);
+      expect(anyStruck).toBe(billedShort);
+    });
+  }
 });
