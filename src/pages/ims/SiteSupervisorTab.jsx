@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fnsLabelForDate } from "../../lib/ims/fnsOnDate.js"; // every function on the day, for the calendar chips
 import { isLiveEventOrder } from "../../lib/ims/helpers";
 import { catToDept as sharedCatToDept } from "../../lib/ims/deptClassify";
-import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor } from "../../lib/ims/fixedVenues";
+import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
 import { actualsLockState, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { logWrite } from "../../lib/studio/userActions";
 import { Modal } from "../../components/ui";
@@ -111,7 +111,12 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
     } else setStartFn(null);
     setSelId(id); try { sessionStorage.setItem(PICK_KEY, id); } catch { /* private window — fine, just won't be remembered */ }
   };
-  const myFns = null; // no limit: every function of the event is shown to everyone
+  // Opened from a calendar date (startFn): only that venue's functions - a client's other venue is a separate plan and never shows
+  // here (owner ask 2026-12-10, same as Dept Ops). The Receiving / Crew chips then have no All functions and no other venue's
+  // function. Opened from search: every function, as before. Every function still opens for everyone (no supervisor lock).
+  const selFnsAll = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
+  const startVenue = startFn != null && selFnsAll.length > 1 && selFnsAll[startFn] ? normVenue(selFnsAll[startFn]?.venue || sel?.venue || "") : null;
+  const myFns = startVenue == null ? null : selFnsAll.map((_, i) => i).filter((i) => normVenue(selFnsAll[i]?.venue || sel?.venue || "") === startVenue);
   const [reopenPrompt, setReopenPrompt] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const lock = sel ? actualsLockState(sel, settings) : { locked: false, reopened: false };
@@ -142,12 +147,13 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
           <div className="min-w-0 flex-1">
             <div className="text-[16px] sm:text-[20px] font-semibold tracking-[-0.01em] text-gray-900 leading-tight sm:leading-snug truncate">{sel.clientName || "Event"}</div>
             <div className="mt-0.5 text-[13px] sm:text-sm font-medium text-gray-700 leading-snug truncate">
-              {/* a logged-in supervisor: only their own function(s)' dates and venues (myFns) */}
+              {/* opened from a calendar date: only that venue's dates (myFns) */}
               {datesVenuesOf(myFns && Array.isArray(sel.functionsDetail) && sel.functionsDetail.length ? { ...sel, functionsDetail: sel.functionsDetail.filter((_, i) => myFns.includes(i)) } : sel, (v) => venueWithParent(settings, v) || v) || "no date"}
+              {myFns && <button type="button" onClick={() => setStartFn(null)} className="ml-2 text-[11.5px] font-semibold text-blue-600 hover:text-blue-800">{"Show all venues"}</button>}
             </div>
             {sel.salesperson && <div className="text-[11.5px] sm:text-xs text-gray-400 leading-snug truncate">Booked by {sel.salesperson}</div>}
             {/* a logged-in supervisor sees just their own name here (owner ask 2026-11-27), everyone else every supervisor of the event */}
-            {(() => { const shown = myFns ? supervisorsShown.filter((s) => samePerson(authUser, s)) : supervisorsShown; return shown.length > 0 && (
+            {(() => { const shown = supervisorsShown; return shown.length > 0 && (
               <div className="mt-1 flex items-center gap-1.5 text-xs min-w-0">
                 <span className="text-gray-500 shrink-0">👷 Site Supervisor</span>
                 <span className="font-medium text-gray-700 truncate">{shown.map((s) => s.name).join(", ")}</span>
