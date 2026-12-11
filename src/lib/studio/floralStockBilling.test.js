@@ -93,6 +93,20 @@ describe("engine: per-element stock-short share", () => {
   });
 });
 
+describe("a recipe element with no size saved is B (as Build shows and prices it)", () => {
+  it("engine uses the big recipe, not medium (Guldavari Hanging SQFT 3ft: 0.533 kg/sqft, not 0.367)", () => {
+    const gh = { id: "gh", name: "guldavari hanging", unit: "kg", currentPrice: 250, flowerType: "mapping", artificialMapItemId: "M", artificialMapCost: 150, artificialMapPcsPerUnit: 3 };
+    const p2 = { id: "p2", sub: "Flower Pattern", sizes: { big: { flowers: [{ flowerId: "gh", qty: 0.5333333333333333 }] }, medium: { flowers: [{ flowerId: "gh", qty: 0.3666666666666667 }] }, small: { flowers: [{ flowerId: "gh", qty: 0.2333333333333333 }] } } };
+    const f = fnOf([{ name: "Guldavari Hanging SQFT 3ft", patternId: "p2", qty: 1300, realPct: 30 }]); // no size
+    const r = computeFnFloralCost(f, [f], opts({ flowerPatterns: [p2], mandiCatalogue: [gh], rcItems: [], mappedFreeOf: () => 1000 }));
+    const need = 1300 * 0.5333333333333333 * 0.7 * 3; // ~1456 pieces
+    expect(r.elementBreakdown[0].recipeSize).toBe("big");
+    expect(r.stockShareByEl["stage|0"].self).toBeCloseTo((need - 1000) / need, 4); // ~31%, not ~0.1%
+    const m = fnOf([{ name: "G", patternId: "p2", qty: 1300, realPct: 30, size: "M" }]);
+    expect(computeFnFloralCost(m, [m], opts({ flowerPatterns: [p2], mandiCatalogue: [gh], rcItems: [] })).elementBreakdown[0].recipeSize).toBe("medium");
+  });
+});
+
 describe("kit floral component top-up", () => {
   it("stockShareOf bills the component's short share at the real rate; without it, unchanged", () => {
     const comp = { id: "c", name: "Rose Ball", cat: "Florals", subCat: "S" };

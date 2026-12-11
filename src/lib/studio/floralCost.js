@@ -305,7 +305,7 @@ export function computeFnRawFlowerUsage(fn, opts) {
       if (!pattern) return;
       const realPct = resolveRealPct(el, rc, invItem, elPattern);
       const realFrac = realPct / 100, artFrac = 1 - realFrac;
-      const sizeKey = invItem ? sizeClassToPatternKey(normalizeSizeClass(el.size || "B")) : sizeFromMode(el.size);
+      const sizeKey = (invItem || elPattern) ? sizeClassToPatternKey(normalizeSizeClass(el.size || "B")) : sizeFromMode(el.size); // a recipe element with no size saved is B, as Build shows and prices it (getElPriceFromPattern) - it was M here
       const sizes = pattern.sizes || {};
       let comp = sizes[sizeKey] || sizes.medium;
       if (!comp && sizeKey === "big" && sizes.large) comp = sizes.large;
@@ -654,7 +654,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       const realPct = resolveRealPct(el, rc, invItem, elPattern);
       const realFrac = realPct / 100;
       const artFrac = 1 - realFrac;
-      const sizeKey = invItem ? sizeClassToPatternKey(normalizeSizeClass(el.size || "B")) : sizeFromMode(el.size);
+      const sizeKey = (invItem || elPattern) ? sizeClassToPatternKey(normalizeSizeClass(el.size || "B")) : sizeFromMode(el.size); // a recipe element with no size saved is B, as Build shows and prices it (getElPriceFromPattern) - it was M here
 
       // Billed income split (real portion at the inhouse rate, artificial at the artificial
       // rate) — only computed when the caller supplies resolveRcRate (the sourcing-cost

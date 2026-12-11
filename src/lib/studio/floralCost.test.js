@@ -621,10 +621,12 @@ describe("computeFnFloralCost — a no-invId floral-recipe element's size always
     expect(eb.realLines[0].qtyFull).toBe(1);
   });
 
-  it('no size at all still defaults to "medium"', () => {
+  // A recipe element with no size saved is B - Build's S/M/B pills show B and the guest price uses B (getElPriceFromPattern,
+  // el.size || "B"); costing / buying / stock now follow the same size (owner report 2026-12-11: Guldavari Hanging SQFT 3ft).
+  it('no size at all defaults to "big", as Build shows and prices it', () => {
     const eb = run(undefined);
-    expect(eb.size).toBe("medium");
-    expect(eb.realLines[0].qtyFull).toBe(2);
+    expect(eb.size).toBe("big");
+    expect(eb.realLines[0].qtyFull).toBe(3);
   });
 
   // A real "flat" pattern in this codebase (per IMS Admin → Flower Patterns' own Flat/S-M-B
@@ -674,8 +676,8 @@ describe("computeFnRawFlowerUsage — a no-invId floral-recipe element's size al
     expect(run("S").realQty).toBe(1);
   });
 
-  it("no size at all still defaults to medium's qty (2)", () => {
-    expect(run(undefined).realQty).toBe(2);
+  it("no size at all defaults to big's qty (5), as Build shows and prices it", () => {
+    expect(run(undefined).realQty).toBe(5);
   });
 });
 
