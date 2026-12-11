@@ -53,7 +53,8 @@ describe("artStockFor edge cases", () => {
     expect(fr.flowers).toBeCloseTo(30 / 40, 5);
   });
   it("greens: mixed units, one unknown item makes it unknown", () => {
-    expect(artStockFor(P(""), inv, (id) => ({ g_kg: 5, g_pc: 100 })[id], { greenPiecesPerKg: 10 }).greensFreeKg).toBeCloseTo(15, 8);
+    const filled = inv.map((i) => (i.id === "g_pc" ? { ...i, kgPerPiece: 0.1 } : i));
+    expect(artStockFor(P(""), filled, (id) => ({ g_kg: 5, g_pc: 100 })[id]).greensFreeKg).toBeCloseTo(15, 8);
     expect(artStockFor(P(""), inv, (id) => (id === "g_kg" ? 5 : null)).greensFreeKg).toBeNull();
   });
 });

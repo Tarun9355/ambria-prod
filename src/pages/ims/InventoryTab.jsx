@@ -22,6 +22,7 @@ import { logWrite } from "../../lib/studio/userActions";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { effectiveBlockedTotal, collapseVenueShift } from "../../lib/ims/fixedVenueSharing";
 import { appendOp, shortfallsOf } from "../../lib/ims/blocksRpc";
+import { asksKgPerPiece, kgPerPieceOf } from "../../lib/studio/artStockFallback";
 
 export default function InventoryTab({ inventory, setInventory, functions, setFunctions, categories, setCategories, settings, studio, rateCardCategories = [], authUser, eventOrders = [], blocks, applyBlocksRpc }) {
   const canAdd = hasIMSPerm(authUser, "inv_add");
@@ -702,6 +703,8 @@ Rules:
       oosCostPct: it.oosCostPct ?? "",
       canBeMade: it.canBeMade === true, // shown as it really is: an item nobody ticked is not made
       noRepeatDiscount: !!it.noRepeatDiscount,
+      // kg in ONE piece of an artificial flower / green item counted in pieces (lib/studio/artStockFallback.js) - blank = not known
+      kgPerPiece: kgPerPieceOf(it) > 0 ? String(it.kgPerPiece) : "",
       notes: it.notes || "",
       img: it.img || (Array.isArray(it.photoUrls) && it.photoUrls[0]) || "",
       dimL: it.dims_LxWxH?.l ?? "",
@@ -853,6 +856,8 @@ Rules:
         oosCostPct: oosNum,
         canBeMade: f.canBeMade === true,
         noRepeatDiscount: !!f.noRepeatDiscount,
+        // blank / 0 / not a number clears it - the artificial stock rule then puts no limit on this item (never a guess)
+        kgPerPiece: kgPerPieceOf({ kgPerPiece: f.kgPerPiece }) || undefined,
         notes: f.notes,
         img: f.img,
         photoUrls: f.img ? [f.img] : [],
@@ -2109,6 +2114,25 @@ Rules:
                   </select>
                 </div>
               </div>
+
+              {/* Kg per piece - only for an Artificial Flower / Green Bunch item counted in pieces: lets its stock be compared
+                  with the kg a function needs (lib/studio/artStockFallback.js). Blank = not known = no limit, never a guess. */}
+              {asksKgPerPiece(editForm) && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <label htmlFor="inv-kg-per-piece" className="text-xs font-medium text-gray-700">Kg per piece</label>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <input id="inv-kg-per-piece" type="number" min="0" step="0.01" inputMode="decimal" placeholder="e.g. 0.5"
+                      value={editForm.kgPerPiece ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, kgPerPiece: e.target.value }))}
+                      className="w-32 border rounded-lg px-3 py-2 text-sm bg-white" />
+                    <span className="text-xs text-gray-600">
+                      {kgPerPieceOf(editForm) > 0
+                        ? `${Number(editForm.qty) || 0} ${editForm.unit || "Piece"} = ${Math.round((Number(editForm.qty) || 0) * kgPerPieceOf(editForm) * 100) / 100} kg`
+                        : "Not set: Studio puts no stock limit on this item"}
+                    </span>
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1">How many kg one piece of this item holds. Once filled, Studio checks its free stock against the kg a function needs, and buys only the shortfall as real flowers.</div>
+                </div>
+              )}
 
               {/* Pricing */}
               <div className="grid grid-cols-3 gap-3">

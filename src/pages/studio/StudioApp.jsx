@@ -7711,7 +7711,7 @@ export default function StudioApp() {
   const floralStockOptsFor = useCallback((fn) => {
     const earlier = earlierSameDayDrawOf(fn);
     const left = (free, used) => (free === null || free === undefined ? free : Math.max(0, Number(free) - (used || 0)));
-    const artStock = artStockFor(fn, imsInventory, (id) => left(mappedFreeForFn(id, fn), earlier.flowerKg.get(id)));
+    const artStock = artStockFor(fn, imsInventory, (id) => mappedFreeForFn(id, fn), { usedKgOf: (id) => earlier.flowerKg.get(id) });
     if (artStock.greensFreeKg !== null) artStock.greensFreeKg = Math.max(0, artStock.greensFreeKg - earlier.greenKg);
     return { mappedFreeOf: (id) => left(mappedFreeForFn(id, fn), earlier.mapped.get(id)), artStock };
   }, [earlierSameDayDrawOf, imsInventory, mappedFreeForFn]);

@@ -664,6 +664,8 @@ trucks going to other functions are not shown here. ¦ ट्रक दूसर
 Send to all ¦ सभी के लिए भेजें
 Pick where this trip goes ¦ यह ट्रिप कहाँ जाएगी, चुनें
 Tap its function on "Goes to" (or All functions), then Dispatch. ¦ "Goes to" में उसका फ़ंक्शन (या All functions) चुनें, फिर डिस्पैच करें।
+Kg per piece ¦ एक पीस में कितने किलो
+How many kg one piece of this item holds. Once filled, Studio checks its free stock against the kg a function needs, and buys only the shortfall as real flowers. ¦ इस आइटम के एक पीस में कितने किलो हैं। भरने के बाद Studio इसका खाली स्टॉक फ़ंक्शन की ज़रूरत के किलो से मिलाएगा, और जितना कम पड़े सिर्फ़ उतना असली फूल खरीदेगा।
 `;
 
 export const UI_HI_MORE = Object.fromEntries(LIST.split("\n").map(l => l.split(" ¦ ")).filter(p => p.length === 2 && p[0].trim()).map(([en, hi]) => [en.trim(), hi.trim()]));

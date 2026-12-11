@@ -12,6 +12,7 @@ import { parseFlowerPalette, autoSplitArtificialByPalette } from "../../../../li
 import { thumbUrl, fitUrl } from "../../../../lib/studio/thumb.js";
 import { computeFnFloralCost, effectiveColorPrefRows, mergeSwapRows } from "../../../../lib/studio/floralCost";
 import { convertFlowerQty, piecesPerUnit } from "../../../../lib/ims/flowerHelpers";
+import { freeKgOf } from "../../../../lib/studio/artStockFallback";
 
 // ═══ THE FLORAL GROUND ═══
 // Drop the artwork at src/assets/ambria-florals.(jpg|jpeg|png|webp) and this tab is drawn on it.
@@ -1220,7 +1221,13 @@ export default function DCFloralsTab({ ctx }) {
         const artItems = (dcInventoryCache || []).filter(it => {
           const sub = (imsField.subcategory(it) || "").toLowerCase().trim();
           return sub === "artificial flower bunch";
-        }).map(it => ({ ...it, _photo: imsField.photos(it)[0] || "", _stock: Math.max(0, (Number(it.qty)||0) - (Number(it.blocked)||0)) }));
+        }).map(it => {
+          // Stock in KG, the unit this split is in: a Kg item its own qty, a piece item pieces x its "Kg per piece" (IMS Inventory).
+          // A piece item with no Kg per piece: _stock Infinity (no cap - pieces are not kg, never a guess), _pcs kept for the label.
+          const freeOwn = Math.max(0, (Number(it.qty)||0) - (Number(it.blocked)||0));
+          const kg = freeKgOf(it, freeOwn);
+          return { ...it, _photo: imsField.photos(it)[0] || "", _stock: kg === null ? Infinity : Math.round(kg * 100) / 100, _pcs: kg === null ? freeOwn : null };
+        });
         const stockOf = (itemId) => { const it = artItems.find(x => x.id === itemId); return it ? it._stock : Infinity; };
         const draft = dcArtFlowerAlloc[fnIdx] || [];
         const allocated = draft.reduce((s, a) => s + (Number(a.qty) || 0), 0);
@@ -1293,7 +1300,7 @@ export default function DCFloralsTab({ ctx }) {
                         <div key={it.id} onClick={() => hasStock && addItem(it)} style={{cursor:hasStock?"pointer":"not-allowed",padding:10,borderRadius:10,border:`1px solid ${border}`,background:isDark?"rgba(26, 26, 46,0.03)":"#FAFAFA",opacity:hasStock?1:0.4,display:"flex",flexDirection:"column",gap:6}}>
                           {it._photo ? <img src={fitUrl(it._photo, 160)} decoding="async" alt="" style={{width:"100%",height:60,objectFit:"cover",borderRadius:6}} /> : <div style={{width:"100%",height:60,borderRadius:6,background:"rgba(236,72,153,0.1)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24}}>🌸</div>}
                           <div style={{fontSize:13,fontWeight:600,color:"#1A1A2E",lineHeight:1.2}}>{it.name}</div>
-                          <div style={{fontSize:11,color:"#1A1A2E"}}>{it._stock || 0} kg stock</div>
+                          <div style={{fontSize:11,color:"#1A1A2E"}}>{it._pcs !== null ? `${it._pcs} ${it.unit || "pcs"} stock · kg per piece not set` : `${it._stock || 0} kg stock`}</div>
                         </div>
                       );
                     })}

@@ -8,12 +8,32 @@ import { parseFlowerPalette, fuzzyColourMatch } from "./pricing.js";
 const subOf = (it) => String(it?.subCat ?? it?.subcategory ?? it?.sub_cat ?? "").trim().toLowerCase();
 const unitOf = (it) => String(it?.unit ?? "").trim().toLowerCase();
 const isKg = (it) => /^kgs?$|^kilo/.test(unitOf(it));
+// IMS Inventory -> item -> "Kg per piece" (flags.kgPerPiece): how many kg ONE piece of a piece-counted item holds. Blank / 0 / not a
+// number = not known, and then the item is never compared with kg (no limit) - nothing is ever guessed.
+export function kgPerPieceOf(it) {
+  const v = Number(it?.kgPerPiece);
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+// The sub-categories whose stock the artificial rule reads - the only items where "Kg per piece" means anything (IMS shows the field
+// for these when they are not counted in Kg).
+export const ART_STOCK_SUBCATS = ["artificial flower bunch", "artificial green bunch"];
+export const asksKgPerPiece = (it) => ART_STOCK_SUBCATS.includes(subOf(it)) && !isKg(it);
+// Can this item's stock be put in kg? Kg items always; piece items only once "Kg per piece" is filled.
+export const countsInKg = (it) => isKg(it) || kgPerPieceOf(it) > 0;
+// A free quantity of the item (its own unit) in kg, or null when unknown.
+export function freeKgOf(it, free) {
+  if (free === null || free === undefined || (typeof free === "string" && !free.trim()) || !Number.isFinite(Number(free))) return null;
+  const q = Math.max(0, Number(free));
+  if (isKg(it)) return q;
+  const k = kgPerPieceOf(it);
+  return k > 0 ? q * k : null;
+}
 
 // [{ id, share (0..1) }] - which colour item each palette colour goes to and how much of the function's artificial flower kg: one row
 // per ITEM (two palette colours can fuzzy-match the same item, White / Off-White - its stock is only there once). Same matching
 // as Deal Check's auto Colour Split (autoSplitArtificialByPalette).
 export function artColourSharesOf(fn, inventory) {
-  const colourItems = (Array.isArray(inventory) ? inventory : []).filter((it) => subOf(it) === "artificial flower bunch" && isKg(it));
+  const colourItems = (Array.isArray(inventory) ? inventory : []).filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it));
   const byItem = new Map();
   parseFlowerPalette(fn?.fnFlowerPalette || "").forEach((c) => {
     const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
@@ -27,28 +47,34 @@ export function artColourSharesOf(fn, inventory) {
 
 // { flowers: [{ share (0..1), freeKg }], greensFreeKg } - what the engine needs.
 //  - a palette colour with no matching colour item gets no row (the auto split gives it none either), so that share is never limited;
-//  - an item whose stock is unknown (freeOf null) or not counted in kg is left out: no limit, never a guess;
-//  - greens: null (no limit) unless every "Artificial Green Bunch" item is counted in kg - or in pieces with `greenPiecesPerKg` given.
-// freeOf(itemId) -> free quantity of that item on the function's date, or null when it cannot be known.
-export function artStockFor(fn, inventory, freeOf, { greenPiecesPerKg = 0 } = {}) {
+//  - an item whose stock is unknown (freeOf null) is left out: no limit, never a guess;
+//  - an item counted in pieces counts only once its "Kg per piece" is filled (kgPerPieceOf) - until then: flowers, that colour is not
+//    matched (no limit); greens, null (no limit) - a part of the greens stock that cannot be put in kg would make any total wrong;
+//  - usedKgOf(itemId): kg of that item already drawn by something else (the deal's earlier functions on the same date) - taken off
+//    AFTER the item's stock is put in kg, so a piece item never has kg subtracted from its piece count.
+// freeOf(itemId) -> free quantity of that item on the function's date, in the item's own unit, or null when it cannot be known.
+export function artStockFor(fn, inventory, freeOf, { usedKgOf } = {}) {
   const items = Array.isArray(inventory) ? inventory : [];
   const free = typeof freeOf === "function" ? freeOf : () => null;
+  const used = (id) => {
+    const u = typeof usedKgOf === "function" ? Number(usedKgOf(id)) : 0;
+    return Number.isFinite(u) && u > 0 ? u : 0;
+  };
+  const byId = new Map(items.map((it) => [it?.id, it]));
   const flowers = [];
   artColourSharesOf(fn, items).forEach((c) => {
-    const f = free(c.id);
-    if (f === null || f === undefined || !Number.isFinite(Number(f))) return; // unknown stock: no limit
-    flowers.push({ share: c.share, freeKg: Math.max(0, Number(f)) });
+    const kg = freeKgOf(byId.get(c.id), free(c.id));
+    if (kg === null) return; // unknown stock: no limit
+    flowers.push({ share: c.share, freeKg: Math.max(0, kg - used(c.id)) });
   });
   const greenItems = items.filter((it) => subOf(it) === "artificial green bunch");
   let greensFreeKg = null;
   if (greenItems.length) {
     let sum = 0, ok = true;
     greenItems.forEach((it) => {
-      const f = free(it.id);
-      if (f === null || f === undefined || !Number.isFinite(Number(f))) { ok = false; return; }
-      if (isKg(it)) sum += Math.max(0, Number(f));
-      else if (greenPiecesPerKg > 0) sum += Math.max(0, Number(f)) / greenPiecesPerKg;
-      else ok = false; // counted in pieces and no pieces-per-kg known: cannot compare with kg
+      const kg = freeKgOf(it, free(it.id));
+      if (kg === null) { ok = false; return; } // unknown stock, or pieces with no "Kg per piece": cannot compare with kg
+      sum += kg;
     });
     greensFreeKg = ok ? sum : null;
   }

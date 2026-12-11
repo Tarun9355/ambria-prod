@@ -22,9 +22,10 @@ describe("artStockFor", () => {
     expect(artStockFor(fnP("Maroon"), inv, () => null).flowers).toEqual([]);
     expect(artStockFor(fnP(""), inv, () => 10).flowers).toEqual([]);
   });
-  it("greens: unknown (no limit) while an item is counted in pieces with no pieces-per-kg; known once it is given or all are kg", () => {
+  it("greens: unknown (no limit) while an item is counted in pieces with no Kg per piece; known once it is filled or all are kg", () => {
     expect(artStockFor(fnP(""), inv, () => 50).greensFreeKg).toBeNull();
-    expect(artStockFor(fnP(""), inv, () => 50, { greenPiecesPerKg: 10 }).greensFreeKg).toBeCloseTo(50 + 50 / 10, 5);
+    const filled = inv.map((i) => (i.id === "g_pc" ? { ...i, kgPerPiece: 0.1 } : i));
+    expect(artStockFor(fnP(""), filled, () => 50).greensFreeKg).toBeCloseTo(50 + 50 * 0.1, 5);
     expect(artStockFor(fnP(""), inv.filter((i) => i.id === "g_kg"), () => 50).greensFreeKg).toBe(50);
     expect(artStockFor(fnP(""), inv.filter((i) => i.subCat !== "Artificial Green Bunch"), () => 50).greensFreeKg).toBeNull();
   });
