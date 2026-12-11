@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { normalizeReuseSeasons, reusePctForDate, monthOfDate, monthsLabel, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
+import { normalizeReuseSeasons, reusePctForDate, monthOfDate, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
 import { computeFnFloralCost } from "./floralCost";
 import { resolveMandiFlower } from "../ims/flowerHelpers";
 
-const summer = { defaultPct: 80, rules: [{ months: [4, 5, 6], pct: 30 }, { months: [7], pct: 0 }] };
+const summer = { byMonth: { 4: 30, 5: 30, 6: 30, 7: 0 } };
 
 describe("reusePctForDate", () => {
   it("picks the season the function's month is in, else the default", () => {
@@ -19,23 +19,17 @@ describe("reusePctForDate", () => {
   it("reads the setting stored as a (double-encoded) JSON string", () => {
     expect(reusePctForDate(JSON.stringify(JSON.stringify(summer)), "2027-04-02")).toBe(30);
   });
-  it("clamps % to 0..100 and a month in two seasons belongs to the first", () => {
-    const n = normalizeReuseSeasons({ defaultPct: 150, rules: [{ months: [5], pct: -10 }, { months: [5, 6], pct: 50 }] });
-    expect(n.defaultPct).toBe(100);
-    expect(n.rules).toEqual([{ months: [5], pct: 0 }, { months: [6], pct: 50 }]);
+  it("clamps % to 0..100; a blank month stays 80", () => {
+    const n = normalizeReuseSeasons({ byMonth: { 5: 150, 6: -10, 7: "" } });
+    expect([n.byMonth[5], n.byMonth[6], n.byMonth[7], n.byMonth[1]]).toEqual([100, 0, 80, 80]);
+  });
+  it("still reads the older seasons shape", () => {
+    expect(reusePctForDate({ defaultPct: 70, rules: [{ months: [5], pct: 20 }] }, "2027-05-01")).toBe(20);
+    expect(reusePctForDate({ defaultPct: 70, rules: [{ months: [5], pct: 20 }] }, "2027-06-01")).toBe(70);
   });
   it("monthOfDate", () => {
     expect(monthOfDate("2027-01-31")).toBe(1);
     expect(monthOfDate(null)).toBe(null);
-  });
-});
-
-describe("monthsLabel", () => {
-  it("runs of months, wrapping over the year end", () => {
-    expect(monthsLabel([4, 5, 6])).toBe("Apr–Jun");
-    expect(monthsLabel([11, 12, 1, 2])).toBe("Nov–Feb");
-    expect(monthsLabel([1, 3])).toBe("Jan, Mar");
-    expect(monthsLabel([])).toBe("");
   });
 });
 
@@ -62,7 +56,7 @@ describe("floral engine uses the season's reuse %", () => {
   it("July (0%): nothing reused", () => {
     expect(run("2027-07-10", summer).qty).toBeCloseTo(20, 9);
   });
-  it("December (default 80%) and no setting at all (80%) agree", () => {
+  it("December (80%) and no setting at all (80%) agree", () => {
     expect(run("2027-12-10", summer).qty).toBeCloseTo(12, 9);
     expect(run("2027-12-10", null).qty).toBeCloseTo(12, 9);
   });

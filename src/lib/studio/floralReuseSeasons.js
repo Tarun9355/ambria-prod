@@ -1,34 +1,35 @@
 // Seasonal flower reuse % (owner ask 2026-12-11): flowers carried over from the function right before
 // (floralCost.js reuse credit) used to be a flat 80%. In summer flowers wilt and can't be reused, so the
-// admin sets the % by month: IMS → Admin → Settings → 🌸 Mandi Prices → "♻️ Flower reuse % by season".
+// admin sets the % for each month: IMS → Admin → Settings → 🌸 Mandi Prices → "♻️ Flower reuse % by month".
 //
-// Setting key "floralReuseSeasons": { defaultPct: 80, rules: [{ months: [4, 5, 6], pct: 30 }, ...] }
-// - months are 1..12 (Jan = 1); a month belongs to at most one rule (the first one listing it wins)
-// - a function's month (its date) picks the rule; a month no rule lists, or no date, uses defaultPct.
+// Setting key "floralReuseSeasons": { byMonth: { "1": 80, ..., "12": 80 } } - the % for each month (Jan = "1").
+// A month with no number, or no date, uses 80%. (The older { defaultPct, rules: [{ months, pct }] } shape is still read.)
 
 export const FLORAL_REUSE_SEASONS_KEY = "floralReuseSeasons";
 export const DEFAULT_FLOWER_REUSE_PCT = 80;
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const clampPct = (v) => {
+  if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
   return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null;
 };
 
-/** Reads the stored setting (object or JSON string, possibly double-encoded) into a clean shape. */
+/** Reads the stored setting (object or JSON string, possibly double-encoded) into { byMonth: {1..12: pct} } (every month filled). */
 export function normalizeReuseSeasons(raw) {
   let v = raw;
   for (let i = 0; i < 2 && typeof v === "string"; i++) { try { v = JSON.parse(v); } catch { v = null; } }
-  const def = clampPct(v?.defaultPct);
-  const seen = new Set();
-  const rules = (Array.isArray(v?.rules) ? v.rules : []).map((r) => {
-    const months = [...new Set((Array.isArray(r?.months) ? r.months : []).map(Number))]
-      .filter((m) => Number.isInteger(m) && m >= 1 && m <= 12 && !seen.has(m))
-      .sort((a, b) => a - b);
-    months.forEach((m) => seen.add(m));
-    return { months, pct: clampPct(r?.pct) ?? DEFAULT_FLOWER_REUSE_PCT };
+  const def = clampPct(v?.defaultPct) ?? DEFAULT_FLOWER_REUSE_PCT;
+  const byMonth = {};
+  for (let m = 1; m <= 12; m++) byMonth[m] = def;
+  (Array.isArray(v?.rules) ? [...v.rules].reverse() : []).forEach((r) => {
+    const pct = clampPct(r?.pct) ?? DEFAULT_FLOWER_REUSE_PCT;
+    (Array.isArray(r?.months) ? r.months : []).forEach((m) => { if (byMonth[Number(m)] !== undefined) byMonth[Number(m)] = pct; });
   });
-  return { defaultPct: def ?? DEFAULT_FLOWER_REUSE_PCT, rules };
+  if (v?.byMonth && typeof v.byMonth === "object") {
+    for (let m = 1; m <= 12; m++) { const p = clampPct(v.byMonth[m]); if (p !== null) byMonth[m] = p; }
+  }
+  return { byMonth };
 }
 
 /** Month 1..12 of a "YYYY-MM-DD" (or Date-parsable) date, or null. */
@@ -42,24 +43,6 @@ export function monthOfDate(date) {
 
 /** The reuse % (0..100) for a function on `date`. */
 export function reusePctForDate(seasons, date) {
-  const s = normalizeReuseSeasons(seasons);
   const mo = monthOfDate(date);
-  if (mo == null) return s.defaultPct;
-  const rule = s.rules.find((r) => r.months.includes(mo));
-  return rule ? rule.pct : s.defaultPct;
-}
-
-/** "Apr–Jun", "Nov–Feb", "Jan, Mar, May" - runs of consecutive months (Dec→Jan wraps), for labels. */
-export function monthsLabel(months) {
-  const set = new Set(months || []);
-  if (!set.size) return "";
-  if (set.size === 12) return "All year";
-  // start each run at a month whose previous month is not in the set (so Nov,Dec,Jan,Feb reads "Nov–Feb")
-  const prev = (m) => (m === 1 ? 12 : m - 1), next = (m) => (m === 12 ? 1 : m + 1);
-  const starts = [...set].filter((m) => !set.has(prev(m))).sort((a, b) => a - b);
-  return starts.map((st) => {
-    let end = st;
-    while (set.has(next(end)) && next(end) !== st) end = next(end);
-    return end === st ? MONTH_SHORT[st - 1] : `${MONTH_SHORT[st - 1]}–${MONTH_SHORT[end - 1]}`;
-  }).join(", ");
+  return mo == null ? DEFAULT_FLOWER_REUSE_PCT : normalizeReuseSeasons(seasons).byMonth[mo];
 }
