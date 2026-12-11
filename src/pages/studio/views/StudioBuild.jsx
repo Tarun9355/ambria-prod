@@ -5862,7 +5862,7 @@ undefined
                         {/* Artificial flowers short in stock (owner ask 2026-12-11): the share of this element's artificial part the stock
                             cannot cover is bought and billed as real flowers (lib/studio/floralStockBilling.js) */}
                         {(()=>{const si=stockShareInfo?stockShareInfo(el,k,idx):null;if(!si||!(si.share>0))return null;const pct=Math.max(1,Math.round(si.share*100));
-                          return <div role="note" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,color:"#92400E",marginTop:2}}>⚠ Artificial stock short: {pct}% of the artificial part goes real and is billed at the real rate</div>;})()}
+                          return <div role="note" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,color:"#92400E",marginTop:2}}>⚠ Artificial stock is short, so real flowers will be used for {pct}% of the artificial part</div>;})()}
                         {/* §23 Phase 2.9 → Paint Allocation Ops (05 Jun 2026) — item-level paintability */}
                         {(()=>{
                           // New rule: paintable iff sub-category has ≥1 IMS item with paintCost > 0

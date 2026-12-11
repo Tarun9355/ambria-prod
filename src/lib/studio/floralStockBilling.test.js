@@ -110,7 +110,7 @@ describe("Studio wiring", () => {
   it("Build's floral card says when the artificial part is short in stock", () => {
     const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
     expect(build).toContain("const si=stockShareInfo?stockShareInfo(el,k,idx):null;");
-    expect(build).toContain("⚠ Artificial stock short: {pct}% of the artificial part goes real");
+    expect(build).toContain("⚠ Artificial stock is short, so real flowers will be used for {pct}% of the artificial part");
   });
   const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
   it("every floral price path bills the stock-short share", () => {
