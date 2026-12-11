@@ -1,24 +1,28 @@
-// Date + venue "stops" of a booking, for loading (owner ask 2026-12-10): clicking the 12th on the calendar opens only the 12th's
-// loading, and a client with two venues gets each venue's loading on its own. A stop is every function of the booking on one
-// date at one venue (Haldi + Mehendi at the same hotel on the 11th load together as one stop; the Wedding at another venue
-// on the 12th is a stop of its own).
+// Venue "stops" of a booking, for planning and loading (owner ask 2026-12-10): one client, three functions - two at one venue, one at
+// another - is two separate plans. Opening the 12th at Deewan Palace shows only Deewan Palace; the two Evara Farms functions (10th
+// and 11th) load together as one stop and show on their own dates. A stop is every function of the booking at one venue.
 import { tripFnOf, tripServesFn } from "./eventTrucks.js";
 import { normVenue } from "./fixedVenues.js";
 
 const dateOf = (f) => String(f?.date || "").slice(0, 10);
 
-// [{ key, date, venue, fis: [function indexes] }] in date order (then first-seen order). A function with no date still gets a stop.
+// [{ key, venue, date (first), dates, fis: [function indexes] }] in order of each venue's first date. A function with no venue is a
+// stop of its own venue "" (every venue-less function together).
 export function loadingStops(fns) {
   const list = Array.isArray(fns) ? fns : [];
   const byKey = new Map();
   list.forEach((f, fi) => {
-    const date = dateOf(f);
     const venue = String(f?.venue || "").trim();
-    const key = `${date}|${normVenue(venue)}`;
-    if (!byKey.has(key)) byKey.set(key, { key, date, venue, fis: [] });
-    byKey.get(key).fis.push(fi);
+    const key = normVenue(venue);
+    if (!byKey.has(key)) byKey.set(key, { key, venue, date: "", dates: [], fis: [] });
+    const st = byKey.get(key);
+    st.fis.push(fi);
+    const d = dateOf(f);
+    if (d && !st.dates.includes(d)) st.dates.push(d);
   });
-  return [...byKey.values()].sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : 0));
+  const out = [...byKey.values()];
+  out.forEach((st) => { st.dates.sort(); st.date = st.dates[0] || ""; });
+  return out.sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : 0));
 }
 
 // The stop a calendar date opens: the first function on that date (the one the calendar chip itself names). null when no

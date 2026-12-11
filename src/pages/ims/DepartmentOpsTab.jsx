@@ -878,7 +878,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [myOnly, setMyOnly] = useState(false);
   const mySupervisorIds = useMemo(() => (onsiteOnly ? supervisorIdsOfUser(authUser, supervisors) : []), [onsiteOnly, authUser, supervisors]);
   const [selId, setSelId] = useState(null);
-  // Which date + venue of the booking the loading screen shows (owner ask 2026-12-10): the calendar date that opened it, or one
+  // Which venue of the booking the loading screen shows (owner ask 2026-12-10): the calendar date that opened it, or one
   // picked on the "Loading for" chips. { eventId, key } - only counts for that event; null key = every date.
   const [loadStopPick, setLoadStopPick] = useState(null);
   // True only while the PDF started from Deal Check is being built: that book shows all three carpets sales picked for a
@@ -1820,7 +1820,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     mpRows, mpDay, mpWin, mpWinCountRaw, mpWinCount,
     effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited,
   } = crew;
-  // date + venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
+  // venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
   const loadStopsAll = loadingStops(mpFns);
   const loadStop = loadStopsAll.length > 1 && loadStopPick && loadStopPick.eventId === sel?.id && loadStopPick.key
     ? loadStopsAll.find((st) => st.key === loadStopPick.key) || null : null;
@@ -1973,7 +1973,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // so there was no way to tell from the chip itself which one was Aura and which was Emerald Green,
   // even though picking a chip already correctly scopes every row below to that one function's own
   // data (invFn/mpFn index into sel.functionsDetail — never clubbed across functions).
-  // Opened for one date + venue (loadStop): only that venue's functions, no All functions (it would bring the other venue's items
+  // Opened for one venue (loadStop): only that venue's functions, no All functions (it would bring the other venue's items
   // back in), and "Show all venues" to step out (owner ask 2026-12-10: "wedding ka venue alag hai toh vo yahan show ni hoga").
   const chipVenueKey = loadStop ? normVenue(loadStop.venue || sel?.venue || "") : null;
   const fnChipRow = (value, setValue) => mpFns.length > 1 && (
@@ -2926,7 +2926,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     });
     return { ...t, trips };
   });
-  // the trucks of the open date + venue (all of them when none is open); a truck going to another date / venue is left out
+  // the trucks of the open venue (all of them when none is open); a truck going to another venue is left out
   const stopTrucks = loadStop ? trucks.filter((t) => truckInStop(t, loadStop, mpFns)) : trucks;
   const otherStopTrucks = trucks.filter(truckStillLoading).length - stopTrucks.filter(truckStillLoading).length;
   // A truck's own number is its creation order (oldest = Truck 1), never its position in the list -
@@ -2971,7 +2971,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [truckSpaceHint, setTruckSpaceHint] = useState(null); // { id, no, freePct } - the truck with room, while the nudge shows
   const truckSpaceTimer = useRef(null);
   useEffect(() => () => clearTimeout(truckSpaceTimer.current), []);
-  // a trip started while one date + venue is open goes there (its one function); a stop with several functions is picked on "Goes to"
+  // a trip started while one venue is open goes there (its one function); a stop with several functions is picked on "Goes to"
   const newTrip = () => { const fi = newTripFnForStop(loadStop); return { id: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "loading", loads: {}, extra: {}, custom: {}, ...(fi != null ? { fnIdx: fi } : {}) }; };
   // ── A NEW TRUCK IS A DRAFT UNTIL ITS DETAILS ARE IN ── (owner ask 2026-11-25: "add krne do new truck but jab tk details
   // fill na kre tab tak na register ho") "+ Add truck" opens a form at the top - pick from the fleet or type vehicle no.,
@@ -6244,7 +6244,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
                 (() => {
-                  const goingTxt = trucks.length ? n(trucks.length, "truck") + (fullTrucks ? ` · ${fullTrucks} full` : "") : "no trucks yet";
+                  // opened for one venue: only its trucks (stopTrucks)
+                  const fullHere = loadStop ? stopTrucks.reduce((s, t) => s + tripsOf(t).filter(tr => (truckOccs[tr.id]?.used || 0) >= 0.999).length, 0) : fullTrucks;
+                  const goingTxt = stopTrucks.length ? n(stopTrucks.length, "truck") + (fullHere ? ` · ${fullHere} full` : "") : "no trucks yet";
                   const hasReturn = SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0;
                   const left = hasReturn ? dismantleItems.filter(it => unroutedQty(it) > 0).length : 0;
                   const returnTxt = !hasReturn ? "nothing to route" : left ? n(left, "item") + " left to route" : "all routed";
@@ -7949,28 +7951,28 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     {showFleet ? "Done" : "Manage fleet"}
                   </button>
                 </div>
-                {/* Loading for one date + venue (owner ask 2026-12-10): the calendar date that opened this booking is picked; every
+                {/* Loading for one venue (owner ask 2026-12-10): the calendar date that opened this booking is picked; every
                     other date / venue of it is a chip of its own. Shown only for a booking with more than one. */}
                 {loadStopsAll.length > 1 && (
-                  <div className="mt-2.5 flex items-center gap-1.5 flex-wrap" role="group" aria-label="Loading for which date and venue">
+                  <div className="mt-2.5 flex items-center gap-1.5 flex-wrap" role="group" aria-label="Loading for which venue">
                     <span className="text-[11px] font-semibold text-gray-500">{"Loading for:"}</span>
-                    {[null, ...loadStopsAll].map((st) => {
+                    {(loadStop ? [loadStop] : [null, ...loadStopsAll]).map((st) => {
                       const on = st ? loadStop?.key === st.key : !loadStop;
-                      const day = st?.date ? new Date(st.date + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+                      const days = st ? st.dates.map((d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })).join(", ") : "";
                       return (
                         <button key={st ? st.key : "all"} type="button" aria-pressed={on}
                           onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null })}
                           className={"min-h-8 text-[11px] font-semibold px-2.5 py-1 rounded-full border text-left transition-colors " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>
-                          {st ? <>{[day, venueWithParent(settings, st.venue)].filter(Boolean).join(" · ") || "No date"}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All dates"}
+                          {st ? <>{[venueWithParent(settings, st.venue || sel?.venue || ""), days].filter(Boolean).join(" · ") || "No venue"}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All venues"}
                         </button>
                       );
                     })}
+                    {loadStop && <button type="button" onClick={() => setLoadStopPick({ eventId: sel?.id, key: null })} className="text-[11px] font-semibold text-blue-600 hover:text-blue-800">{"Show all venues"}</button>}
                   </div>
                 )}
                 {loadStop && otherStopTrucks > 0 && (
                   <div className="mt-1.5 text-[11px] text-gray-500">
-                    {otherStopTrucks === 1 ? "1 truck going to another date / venue is not shown here." : `${otherStopTrucks} trucks going to other dates / venues are not shown here.`}{" "}
-                    <button type="button" onClick={() => setLoadStopPick({ eventId: sel?.id, key: null })} className="font-semibold text-blue-600 hover:text-blue-800">{"Show all dates"}</button>
+                    {otherStopTrucks === 1 ? "1 truck going to another venue is not shown here." : `${otherStopTrucks} trucks going to other venues are not shown here.`}
                   </div>
                 )}
                 {/* "+ Add truck" refused: a truck's vehicle / driver / phone are not in yet (no way past it), or a loading truck
@@ -8107,7 +8109,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     </div>
                   </div>
                 );
-              })}              {/* Trucks - only this date + venue's when one is open (loadStop) */}
+              })}              {/* Trucks - only this venue's when one is open (loadStop) */}
               {stopTrucks.length === 0 && truckDrafts.length ? null : stopTrucks.length === 0 ? (
                 /* An empty state that says what to do, not a sentence floating in white space. */
                 <div className="px-4 py-7 flex flex-col items-center text-center">
@@ -8364,7 +8366,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 })()}
                                 {mpFns.map((f, fi) => {
                                   const on = tripFnOf(trip) === fi;
-                                  // one date + venue open: only its functions (and wherever this trip already goes)
+                                  // one venue open: only its functions (and wherever this trip already goes)
                                   if (loadStop && !loadStop.fis.includes(fi) && !on) return null;
                                   return (
                                     <button key={fi} type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={on}

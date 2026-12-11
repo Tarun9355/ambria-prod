@@ -14,11 +14,20 @@ const alankrita = [
 ];
 
 describe("loadingStops", () => {
-  it("one stop per date + venue, same-venue functions of a day together", () => {
+  it("one stop per venue, same-venue functions together", () => {
     const s = loadingStops(yastika);
     expect(s.map((x) => x.fis)).toEqual([[0, 1], [2]]);
     expect(s[0].date).toBe("2026-12-11");
     expect(s[1].venue).toBe("Iskon East of Kailash");
+  });
+  it("same venue on different dates is one stop (Alankrita: Mehendi 10th + Haldi 11th at Evara Farms)", () => {
+    const s = loadingStops([
+      { type: "Mehendi", date: "2026-12-10", venue: "Evara Farms" },
+      { type: "Haldi", date: "2026-12-11", venue: "Evara Farms" },
+      { type: "Wedding", date: "2026-12-12", venue: "deewan palace" },
+    ]);
+    expect(s.map((x) => x.fis)).toEqual([[0, 1], [2]]);
+    expect(s[0].dates).toEqual(["2026-12-10", "2026-12-11"]);
   });
   it("two venues on one date are two stops", () => {
     const s = loadingStops([{ date: "2026-12-11", venue: "A" }, { date: "2026-12-11", venue: "B" }]);
