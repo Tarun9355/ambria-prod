@@ -96,4 +96,15 @@ describe("Site Receiving = Planning's to-load list", () => {
     expect(html).not.toContain("arrival issues");
     expect(html).not.toContain("Short —");
   });
+  it("the same pot inside two kits: one row per kit, each saying which kit (owner report 2026-12-11: read as a double entry)", () => {
+    const pots = [...inv, { id: "PCN", name: "Pillar Console", cat: "Floral" }, { id: "WCN", name: "Wooden Console", cat: "Floral" }, { id: "POT", name: "Round Fibre Pot Medium", cat: "Floral" }];
+    const sel = { id: "E", deptInventory: { Floral: [
+      { name: "Pillar Console ", imsId: "PCN", qty: 1, isKit: true, components: [{ name: "Round Fibre Pot Medium", imsId: "POT", qty: 1 }] },
+      { name: "Wooden Console ", imsId: "WCN", qty: 1, isKit: true, components: [{ name: "Round Fibre Pot Medium", imsId: "POT", qty: 1 }] },
+    ] }, trucks: [] };
+    const html = renderToString(<SiteReceivingPanel sel={sel} setEventOrders={() => {}} inventory={pots} eventOrders={[sel]} authUser={{}} mode="actual" settings={{}} trussInv={{}} />).replace(/<!-- -->/g, "");
+    expect(html.match(/>Round Fibre Pot Medium</g)?.length).toBe(2);
+    expect(html).toContain("Part of Pillar Console<");
+    expect(html).toContain("Part of Wooden Console<");
+  });
 });

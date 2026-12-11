@@ -285,7 +285,9 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         const fresh = !need.has(id);
         const c = need.get(id) || { dept: d, key, qty: 0, label: cv?.name || it.name, photo: cv?.name ? (cv.photo || "") : (it.photo || ""), unit: it.qtyUnit || "", invId: it.invId || null,
           perPiece: pcs?.perPiece || null,
-          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly && it.partOfKit ? [`Part of ${it.partOfKit}`] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
+          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly && it.partOfKit ? [`Part of ${it.partOfKit}`] : []),
+          // a kit's part is its own line per kit (truckKeyOf "@kit"): name the kit, or the same pot in two consoles reads as a double entry
+          ...(it.kitOf && !it.blockedOnly && String(it.kitOf).trim() ? [`Part of ${String(it.kitOf).trim()}`] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
         // the same line from another function: pieces only while every part is the same piece size
         if (!fresh && c.perPiece !== (pcs?.perPiece || null)) c.perPiece = null;
         c.qty += Number(it.qty) || 0;
