@@ -5814,7 +5814,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       it truncates as before. */}
                   {/* When and where first, in words ("23–24 Nov 2026 · Grand"); who booked / last edited it on a quieter line under it -
                       one run-on line of ISO dates, a repeated venue and two names read as a wall (owner ask 2026-11-21) */}
-                  <div className="mt-0.5 text-[13px] sm:text-sm font-medium text-gray-700 leading-snug truncate" title={dateVenueLineOf(sel) || ""}>{prettyDateVenueOf(sel) || "no date"}</div>
+                  <div className="mt-0.5 text-[13px] sm:text-sm font-medium text-gray-700 leading-snug truncate" title={dateVenueLineOf(sel) || ""}>{prettyDateVenueOf(chipVenueKey != null && Array.isArray(sel.functionsDetail) ? { ...sel, functionsDetail: sel.functionsDetail.filter((f) => normVenue(f?.venue || sel?.venue || "") === chipVenueKey) } : sel) || "no date"}{chipVenueKey != null && <button type="button" onClick={() => setLoadStopPick({ eventId: sel.id, key: null })} className="ml-2 text-[11.5px] font-semibold text-blue-600 hover:text-blue-800">{"Show all venues"}</button>}</div>
                   {(sel.salesperson || deptData.updatedBy) && (
                     <div className="text-[11.5px] sm:text-xs text-gray-400 leading-snug truncate">{[sel.salesperson ? `Booked by ${sel.salesperson}` : "", deptData.updatedBy ? `edited by ${deptData.updatedBy}` : ""].filter(Boolean).join(" · ")}</div>
                   )}
