@@ -193,6 +193,14 @@ function resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn,
  * identically, once inside computeFnRawFlowerUsage and once inside computeFnFloralCost; both
  * call sites now share this one copy.
  */
+// The real % a kit pins on one of its parts (its subItems / kitOverrides entry, KitComponentsEditor) - {} when none. Build prices the
+// part at it (recipeCost override.realPct / kitFloralCompDelta c.realPct); the costing must use it too, or the part follows the
+// function's ratio and draws artificial stock it does not use (review 2026-12-11).
+function pinnedRealPctOf(node) {
+  const v = node?.raw?.realPct;
+  return typeof v === "number" && v >= 0 && v <= 100 ? { realPct: v } : {};
+}
+
 function sizeFromMode(elSize) {
   const s = (elSize || "M").toUpperCase();
   return s === "S" ? "small" : s === "B" ? "big" : "medium";
@@ -263,11 +271,11 @@ export function computeFnRawFlowerUsage(fn, opts) {
       // (lib/ims/flowerHelpers.js) recurses into a NESTED kit's own recipe/component too, at any depth
       // (fixed alongside computeFnFloralCost — owner report, 2026-11-13).
       walkKitFloralParts(kitInvItem, el.qty || 0, [...imsInventory, ...dcInventoryCache], el.kitOverrides, (node) => {
-        if (node.patternId) { expandedElems.push({ name: `${node.kitParent} · recipe`, patternId: node.patternId, qty: node.qty, size: node.size || el.size }); return; }
+        if (node.patternId) { expandedElems.push({ name: `${node.kitParent} · recipe`, patternId: node.patternId, qty: node.qty, size: node.size || el.size, ...pinnedRealPctOf(node) }); return; }
         // florals-category only — same scope the old one-level code had (see computeFnFloralCost's
         // own matching comment, "F3").
         if (String(node.item.cat || node.item.category || "").toLowerCase() !== "florals") return;
-        expandedElems.push({ name: node.item.name, invId: node.item.id, qty: node.qty, size: node.size || el.size });
+        expandedElems.push({ name: node.item.name, invId: node.item.id, qty: node.qty, size: node.size || el.size, ...pinnedRealPctOf(node) });
       }, el.name || kitInvItem?.name);
     });
     expandedElems.forEach((el) => {
@@ -540,7 +548,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       walkKitFloralParts(kitInvItem, el.qty || 0, [...imsInventory, ...dcInventoryCache], el.kitOverrides, (node) => {
         if (node.patternId) {
           const recipeName = flowerPatterns.find(p => p?.id === node.patternId)?.name;
-          expandedElems.push({ name: recipeName || `${node.kitParent} · recipe`, patternId: node.patternId, qty: node.qty, size: node.size || el.size, _kitParent: node.kitParent, _srcIdx: srcIdx });
+          expandedElems.push({ name: recipeName || `${node.kitParent} · recipe`, patternId: node.patternId, qty: node.qty, size: node.size || el.size, ...pinnedRealPctOf(node), _kitParent: node.kitParent, _srcIdx: srcIdx });
           return;
         }
         // florals-category only — same scope the old one-level code had; the walker itself no
@@ -548,7 +556,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
         // kitFloralCompDelta, needs ANY category, so that decision moved here, into this engine's
         // own consumption of the walk, rather than living inside the shared walker).
         if (String(node.item.cat || node.item.category || "").toLowerCase() !== "florals") return;
-        expandedElems.push({ name: node.item.name, invId: node.item.id, qty: node.qty, size: node.size || el.size, _kitParent: node.kitParent, _srcIdx: srcIdx });
+        expandedElems.push({ name: node.item.name, invId: node.item.id, qty: node.qty, size: node.size || el.size, ...pinnedRealPctOf(node), _kitParent: node.kitParent, _srcIdx: srcIdx });
       // _kitParent (6th arg) passed explicitly as el.name over kitInvItem?.name — the zone
       // element's own, possibly-renamed display name takes priority over the master catalogue's,
       // same precedence the old one-level code used, so a renamed kit still folds back correctly
@@ -832,14 +840,17 @@ function computeFnFloralCostCore(fn, allFns, opts) {
       const artLines = [];
       let artBunchesFlowerFull = 0, artBunchesGreenFull = 0;
       const sh = { nV: 0, dV: 0, nU: 0, dU: 0, lines: new Map() }; // this element's stock-short share (see shareAcc)
+      // The share is of the WHOLE artificial line (full), not of what is left after the reuse credit: the price applies it to the
+      // whole artificial part, and reused units stay artificial - 10 units, 8 reused, 2 bought real = 0.2, not 2/2 (review 2026-12-11).
       const addSh = (full, credit, shortUnits, unitValue, lineKey) => {
-        const need = Math.max(0, (Number(full) || 0) - Math.min(Number(credit) || 0, Number(full) || 0));
-        if (!(need > 0)) return;
+        const f = Math.max(0, Number(full) || 0);
+        const need = Math.max(0, f - Math.min(Number(credit) || 0, f));
+        if (!(f > 0)) return;
         const short = Math.min(need, Math.max(0, Number(shortUnits) || 0));
         const w = Number(unitValue) > 0 ? Number(unitValue) : 0;
-        sh.dU += need; sh.nU += short; sh.dV += need * w; sh.nV += short * w;
+        sh.dU += f; sh.nU += short; sh.dV += f * w; sh.nV += short * w;
         const ln = sh.lines.get(lineKey) || { short: 0, need: 0 };
-        ln.short += short; ln.need += need; sh.lines.set(lineKey, ln);
+        ln.short += short; ln.need += f; sh.lines.set(lineKey, ln);
       };
       if (comp && Array.isArray(comp.flowers)) {
         comp.flowers.forEach((fl, fIdx) => {

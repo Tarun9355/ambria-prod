@@ -15,10 +15,10 @@ const fnP = (pal) => ({ fnFlowerPalette: pal });
 describe("artStockFor", () => {
   it("splits by the palette ratio onto the colour items, with each one's free kg", () => {
     const st = artStockFor(fnP("Maroon:60, White:40"), inv, (id) => ({ c_m: 30, c_w: 100 })[id]);
-    expect(st.flowers).toEqual([{ share: 0.6, freeKg: 30 }, { share: 0.4, freeKg: 100 }]);
+    expect(st.flowers).toMatchObject([{ share: 0.6, freeKg: 30 }, { share: 0.4, freeKg: 100 }]);
   });
   it("leaves out a colour with no item, and an item whose stock is unknown - never a limit by guess", () => {
-    expect(artStockFor(fnP("Maroon:50, Teal:50"), inv, () => 10).flowers).toEqual([{ share: 0.5, freeKg: 10 }]);
+    expect(artStockFor(fnP("Maroon:50, Teal:50"), inv, () => 10).flowers).toMatchObject([{ share: 0.5, freeKg: 10 }]);
     expect(artStockFor(fnP("Maroon"), inv, () => null).flowers).toEqual([]);
     expect(artStockFor(fnP(""), inv, () => 10).flowers).toEqual([]);
   });

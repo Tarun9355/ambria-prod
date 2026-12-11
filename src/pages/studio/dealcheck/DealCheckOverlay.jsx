@@ -243,7 +243,7 @@ export default function DealCheckOverlay({ ctx }) {
     // fixed-venue cross-venue slack (venueSlackFor) needs this to resolve a block's eventId → venue
     eventOrders,
     // client + auth
-    clientLedger, activeClientId, activeClient, clientName, clientDate, authUser, eventGrandTotal,
+    clientLedger, activeClientId, activeClient, clientName, clientDate, authUser, eventGrandTotal, eventGrandTotalBilled,
     lastFnRemoval,
     // deal check state
     dcActiveTab, setDcActiveTab, dcGenerating, dcGenStatus,
@@ -2629,9 +2629,12 @@ export default function DealCheckOverlay({ ctx }) {
           // zero pending rather than a false-positive full-total delta.
           const negotiatedAmount = Number(activeClient?.negotiatedAmount) || 0;
           const hasNegotiated = negotiatedAmount > 0;
+          // Build's billed total (StudioApp dcPlainPricing eventGrandTotalBilled): the quote, incl. artificial stock billed real -
+          // Deal Check's own eventGrandTotal is the plain display figure
+          const quotedTotal = eventGrandTotalBilled ?? eventGrandTotal;
           const dealValue = hasNegotiated
-            ? { amount: Math.round(negotiatedAmount), pending: activeClient?.bookedSystemTotal != null ? Math.round(eventGrandTotal - activeClient.bookedSystemTotal) : 0 }
-            : { amount: Math.round(eventGrandTotal || 0), pending: 0 };
+            ? { amount: Math.round(negotiatedAmount), pending: activeClient?.bookedSystemTotal != null ? Math.round(quotedTotal - activeClient.bookedSystemTotal) : 0 }
+            : { amount: Math.round(quotedTotal || 0), pending: 0 };
           // ── PER-DEPARTMENT TRUCK ROWS, FOR THE IMS SETUP BOOK ──
           // The Transport tab groups its truck-capacity rows by department while it DRAWS them,
           // and nothing ever wrote that grouping down. The only transport figure reaching IMS was
@@ -2696,6 +2699,8 @@ export default function DealCheckOverlay({ ctx }) {
             // Catches a Color Split edit on its own — same dept totals and flower names/qty, just a
             // different artificial-bunch colour mix — which the two lines above wouldn't notice.
             (_deptSnap.floralPlan?.artificial?.colorSplit || []).map(c => `${c.imsId}:${c.qty}`),
+            // the deal value / pending (Build's billed total): artificial stock running short moves it with no department total changing
+            [_deptSnap.dealValue?.amount ?? null, _deptSnap.dealValue?.pending ?? null],
           ]);
           if (dcDataReady && deptSyncRef.current !== _sig) { deptSyncRef.current = _sig; clearTimeout(deptSyncTimerRef.current); deptSyncTimerRef.current = setTimeout(() => { try { persistWithDetail(_deptSnap); } catch {} }, 200); }
         }

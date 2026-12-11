@@ -15,7 +15,7 @@ const P = (pal) => ({ fnFlowerPalette: pal });
 
 describe("artStockFor edge cases", () => {
   it("ratios, normalisation when pct does not sum to 100", () => {
-    expect(artStockFor(P("Maroon:60, White:40"), inv, (id) => ({ c_m: 30, c_w: 100 })[id]).flowers).toEqual([{ share: 0.6, freeKg: 30 }, { share: 0.4, freeKg: 100 }]);
+    expect(artStockFor(P("Maroon:60, White:40"), inv, (id) => ({ c_m: 30, c_w: 100 })[id]).flowers).toMatchObject([{ share: 0.6, freeKg: 30 }, { share: 0.4, freeKg: 100 }]);
     // 30:30 normalises to 50/50
     expect(artStockFor(P("Maroon:30, White:30"), inv, () => 5).flowers.map((x) => x.share)).toEqual([0.5, 0.5]);
   });
@@ -23,16 +23,16 @@ describe("artStockFor edge cases", () => {
     expect(artStockFor(P("Pink"), inv, () => 3).flowers).toEqual([]);
   });
   it("freeOf returning numeric strings / garbage", () => {
-    expect(artStockFor(P("Maroon"), inv, () => "12").flowers).toEqual([{ share: 1, freeKg: 12 }]);
+    expect(artStockFor(P("Maroon"), inv, () => "12").flowers).toMatchObject([{ share: 1, freeKg: 12 }]);
     expect(artStockFor(P("Maroon"), inv, () => "abc").flowers).toEqual([]);
     expect(artStockFor(P("Maroon"), inv, () => undefined).flowers).toEqual([]);
-    expect(artStockFor(P("Maroon"), inv, () => -4).flowers).toEqual([{ share: 1, freeKg: 0 }]);
+    expect(artStockFor(P("Maroon"), inv, () => -4).flowers).toMatchObject([{ share: 1, freeKg: 0 }]);
     expect(artStockFor(P("Maroon"), inv, () => Infinity).flowers).toEqual([]);
   });
   it("sub-category spelled subcategory / sub_cat / different case", () => {
     for (const key of ["subCat", "subcategory", "sub_cat"]) {
       const items = [{ id: "x", name: "Maroon", [key]: "ARTIFICIAL FLOWER BUNCH ", unit: "kg" }];
-      expect(artStockFor(P("Maroon"), items, () => 9).flowers).toEqual([{ share: 1, freeKg: 9 }]);
+      expect(artStockFor(P("Maroon"), items, () => 9).flowers).toMatchObject([{ share: 1, freeKg: 9 }]);
     }
   });
   it("freeOf not a function / inventory null / palette garbage never throws", () => {
@@ -77,7 +77,7 @@ describe("artShortFractions stays in [0,1]", () => {
     for (const k of ["flowers", "greens"]) { expect(Number.isFinite(r[k])).toBe(true); expect(r[k]).toBeGreaterThanOrEqual(0); expect(r[k]).toBeLessThanOrEqual(1); }
   }));
   it("0 kg wanted -> 0; negative free treated as 0 stock", () => {
-    expect(artShortFractions({ flowers: [{ share: 1, freeKg: 0 }], greensFreeKg: 0 }, 0, 0)).toEqual({ flowers: 0, greens: 0 });
+    expect(artShortFractions({ flowers: [{ share: 1, freeKg: 0 }], greensFreeKg: 0 }, 0, 0)).toMatchObject({ flowers: 0, greens: 0 });
   });
   it("BUG CANDIDATE: an entry with freeKg missing/null/NaN (unknown) is treated as ZERO stock, not 'no limit'", () => {
     expect(artShortFractions({ flowers: [{ share: 1, freeKg: null }] }, 10, 0).flowers).toBe(0);

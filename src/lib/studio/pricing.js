@@ -1382,13 +1382,23 @@ export const stringifyFlowerPalette = (colors) => {
 // row — never guesses a substitute, same "don't invent a match that isn't there" rule
 // anchorsForPalette documents for fabric. artItems = [{id, name}, …]; returns the same
 // {itemId, name, colour, qty, photo} shape the manual "Split Colors" picker already builds.
+// The stock item a palette colour goes to: an exact name first (case and spaces ignored), else the first fuzzy match - so "White"
+// is White, not "Off-White" listed above it (review 2026-12-11: White read as Off-White's empty stock). Shared by Deal Check's
+// colour split, the artificial-stock billing and Build's palette strike (lib/studio/artStockFallback.js), so all three agree.
+export const bestColourItem = (colourName, items) => {
+  const list = Array.isArray(items) ? items : [];
+  const key = (v) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const k = key(colourName);
+  if (!k) return null;
+  return list.find((it) => key(it?.name) === k) || list.find((it) => fuzzyColourMatch(colourName, it?.name)) || null;
+};
 export const autoSplitArtificialByPalette = (totalKg, paletteColors, artItems) => {
   const items = Array.isArray(artItems) ? artItems : [];
   const colors = Array.isArray(paletteColors) ? paletteColors : [];
   if (!(totalKg > 0) || colors.length === 0 || items.length === 0) return [];
   const rows = [];
   colors.forEach((c) => {
-    const match = items.find((it) => fuzzyColourMatch(c.name, it.name));
+    const match = bestColourItem(c.name, items);
     if (!match) return;
     const qty = Math.round(totalKg * (c.pct / 100) * 100) / 100;
     if (qty <= 0) return;

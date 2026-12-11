@@ -3,7 +3,7 @@
 // split by the function's Flower Palette ratio exactly as Deal Check's auto Colour Split does; greens: the "Artificial Green Bunch"
 // items together. The kg stock cannot cover is bought as the same flowers in REAL form (floralCost.js artShortFrac), the rest stays
 // artificial. Pure helpers - the callers supply the free stock (pieces/kg of an item on the function's date).
-import { parseFlowerPalette, fuzzyColourMatch } from "./pricing.js";
+import { parseFlowerPalette, bestColourItem } from "./pricing.js";
 
 const subOf = (it) => String(it?.subCat ?? it?.subcategory ?? it?.sub_cat ?? "").trim().toLowerCase();
 const unitOf = (it) => String(it?.unit ?? "").trim().toLowerCase();
@@ -39,7 +39,7 @@ function sharesOfColours(colours, inventory) {
   const colourItems = (Array.isArray(inventory) ? inventory : []).filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it));
   const byItem = new Map();
   (colours || []).forEach((c) => {
-    const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
+    const it = bestColourItem(c.name, colourItems);
     if (!it) return;
     const cur = byItem.get(it.id) || { id: it.id, share: 0 };
     cur.share += (Number(c.pct) || 0) / 100;
@@ -68,7 +68,7 @@ export function artStockFor(fn, inventory, freeOf, { usedKgOf } = {}) {
   artColourSharesOf(fn, items).forEach((c) => {
     const kg = freeKgOf(byId.get(c.id), free(c.id));
     if (kg === null) return; // unknown stock: no limit
-    flowers.push({ share: c.share, freeKg: Math.max(0, kg - used(c.id)) });
+    flowers.push({ id: c.id, share: c.share, freeKg: Math.max(0, kg - used(c.id)) }); // id: which item (StudioApp's same-day draw)
   });
   const greenItems = items.filter((it) => subOf(it) === "artificial green bunch");
   let greensFreeKg = null;
@@ -115,7 +115,7 @@ export function paletteColourStock({ name, palette, needKg, inventory, freeOf, u
   const cur = Array.isArray(palette) ? palette.filter((c) => c && c.name) : [];
   const picked = cur.some((c) => c.name === name);
   const colours = picked ? cur : [...cur, { name }].map((c, _i, arr) => ({ name: c.name, pct: 100 / arr.length }));
-  const item = items.filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it)).find((x) => fuzzyColourMatch(name, x.name));
+  const item = bestColourItem(name, items.filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it)));
   if (!item) return none;
   const share = sharesOfColours(colours, items).find((c) => c.id === item.id)?.share || 0;
   const free = typeof freeOf === "function" ? freeOf(item.id) : null;
@@ -123,7 +123,9 @@ export function paletteColourStock({ name, palette, needKg, inventory, freeOf, u
   if (kg === null) return { ...none, itemId: item.id };
   const usedRaw = typeof usedKgOf === "function" ? Number(usedKgOf(item.id)) : 0;
   const freeKg = Math.max(0, kg - (Number.isFinite(usedRaw) && usedRaw > 0 ? usedRaw : 0));
-  const need = Math.max(0, Number(needKg) || 0) * share;
-  const short = need > 0.0005 ? freeKg + 1e-9 < need : freeKg <= 0;
+  const total = Math.max(0, Number(needKg) || 0);
+  const need = total * share;
+  // the billing's own threshold (artShortFractions): a shortfall under 0.05% of the function's artificial kg is not billed, so not struck
+  const short = total > 0 ? need - freeKg > 0.0005 * total : freeKg <= 0;
   return { known: true, short, freeKg, needKg: need, itemId: item.id };
 }

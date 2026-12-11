@@ -452,14 +452,16 @@ export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCata
     if (!pat) return 0;                // not a floral component — the overwhelming majority
     // A component may pin its own size; with none it inherits the element's, and a missing size
     // means "big" — the same fallback every other kit-pricing call site uses.
-    const lines = typeof stockLinesOf === "function" ? stockLinesOf(cItem.id) : null;
-    const rates = floralPatternUnitRates(pat, sizeClassToPatternKey(size || elSize || "B"), mandiCatalogue || [], floralSettings || {}, inventory, rcFactorByKey, undefined, lines);
-    if (!rates) return 0;
     const sk = String(cItem.subCat || cItem.subcategory || pat.sub || "").trim().toLowerCase();
     const subMode = sk ? modes[sk] : undefined;
+    // an "Art" sub-category component is always artificial: no stock-short billing on it, as on a standalone Art item (review 2026-12-11)
+    const artLocked = subMode === "artificial";
+    const lines = !artLocked && typeof stockLinesOf === "function" ? stockLinesOf(cItem.id) : null;
+    const rates = floralPatternUnitRates(pat, sizeClassToPatternKey(size || elSize || "B"), mandiCatalogue || [], floralSettings || {}, inventory, rcFactorByKey, undefined, lines);
+    if (!rates) return 0;
     const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : globalReal;
     const realPct0 = (typeof realPctOverride === "number" && realPctOverride >= 0 && realPctOverride <= 100) ? realPctOverride : modeDefault;
-    const sh = typeof stockShareOf === "function" ? Math.max(0, Math.min(1, Number(stockShareOf(cItem.id)) || 0)) : 0;
+    const sh = !artLocked && typeof stockShareOf === "function" ? Math.max(0, Math.min(1, Number(stockShareOf(cItem.id)) || 0)) : 0;
     const recipeMoney = stockBilledUnit(realPct0, rates, sh) + rates.extra;
     return recipeMoney * (Number(qty) || 0);
   };

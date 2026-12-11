@@ -1650,7 +1650,8 @@ export default function StudioApp() {
   const [expandedFnIdx, setExpandedFnIdx] = useState(0);
   const [activeFnIdx, setActiveFnIdx] = useState(0);
   // Artificial flowers short in stock, billed at the real rate (lib/studio/floralStockBilling.js): { [fnIdx]: stockShareByEl } from
-  // the floral engine, set by the effect after calcFnFloralSourcingCost (declared further down). {} on a booked deal.
+  // the floral engine, set by the layout effect after calcFnFloralSourcingCost (declared further down). Booked deals too (owner call
+  // 2026-12-11).
   const [floralStockShare, setFloralStockShare] = useState({});
   // true while Deal Check's own figures are worked out: Deal Check prices and splits income as before this billing (owner ask
   // 2026-12-11 - "deal check iss logic se pehle jese thi vesi dikhni chaiye"); only Build's client price follows stock.
@@ -5463,8 +5464,14 @@ export default function StudioApp() {
   }, [floralStockShare, activeFnIdx, zoneElements]);
   const stockShareFor = useCallback((el, fnIdx, zoneKey, elIdx, part = null) => stockFor(el, fnIdx, zoneKey, elIdx, part).share, [stockFor]);
   // For Build's card line: { share, billed } of an element of the open function.
+  // With no part: the element itself or any of its kit's recipes / floral components - a kit short only inside its parts still warns.
   const stockShareInfo = useCallback((el, zoneKey, elIdx, part = null) => {
-    const share = zoneKey != null && elIdx != null ? stockShareAt(floralStockShare, activeFnIdx, zoneKey, elIdx, part) : 0;
+    if (zoneKey == null || elIdx == null) return { share: 0, billed: false };
+    let share = stockShareAt(floralStockShare, activeFnIdx, zoneKey, elIdx, part);
+    if (part == null) {
+      const rec = floralStockShare?.[activeFnIdx]?.[`${zoneKey}|${elIdx}`];
+      Object.keys(rec?.parts || {}).forEach((p) => { share = Math.max(share, stockShareAt(floralStockShare, activeFnIdx, zoneKey, elIdx, p)); });
+    }
     return { share, billed: share > 0 };
   }, [floralStockShare, activeFnIdx]);
   const getElPriceFromPattern = useCallback((el, fnRatio, fnIdx, loc = null) => {
@@ -5819,11 +5826,15 @@ export default function StudioApp() {
       // element's own size toggle and the deal's global ratio — set via the 🌐/🎯/Size controls in
       // KitComponentsEditor.jsx and InventoryTab.jsx's kit builder. Undefined fields fall back to
       // the previous shared behavior (element size / sub-category mode / global floralRatio).
-      const recipeCost = (pattern, subKey, recipeQty = 1, override) => {
+      // part: where the floral engine keeps this recipe's stock-short share - an attached recipe under "p:<id>", the kit's OWN
+      // sub-category recipe (selfRecipe) under the element itself, as the engine costs it (review 2026-12-11: it read "p:" and got 0)
+      const recipeCost = (pattern, subKey, recipeQty = 1, override, selfRecipe = false) => {
         if (!pattern) return 0;
-        const szKey = override?.size || sizeKey;
+        // a size pinned in the kit is saved as "S" / "M" / "B" (KitComponentsEditor): put it in the recipe's own key, as the engine
+        // and the kit editor's footer do - passed raw it fell back to the medium column (review 2026-12-11)
+        const szKey = override?.size ? sizeClassToPatternKey(normalizeSizeClass(override.size)) : sizeKey;
         // this recipe's artificial part short in stock: those lines billed at the real rate (floralStockBilling.js)
-        const stock = stockFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, `p:${pattern.id}`);
+        const stock = stockFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, selfRecipe ? null : `p:${pattern.id}`);
         const rates = floralPatternUnitRates(pattern, szKey, floralSrc.mandiCatalogue || [], floralSrc, invForPricing, rcFactorByKey, flowerRateForFn(opts?.fnIdx), stock.lines);
         if (!rates) return 0;
         const sk = String(subKey || pattern.sub || "").trim().toLowerCase();
@@ -5877,7 +5888,7 @@ export default function StudioApp() {
       // kit's rental side; kitFlowerCost is added back on top of whatever that block computes,
       // further down, exactly once, per unit.
       if (subCatPattern || attachedPatterns.length || compDelta > 0) {
-        kitFlowerCost = recipeCost(subCatPattern, item.subCat || item.subcategory) + attachedPatterns.reduce((sum, x) => sum + recipeCost(x.pattern, x.pattern.sub, x.qty, x.si), 0) + compDelta;
+        kitFlowerCost = recipeCost(subCatPattern, item.subCat || item.subcategory, 1, undefined, true) + attachedPatterns.reduce((sum, x) => sum + recipeCost(x.pattern, x.pattern.sub, x.qty, x.si), 0) + compDelta;
         kitFlowerSMB = subCatPattern?.mode === "smb" || attachedPatterns.some((x) => x.pattern.mode === "smb");
       }
     }
@@ -7770,8 +7781,19 @@ export default function StudioApp() {
       const r = calc(f);
       if (!r) return;
       (r.mappedItems || []).forEach((m) => { if (m?.itemId) out.mapped.set(m.itemId, (out.mapped.get(m.itemId) || 0) + (Number(m.qty) || 0)); });
-      const kgF = (Number(r.artFlowerBunches) || 0) / bpkF;
-      if (kgF > 0) artColourSharesOf(f, imsInventory).forEach((c) => out.flowerKg.set(c.id, (out.flowerKg.get(c.id) || 0) + kgF * c.share));
+      // what each colour item actually GAVE that function: its share of the artificial kg, but no more than it had free there - a
+      // short colour gave only its stock (the rest was bought real), so another colour is not counted as drawn for it (review
+      // 2026-12-11: Orange 0 free + Maroon at 50/50 drew 5 kg Maroon, counted as 2.5). Unknown stock: the whole share.
+      const needF = Number(r.artFlowerNeedKg) || 0;
+      if (needF > 0) {
+        const st = floralStockOptsForRef.current ? floralStockOptsForRef.current(f)?.artStock : null;
+        const freeById = new Map((st?.flowers || []).filter((x) => x?.id != null && Number.isFinite(Number(x.freeKg))).map((x) => [x.id, Math.max(0, Number(x.freeKg))]));
+        artColourSharesOf(f, imsInventory).forEach((c) => {
+          const want = needF * c.share;
+          const drawn = freeById.has(c.id) ? Math.min(want, freeById.get(c.id)) : want;
+          if (drawn > 0) out.flowerKg.set(c.id, (out.flowerKg.get(c.id) || 0) + drawn);
+        });
+      }
       out.greenKg += (Number(r.artGreenBunches) || 0) / bpkG;
     });
     return out;
@@ -8729,10 +8751,14 @@ export default function StudioApp() {
       try { return f(...a); } finally { stockBillingOffRef.current = prev; }
     });
     const calcFunctionCostPlain = plain(calcFunctionCost);
+    let plainTotal; // worked out only when Deal Check reads it (its overlays mount only while open / running headless), once per change
     return {
       getElPrice: plain(getElPrice), getElPriceForFn: plain(getElPriceForFn), calcElsCost: plain(calcElsCost), calcElsCostForFn: plain(calcElsCostForFn),
       calcFunctionCost: calcFunctionCostPlain, calcFunctionBreakdown: plain(calcFunctionBreakdown),
-      eventGrandTotal: plain(grandTotalWith)(calcFunctionCostPlain),
+      get eventGrandTotal() { if (plainTotal === undefined) plainTotal = plain(grandTotalWith)(calcFunctionCostPlain); return plainTotal; },
+      // the deal value Deal Check pushes to IMS (dealValue amount / pending) is what the client is quoted - Build's billed total, the same
+      // figure bookedSystemTotal was captured from - not the plain display total (review 2026-12-11: a false "pending" in IMS)
+      eventGrandTotalBilled: eventGrandTotal,
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [floralStockShare, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal]);

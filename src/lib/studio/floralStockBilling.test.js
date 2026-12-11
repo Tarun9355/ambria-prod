@@ -237,6 +237,6 @@ describe("Studio wiring", () => {
     expect(app).toContain("const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;");
     expect(app).toContain("<DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />");
     expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />");
-    for (const k of ["getElPrice: plain(getElPrice)", "getElPriceForFn: plain(getElPriceForFn)", "calcElsCost: plain(calcElsCost)", "calcElsCostForFn: plain(calcElsCostForFn)", "calcFunctionBreakdown: plain(calcFunctionBreakdown)", "eventGrandTotal: plain(grandTotalWith)(calcFunctionCostPlain)"]) expect(app).toContain(k);
+    for (const k of ["getElPrice: plain(getElPrice)", "getElPriceForFn: plain(getElPriceForFn)", "calcElsCost: plain(calcElsCost)", "calcElsCostForFn: plain(calcElsCostForFn)", "calcFunctionBreakdown: plain(calcFunctionBreakdown)", "plainTotal = plain(grandTotalWith)(calcFunctionCostPlain)", "eventGrandTotalBilled: eventGrandTotal"]) expect(app).toContain(k);
   });
 });

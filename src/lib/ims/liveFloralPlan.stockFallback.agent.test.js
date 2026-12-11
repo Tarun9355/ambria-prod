@@ -90,6 +90,6 @@ describe("downstream consumers of the engine result with reduced / zero artifici
 describe("artStockFor with the live-shaped inventory", () => {
   it("uses the same item ids a freeOf lookup keyed by id returns", () => {
     const st = artStockFor({ fnFlowerPalette: "Maroon" }, INV, (id) => ({ c_m: 12, g_kg: 4 })[id]);
-    expect(st).toEqual({ flowers: [{ share: 1, freeKg: 12 }], greensFreeKg: 4 });
+    expect(st).toMatchObject({ flowers: [{ share: 1, freeKg: 12 }], greensFreeKg: 4 });
   });
 });

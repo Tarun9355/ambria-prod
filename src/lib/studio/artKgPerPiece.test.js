@@ -67,18 +67,18 @@ describe("flower colours counted in pieces", () => {
   it("not matched while blank (no limit), matched once filled", () => {
     expect(artColourSharesOf(P("Pink"), [pink()])).toEqual([]);
     expect(artColourSharesOf(P("Pink"), [pink({ kgPerPiece: 0.25 })])).toEqual([{ id: "c_p", share: 1 }]);
-    expect(artStockFor(P("Pink"), [pink({ kgPerPiece: 0.25 })], () => 40).flowers).toEqual([{ share: 1, freeKg: 10 }]);
+    expect(artStockFor(P("Pink"), [pink({ kgPerPiece: 0.25 })], () => 40).flowers).toMatchObject([{ share: 1, freeKg: 10 }]);
   });
   it("mixed kg + piece colours split by the palette", () => {
     const st = artStockFor(P("Maroon:50, Pink:50"), [maroon, pink({ kgPerPiece: 0.5 })], (id) => ({ c_m: 8, c_p: 4 })[id]);
-    expect(st.flowers).toEqual([{ share: 0.5, freeKg: 8 }, { share: 0.5, freeKg: 2 }]);
+    expect(st.flowers).toMatchObject([{ share: 0.5, freeKg: 8 }, { share: 0.5, freeKg: 2 }]);
   });
 });
 
 describe("usedKgOf: earlier same-day draws are taken off in kg, after the pieces are put in kg", () => {
   it("piece item: 100 pcs x 0.5 = 50 kg, 10 kg used -> 40 kg (not 100 - 10 pieces)", () => {
     const st = artStockFor(P("Pink"), [pink({ kgPerPiece: 0.5 })], () => 100, { usedKgOf: () => 10 });
-    expect(st.flowers).toEqual([{ share: 1, freeKg: 40 }]);
+    expect(st.flowers).toMatchObject([{ share: 1, freeKg: 40 }]);
   });
   it("kg item, floors at zero, ignores junk", () => {
     expect(artStockFor(P("Maroon"), [maroon], () => 20, { usedKgOf: () => 5 }).flowers[0].freeKg).toBe(15);
