@@ -7961,7 +7961,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         <button key={st ? st.key : "all"} type="button" aria-pressed={on}
                           onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null })}
                           className={"min-h-8 text-[11px] font-semibold px-2.5 py-1 rounded-full border text-left transition-colors " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>
-                          {st ? <>{[day, venueWithParent(settings, st.venue)].filter(Boolean).join(" · ") || "No date"}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{st.fis.map((fi) => fnLabelOf(mpFns[fi], fi)).join(", ")}</span></> : "All dates"}
+                          {st ? <>{[day, venueWithParent(settings, st.venue)].filter(Boolean).join(" · ") || "No date"}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All dates"}
                         </button>
                       );
                     })}
