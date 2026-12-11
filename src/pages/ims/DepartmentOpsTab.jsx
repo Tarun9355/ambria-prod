@@ -21,7 +21,7 @@ import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
 import { fetchOpsExpenses } from "../../lib/ims/opsExpenses";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
-import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor } from "../../lib/ims/fixedVenues";
+import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
 import { carpetStockFor, validDecision, carpetNotesForRows, carpetPrefNotesForRows } from "../../lib/ims/carpetPlan";
 import CarpetPickerModal from "./CarpetPickerModal.jsx";
@@ -1435,7 +1435,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   };
   // A PDF open for one event must not carry over when the picker moves to another.
   useEffect(() => { setDeckView(null); }, [selId]);
-  useEffect(() => { setMpFn("all"); setInvFn("all"); }, [selId]);
+  // Opened from a calendar date (loadStopPick): start on that date's function, not All functions (owner ask 2026-12-10)
+  useEffect(() => {
+    const fns = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
+    const st = fns.length > 1 && loadStopPick && loadStopPick.eventId === selId && loadStopPick.key ? loadingStops(fns).find((x) => x.key === loadStopPick.key) : null;
+    const fi = st ? st.fis[0] : "all";
+    setMpFn(fi); setInvFn(fi);
+  }, [selId, loadStopPick?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The last PDF View deck built, keyed by department + the event's full data. Opening it again
   // with nothing changed reuses it instantly instead of rebuilding; any edit to the event changes
   // the key, so what opens is still always the latest. Its blob: URL is freed when replaced.
@@ -1967,15 +1973,25 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // so there was no way to tell from the chip itself which one was Aura and which was Emerald Green,
   // even though picking a chip already correctly scopes every row below to that one function's own
   // data (invFn/mpFn index into sel.functionsDetail — never clubbed across functions).
+  // Opened for one date + venue (loadStop): only that venue's functions, no All functions (it would bring the other venue's items
+  // back in), and "Show all venues" to step out (owner ask 2026-12-10: "wedding ka venue alag hai toh vo yahan show ni hoga").
+  const chipVenueKey = loadStop ? normVenue(loadStop.venue || sel?.venue || "") : null;
   const fnChipRow = (value, setValue) => mpFns.length > 1 && (
     // Phone: one row that scrolls sideways, with the date as "23 Nov" - four chips wrapped onto three rows before (owner screenshot 2026-11-21)
     <ChipScrollRow className="m-2.5 mb-0">
-      {[["all", "All functions", ""], ...mpFns.map((f, fi) => { const iso = mpFnDate(f); const dt = /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? new Date(iso + "T00:00:00Z") : null; return [fi, [f?.type || `Function ${fi + 1}`, venueWithParent(settings, f?.venue || sel?.venue || ""), iso].filter(Boolean).join(" · "), [f?.type || `Function ${fi + 1}`, venueWithParent(settings, f?.venue || sel?.venue || ""), dt ? dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : iso].filter(Boolean).join(" · ")]; })].map(([k, label, short]) => (
+      {[...(chipVenueKey == null ? [["all", "All functions", ""]] : []), ...mpFns.map((f, fi) => {
+        if (chipVenueKey != null && normVenue(f?.venue || sel?.venue || "") !== chipVenueKey) return null; const iso = mpFnDate(f); const dt = /^\d{4}-\d{2}-\d{2}$/.test(iso || "") ? new Date(iso + "T00:00:00Z") : null; return [fi, [f?.type || `Function ${fi + 1}`, venueWithParent(settings, f?.venue || sel?.venue || ""), iso].filter(Boolean).join(" · "), [f?.type || `Function ${fi + 1}`, venueWithParent(settings, f?.venue || sel?.venue || ""), dt ? dt.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : iso].filter(Boolean).join(" · ")]; })].filter(Boolean).map(([k, label, short]) => (
         <button key={k} onClick={() => setValue(k)} aria-pressed={value === k}
           className={"shrink-0 rounded-lg px-2.5 py-1.5 sm:py-1 text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors " + (value === k ? "bg-blue-600 text-white" : "bg-white text-gray-600 ring-1 ring-gray-200 hover:bg-blue-50 hover:text-blue-700")}>
           {short ? <><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></> : label}
         </button>
       ))}
+      {chipVenueKey != null && (
+        <button type="button" onClick={() => setLoadStopPick({ eventId: sel?.id, key: null })}
+          className="shrink-0 rounded-lg px-2.5 py-1.5 sm:py-1 text-[12px] font-semibold whitespace-nowrap text-blue-600 hover:text-blue-800 transition-colors">
+          {"Show all venues"}
+        </button>
+      )}
     </ChipScrollRow>
   );
   // ── ONE FUNCTION'S INVENTORY ──
