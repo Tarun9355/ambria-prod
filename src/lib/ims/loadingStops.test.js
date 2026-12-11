@@ -86,3 +86,13 @@ describe("newTripFnForStop", () => {
     expect(newTripFnForStop(null)).toBe(null);
   });
 });
+
+describe("fnIdxForDate", () => {
+  it("the function a calendar date opens", async () => {
+    const { fnIdxForDate } = await import("./loadingStops.js");
+    const f = [{ date: "2026-12-10" }, { date: "2026-12-11" }, { date: "2026-12-12" }];
+    expect(fnIdxForDate(f, "2026-12-11")).toBe(1);
+    expect(fnIdxForDate(f, "2026-12-13")).toBe(null);
+    expect(fnIdxForDate(f, "")).toBe(null);
+  });
+});

@@ -62,7 +62,7 @@ import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
 import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches } from "../../lib/ims/eventTrucks";
-import { loadingStops, stopKeyForDate, truckInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
+import { loadingStops, stopKeyForDate, fnIdxForDate, truckInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -1439,9 +1439,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   useEffect(() => {
     const fns = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
     const st = fns.length > 1 && loadStopPick && loadStopPick.eventId === selId && loadStopPick.key ? loadingStops(fns).find((x) => x.key === loadStopPick.key) : null;
-    const fi = st ? st.fis[0] : "all";
+    const fi = st ? (st.fis.includes(loadStopPick.fi) ? loadStopPick.fi : st.fis[0]) : "all";
     setMpFn(fi); setInvFn(fi);
-  }, [selId, loadStopPick?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selId, loadStopPick?.key, loadStopPick?.fi]); // eslint-disable-line react-hooks/exhaustive-deps
   // The last PDF View deck built, keyed by department + the event's full data. Opening it again
   // with nothing changed reuses it instantly instead of rebuilding; any edit to the event changes
   // the key, so what opens is still always the latest. Its blob: URL is freed when replaced.
@@ -1822,8 +1822,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   } = crew;
   // venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
   const loadStopsAll = loadingStops(mpFns);
-  const loadStop = loadStopsAll.length > 1 && loadStopPick && loadStopPick.eventId === sel?.id && loadStopPick.key
+  const loadStop = mpFns.length > 1 && loadStopPick && loadStopPick.eventId === sel?.id && loadStopPick.key
     ? loadStopsAll.find((st) => st.key === loadStopPick.key) || null : null;
+  // within the venue, one function at a time (owner ask 2026-12-10: Mehendi and Haldi at the same venue "alag alag dikhenge") -
+  // the date that opened it, else the venue's first; loadView is that one function's slice of the venue
+  const loadFn = loadStop ? (loadStop.fis.includes(loadStopPick?.fi) ? loadStopPick.fi : loadStop.fis[0]) : null;
+  const loadView = loadStop ? { ...loadStop, fis: [loadFn] } : null;
   const orderWinIds = (ids, winDefs, date) => orderWinIdsShared(ids, winDefs, date, mpFns);
   const flowerTraceForFn = (fn) => flowerTraceForFnShared(fn, { inventory, invByIdMp, flowerPatterns });
   const expenses = Array.isArray(deptData.expenses) ? deptData.expenses : [];
@@ -2921,7 +2925,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     return { ...t, trips };
   });
   // the trucks of the open venue (all of them when none is open); a truck going to another venue is left out
-  const stopTrucks = loadStop ? trucks.filter((t) => truckInStop(t, loadStop, mpFns)) : trucks;
+  const stopTrucks = loadView ? trucks.filter((t) => truckInStop(t, loadView, mpFns)) : trucks;
   const otherStopTrucks = trucks.filter(truckStillLoading).length - stopTrucks.filter(truckStillLoading).length;
   // A truck's own number is its creation order (oldest = Truck 1), never its position in the list -
   // a new truck goes to the TOP of the list (owner ask, 2026-11-23: it's the one about to be filled
@@ -2966,7 +2970,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const truckSpaceTimer = useRef(null);
   useEffect(() => () => clearTimeout(truckSpaceTimer.current), []);
   // a trip started while one venue is open goes there (its one function); a stop with several functions is picked on "Goes to"
-  const newTrip = () => { const fi = newTripFnForStop(loadStop); return { id: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "loading", loads: {}, extra: {}, custom: {}, ...(fi != null ? { fnIdx: fi } : {}) }; };
+  const newTrip = () => { const fi = newTripFnForStop(loadView); return { id: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "loading", loads: {}, extra: {}, custom: {}, ...(fi != null ? { fnIdx: fi } : {}) }; };
   // ── A NEW TRUCK IS A DRAFT UNTIL ITS DETAILS ARE IN ── (owner ask 2026-11-25: "add krne do new truck but jab tk details
   // fill na kre tab tak na register ho") "+ Add truck" opens a form at the top - pick from the fleet or type vehicle no.,
   // driver and a 10-digit phone - and the truck is saved (registered for every department) only on "Save truck". Nothing
@@ -3444,7 +3448,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // vehicle no. / driver / phone stays shut for loading on its own card, and the new truck is itself saved only once its
     // details are in (the New truck form). The one nudge left: a truck still loading with room left - fill it first, with
     // "Add new truck anyway". A truck with no details can't be loaded yet, so it is never the one named.
-    const roomy = eventTruckList.filter(t => !truckMissing(t).length && truckInStop(t, loadStop, mpFns)).map(t => ({ t, used: truckRoomOf(t) })).find(x => x.used != null);
+    const roomy = eventTruckList.filter(t => !truckMissing(t).length && truckInStop(t, loadView, mpFns)).map(t => ({ t, used: truckRoomOf(t) })).find(x => x.used != null);
     if (!roomy) { addTruckNow(); return; }
     pointAtTruck({ kind: "space", id: roomy.t.id, no: truckNumById.get(roomy.t.id), freePct: Math.max(1, Math.round((1 - roomy.used) * 100)), empty: !truckLoadedOf(roomy.t) });
   };
@@ -5612,7 +5616,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               const dayFn = fnForDate(eo, pickDay);
                               const vc = venueCalendarColor(settings, dayFn?.venue || eo.venue || "");
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, pickDay), fi: fnIdxForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
                                   className="w-full text-left rounded-xl bg-gray-50 ring-1 ring-gray-100 hover:bg-blue-50 hover:ring-blue-100 active:bg-blue-100 px-4 py-3.5 flex items-center gap-3.5 cursor-pointer transition-colors">
                                   <span aria-hidden="true" className={`shrink-0 w-2 h-2 rounded-full ring-4 ring-opacity-30 ${vc.dot} ${vc.ring}`} />
                                   <span className="min-w-0 flex-1">
@@ -5679,7 +5683,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // full venue name on every chip, in-house ones too ("Exotica › Aura", not just AE) - owner ask 2026-12-10
                               const outVenue = venueWithParent(settings, dayFn?.venue || eo.venue || "") || (vc.code === "ADD" ? "" : vc.label);
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, ds), fi: fnIdxForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                                   className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
                                   <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
                                     <span className="shrink-0 text-[9px] font-bold opacity-70">{vc.code}</span>
@@ -6239,7 +6243,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
                 (() => {
                   // opened for one venue: only its trucks (stopTrucks)
-                  const fullHere = loadStop ? stopTrucks.reduce((s, t) => s + tripsOf(t).filter(tr => (truckOccs[tr.id]?.used || 0) >= 0.999).length, 0) : fullTrucks;
+                  const fullHere = loadView ? stopTrucks.reduce((s, t) => s + tripsOf(t).filter(tr => (truckOccs[tr.id]?.used || 0) >= 0.999).length, 0) : fullTrucks;
                   const goingTxt = stopTrucks.length ? n(stopTrucks.length, "truck") + (fullHere ? ` · ${fullHere} full` : "") : "no trucks yet";
                   const hasReturn = SHOW_DISMANTLE_IN_PLANNING && dismantleItems.length > 0;
                   const left = hasReturn ? dismantleItems.filter(it => unroutedQty(it) > 0).length : 0;
@@ -7947,17 +7951,30 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 </div>
                 {/* Loading for one venue (owner ask 2026-12-10): the calendar date that opened this booking is picked; every
                     other date / venue of it is a chip of its own. Shown only for a booking with more than one. */}
-                {loadStopsAll.length > 1 && (
-                  <div className="mt-2.5 flex items-center gap-1.5 flex-wrap" role="group" aria-label="Loading for which venue">
+                {(loadStopsAll.length > 1 || loadStop) && (
+                  <div className="mt-2.5 flex items-center gap-1.5 flex-wrap" role="group" aria-label="Loading for which function">
                     <span className="text-[11px] font-semibold text-gray-500">{"Loading for:"}</span>
-                    {(loadStop ? [loadStop] : [null, ...loadStopsAll]).map((st) => {
-                      const on = st ? loadStop?.key === st.key : !loadStop;
+                    {loadStop ? loadStop.fis.map((fi) => {
+                      // opened for one venue: one chip per function there (Mehendi, Haldi), never another venue's
+                      const f = mpFns[fi] || {};
+                      const d = String(f.date || "").slice(0, 10);
+                      const day = d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "";
+                      const on = loadFn === fi;
+                      return (
+                        <button key={fi} type="button" aria-pressed={on}
+                          onClick={() => setLoadStopPick({ eventId: sel?.id, key: loadStop.key, fi })}
+                          className={"min-h-8 text-[11px] font-semibold px-2.5 py-1 rounded-full border text-left transition-colors " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>
+                          {[venueWithParent(settings, f.venue || sel?.venue || ""), day].filter(Boolean).join(" · ")}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{f.type || `Function ${fi + 1}`}</span>
+                        </button>
+                      );
+                    }) : [null, ...loadStopsAll].map((st) => {
+                      const on = !st;
                       const days = st ? st.dates.map((d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })).join(", ") : "";
                       return (
                         <button key={st ? st.key : "all"} type="button" aria-pressed={on}
-                          onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null })}
+                          onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null, fi: st ? st.fis[0] : null })}
                           className={"min-h-8 text-[11px] font-semibold px-2.5 py-1 rounded-full border text-left transition-colors " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>
-                          {st ? <>{[venueWithParent(settings, st.venue || sel?.venue || ""), days].filter(Boolean).join(" · ") || "No venue"}<span className={on ? "text-blue-100 font-normal" : "text-gray-500 font-normal"}>{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All venues"}
+                          {st ? <>{[venueWithParent(settings, st.venue || sel?.venue || ""), days].filter(Boolean).join(" · ") || "No venue"}<span className="text-gray-500 font-normal">{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All venues"}
                         </button>
                       );
                     })}
@@ -7965,7 +7982,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 )}
                 {loadStop && otherStopTrucks > 0 && (
                   <div className="mt-1.5 text-[11px] text-gray-500">
-                    {otherStopTrucks === 1 ? "1 truck going to another venue is not shown here." : `${otherStopTrucks} trucks going to other venues are not shown here.`}
+                    {otherStopTrucks === 1 ? "1 truck going to another function is not shown here." : `${otherStopTrucks} trucks going to other functions are not shown here.`}
                   </div>
                 )}
                 {/* "+ Add truck" refused: a truck's vehicle / driver / phone are not in yet (no way past it), or a loading truck
@@ -8349,7 +8366,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     <button type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={allOn}
                                       onClick={async () => {
                                         if (allOn) { setTripFn(t.id, trip.id, null); return; } // tap again: back to not picked
-                                        if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Remove where this trip goes?", body: "Items are already loaded on this trip. They stay on it and will count for every function on the Site page.", confirmLabel: "Remove", danger: false }))) return;
+                                        if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Send this trip to all functions?", body: "The items already loaded stay on the truck. The trip will count for every function.", confirmLabel: "Remove", danger: false }))) return;
                                         setTripFn(t.id, trip.id, null, true);
                                       }}
                                       className={"text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed " + (allOn ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
@@ -8368,8 +8385,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         // app's own dialog, not the browser's
                                         if (tripHasLoads && !(await confirm(on
                                           // fixed sentences (no function name inside), so the Hindi screen finds them whole (lib/ims/uiHindiMore)
-                                          ? { title: "Remove where this trip goes?", body: "Items are already loaded on this trip. They stay on it and will count for every function on the Site page.", confirmLabel: "Remove", danger: false }
-                                          : { title: "Change where this trip goes?", body: "Items are already loaded on this trip. They stay on it - any that are not the new function's are marked.", confirmLabel: "Change", danger: false }))) return;
+                                          ? { title: "Take this trip off this function?", body: "The items already loaded stay on the truck. The trip will count at the venue of the day it goes out.", confirmLabel: "Remove", danger: false }
+                                          : { title: "Send this trip to another function?", body: "The items already loaded stay on the truck. Anything the new function does not need gets a mark.", confirmLabel: "Change", danger: false }))) return;
                                         setTripFn(t.id, trip.id, on ? null : fi);
                                       }}
                                       className={"text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>

@@ -597,10 +597,12 @@ no rental ¦ कोई किराया नहीं
 This venue is not assigned to you ¦ यह वेन्यू आपको असाइन नहीं है
 Ask Planning to add you as this event's site supervisor if you should receive it. ¦ अगर इसका सामान आपको लेना है, तो प्लानिंग से कहें कि आपको इस इवेंट का साइट सुपरवाइज़र जोड़ें।
 None of this event's functions are yours to receive. ¦ इस इवेंट का कोई फ़ंक्शन आपके ज़िम्मे नहीं है।
-Change where this trip goes? ¦ यह ट्रिप कहाँ जाएगी, बदलें?
-Items are already loaded on this trip. They stay on it - any that are not the new function's are marked. ¦ इस ट्रिप पर सामान पहले से लदा है। वह इसी पर रहेगा - जो सामान नए फ़ंक्शन का नहीं है, उस पर निशान लग जाएगा।
-Remove where this trip goes? ¦ इस ट्रिप की मंज़िल हटाएँ?
-Items are already loaded on this trip. They stay on it and will count for every function on the Site page. ¦ इस ट्रिप पर सामान पहले से लदा है। वह इसी पर रहेगा और साइट पेज पर हर फ़ंक्शन में गिना जाएगा।
+Send this trip to another function? ¦ यह ट्रिप दूसरे फ़ंक्शन में भेजें?
+The items already loaded stay on the truck. Anything the new function does not need gets a mark. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। जो नए फ़ंक्शन में नहीं चाहिए, उस पर निशान लग जाएगा।
+Take this trip off this function? ¦ यह ट्रिप इस फ़ंक्शन से हटाएँ?
+The items already loaded stay on the truck. The trip will count at the venue of the day it goes out. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। यह ट्रिप उस दिन के वेन्यू में गिनी जाएगी जिस दिन जाएगी।
+Send this trip to all functions? ¦ यह ट्रिप सभी फ़ंक्शन के लिए करें?
+The items already loaded stay on the truck. The trip will count for every function. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। यह ट्रिप हर फ़ंक्शन में गिनी जाएगी।
 Change ¦ बदलें
 Remove ¦ हटाएँ
 not tied to one function - the whole event's ¦ किसी एक फ़ंक्शन का नहीं - पूरे इवेंट का

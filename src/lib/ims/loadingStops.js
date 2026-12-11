@@ -27,12 +27,18 @@ export function loadingStops(fns) {
 
 // The stop a calendar date opens: the first function on that date (the one the calendar chip itself names). null when no
 // function is on that date.
-export function stopKeyForDate(fns, date) {
+// The function a calendar date opens: the first one on that date (the one the calendar chip names); null when none is.
+export function fnIdxForDate(fns, date) {
   const d = String(date || "").slice(0, 10);
   if (!d) return null;
+  const fi = (Array.isArray(fns) ? fns : []).findIndex((f) => dateOf(f) === d);
+  return fi < 0 ? null : fi;
+}
+
+export function stopKeyForDate(fns, date) {
   const list = Array.isArray(fns) ? fns : [];
-  const fi = list.findIndex((f) => dateOf(f) === d);
-  if (fi < 0) return null;
+  const fi = fnIdxForDate(list, date);
+  if (fi == null) return null;
   return loadingStops(list).find((s) => s.fis.includes(fi))?.key || null;
 }
 
