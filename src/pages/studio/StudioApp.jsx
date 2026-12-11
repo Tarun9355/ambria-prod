@@ -11415,7 +11415,8 @@ export default function StudioApp() {
     const eventDecor = fnEOs.reduce((s, f) => s + (f.decorCost || 0), 0);
     const eventTransport = fnEOs.reduce((s, f) => s + (f.transportCost || 0), 0);
     const eoId = existingActive ? existingActive.id : ("eo_" + Date.now().toString(36));
-    const eoCreatedAt = existingActive ? (existingActive.createdAt || Date.now()) : Date.now();
+    // first-sold time, kept on every re-push (fabric Old stock goes by it): an old order saved without createdAt keeps its id's time
+    const eoCreatedAt = existingActive ? (existingActive.createdAt || soldAtOf(existingActive) || Date.now()) : Date.now();
     // Keep an in-progress IMS status (blocked/final) on re-push; otherwise (re)start the auto-confirm.
     const eoStatus = (existingActive && (existingActive.status === "blocked" || existingActive.status === "final")) ? existingActive.status : "pending";
     const eoPlan = {

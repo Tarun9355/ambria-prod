@@ -116,7 +116,7 @@ import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitU
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
 import { itemDaySlot } from "../../../lib/ims/shiftWindows";
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart } from "../../../lib/studio/pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart, looseFabricQty } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
 import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
 import { platformRisersOf, riserDemandOfParts, PLATFORM_SUPPORT_NAME, PLATFORM_RISER_SUB, LEGACY_PLATFORM_SUPPORT_SUB } from "../../../lib/ims/platformRisers";
@@ -1405,7 +1405,8 @@ export default function DealCheckOverlay({ ctx }) {
                       const fabShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`];
                       const pushFab = (qty, unitLabel, name, oldKey, newKey, part) => {
                         if (!(qty > 0)) return;
-                        const atNewQty = row.useNewFabric ? 0 : Math.min(qty, fabricNewPart(fabShare, part, qty));
+                        // the New part comes from the row's whole fabric (+ its loose fabric), the same figure the cost bills on
+                        const atNewQty = row.useNewFabric ? 0 : Math.min(qty, fabricNewPart(fabShare, part, qty + (looseFabricQty(row)[part] || 0)));
                         const line = (q, label, asNew) => {
                           if (!(q > 0)) return;
                           const unit = rateFor(oldKey, newKey, asNew) * dcFabricMultOf(row, part);

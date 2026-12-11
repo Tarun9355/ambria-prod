@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview, fabricNewPart } from "../../../../lib/studio/pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview, fabricNewPart, looseFabricQty } from "../../../../lib/studio/pricing";
 import { fixedVenueFor } from "../../../../lib/ims/fixedVenues";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/trussEngine";
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
@@ -733,7 +733,9 @@ export default function DCTrussTab({ ctx }) {
                                       // Old stock first, then New: the part of an Old-tier row past its colour's Old stock bills at the New rate
                                       // (StudioApp fabricOverflow) - the same split calcZoneFabricCost bills, so this line agrees with the total.
                                       const newShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${rowIdx || 0}`];
-                                      const newQtyOf = (kind, need) => (useNewFabric ? 0 : fabricNewPart(newShare, kind, Number(need) || 0));
+                                      // the New part comes from the row's whole fabric (+ its loose fabric), the same figure the cost bills on
+                                      const looseQ = looseFabricQty(row);
+                                      const newQtyOf = (kind, need) => (useNewFabric ? 0 : Math.min(Number(need) || 0, fabricNewPart(newShare, kind, (Number(need) || 0) + (looseQ[kind] || 0))));
                                       // x this row's own per-line multiplier (row.dcFabricMult, the "x N" box on each line).
                                       const maskRate = flatRateFor("maskingPieceRate", "maskingPieceRateNew") * dcFabricMultOf(row, "masking");
                                       const lizaRate = flatRateFor("lizaKgRate", "lizaKgRateNew") * dcFabricMultOf(row, "liza");

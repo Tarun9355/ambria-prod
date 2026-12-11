@@ -12,13 +12,15 @@
 // ♻ Repeat and FOC fabric pull nothing (buildDealFabricPlan already leaves them out).
 // The plan's rows (buildDealFabricPlan .rows) carry the same colour auto-fill Deal Check and IMS use, so all three agree.
 import { colourKey, fabricStockIndex, eoDate } from "../ims/fabricShortfall.js";
-import { isLiveEventOrder } from "../ims/helpers.js";
 
 const KINDS = ["liza", "masking", "curtain"];
 const UNASSIGNED = colourKey("(unassigned)");
 
 // When an event order was first sold: createdAt (kept on every re-push), else the time in its "eo_<base36 ms>" id.
-export const soldAtOf = (eo) => Number(eo?.createdAt) || parseInt(String(eo?.id || "").replace(/^eo_/, ""), 36) || 0;
+export const soldAtOf = (eo) => {
+  const t = Number(eo?.createdAt) || parseInt(String(eo?.id || "").replace(/^eo_/, ""), 36) || 0;
+  return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER; // a giant id never reads as "not sold" (Infinity)
+};
 // Is `eo` sold before a deal sold at `mySoldAt` (Infinity = not sold yet)? A same-instant tie goes by id, so of two deals exactly
 // one counts the other.
 const soldBefore = (eo, mySoldAt, myId) => {
@@ -40,6 +42,7 @@ const fnDateOf = (eo, fi) => {
 // mySoldAt / myId: when this deal was sold and its event order id (soldAtOf of its own order; leave out when not sold) - only deals
 // sold before it are counted.
 export function othersOldOnDate({ eventOrders, exclIds = [], dates = [], mySoldAt = Infinity, myId = "" } = {}) {
+  const mine = mySoldAt === null || mySoldAt === undefined || !Number.isFinite(Number(mySoldAt)) ? Infinity : Number(mySoldAt);
   const want = new Set((dates || []).filter(Boolean));
   const excl = new Set((exclIds || []).filter(Boolean));
   const out = {};
@@ -54,12 +57,14 @@ export function othersOldOnDate({ eventOrders, exclIds = [], dates = [], mySoldA
     m.set(ck, (m.get(ck) || 0) + q);
   };
   (Array.isArray(eventOrders) ? eventOrders : []).forEach((eo) => {
-    if (!eo || excl.has(eo.id) || !isLiveEventOrder(eo)) return;
-    if (!soldBefore(eo, Number.isFinite(Number(mySoldAt)) ? Number(mySoldAt) : Infinity, myId)) return; // sold after this deal: takes what is left
+    // every sold deal counts, also one still "pending"/"review" (waiting for IMS auto-confirm) - only a cancelled one gives its
+    // fabric back (review 2026-12-11: a freshly sold deal used to count for nothing until IMS confirmed it)
+    if (!eo || excl.has(eo.id) || !eo.status || eo.status === "cancelled") return;
+    if (!soldBefore(eo, mine, myId)) return; // sold after this deal: takes what is left
     const plan = eo.fabricPlan;
     if (!plan || typeof plan !== "object") return;
     if (Array.isArray(plan.rows) && plan.rows.length) {
-      plan.rows.forEach((r) => { if (r && r.tier !== "new") add(fnDateOf(eo, Number(r.fi) || 0), r.kind, r.colour, r.qty); });
+      plan.rows.forEach((r) => { if (r && r.tier !== "new") add(fnDateOf(eo, Number(r.fi) || 0), r.kind, r.colour, r.realQty ?? r.qty); });
       return;
     }
     const d = eoDate(eo);
@@ -114,7 +119,9 @@ export function fabricNewOverflow({ fns = [], planRows = [], trussInv, othersOld
     if (r.tier === "new") return; // New ticked: its own stock, takes no Old
     const kit = !!r.inKit || r.ri === "kit"; // a kit's cloth is in the kit's rate - it only uses the stock up
     const fi = Number(r.fi) || 0;
-    const qty = Number(r.qty) || 0;
+    // the real need, not the whole-kg figure the plan rounds up to for allocation (review 2026-12-11: 2 x 17.6 kg on 35 kg Old
+    // billed 0.6 kg New, not 0.2)
+    const qty = Number(r.realQty ?? r.qty) || 0;
     const ck = colourKey(r.colour);
     if (!ck || ck === UNASSIGNED) { if (!kit) slot(fi, r).oldQty[r.kind] += qty; return; } // no colour yet: stays Old
     const date = fns[fi]?.fnDate || "";

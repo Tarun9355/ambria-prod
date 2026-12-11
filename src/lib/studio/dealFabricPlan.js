@@ -56,8 +56,12 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
               // salesperson picked regardless of which fabric they meant it for.
               const allocs = resolveFabricAllocation(existing, Math.ceil(totalQty), fabricAnchorsForRow(row, key, anchorsForPaletteByMaterial(paletteCatalogue, fnPaletteForAnchors, key)), stockArr, qtyField);
               const bump = (c, qty) => { if (!agg[key][c]) agg[key][c] = { old: 0, new: 0 }; agg[key][c][tier] += qty; };
-              if (allocs.length) allocs.forEach(a => { bump(a.colour || "(unassigned)", Number(a.qty) || 0); byRow.push({ fi: fnI, zk, ri, kind: key, colour: a.colour || "(unassigned)", qty: Number(a.qty) || 0, tier }); });
-              else { bump("(unassigned)", Math.ceil(totalQty)); byRow.push({ fi: fnI, zk, ri, kind: key, colour: "(unassigned)", qty: Math.ceil(totalQty), tier }); }
+              // realQty: this colour's part of the REAL need (qty is rounded up to whole kg / pieces for the Fabric dept) - Old-first
+              // billing (fabricOldFirst.js) uses up stock by it, so rounding never bills New the stock actually covers.
+              const allocSum = allocs.reduce((s, a) => s + (Number(a.qty) || 0), 0);
+              const realOf = (q) => (allocSum > 0 ? Math.round((q * totalQty / allocSum) * 1e6) / 1e6 : q);
+              if (allocs.length) allocs.forEach(a => { bump(a.colour || "(unassigned)", Number(a.qty) || 0); byRow.push({ fi: fnI, zk, ri, kind: key, colour: a.colour || "(unassigned)", qty: Number(a.qty) || 0, realQty: realOf(Number(a.qty) || 0), tier }); });
+              else { bump("(unassigned)", Math.ceil(totalQty)); byRow.push({ fi: fnI, zk, ri, kind: key, colour: "(unassigned)", qty: Math.ceil(totalQty), realQty: totalQty, tier }); }
             };
             add("masking", fab.maskingPieces, trussInv.maskingStock, "stockPieces", "maskingAllocation");
             add("liza", fab.lizaKg, trussInv.lizaStock, "stockKg", "lizaAllocation");
@@ -73,7 +77,8 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
               const colour = String(lf.colour || "").trim() || "(unassigned)";
               if (!agg[kind][colour]) agg[kind][colour] = { old: 0, new: 0 };
               agg[kind][colour][tier] += qty;
-              byRow.push({ fi: fnI, zk, ri, kind, colour, qty, tier });
+              // an older build's kit cloth kept in looseFabric (inKit): in the kit's rate, never billed - flagged so Old-first only uses stock by it
+              byRow.push({ fi: fnI, zk, ri, kind, colour, qty, tier, ...(lf.inKit ? { inKit: true } : {}) });
             });
           });
           // A kit element's own cloth (lib/studio/kitFabric.js, zc.kitCloth worked out above): its own entry (ri "kit"), so

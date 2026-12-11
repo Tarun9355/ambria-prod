@@ -24,7 +24,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -647,7 +647,11 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                     </div>
                     {/* Old stock first, then New: the part of this truss's fabric past its colour's Old stock on this date */}
                     {fabricNewShare&&!zc.useNewFabric&&!zc.noFabric&&!isTrussFoc(zc)&&(()=>{
-                      const parts=[["liza","kg Liza"],["curtain","pc curtains"],["masking","pc wall masking"]].filter(([key])=>(Number(fabricNewShare[key])||0)>0).map(([key,u])=>`${Math.round((Number(fabricNewShare[key])||0)*100)/100} ${u}`);
+                      // what is actually billed at New (fabricNewPart on the row's real fabric + loose), not the plan's whole-kg figure
+                      const fq=fabricInv?calcZoneFabric(zc,fabricInv,zc.drapeDensity||"moderate"):{lizaKg:0,curtainPieces:0,maskingPieces:0};
+                      const lq=looseFabricQty(zc);
+                      const need={liza:fq.lizaKg+lq.liza,curtain:fq.curtainPieces+lq.curtain,masking:fq.maskingPieces+lq.masking};
+                      const parts=[["liza","kg Liza"],["curtain","pc curtains"],["masking","pc wall masking"]].map(([key,u])=>[fabricNewPart(fabricNewShare,key,need[key]),u]).filter(([q])=>q>0).map(([q,u])=>`${Math.round(q*100)/100} ${u}`);
                       return parts.length?<div role="note" style={{marginTop:6,fontSize:11,lineHeight:1.4,color:isDark?"#FCD34D":"#B45309",background:isDark?"rgba(245,158,11,0.12)":"#FFFBEB",border:"1px solid rgba(245,158,11,0.35)",borderRadius:7,padding:"5px 8px"}}>
                         Old stock used up on this date - {parts.join(" · ")} billed at the New rate</div>:null;
                     })()}
