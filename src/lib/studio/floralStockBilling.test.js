@@ -210,7 +210,7 @@ describe("Studio wiring", () => {
   it("Build's floral card says when the artificial part is short in stock", () => {
     const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
     expect(build).toContain("const si=stockShareInfo?stockShareInfo(el,k,idx):null;");
-    expect(build).toContain(">⚠ Artificial stock is short</div>");
+    expect(build).toContain(">⚠ Artificial flower stock is short</div>");
     expect(build).toContain('color:isDark?"#F87171":"#DC2626"');
   });
   const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");

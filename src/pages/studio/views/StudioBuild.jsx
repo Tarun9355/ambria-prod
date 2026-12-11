@@ -5892,7 +5892,7 @@ undefined
                             cannot cover is bought and billed as real flowers (lib/studio/floralStockBilling.js) */}
                         {/* just the warning, in red (owner ask 2026-12-11) */}
                         {(()=>{const si=stockShareInfo?stockShareInfo(el,k,idx):null;if(!si||!(si.share>0))return null;
-                          return <div role="note" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,fontWeight:600,color:isDark?"#F87171":"#DC2626",marginTop:2}}>⚠ Artificial stock is short</div>;})()}
+                          return <div role="note" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,fontWeight:600,color:isDark?"#F87171":"#DC2626",marginTop:2}}>⚠ Artificial flower stock is short</div>;})()}
                         {/* §23 Phase 2.9 → Paint Allocation Ops (05 Jun 2026) — item-level paintability */}
                         {(()=>{
                           // New rule: paintable iff sub-category has ≥1 IMS item with paintCost > 0
