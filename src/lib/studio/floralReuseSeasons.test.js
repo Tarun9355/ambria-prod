@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeReuseSeasons, reusePctForDate, monthOfDate, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
+import { normalizeReuseSeasons, reusePctForDate, monthOfDate, monthsInRange, DEFAULT_FLOWER_REUSE_PCT } from "./floralReuseSeasons";
 import { computeFnFloralCost } from "./floralCost";
 import { resolveMandiFlower } from "../ims/flowerHelpers";
 
@@ -26,6 +26,12 @@ describe("reusePctForDate", () => {
   it("still reads the older seasons shape", () => {
     expect(reusePctForDate({ defaultPct: 70, rules: [{ months: [5], pct: 20 }] }, "2027-05-01")).toBe(20);
     expect(reusePctForDate({ defaultPct: 70, rules: [{ months: [5], pct: 20 }] }, "2027-06-01")).toBe(70);
+  });
+  it("monthsInRange: a range, one month, and wrapping over the year end", () => {
+    expect(monthsInRange(4, 6)).toEqual([4, 5, 6]);
+    expect(monthsInRange(5, 5)).toEqual([5]);
+    expect(monthsInRange(11, 2)).toEqual([11, 12, 1, 2]);
+    expect(monthsInRange(0, 3)).toEqual([]);
   });
   it("monthOfDate", () => {
     expect(monthOfDate("2027-01-31")).toBe(1);

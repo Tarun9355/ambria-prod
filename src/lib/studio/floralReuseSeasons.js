@@ -46,3 +46,12 @@ export function reusePctForDate(seasons, date) {
   const mo = monthOfDate(date);
   return mo == null ? DEFAULT_FLOWER_REUSE_PCT : normalizeReuseSeasons(seasons).byMonth[mo];
 }
+
+/** Months from..to inclusive (1..12), wrapping over the year end: (11, 2) -> [11, 12, 1, 2]. */
+export function monthsInRange(from, to) {
+  const f = Number(from), t = Number(to);
+  if (!(f >= 1 && f <= 12 && t >= 1 && t <= 12)) return [];
+  const out = [];
+  for (let m = f; ; m = m === 12 ? 1 : m + 1) { out.push(m); if (m === t) break; }
+  return out;
+}
