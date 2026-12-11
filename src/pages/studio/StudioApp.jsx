@@ -40,7 +40,7 @@ import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } fr
 import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
-import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
+import { artStockFor, artColourSharesOf, paletteColourStock } from "../../lib/studio/artStockFallback";
 import { stockShareAt, stockLinesAt, stockBilledRealPct, stockBilledUnit, locateEl, sameStockShares } from "../../lib/studio/floralStockBilling";
 import { normVenue } from "../../lib/ims/fixedVenues";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
@@ -7827,10 +7827,24 @@ export default function StudioApp() {
       mappedItems: buildMappedBreakdown(result.mappedAgg),
       // per element, the share of its artificial part short in stock (billed real on Build - floralStockBilling.js)
       stockShareByEl: result.stockShareByEl || {},
+      // artificial flower kg needed before any stock limit (Build's Flower Palette picker)
+      artFlowerNeedKg: result.artNeedKg?.flowers ?? (Number(result.artFlowerBunches) || 0) / (Number(sharedFloralSettings.artificialFlowerBunchesPerKg ?? 16) || 16),
     };
     if (cacheable) floralCostCache.set(fn, out);
     return out;
   }, [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData, floralCostCache]);
+  // Build's Flower Palette picker (owner ask 2026-12-11): is a colour's artificial stock short for the OPEN function - free kg of its
+  // colour item on the function's date (less this deal's earlier same-day draw, as the billing counts it) against the kg it would
+  // take. palette: the function's colours now ([{ name, pct }]). lib/studio/artStockFallback.js paletteColourStock.
+  const paletteColourStockFor = useCallback((name, palette) => {
+    try {
+      const fn = (collectAllFunctionData() || []).find((f) => f && f.fnIdx === activeFnIdx);
+      if (!fn) return { known: false, short: false };
+      const needKg = calcFnFloralSourcingCost(fn)?.artFlowerNeedKg || 0;
+      const earlier = earlierSameDayDrawOf(fn);
+      return paletteColourStock({ name, palette, needKg, inventory: imsInventory, freeOf: (id) => mappedFreeForFn(id, fn), usedKgOf: (id) => earlier.flowerKg.get(id) });
+    } catch (e) { console.warn("[palette stock]", e); return { known: false, short: false }; }
+  }, [collectAllFunctionData, activeFnIdx, calcFnFloralSourcingCost, earlierSameDayDrawOf, imsInventory, mappedFreeForFn]);
   // What Deal Check's Florals tab shows for one function, as plain figures (no formulas to re-run): the header, the
   // mandi list with each flower's contributors, artificial bunches, direct-from-inventory pieces, elements not
   // costed as florals, and the per-element table. Pushed to IMS with the department snapshot so Dept Ops can show
@@ -17324,7 +17338,7 @@ export default function StudioApp() {
     ledgerStockGateModal, setLedgerStockGateModal,
     dcSwapSearch, setDcSwapSearch, dcSwapPicked, setDcSwapPicked, dcSwapMode, setDcSwapMode, dcSwapSplitQty, setDcSwapSplitQty,
     // pricing helpers
-    rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, stockShareInfo, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
+    rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, stockShareInfo, paletteColourStockFor, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
     calcPhotoCost, calcStructCost, calcFullEventCost, getFullCost, totalCost, transportCalc, grandTotal, lastSavedFnTotal, agencyFeeAmt, houseAgencyFeePct, carpetReuseHere, pricingReady,
     collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses,
     // deal check orchestration + persistence (overlay)

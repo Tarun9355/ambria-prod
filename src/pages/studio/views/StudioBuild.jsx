@@ -1376,7 +1376,7 @@ export default function StudioBuild({ ctx }) {
     enabledEls, setEnabledEls: setEnabledElsRaw, customMode, toggleEl: toggleElRaw,
     zoneElements, setZoneElements: setZoneElementsRaw, zoneConfig, setZoneConfig, setActiveZones,
     zoneOrder, setZoneOrder,
-    calcElsCost, calcStructCost, calcPhotoCost, getElPrice, stockShareInfo, applyFloralRatio,
+    calcElsCost, calcStructCost, calcPhotoCost, getElPrice, stockShareInfo, paletteColourStockFor, applyFloralRatio,
     elSelectedPhoto, selectElPhoto, setElSelectedPhoto, grpSel, setGrpSel, elNotes, setElNotes,
     elMultiPhotos, isMultiPhotoZone, toggleMultiElPhoto,
     setElGallery, setGalleryIdx,
@@ -4363,11 +4363,20 @@ undefined
                 background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:6}}>
                 {FLOWER_PALETTES.map(([name,hex])=>{
                   const on = curColors.some(c=>c.name===name);
+                  // artificial stock short for this function (owner ask 2026-12-11): struck through in red, still pickable - the price then
+                  // follows the stock (lib/studio/artStockFallback.js paletteColourStock)
+                  const st = paletteColourStockFor ? paletteColourStockFor(name, curColors) : null;
+                  const shortC = !!st?.short;
+                  const kgTxt = (n) => (Math.round((Number(n) || 0) * 10) / 10).toString();
+                  const tip = shortC ? (st.needKg > 0 ? `Artificial stock short: ${kgTxt(st.freeKg)} kg free, this function needs ${kgTxt(st.needKg)} kg of ${name}. You can still pick it - real flowers are used for the rest.` : `No artificial ${name} stock free on this date. You can still pick it - real flowers are used.`) : undefined;
+                  const red = isDark ? "#F87171" : "#DC2626";
                   return (
-                    <div key={name} className="fp-opt" data-on={on?"1":"0"} onClick={()=>toggleFlowerColour(name)} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 9px",borderRadius:6,cursor:"pointer",fontSize:11,
+                    <div key={name} className="fp-opt" data-on={on?"1":"0"} onClick={()=>toggleFlowerColour(name)} title={tip} style={{display:"flex",alignItems:"center",gap:8,padding:"5px 9px",borderRadius:6,cursor:"pointer",fontSize:11,
                       fontWeight:on?700:400,background:on?`${accent}18`:"transparent",color:on?accent:textP}}>
                       <span style={{display:"inline-flex",alignItems:"center",justifyContent:"center",width:13,height:13,borderRadius:4,flexShrink:0,border:`1px solid ${on?accent:border}`,background:on?accent:"transparent",color:"#fff"}}>{on&&<IconCheck size={9}/>}</span>
-                      {dot(hex)}{name}
+                      {dot(hex)}
+                      <span style={shortC?{textDecoration:"line-through",textDecorationColor:red,textDecorationThickness:2,color:red}:undefined}>{name}</span>
+                      {shortC&&<span className="sr-only">{" - artificial stock short"}</span>}
                     </div>
                   );
                 })}

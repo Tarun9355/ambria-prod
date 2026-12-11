@@ -33,9 +33,12 @@ export function freeKgOf(it, free) {
 // per ITEM (two palette colours can fuzzy-match the same item, White / Off-White - its stock is only there once). Same matching
 // as Deal Check's auto Colour Split (autoSplitArtificialByPalette).
 export function artColourSharesOf(fn, inventory) {
+  return sharesOfColours(parseFlowerPalette(fn?.fnFlowerPalette || ""), inventory);
+}
+function sharesOfColours(colours, inventory) {
   const colourItems = (Array.isArray(inventory) ? inventory : []).filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it));
   const byItem = new Map();
-  parseFlowerPalette(fn?.fnFlowerPalette || "").forEach((c) => {
+  (colours || []).forEach((c) => {
     const it = colourItems.find((x) => fuzzyColourMatch(c.name, x.name));
     if (!it) return;
     const cur = byItem.get(it.id) || { id: it.id, share: 0 };
@@ -95,4 +98,32 @@ export function artShortFractions(artStock, flowerKg, greenKg) {
   }
   if (artStock && greenKg > 0 && Number.isFinite(artStock.greensFreeKg)) greens = Math.min(1, Math.max(0, greenKg - artStock.greensFreeKg) / greenKg);
   return { flowers: flowers > 0.0005 ? flowers : 0, greens: greens > 0.0005 ? greens : 0 };
+}
+
+// Build's Flower Palette picker (owner ask 2026-12-11): is this colour's artificial stock short for this function? A short colour is
+// struck through in red but can still be picked - the price then follows the stock (real for what stock cannot cover).
+//   needKg   - the function's artificial flower kg before any stock limit (floralCost.js artNeedKg.flowers)
+//   palette  - the function's palette now, [{ name, pct }] (parseFlowerPalette)
+//   freeOf / usedKgOf - as artStockFor
+// The colour's share: its share of the palette now when it is picked, else the share it would get if picked (the picker splits
+// evenly) - the same colour item matching and split the billing uses (sharesOfColours). With nothing to compare yet (needKg 0), a
+// colour is short only when its item has no free stock at all. Returns { known, short, freeKg, needKg, itemId }; known false (never
+// short) when no colour item matches, its stock is unknown, or it is counted in pieces with no "Kg per piece".
+export function paletteColourStock({ name, palette, needKg, inventory, freeOf, usedKgOf }) {
+  const none = { known: false, short: false, freeKg: null, needKg: 0, itemId: null };
+  const items = Array.isArray(inventory) ? inventory : [];
+  const cur = Array.isArray(palette) ? palette.filter((c) => c && c.name) : [];
+  const picked = cur.some((c) => c.name === name);
+  const colours = picked ? cur : [...cur, { name }].map((c, _i, arr) => ({ name: c.name, pct: 100 / arr.length }));
+  const item = items.filter((it) => subOf(it) === "artificial flower bunch" && countsInKg(it)).find((x) => fuzzyColourMatch(name, x.name));
+  if (!item) return none;
+  const share = sharesOfColours(colours, items).find((c) => c.id === item.id)?.share || 0;
+  const free = typeof freeOf === "function" ? freeOf(item.id) : null;
+  const kg = freeKgOf(item, free);
+  if (kg === null) return { ...none, itemId: item.id };
+  const usedRaw = typeof usedKgOf === "function" ? Number(usedKgOf(item.id)) : 0;
+  const freeKg = Math.max(0, kg - (Number.isFinite(usedRaw) && usedRaw > 0 ? usedRaw : 0));
+  const need = Math.max(0, Number(needKg) || 0) * share;
+  const short = need > 0.0005 ? freeKg + 1e-9 < need : freeKg <= 0;
+  return { known: true, short, freeKg, needKg: need, itemId: item.id };
 }

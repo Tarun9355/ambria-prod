@@ -379,9 +379,11 @@ export function computeFnFloralCost(fn, allFns, opts) {
   const st = opts?.artStock;
   if (!st || opts?.ignoreRepeatCuts) return first;
   const bpkF = Number(opts?.artFlowerBunchesPerKg) || 16, bpkG = Number(opts?.artGreenBunchesPerKg) || 23;
-  const fr = artShortFractions(st, (first.artFlowerBunches || 0) / bpkF, (first.artGreenBunches || 0) / bpkG);
-  if (!(fr.flowers > 0 || fr.greens > 0)) return first;
-  return computeFnFloralCostCore(fn, allFns, { ...opts, artShortFrac: fr.flowers, artShortFracG: fr.greens });
+  // artNeedKg: the artificial kg the function needs before any stock limit (Build's Flower Palette picker weighs each colour by it)
+  const artNeedKg = { flowers: (first.artFlowerBunches || 0) / bpkF, greens: (first.artGreenBunches || 0) / bpkG };
+  const fr = artShortFractions(st, artNeedKg.flowers, artNeedKg.greens);
+  if (!(fr.flowers > 0 || fr.greens > 0)) return { ...first, artNeedKg };
+  return { ...computeFnFloralCostCore(fn, allFns, { ...opts, artShortFrac: fr.flowers, artShortFracG: fr.greens }), artNeedKg };
 }
 
 function computeFnFloralCostCore(fn, allFns, opts) {
