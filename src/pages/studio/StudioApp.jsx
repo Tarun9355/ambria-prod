@@ -5370,6 +5370,7 @@ export default function StudioApp() {
     // Build's own guest-facing pricing (only Deal Check's internal florals-sourcing cost does).
     mandiPriceMultipliers: dealCheckData?.mandiPriceMultipliers,
     seasonMap: dealCheckData?.seasonMap,
+    floralReuseSeasons: studioFloralData?.floralReuseSeasons ?? dealCheckData?.floralReuseSeasons ?? null,
   }), [studioFloralData, dealCheckData, dealFeePct]);
   sharedFloralSettingsRef.current = sharedFloralSettings;
   // ── RECIPES LIVE IN DEAL CHECK TOO (owner ask 2026-11-11) ── Build reads recipes and mandi flowers from studioFloralData, which
@@ -6379,7 +6380,7 @@ export default function StudioApp() {
   const FLORAL_DATA_KEYS = [
     "artificialFlowerRatePerKg", "artificialFlowerBunchesPerKg",
     "artificialGreenRatePerKg", "artificialGreenBunchesPerKg", "defaultStudioMarkup",
-    "fixedVenueSubcatDiscount", "agencyFeePct", "datePricing",
+    "fixedVenueSubcatDiscount", "agencyFeePct", "datePricing", "floralReuseSeasons",
   ];
   const loadStudioFloralData = useCallback(async () => {
     try {
@@ -6427,6 +6428,7 @@ export default function StudioApp() {
         artificialGreenRatePerKg: typeof s.artificialGreenRatePerKg === "number" ? s.artificialGreenRatePerKg : 40,
         artificialGreenBunchesPerKg: (typeof s.artificialGreenBunchesPerKg === "number" && s.artificialGreenBunchesPerKg > 0) ? s.artificialGreenBunchesPerKg : 23,
         defaultStudioMarkup: Number(s.defaultStudioMarkup ?? 3) || 3,
+        floralReuseSeasons: s.floralReuseSeasons ?? null, // seasonal flower reuse % (IMS Admin → Mandi Prices)
         fixedVenues: assembleFixedVenuesFromRows(fixedVenueRows),
         fixedVenueSubcatDiscount: (s.fixedVenueSubcatDiscount && typeof s.fixedVenueSubcatDiscount === "object") ? s.fixedVenueSubcatDiscount : {},
         // Same reason fixedVenues lives here and not only in dealCheckData: eventGrandTotal/grandTotal/
@@ -7824,6 +7826,7 @@ export default function StudioApp() {
       artGreenRatePerKg: Number(sharedFloralSettings.artificialGreenRatePerKg ?? 40),
       artGreenBunchesPerKg: Number(sharedFloralSettings.artificialGreenBunchesPerKg ?? 23) || 23,
       resolveRcRate,
+      reuseSeasons: sharedFloralSettings.floralReuseSeasons, // seasonal flower reuse % (IMS Admin → Mandi Prices)
       // what stock cannot cover is bought real: mapping pieces (mappedFreeOf) and generic artificial kg (artStock) - floralStockOptsFor
       ...floralStockOptsFor(fn),
       // income split stays on the slider's real % (billStockShortAsReal off): Deal Check shows it as before (owner ask 2026-12-11)
@@ -15426,7 +15429,7 @@ export default function StudioApp() {
       (customProperties || []).forEach(p => { if (p?.name && typeof p.commissionPct === "number") venueCommission[p.name] = p.commissionPct; });
       (customOutdoor || []).forEach(v => { if (v?.name && typeof v.commissionPct === "number") venueCommission[v.name] = v.commissionPct; });
 
-      setDealCheckData({ inventory, blocksByDate, blocksDetailByDate, fetchedDates: uniqueDates, flowerPatterns, mandiCatalogue, mandiPriceMultipliers, seasonMap, electricianProductivity, artificialMixRatePerKg, artificialFlowerRatePerKg, artificialFlowerBunchesPerKg, artificialGreenRatePerKg, artificialGreenBunchesPerKg, flowerRecipeSubcats, dihariSchemes, defaultWindowsByPhase, labourTiers, venueMinLabour, defaultMinLabour, eventTypeMultipliers, eventTimingMultipliers, sayaMultiplier, datePricing, situationalMultipliers, situationalMultiplierCap, heavyElementRanges, fabricBangaliRanges, trussLabourRanges, fabricRftPerWorker, vendors, trussInv, colourCatalogue, paletteCatalogue, paintableCategories, defaultPaintCostPerItem, carpetFreshMarkup, agencyFeePct, defaultStudioMarkup: Number(s.defaultStudioMarkup ?? 3) || 3, fixedVenues: assembleFixedVenuesFromRows(fixedVenueRows), fixedVenueSubcatDiscount: (s.fixedVenueSubcatDiscount && typeof s.fixedVenueSubcatDiscount === "object") ? s.fixedVenueSubcatDiscount : {}, venueParents, venueCommission, venueDumping: venueDumpingFromTable, categoryDepartments: (catDeptMap && Object.keys(catDeptMap).length) ? catDeptMap : ((s.categoryDepartments && typeof s.categoryDepartments === "object") ? s.categoryDepartments : {}) });
+      setDealCheckData({ inventory, blocksByDate, blocksDetailByDate, fetchedDates: uniqueDates, flowerPatterns, mandiCatalogue, mandiPriceMultipliers, seasonMap, electricianProductivity, artificialMixRatePerKg, artificialFlowerRatePerKg, artificialFlowerBunchesPerKg, artificialGreenRatePerKg, artificialGreenBunchesPerKg, flowerRecipeSubcats, dihariSchemes, defaultWindowsByPhase, labourTiers, venueMinLabour, defaultMinLabour, eventTypeMultipliers, eventTimingMultipliers, sayaMultiplier, datePricing, situationalMultipliers, situationalMultiplierCap, heavyElementRanges, fabricBangaliRanges, trussLabourRanges, fabricRftPerWorker, vendors, trussInv, colourCatalogue, paletteCatalogue, paintableCategories, defaultPaintCostPerItem, carpetFreshMarkup, agencyFeePct, defaultStudioMarkup: Number(s.defaultStudioMarkup ?? 3) || 3, floralReuseSeasons: s.floralReuseSeasons ?? null, fixedVenues: assembleFixedVenuesFromRows(fixedVenueRows), fixedVenueSubcatDiscount: (s.fixedVenueSubcatDiscount && typeof s.fixedVenueSubcatDiscount === "object") ? s.fixedVenueSubcatDiscount : {}, venueParents, venueCommission, venueDumping: venueDumpingFromTable, categoryDepartments: (catDeptMap && Object.keys(catDeptMap).length) ? catDeptMap : ((s.categoryDepartments && typeof s.categoryDepartments === "object") ? s.categoryDepartments : {}) });
       setDealCheckLoading(false);
       if (inventory.length === 0) {
         setDcAbortRef(null);

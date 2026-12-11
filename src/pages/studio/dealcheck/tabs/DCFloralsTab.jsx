@@ -110,6 +110,7 @@ export default function DCFloralsTab({ ctx }) {
                     artFlowerBunchesPerKg: Number(dealCheckData?.artificialFlowerBunchesPerKg ?? 16) || 16,
                     artGreenRatePerKg: Number(dealCheckData?.artificialGreenRatePerKg ?? 40),
                     artGreenBunchesPerKg: Number(dealCheckData?.artificialGreenBunchesPerKg ?? 23) || 23,
+                    reuseSeasons: dealCheckData?.floralReuseSeasons ?? null, // seasonal flower reuse % (IMS Admin → Mandi Prices)
                     // artificial pieces the item's free stock cannot cover are bought real (the same call the rollup makes)
                     ...(floralStockOptsFor ? floralStockOptsFor(activeFn) : {}),
                   });
@@ -530,7 +531,7 @@ export default function DCFloralsTab({ ctx }) {
                                                   <td style={{textAlign:"right",padding:"4px 4px",color:"#1A1A2E"}}>×</td>
                                                   <td style={{textAlign:"right",padding:"4px 4px",color:"#1A1A2E",fontVariantNumeric:"tabular-nums"}}>{Math.round(c.realFrac*100)}%</td>
                                                   <td style={{textAlign:"right",padding:"4px 4px",color:"#1A1A2E"}}>−</td>
-                                                  {/* Reused credit — a flat quantity subtracted (80% of the EXACT same flower's own
+                                                  {/* Reused credit — a flat quantity subtracted (the seasonal reuse % of the EXACT same flower's own
                                                       quantity in the function it's reused from), not a multiplier any more: the
                                                       amount depends on what that other function actually had, so it varies per row
                                                       even within the same zone, unlike the old flat ×0.2/×0.7 cut. */}
@@ -847,7 +848,7 @@ export default function DCFloralsTab({ ctx }) {
                                       <div style={{fontSize:11,color:"#7C3AED",fontWeight:600,letterSpacing:0.4,textTransform:"uppercase",marginBottom:8}}>How ₹{Math.round(eb.total).toLocaleString("en-IN")} for {eb.name} · {eb.zoneKey} × {eb.qty} derived</div>
                                       {eb.recipeName && <div style={{fontSize:11,color:textS,marginTop:-4,marginBottom:8}}>Recipe used: <b style={{color:textP}}>{eb.recipeName}</b>{eb.recipeSize && eb.recipeSize !== "flat" ? ` · ${eb.recipeSize[0].toUpperCase()}${eb.recipeSize.slice(1)} size` : ""} — per-pattern amounts below are in the mandi unit (kg, piece…), the recipe screen shows pieces</div>}
                                       {/* Stated once here since it applies to every flower in this element, but
-                                          the actual amount reused varies per flower (80% of THAT exact flower's
+                                          the actual amount reused varies per flower (the reuse % - 80% by default, set by season in IMS Admin → Mandi Prices - of THAT exact flower's
                                           own quantity in the function it's carried over from) — see each flower's
                                           own "reused" column below for the real figure, not a flat percentage. */}
                                       {eb.repeatZone && (

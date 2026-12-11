@@ -18,6 +18,7 @@ import { MANPOWER_TYPES, SIT_MULT_DEFAULTS, SIT_MULT_TYPES, DUMPING_LEVELS, EVEN
 import ImsTransportPanel from "./ImsTransportPanel.jsx";
 import { INV_CATS } from "../../lib/inventory/constants";
 import DihariTimingsPanel from "./DihariTimingsPanel.jsx";
+import FloralReuseSeasonsPanel from "./FloralReuseSeasonsPanel.jsx";
 import FixedVenuesEditor from "./FixedVenuesEditor.jsx";
 import VenuesEditor from "./VenuesEditor.jsx";
 import SupervisorVenuePicker, { useInhouseVenues } from "./SupervisorVenues.jsx";
@@ -976,6 +977,8 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
               ))}
             </div>
           </div>
+
+          <FloralReuseSeasonsPanel settings={settings} setSettings={setSettings} />
 
           {/* Artificial Bunch Cost Settings (collapsible) */}
           <div className="bg-pink-50 border border-pink-200 rounded-xl overflow-hidden">

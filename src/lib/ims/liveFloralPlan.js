@@ -86,6 +86,7 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
     artFlowerBunchesPerKg: Number(settings.artificialFlowerBunchesPerKg ?? 16) || 16,
     artGreenRatePerKg: Number(settings.artificialGreenRatePerKg ?? 40),
     artGreenBunchesPerKg: Number(settings.artificialGreenBunchesPerKg ?? 23) || 23,
+    reuseSeasons: settings.floralReuseSeasons ?? null, // seasonal flower reuse % (Admin → Mandi Prices)
   };
   const byFn = [];
   const floralDetail = {};

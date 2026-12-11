@@ -58,6 +58,7 @@
 // "flower" rows (IMS Admin UI) — greens/real-only/mapping items have no palette picker at all,
 // so they're simply never reuse-eligible under this mechanism.
 
+import { reusePctForDate } from "./floralReuseSeasons.js";
 import { matchFlowerPattern, sizeClassToPatternKey, normalizeSizeClass, convertFlowerQty, walkKitFloralParts, mapPcsPerUnit, mapIsFull, resolveSizeKey } from "../ims/flowerHelpers";
 import { repeatCatFor, parseFlowerPalette, fuzzyColourMatch } from "./pricing";
 import { artShortFractions } from "./artStockFallback.js";
@@ -68,6 +69,7 @@ import { venueKey } from "../venueKey.js";
 // artificial-bunch-equivalent quantity, per the owner's own call (no separate real/artificial
 // rates the way the old zone-key system had).
 export const FLOWER_REUSE_RATE = 0.8;
+// opts.reuseSeasons (setting "floralReuseSeasons") overrides it by the function's month - see floralReuseSeasons.js.
 
 const TIMING_ORDER = { brunch: 0, lunch: 1, sundowner: 2, dinner: 3 };
 // A sortable (date, time-of-day) key: whole days apart dominate (×10), same-day ordering
@@ -374,6 +376,8 @@ export function computeFnRawFlowerUsage(fn, opts) {
  *   artificial wanted, 30 in stock -> 30 stay artificial at the artificial rate, 20 become real at the real rate).
  * @param {object} [opts.artStock] - { flowers: [{share, freeKg}], greensFreeKg } (artStockFallback.js artStockFor): the free stock of the
  *   colour items / green items the generic artificial kg comes from. What it cannot cover is bought as real flower (a second pass).
+ * @param {object} [opts.reuseSeasons] - setting "floralReuseSeasons" ({defaultPct, rules:[{months,pct}]}): the reuse % by the
+ *   function's month; absent → FLOWER_REUSE_RATE (80%).
  * @param {boolean} [opts.ignoreRepeatCuts] - internal: compute the fully-fresh, uncredited need
  *   with no reuse applied at all. Used by this function itself when it needs a PRECEDING
  *   function's own raw usage to credit against — that function's displayed/billed figure should
@@ -402,8 +406,10 @@ function computeFnFloralCostCore(fn, allFns, opts) {
     artFlowerRatePerKg = 50, artFlowerBunchesPerKg = 16,
     artGreenRatePerKg = 40, artGreenBunchesPerKg = 23,
     resolveRcRate = null, ignoreRepeatCuts = false, mappedFreeOf = null, artShortFrac = 0, artShortFracG = 0,
-    billStockShortAsReal = false,
+    billStockShortAsReal = false, reuseSeasons = null,
   } = opts || {};
+  // the share of the preceding function's flowers credited as reused - by this function's month (admin's seasonal %, floralReuseSeasons.js)
+  const reuseRate = (reuseSeasons ? reusePctForDate(reuseSeasons, fn?.fnDate) : FLOWER_REUSE_RATE * 100) / 100;
   const artFlowerBPK = artFlowerBunchesPerKg || 16;
   const artGreenBPK = artGreenBunchesPerKg || 23;
   const flowerPerBunchRate = artFlowerRatePerKg / artFlowerBPK;
@@ -600,7 +606,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
         const pUsage = precedingUsage?.get(el.mandiId) || null;
         const myColour = variantColour?.label || resolvedFlowerColour(el.mandiId, colorPrefsForFn, overrideByParentId, fn, parent);
         const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
-        const reuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.realQty : 0;
+        const reuseCredit = (colorEligible && pUsage) ? reuseRate * pUsage.realQty : 0;
         const totalQty = Math.max(0, elQty - reuseCredit);
         addCarried(el.mandiId, displayName, parent.unit || "kg", reuseCredit, elQty);
         const lineCost = totalQty * baseRate;
@@ -714,7 +720,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
         const pUsage = precedingUsage?.get(fl.flowerId) || null;
         const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
         const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
-        const credit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
+        const credit = (colorEligible && pUsage) ? reuseRate * pUsage.artUnits : 0;
         const full = (fl.qty || 0) * elQty * (mapIsFull(parent) ? 1 : artFrac);
         const replaced = Math.max(0, full - credit);
         const pcsPerUnit = mapPcsPerUnit(parent);
@@ -749,7 +755,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
           const pUsage = precedingUsage?.get(fl.flowerId) || null;
           const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
-          const credit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
+          const credit = (colorEligible && pUsage) ? reuseRate * pUsage.artUnits : 0;
           const replaced = Math.max(0, (fl.qty || 0) * elQty * artFrac - credit);
           if (replaced * frac > 0.0005) genShort.set(fIdx, replaced * frac);
         });
@@ -806,7 +812,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
           const pUsage = precedingUsage?.get(fl.flowerId) || null;
           const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
-          const reuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.realQty : 0;
+          const reuseCredit = (colorEligible && pUsage) ? reuseRate * pUsage.realQty : 0;
           const totalFlowerQty = Math.max(0, baseFull - reuseCredit) + mapExtra;
           const lineCost = totalFlowerQty * unitPrice;
           const displayName = parent?.name || fl.flowerId;
@@ -867,7 +873,7 @@ function computeFnFloralCostCore(fn, allFns, opts) {
           const pUsage = precedingUsage?.get(fl.flowerId) || null;
           const myColour = resolvedFlowerColour(parentId, colorPrefsForFn, overrideByParentId, fn, parent);
           const colorEligible = manualRepeat || (autoEligible && !!pUsage && !!myColour && !!pUsage.colour && fuzzyColourMatch(myColour, pUsage.colour));
-          const artReuseCredit = (colorEligible && pUsage) ? FLOWER_REUSE_RATE * pUsage.artUnits : 0;
+          const artReuseCredit = (colorEligible && pUsage) ? reuseRate * pUsage.artUnits : 0;
           if (flowerType === "mapping") {
             // × artFrac like any flower: only the artificial share comes from the mapped item (owner call 2026-12-06) -
             // the whole quantity for a "100% inventory" one (mapIsFull)
