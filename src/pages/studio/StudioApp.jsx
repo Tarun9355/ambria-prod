@@ -7940,8 +7940,10 @@ export default function StudioApp() {
   // ReferenceError on first render.
   useLayoutEffect(() => { calcFnFloralSourcingCostRef.current = calcFnFloralSourcingCost; });
   // Each function's stock-short shares for the guest price (floralStockShare above). Prices never feed back into the floral costing,
-  // so this settles in one pass; a booked deal gets none (its agreed price does not move with stock).
-  useEffect(() => {
+  // so this settles in one pass. A layout effect, not useEffect: the new shares land before the browser paints, so a qty / size /
+  // ratio / palette change never shows a card price on the old share first and then jumps (owner report 2026-12-11: "price change
+  // fluctuations ke sath hora hai").
+  useLayoutEffect(() => {
     let next = {};
     try {
       allFunctionData.forEach((f) => {
