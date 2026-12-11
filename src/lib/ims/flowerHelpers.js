@@ -410,7 +410,9 @@ export function walkKitFloralParts(item, qty, allInventory, overrideSubItems, vi
 // `comps` only walks ONE level in by itself — nested-kit recursion (walkKitFloralParts, above) is
 // applied here too now, so a component that is itself a kit with its own floral component inside
 // contributes its own top-up as well, not just comps' own direct entries.
-export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCatalogue, floralSettings, rcFloralModeByKey, floralRatio, elSize, rcFactorByKey }) => {
+// stockShareOf(itemId) (optional, Studio): the share (0..1) of that component's artificial part short in stock - billed at the real
+// rate (lib/studio/floralStockBilling.js). Omitted (the editor footer, IMS): no change.
+export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCatalogue, floralSettings, rcFloralModeByKey, floralRatio, elSize, rcFactorByKey, stockShareOf }) => {
   if (!Array.isArray(comps) || comps.length === 0) return 0;
   const modes = rcFloralModeByKey || {};
   const globalReal = Math.max(0, Math.min(100, 100 - (Number(floralRatio) || 0)));
@@ -424,7 +426,9 @@ export const kitFloralCompDelta = ({ comps, inventory, flowerPatterns, mandiCata
     const sk = String(cItem.subCat || cItem.subcategory || pat.sub || "").trim().toLowerCase();
     const subMode = sk ? modes[sk] : undefined;
     const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : globalReal;
-    const realPct = (typeof realPctOverride === "number" && realPctOverride >= 0 && realPctOverride <= 100) ? realPctOverride : modeDefault;
+    const realPct0 = (typeof realPctOverride === "number" && realPctOverride >= 0 && realPctOverride <= 100) ? realPctOverride : modeDefault;
+    const sh = typeof stockShareOf === "function" ? Math.max(0, Math.min(1, Number(stockShareOf(cItem.id)) || 0)) : 0;
+    const realPct = realPct0 + (100 - realPct0) * sh;
     const recipeMoney = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
     return recipeMoney * (Number(qty) || 0);
   };

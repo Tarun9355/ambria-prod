@@ -41,6 +41,7 @@ import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
 import { artStockFor, artColourSharesOf } from "../../lib/studio/artStockFallback";
+import { stockShareAt, stockBilledRealPct, locateEl, sameStockShares } from "../../lib/studio/floralStockBilling";
 import { normVenue } from "../../lib/ims/fixedVenues";
 import { searchLmsLeads, triggerLmsSync, fetchLmsLastSync, fetchLmsLeadByEntry } from "../../lib/ims/lms";
 import { allocateForDate, buildEventAllocation, skeletonMaterialKey } from "../../lib/ims/trussEngine";
@@ -1648,6 +1649,9 @@ export default function StudioApp() {
   const [extraFunctions, setExtraFunctions] = useState([]);
   const [expandedFnIdx, setExpandedFnIdx] = useState(0);
   const [activeFnIdx, setActiveFnIdx] = useState(0);
+  // Artificial flowers short in stock, billed at the real rate (lib/studio/floralStockBilling.js): { [fnIdx]: stockShareByEl } from
+  // the floral engine, set by the effect after calcFnFloralSourcingCost (declared further down). {} on a booked deal.
+  const [floralStockShare, setFloralStockShare] = useState({});
   const [fnBuilds, setFnBuilds] = useState({});
   const [showClientForm, setShowClientForm] = useState(false);
   const [clientLedger, setClientLedger] = useState([]);
@@ -5440,7 +5444,15 @@ export default function StudioApp() {
   // fnRatio (optional): the real/artificial mix of the function being priced — same fix as
   // getElPriceFromInventory's fnFloralRatio. Omitted by Build's live cards, which price the active
   // function and so correctly fall back to its own floralRatio.
-  const getElPriceFromPattern = useCallback((el, fnRatio, fnIdx) => {
+  // The stock-short share of one element (or a kit's recipe part "p:<patternId>"): by its place when the caller knows it (the
+  // per-function rollup), else found in the open function's zones (Build passes the element itself).
+  const stockShareFor = useCallback((el, fnIdx, zoneKey, elIdx, part = null) => {
+    if (zoneKey != null && elIdx != null) return stockShareAt(floralStockShare, fnIdx ?? activeFnIdx, zoneKey, elIdx, part);
+    if (fnIdx != null && fnIdx !== activeFnIdx) return 0;
+    const at = locateEl(zoneElements, el);
+    return at ? stockShareAt(floralStockShare, activeFnIdx, at.zoneKey, at.elIdx, part) : 0;
+  }, [floralStockShare, activeFnIdx, zoneElements]);
+  const getElPriceFromPattern = useCallback((el, fnRatio, fnIdx, loc = null) => {
     const fnFloralRatio = typeof fnRatio === "number" ? fnRatio : floralRatio;
     const floralSrc = sharedFloralSettings;
     const pattern = patternById(el.patternId);
@@ -5459,11 +5471,14 @@ export default function StudioApp() {
     const subMode = subKey ? rcFloralModeByKey[subKey] : undefined;
     const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : Math.max(0, Math.min(100, 100 - fnFloralRatio));
     const realPct = (typeof el.realPct === "number" && el.realPct >= 0 && el.realPct <= 100) ? el.realPct : modeDefault;
-    const unitPrice = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
+    // artificial part short in stock: that share billed at the real rate (the slider's realPct itself is unchanged)
+    const stockShare = stockShareFor(el, fnIdx, loc?.zoneKey, loc?.elIdx);
+    const billedPct = stockBilledRealPct(realPct, stockShare);
+    const unitPrice = Math.round(billedPct / 100 * rates.realRate + (100 - billedPct) / 100 * rates.artRate) + rates.extra;
     // a recipe of only inventory pieces / real-only flowers: the % changes nothing, so the card shows no Ratio / % (patternRatioInfo)
     const ratioInfo = patternRatioInfo(pattern, sizeKey, floralSrc.mandiCatalogue || []);
-    return { rc: null, unitPrice, lineCost: qty * unitPrice, area: 0, warning: null, isFloralBlend: true, floralLocked: !ratioInfo.hasRatio, floralLockLabel: ratioInfo.label, realPct, patternSMB: pattern.mode === "smb", catalogueDeleted: deletedInfo };
-  }, [dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, patternById, invForPricing, rcFactorByKey, flowerRateForFn]);
+    return { rc: null, unitPrice, lineCost: qty * unitPrice, area: 0, warning: null, isFloralBlend: true, floralLocked: !ratioInfo.hasRatio, floralLockLabel: ratioInfo.label, realPct, stockShare, patternSMB: pattern.mode === "smb", catalogueDeleted: deletedInfo };
+  }, [dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, patternById, invForPricing, rcFactorByKey, flowerRateForFn, stockShareFor]);
 
   // Price an element sourced directly from a raw mandi commodity (el.mandiId, sibling to
   // el.patternId's getElPriceFromPattern) — e.g. "Loose Petals" added straight to a zone by the kg,
@@ -5797,7 +5812,9 @@ export default function StudioApp() {
         const sk = String(subKey || pattern.sub || "").trim().toLowerCase();
         const subMode = sk ? rcFloralModeByKey[sk] : undefined;
         const modeDefault = subMode === "real" ? 100 : subMode === "artificial" ? 0 : Math.max(0, Math.min(100, 100 - fnFloralRatio));
-        const realPct = (typeof override?.realPct === "number" && override.realPct >= 0 && override.realPct <= 100) ? override.realPct : modeDefault;
+        const realPct0 = (typeof override?.realPct === "number" && override.realPct >= 0 && override.realPct <= 100) ? override.realPct : modeDefault;
+        // this recipe's artificial part short in stock: billed at the real rate (floralStockBilling.js)
+        const realPct = stockBilledRealPct(realPct0, stockShareFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, `p:${pattern.id}`));
         const blended = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
         return blended * (Number(recipeQty) || 0);
       };
@@ -5829,6 +5846,7 @@ export default function StudioApp() {
         comps: effectiveSubItems, inventory: invForPricing, flowerPatterns: floralSrc.flowerPatterns || [],
         mandiCatalogue: floralSrc.mandiCatalogue || [], floralSettings: floralSrc,
         rcFloralModeByKey, floralRatio: fnFloralRatio, elSize: el.size, rcFactorByKey,
+        stockShareOf: (id) => stockShareFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, `i:${id}`), // artificial short in stock: billed real
       });
       // compDelta alone is enough to take this branch — a kit can have floral components without
       // carrying a sub-category recipe or any add-on of its own.
@@ -5879,10 +5897,13 @@ export default function StudioApp() {
         // the kit case F2 already fixed 2026-11-13 (see that comment above). Falling through to the
         // shared availability-check block below restores the check for this item type too;
         // kitFlowerCost is added back on top of whatever that block computes, further down.
-        kitFlowerCost = Math.round(realPct / 100 * rates.realRate + (100 - realPct) / 100 * rates.artRate) + rates.extra;
+        // artificial part short in stock: that share billed at the real rate; floralBlend.realPct stays the slider's own
+        const stockShare = artLocked ? 0 : stockShareFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx);
+        const billedPct = stockBilledRealPct(realPct, stockShare);
+        kitFlowerCost = Math.round(billedPct / 100 * rates.realRate + (100 - billedPct) / 100 * rates.artRate) + rates.extra;
         kitFlowerSMB = pattern.mode === "smb";
         const ratioInfo = patternRatioInfo(pattern, sizeKey, floralSrc.mandiCatalogue || []);
-        floralBlend = { realPct, locked: artLocked || !ratioInfo.hasRatio, label: artLocked ? "Artificial" : ratioInfo.label };
+        floralBlend = { realPct, stockShare, locked: artLocked || !ratioInfo.hasRatio, label: artLocked ? "Artificial" : ratioInfo.label };
       }
     }
 
@@ -6108,7 +6129,7 @@ export default function StudioApp() {
     }
     const unitPrice = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides) + kitFlowerCost;
     return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
-  }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift]);
+  }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift, stockShareFor]);
 
   // Thin outer wrapper: resolves live-vs-deleted `item` once, calls the core pricing body, then
   // attaches `catalogueDeleted` (migration 059) — a SEPARATE field from `warning` (stock-shortfall
@@ -6539,7 +6560,7 @@ export default function StudioApp() {
     const mode = getFloralMode(rc, rcFloralModeByKey);
     const sz = (el.size || "").toUpperCase();
     const { realRate, artRate } = resolveRcRate(rc, sz);
-    let up = 0, realPct = null;
+    let up = 0, realPct = null, stockShare = 0;
     if (isFloral) {
       let modeDefault;
       if (mode === "real") modeDefault = 100;
@@ -6549,7 +6570,10 @@ export default function StudioApp() {
       // Recipe elements → auto-derive the artificial rate (so it's never ₹0); props with no recipe use the flat rate.
       const autoArt = floralArtUnitRate(rc, el.size);
       const effArt = (autoArt != null) ? autoArt : (artRate > 0 ? artRate : realRate); // recipe → auto-derive; else the flat artificial rate; else fall back to the real/flat rate so a flat-priced floral (e.g. an accessory on 100% artificial with no recipe/artificial rate) never shows ₹0
-      up = Math.round(realPct / 100 * realRate + (100 - realPct) / 100 * effArt);
+      // artificial part short in stock: that share billed at the real rate (floralStockBilling.js)
+      stockShare = stockShareFor(el);
+      const billedPct = stockBilledRealPct(realPct, stockShare);
+      up = Math.round(billedPct / 100 * realRate + (100 - billedPct) / 100 * effArt);
       if (rc.unit !== "truss_sqft") up += patternExtra(rc, el.size); // pot/base extra (per pc), added after markup
     } else {
       up = realRate;
@@ -6565,12 +6589,12 @@ export default function StudioApp() {
         if (area > 0) warning = "⚠ No box truss — using floor area; confirm venue has pre-built structure for hangings";
         else warning = "⚠ Add box truss or zone dimensions for hanging area";
       }
-      const tr = { rc, unitPrice: up, lineCost: area * up, area, warning, isFloralBlend: isFloral, realPct };
+      const tr = { rc, unitPrice: up, lineCost: area * up, area, warning, isFloralBlend: isFloral, realPct, stockShare };
       return isFloral ? floralRepeatDiscount(tr, el, zc) : tr;
     }
-    const r = { rc, unitPrice: up, lineCost: (el.qty || 0) * up, area: 0, warning: null, isFloralBlend: isFloral, realPct };
+    const r = { rc, unitPrice: up, lineCost: (el.qty || 0) * up, area: 0, warning: null, isFloralBlend: isFloral, realPct, stockShare };
     return isFloral ? floralRepeatDiscount(r, el, zc) : r;
-  }, [rcItems, getFloralMode, rcFloralModeByKey, floralRatio, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, activeFnMeta, hideDiscountFromClient]);
+  }, [rcItems, getFloralMode, rcFloralModeByKey, floralRatio, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, activeFnMeta, hideDiscountFromClient, stockShareFor]);
   // guestPriceMultiplier + dateCategoryMultiplierFor(activeFnMeta.date) applied once, here, on top
   // of whichever branch above priced the element — scales unitPrice/lineCost only, leaving area/
   // warning/availability/realPct untouched. activeFnMeta.date is whichever function's tab is
@@ -6662,7 +6686,7 @@ export default function StudioApp() {
     if (isFoc(el)) return FOC_PRICE; // left at the venue from a previous event — billed nothing, guest or internal
     if (el.invId) return getElPriceFromInventory(el, { checkAvailability: !!checkAvail, zc, venueName, blocksForDate, crossFnReusePool, fnRatio, fnIdx, zoneKey, elIdx, fnDate }); // zoneKey+elIdx → the same booking-wide shortfall allocation Build's own cards use // IMS inventory-sourced element — Rate Card never consulted
     if (el.mandiId) return floralRepeatDiscount(getElPriceFromMandi(el), el, zc); // raw mandi commodity (e.g. Loose Petals), no recipe/inventory
-    if (el.patternId) return floralRepeatDiscount(getElPriceFromPattern(el, fnRatio, fnIdx), el, zc); // pure flower-recipe element, no inventory item
+    if (el.patternId) return floralRepeatDiscount(getElPriceFromPattern(el, fnRatio, fnIdx, zoneKey != null && elIdx != null ? { zoneKey, elIdx } : null), el, zc); // pure flower-recipe element, no inventory item
     const rc = rcItems.find(i => i.name.toLowerCase() === (el.name || "").toLowerCase());
     if (!rc) return { rc: null, unitPrice: 0, lineCost: 0 };
     const isFloral = (rc.cat || "").toLowerCase() === "florals";
@@ -6675,7 +6699,7 @@ export default function StudioApp() {
       if (mode === "real") modeDefault = 100;
       else if (mode === "artificial") modeDefault = 0;
       else modeDefault = Math.max(0, Math.min(100, 100 - (typeof fnRatio === "number" ? fnRatio : 70)));
-      const realPct = (typeof el.realPct === "number") ? Math.max(0, Math.min(100, el.realPct)) : modeDefault;
+      const realPct = stockBilledRealPct((typeof el.realPct === "number") ? Math.max(0, Math.min(100, el.realPct)) : modeDefault, stockShareFor(el, fnIdx, zoneKey, elIdx)); // + the artificial part short in stock, billed real
       const autoArt = floralArtUnitRate(rc, el.size);
       const effArt = (autoArt != null) ? autoArt : (artRate > 0 ? artRate : realRate); // recipe → auto-derive; else the flat artificial rate; else fall back to the real/flat rate so a flat-priced floral (e.g. an accessory on 100% artificial with no recipe/artificial rate) never shows ₹0
       up = Math.round(realPct / 100 * realRate + (100 - realPct) / 100 * effArt);
@@ -6694,7 +6718,7 @@ export default function StudioApp() {
     }
     const r = { rc, unitPrice: up, lineCost: (el.qty || 0) * up };
     return isFloral ? floralRepeatDiscount(r, el, zc) : r;
-  }, [rcItems, getFloralMode, rcFloralModeByKey, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, hideDiscountFromClient]);
+  }, [rcItems, getFloralMode, rcFloralModeByKey, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, hideDiscountFromClient, stockShareFor]);
   // Same guestPriceMultiplier + dateCategoryMultiplierFor fold as getElPrice, for the export/
   // collectAllFunctionData path — fnDate (optional, new) is THIS function's own date (multi-function
   // bookings can span several dates/categories), not necessarily the active function's clientDate.
@@ -7716,6 +7740,7 @@ export default function StudioApp() {
     return { mappedFreeOf: (id) => left(mappedFreeForFn(id, fn), earlier.mapped.get(id)), artStock };
   }, [earlierSameDayDrawOf, imsInventory, mappedFreeForFn]);
   floralStockOptsForRef.current = floralStockOptsFor;
+  const activeDealBooked = useMemo(() => (clientLedger || []).find((c) => c.id === activeClientId)?.status === "booked", [clientLedger, activeClientId]);
   const floralOptsFor = useCallback((fn) => ({
       flowerPatterns: sharedFloralSettings.flowerPatterns,
       mandiCatalogue: sharedFloralSettings.mandiCatalogue,
@@ -7736,7 +7761,9 @@ export default function StudioApp() {
       resolveRcRate,
       // what stock cannot cover is bought real: mapping pieces (mappedFreeOf) and generic artificial kg (artStock) - floralStockOptsFor
       ...floralStockOptsFor(fn),
-  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, floralStockOptsFor]);
+      // ...and billed real (income split) while the deal is not booked - a booked deal's agreed price never moves with stock
+      billStockShortAsReal: !activeDealBooked,
+  }), [sharedFloralSettings, rcItems, floralRatio, resolveRcRate, rcFloralModeByKey, dcFloralColorPrefs, imsInventory, dcInventoryCache, floralStockOptsFor, activeDealBooked]);
   // One floral costing per function per set of inputs: the event total, transport, every function's cost and breakdown
   // and Deal Check all ask for the same function's figures, several times a render. Keyed on the function object (the
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
@@ -7756,6 +7783,8 @@ export default function StudioApp() {
       // artificial-flower-beyond-stock preview and the event_orders.artFlowerPlan push
       // (buildArtFlowerPlan, lib/studio/floralCost.js).
       mappedItems: buildMappedBreakdown(result.mappedAgg),
+      // per element, the share of its artificial part short in stock (billed real on Build - floralStockBilling.js)
+      stockShareByEl: result.stockShareByEl || {},
     };
     if (cacheable) floralCostCache.set(fn, out);
     return out;
@@ -7854,6 +7883,20 @@ export default function StudioApp() {
   // it directly: both are declared earlier in the file, so a direct reference would be a TDZ
   // ReferenceError on first render.
   useLayoutEffect(() => { calcFnFloralSourcingCostRef.current = calcFnFloralSourcingCost; });
+  // Each function's stock-short shares for the guest price (floralStockShare above). Prices never feed back into the floral costing,
+  // so this settles in one pass; a booked deal gets none (its agreed price does not move with stock).
+  useEffect(() => {
+    let next = {};
+    if (!activeDealBooked) {
+      try {
+        allFunctionData.forEach((f) => {
+          const r = calcFnFloralSourcingCost(f);
+          if (r?.stockShareByEl && Object.keys(r.stockShareByEl).length) next[f.fnIdx] = r.stockShareByEl;
+        });
+      } catch (e) { console.warn("[floral] stock-short shares failed:", e?.message || e); next = {}; }
+    }
+    setFloralStockShare((prev) => (sameStockShares(prev, next) ? prev : next));
+  }, [allFunctionData, calcFnFloralSourcingCost, activeDealBooked]);
   // The mapped artificial items one function needs, in pieces (lib/ims/liveFloralPlan mappedPiecesByItem — the same
   // count IMS shows on Floral's Inventory blocked list), for the sold-deal reconcile below, which is declared far later.
   const mappedPiecesForFnRef = useRef(null);

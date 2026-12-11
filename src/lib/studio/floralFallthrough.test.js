@@ -28,7 +28,7 @@ describe("non-kit floral pricing falls through to the availability check (bug 1)
     const branch = src.slice(start, end);
     expect(branch).toMatch(/kitFlowerCost = Math\.round\(/);
     expect(branch).toMatch(/kitFlowerSMB = pattern\.mode === "smb"/);
-    expect(branch).toMatch(/floralBlend = \{ realPct, locked: artLocked \|\| !ratioInfo\.hasRatio/);
+    expect(branch).toMatch(/floralBlend = \{ realPct, stockShare, locked: artLocked \|\| !ratioInfo\.hasRatio/);
   });
 
   it("both returns report isFloralBlend/realPct from floralBlend, not hardcoded false/null", () => {
