@@ -35,7 +35,7 @@ import { crossedMiddle } from "../../../lib/studio/zoneDrop";
 import { logDiscountToClientToggle } from "../../../lib/studio/userActions";
 import { todayStr } from "../../../lib/ims/attendance";
 import { isHiddenSubcat, canFulfillShortfall } from "../../../lib/rateCard";
-import { availableAtVenue, combineAvailability, fixedVenueFor } from "../../../lib/ims/fixedVenues";
+import { availableAtVenue, combineAvailability, fixedVenueFor, lockedAtFixedVenues } from "../../../lib/ims/fixedVenues";
 import { groupIdsForZones } from "../../../lib/studio/zoneGroups";
 import { CUSTOM_ZONE_TAG_PREFIX } from "../../../lib/studio/keys.js";
 import { thumbUrl, fitUrl } from "../../../lib/studio/thumb.js";
@@ -5505,10 +5505,28 @@ undefined
                           // was free even when it was entirely locked as standing allocation at
                           // another venue, only to be capped correctly once the item was actually
                           // added (StudioApp.jsx's getElPriceFromInventory already applies this cap).
-                          const _fa=freeOnActiveDate?freeOnActiveDate(it):null;const dateFree=_fa?_fa.free:combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getStudioAvailable(it,activeBlocksForDate), availableAtVenue({ fixedVenues: sharedFloralSettings?.fixedVenues || [], venueParents: venueParents || {} }, aVenue, it));
+                          const _fvCfg={ fixedVenues: sharedFloralSettings?.fixedVenues || [], venueParents: venueParents || {} };
+                          const _fa=freeOnActiveDate?freeOnActiveDate(it):null;const dateFree=_fa?_fa.free:combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, getStudioAvailable(it,activeBlocksForDate), availableAtVenue(_fvCfg, aVenue, it));
                           const isDateUnavail=dateFree<=0;
+                          // A different kind of "0 free" from the date-based one above: the item's ENTIRE owned
+                          // qty is permanently standing at OTHER fixed venues (availableAtVenue with no date
+                          // component at all — see its own comment), not just booked by another event this date.
+                          // A same-day hold can still free up (a deal cancels, ops decides a logistics trip is
+                          // fine - the Alok Jain/Arch mandir case, owner call 2026-12-10/11); this can only ever
+                          // change by an admin editing the Fixed Venue standing allocation itself, and the item
+                          // can't be produced to cover the gap either - so unlike every other "0 free" case in
+                          // this picker, there's nothing for a salesperson to usefully promise here. Disabled
+                          // outright instead of addable-then-flagged (owner ask, 2026-12-11).
+                          const _ownedTotal=Number(it?.qty ?? it?.qtyOwned)||0;
+                          // !!aVenue - an outdoor deal with no venue typed yet has no "own venue" for
+                          // fixedVenueFor to exempt, so every fixed venue's standing stock would wrongly
+                          // read as locked away from it (regression check, 2026-12-11: same risk as a
+                          // venue-name typo not matching fixedVenueFor - fails toward the old, addable
+                          // behaviour rather than a silent, unexplained block).
+                          const permanentlyLocked = !!aVenue && !canMake && _ownedTotal>0 && availableAtVenue(_fvCfg, aVenue, it)<=0;
                           return <div key={"inv:"+it.id}
                             onClick={()=>{
+                              if (permanentlyLocked) { showMsg(`🔒 All ${_ownedTotal} of "${it.name}" stand at other fixed venues (${lockedAtFixedVenues(_fvCfg,aVenue,it).map(f=>`${f.name} ${f.qty}`).join(", ")||"elsewhere"}) — free it up in Admin → Fixed Venues, or pick a different item.`, "red"); return; }
                               // addedAt: the production lead-time gate (canFulfillShortfall,
                               // lib/rateCard.js) needs to know WHEN this specific commitment was
                               // made, not just today's live date — markSold bulk-freezes every
@@ -5521,22 +5539,24 @@ undefined
                               if(!(zoneElements[k]||[]).find(el=>el.invId===it.id)){setZoneElements(prev=>({...prev,[k]:[...(prev[k]||[]),{name:it.name,qty:1,unit:it.unit,size:"",invId:it.id,addedAt:todayStr(),...(isRepeatCat(k,"elements")?{repeatOverride:false}:{})}]}));}
                               setZoneElSearch(prev=>({...prev,[k]:""}));
                             }}
-                            style={{padding:"8px 10px",fontSize:12,cursor:"pointer",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
+                            style={{padding:"8px 10px",fontSize:12,cursor:permanentlyLocked?"not-allowed":"pointer",opacity:permanentlyLocked?0.55:1,borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
                             <ItemHoverThumb src={src} size={56} name={it.name} sub={(it.subCat||it.subcategory)?(it.subCat||it.subcategory)+" › "+(it.cat||""):it.cat} dims={itemDimsText(it)} border={border} cardBg={cardBg} textP={textP} textS={textS} emptyBg={isDark?"#1a1a2e":"#eee"} />
                             <div style={{flex:1,minWidth:0}}>
                               <div style={{fontWeight:500,color:textP,display:"flex",alignItems:"center",gap:4,minWidth:0}}>
                                 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{it.name}</span>
                                 {isKit&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(99,102,241,0.15)",color:"#6366F1",fontWeight:700,flexShrink:0}}>KIT</span>}
                                 {kitOfPart.has(it.id)&&<span title={`Already inside "${kitOfPart.get(it.id)}" in this zone — adding it here is an extra piece on top of the kit's own`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(14,165,233,0.15)",color:"#0284C7",fontWeight:700,flexShrink:0}}>IN KIT</span>}
-                                {isDateUnavail
+                                {permanentlyLocked
+                                  ? <span title={`All ${_ownedTotal} standing at other fixed venues (${lockedAtFixedVenues(_fvCfg,aVenue,it).map(f=>`${f.name} ${f.qty}`).join(", ")||"elsewhere"}) — none is ever free here on any date, and it can't be produced to cover the gap. Free it up in Admin → Fixed Venues, or pick a different item.`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(107,114,128,0.15)",color:"#6B7280",fontWeight:700,flexShrink:0}}>🔒 locked to other venues</span>
+                                  : (isDateUnavail
                                   ? <span title={(canMake?"0 free for this event date — will price at cost% instead of rental":"0 free for this event date and can't be made in production — will show Out of stock")+(_fa?.why?"\n\n"+_fa.why:"")} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700,flexShrink:0}}>{canMake?"0 free — not available":"0 free — out of stock"}</span>
                                   : (isFullyUsed
                                     ? <span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700,flexShrink:0}}>{canMake?"fully used — priced at cost%":"fully used — out of stock"}</span>
-                                    : (remaining!=null&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(245,158,11,0.15)",color:"#F59E0B",fontWeight:700,flexShrink:0}}>{remaining} left for this event</span>))}
+                                    : (remaining!=null&&<span style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(245,158,11,0.15)",color:"#F59E0B",fontWeight:700,flexShrink:0}}>{remaining} left for this event</span>)))}
                               </div>
                               <div style={{fontSize:11,color:textS,marginTop:2}}>{(it.subCat||it.subcategory)?(it.subCat||it.subcategory)+" › ":""}{it.cat}{itemDimsText(it)?` · ${itemDimsText(it)}`:""}</div>
                               {/* why it is 0 free on this date - the event holding it, a fixed venue, an IMS block - without hovering */}
-                              {isDateUnavail&&_fa?.reason&&<div style={{fontSize:10.5,color:"#EF4444",marginTop:2,overflowWrap:"anywhere"}}>{_fa.reason}</div>}
+                              {!permanentlyLocked&&isDateUnavail&&_fa?.reason&&<div style={{fontSize:10.5,color:"#EF4444",marginTop:2,overflowWrap:"anywhere"}}>{_fa.reason}</div>}
                             </div>
                           </div>;
                         })}
