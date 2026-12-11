@@ -3,7 +3,8 @@ import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf
 import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
-import { FLAG_REASONS, receivingOf, lineReceipt, setItemReceiptPatch, clearItemReceiptPatch, setTransferReceiptPatch } from "../../lib/ims/receiving";
+import { FLAG_REASONS, receivingOf, setItemReceiptPatch, clearItemReceiptPatch, setTransferReceiptPatch } from "../../lib/ims/receiving";
+import { mergeNeedByItem, mergeTruckLinesByItem, mergedReceipt, receiptSplit } from "../../lib/ims/receivingMerge";
 import { catToDept as sharedCatToDept, DEPTS } from "../../lib/ims/deptClassify";
 import { actualsLockState } from "../../lib/ims/actualsLock";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
@@ -285,9 +286,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         const fresh = !need.has(id);
         const c = need.get(id) || { dept: d, key, qty: 0, label: cv?.name || it.name, photo: cv?.name ? (cv.photo || "") : (it.photo || ""), unit: it.qtyUnit || "", invId: it.invId || null,
           perPiece: pcs?.perPiece || null,
-          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly && it.partOfKit ? [`Part of ${it.partOfKit}`] : []),
-          // a kit's part is its own line per kit (truckKeyOf "@kit"): name the kit, or the same pot in two consoles reads as a double entry
-          ...(it.kitOf && !it.blockedOnly && String(it.kitOf).trim() ? [`Part of ${String(it.kitOf).trim()}`] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
+          notes: [...(cv?.notes || []).map((n) => n.text).filter(Boolean), ...(it.blockedOnly && it.partOfKit ? [`Part of ${it.partOfKit}`] : []), ...(pcs?.text ? [`Pieces: ${pcs.text}`] : []), ...(it.anyFn ? ["not tied to one function - the whole event's"] : []), ...(it.grandfathered ? ["Loaded here as sqft before piece loading started - kept as-is, not grown further"] : [])] };
         // the same line from another function: pieces only while every part is the same piece size
         if (!fresh && c.perPiece !== (pcs?.perPiece || null)) c.perPiece = null;
         c.qty += Number(it.qty) || 0;
@@ -338,7 +337,10 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
   // check, which must still fire for an event whose only trucks are empty ones (regression review,
   // 2026-11-24: the old check read the grouped `manifest`, which still counts an empty truck as one
   // entry, so the panel rendered a blank page instead of either empty-state message).
-  const allLines = manifest.flatMap(({ truck, lines }) => lines.map((ln) => ({ ...ln, truck })));
+  // one row per item: a kit's part ("inv:X@kit") and the same item loose fold together, per truck (lib/ims/receivingMerge)
+  const allLines = mergeTruckLinesByItem(manifest.flatMap(({ truck, lines }) => lines.map((ln) => ({ ...ln, truck }))));
+  const needM = mergeNeedByItem(plan.need);
+  const needAllM = plans.fn ? mergeNeedByItem(planAll.need) : needM;
   // what has gone out for each `${dept}|${key}` on any truck, plus same-day reuse arriving from another event
   const loadedByKey = new Map();
   allLines.forEach((ln) => { const id = ln.dept + "|" + ln.key; loadedByKey.set(id, (loadedByKey.get(id) || 0) + Number(ln.planned || 0) + Number(ln.extra || 0)); });
@@ -348,16 +350,18 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
   transfers.forEach((t) => {
     if (!t.invId) return;
     let id = (t.fromDept || "") + "|inv:" + t.invId;
-    if (!plan.need.has(id)) {
-      const hit = [...plan.need.values()].find((n) => n.invId && String(n.invId) === String(t.invId));
+    if (!needM.has(id)) {
+      const hit = [...needM.values()].find((n) => n.invId && String(n.invId) === String(t.invId));
       if (hit) id = hit.dept + "|" + hit.key;
     }
     loadedByKey.set(id, (loadedByKey.get(id) || 0) + (Number(t.qty) || 0));
   });
-  const needOf = (dept, key) => plan.need.get(dept + "|" + key) || null;
+  const needOf = (dept, key) => needM.get(dept + "|" + key) || null;
+  // a merged row's receipt: its truck lines' receipts together
+  const receiptOf = (ln) => mergedReceipt(receiving.trucks[ln.truck?.id], ln.dept, ln.parts || [{ key: ln.key, gone: 0 }]);
   const atVenueRows = plan.atVenue;
   // In Planning's list but on no truck yet: its own "Not loaded" row - every kind of line (platform, carpet, print, recipe parts too).
-  const missingItems = [...plan.need.values()].filter((n) => !(loadedByKey.get(n.dept + "|" + n.key) > 0))
+  const missingItems = [...needM.values()].filter((n) => !(loadedByKey.get(n.dept + "|" + n.key) > 0))
     .map((n) => ({ invId: n.dept + "|" + n.key, qty: n.qty, unit: n.unit, perPiece: n.perPiece || null, dept: n.dept, label: n.label, photo: n.photo, notes: n.notes || [] }))
     .sort((a, b) => String(a.label || "").localeCompare(String(b.label || "")) || String(a.dept || "").localeCompare(String(b.dept || "")));
 
@@ -371,14 +375,14 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
   const lineHit = (ln) => {
     if (!searching) return true;
     const nd = needOf(ln.dept, ln.key);
-    const r = lineReceipt(receiving.trucks[ln.truck?.id], ln.dept, ln.key);
+    const r = receiptOf(ln);
     return rowMatchesQuery(query, [ln.label, ln.dept, ln.truck?.vehicle, ln.truck?.driver, ln.truck?.phone, ...(nd?.notes || []),
       statusWords({ short: !!nd && nd.qty > (loadedByKey.get(ln.dept + "|" + ln.key) || 0), flagged: !!r.flag, arrived: r.got != null })]);
   };
   const flatLines = allLines
     .filter((ln) => activeFilter === "all" || ln.dept === activeFilter)
     .filter(lineHit)
-    .filter((ln) => !plans.fn || plan.need.has(ln.dept + "|" + ln.key) || !planAll.need.has(ln.dept + "|" + ln.key))
+    .filter((ln) => !plans.fn || needM.has(ln.dept + "|" + ln.key) || !needAllM.has(ln.dept + "|" + ln.key))
     .sort((a, b) => String(a.label || "").localeCompare(String(b.label || "")) || String(a.dept || "").localeCompare(String(b.dept || "")));
   const visibleTransfers = (activeFilter === "all" ? transfers : transfers.filter((t) => t.fromDept === activeFilter))
     .filter((t) => !searching || rowMatchesQuery(query, [t.name, t.fromEvent, t.fromDept, t.vehicle, t.driver, t.transferTruck?.vehicle, t.transferTruck?.driver, statusWords({ transfer: true })]));
@@ -406,8 +410,21 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
     if (actualsLockState(e, settings).locked) return e;
     return { ...e, receiving: build(e) };
   }));
-  const setLine = (truckId, dept, key, patch) => write((e) => setItemReceiptPatch(e, truckId, dept, key, patch, authUser?.name));
-  const clearLine = (truckId, dept, key) => { if (!canSiteDel) return; write((e) => clearItemReceiptPatch(e, truckId, dept, key, authUser?.name)); };
+  // A merged row (lib/ims/receivingMerge) writes each of its truck lines: the count split over them, the flag / note on each.
+  const setLine = (ln, patch) => write((e) => {
+    const parts = ln.parts || [{ key: ln.key, gone: 0 }];
+    const split = "got" in patch ? receiptSplit(parts, patch.got) : null;
+    let rec = e.receiving;
+    parts.forEach((p, i) => {
+      const one = split ? { ...patch, got: split[i].got } : patch;
+      rec = setItemReceiptPatch({ ...e, receiving: rec }, ln.truck.id, ln.dept, p.key, one, authUser?.name);
+    });
+    return rec;
+  });
+  const clearLine = (ln) => {
+    if (!canSiteDel) return;
+    write((e) => (ln.parts || [{ key: ln.key }]).reduce((rec, p) => clearItemReceiptPatch({ ...e, receiving: rec }, ln.truck.id, ln.dept, p.key, authUser?.name), e.receiving));
+  };
 
   const flagKeyOf = (truckId, ln) => `${truckId}|${ln.dept}|${ln.key}`;
   // Only gates WRITE controls (confirm/flag/edit) — view-only things (reading a flag's reason) stay
@@ -837,7 +854,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         // what the supervisor found on arrival: a line received short or flagged (the plan can be fully sourced and still arrive short)
         const nIssues = combinedRows.filter((row) => {
           if (row.kind !== "line") return false;
-          const ln = row.ln, r = lineReceipt(receiving.trucks[ln.truck.id], ln.dept, ln.key);
+          const ln = row.ln, r = receiptOf(ln);
           const gone = Math.max(0, ln.planned + ln.extra - (Number(ln.loadingQty) || 0));
           const expected = (Number(ln.arrivedQty) || 0) > 0 ? Number(ln.arrivedQty) : gone;
           return !!r.flag || (r.got != null && expected > 0 && Number(r.got) < expected);
@@ -889,7 +906,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           );
         }
         const ln = row.ln;
-        const r = lineReceipt(receiving.trucks[ln.truck.id], ln.dept, ln.key);
+        const r = receiptOf(ln);
         // What has left so far: a trip still "Loading" has not gone (owner's QA audit 2026-11-26: those pieces read as arriving and
         // a tick marked them received). Receipts stay one per truck line, against what has gone.
         const loadingQty = Number(ln.loadingQty) || 0;
@@ -983,7 +1000,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               {canEdit ? (
                 <div className="flex items-center gap-1.5 shrink-0">
                   <GotBox value={nd?.perPiece && got != null ? Math.round((Number(got) / nd.perPiece) * 10) / 10 : got}
-                    onCommit={(v) => setLine(ln.truck.id, ln.dept, ln.key, { got: v != null && nd?.perPiece ? Math.round(v * nd.perPiece * 100) / 100 : v, flag: r.flag, note: r.note })}
+                    onCommit={(v) => setLine(ln, { got: v != null && nd?.perPiece ? Math.round(v * nd.perPiece * 100) / 100 : v, flag: r.flag, note: r.note })}
                     className={"w-14 h-8 rounded-lg text-center text-[12.5px] font-bold tabular-nums ring-1 focus:outline-none focus:ring-2 " + (short || r.flag ? "bg-red-50 ring-red-200 text-red-700" : "bg-gray-50 ring-gray-200 text-gray-800")} />
                   {/* One-tap "it's exactly what was planned" — the per-item replacement for the old
                       whole-truck "Arrived as planned" button, now scoped to just this line. Hidden on
@@ -992,7 +1009,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
                       button must never be a back door around that for someone with edit-only access
                       (regression review, 2026-11-24). */}
                   {!confirmed && !r.flag && gone > 0 && (
-                    <button onClick={() => setLine(ln.truck.id, ln.dept, ln.key, { got: gone, flag: null, note: r.note })} title="Arrived as planned"
+                    <button onClick={() => setLine(ln, { got: gone, flag: null, note: r.note })} title="Arrived as planned"
                       className="h-8 w-8 rounded-lg bg-emerald-50 text-emerald-700 text-sm font-bold hover:bg-emerald-100">✓</button>
                   )}
                   <button onClick={() => setFlaggingKey(showIssue ? null : fk)}
@@ -1011,16 +1028,16 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
               <div className="mt-2 ml-[50px] bg-red-50 rounded-lg p-2.5">
                 <div className="flex gap-1.5 flex-wrap mb-2">
                   {FLAG_REASONS.map((fr) => (
-                    <button key={fr.key} onClick={() => setLine(ln.truck.id, ln.dept, ln.key, { got: fr.key === "missing" ? 0 : got, flag: fr.key, note: r.note })}
+                    <button key={fr.key} onClick={() => setLine(ln, { got: fr.key === "missing" ? 0 : got, flag: fr.key, note: r.note })}
                       className={"text-[11px] font-semibold px-2.5 py-1 rounded-full border " + (r.flag === fr.key ? "bg-red-600 text-white border-transparent" : "bg-white text-gray-500 border-gray-200")}>
                       {fr.label}
                     </button>
                   ))}
                 </div>
-                <NoteField value={r.note || ""} onCommit={(v) => setLine(ln.truck.id, ln.dept, ln.key, { got, flag: r.flag, note: v })}
+                <NoteField value={r.note || ""} onCommit={(v) => setLine(ln, { got, flag: r.flag, note: v })}
                   placeholder="Note for the dept head" className="w-full rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11.5px]" />
                 {r.flag && canSiteDel && (
-                  <button onClick={() => { clearLine(ln.truck.id, ln.dept, ln.key); setFlaggingKey(null); }} className="mt-1.5 text-[10.5px] font-semibold text-gray-400 hover:text-gray-700">Clear this flag</button>
+                  <button onClick={() => { clearLine(ln); setFlaggingKey(null); }} className="mt-1.5 text-[10.5px] font-semibold text-gray-400 hover:text-gray-700">Clear this flag</button>
                 )}
               </div>
             )}
