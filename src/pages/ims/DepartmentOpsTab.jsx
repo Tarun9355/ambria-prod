@@ -1974,7 +1974,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // even though picking a chip already correctly scopes every row below to that one function's own
   // data (invFn/mpFn index into sel.functionsDetail — never clubbed across functions).
   // Opened for one venue (loadStop): only that venue's functions, no All functions (it would bring the other venue's items
-  // back in), and "Show all venues" to step out (owner ask 2026-12-10: "wedding ka venue alag hai toh vo yahan show ni hoga").
+  // back in); the header's "Show all venues" steps out (owner ask 2026-12-10: "wedding ka venue alag hai toh vo yahan show ni hoga").
   const chipVenueKey = loadStop ? normVenue(loadStop.venue || sel?.venue || "") : null;
   const fnChipRow = (value, setValue) => mpFns.length > 1 && (
     // Phone: one row that scrolls sideways, with the date as "23 Nov" - four chips wrapped onto three rows before (owner screenshot 2026-11-21)
@@ -1986,12 +1986,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           {short ? <><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{label}</span></> : label}
         </button>
       ))}
-      {chipVenueKey != null && (
-        <button type="button" onClick={() => setLoadStopPick({ eventId: sel?.id, key: null })}
-          className="shrink-0 rounded-lg px-2.5 py-1.5 sm:py-1 text-[12px] font-semibold whitespace-nowrap text-blue-600 hover:text-blue-800 transition-colors">
-          {"Show all venues"}
-        </button>
-      )}
     </ChipScrollRow>
   );
   // ── ONE FUNCTION'S INVENTORY ──
@@ -7967,7 +7961,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </button>
                       );
                     })}
-                    {loadStop && <button type="button" onClick={() => setLoadStopPick({ eventId: sel?.id, key: null })} className="text-[11px] font-semibold text-blue-600 hover:text-blue-800">{"Show all venues"}</button>}
                   </div>
                 )}
                 {loadStop && otherStopTrucks > 0 && (
