@@ -23,7 +23,6 @@
 // time (only from inside later function bodies), so it resolves fine under ESM's live bindings.
 import { platformPieceLabel } from "./platformLoadRows.js";
 import { isLiveEventOrder } from "./helpers.js";
-import { normVenue } from "./fixedVenues.js";
 
 export const TRUCK_STATUS = ["loading", "dispatched", "at-site", "returned"];
 export const TRUCK_STATUS_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
@@ -219,39 +218,14 @@ export function crossEventPagesFor(eventOrders, vehicleNumber, refTrip, ownFns, 
   return pages;
 }
 
-// The IST calendar day a trip went out (its dispatch stamp), else the day it was started (trip ids are "trip_" + Date.now() in base
-// 36 + 3 random characters). "" when neither is known (a truck from before trips existed).
-export function tripDayOf(trip) {
-  let ms = Number(trip?.dispatchedAt) || 0;
-  if (!ms) {
-    const m = /^trip_([0-9a-z]{8})/.exec(String(trip?.id || ""));
-    const ts = m ? parseInt(m[1], 36) : 0;
-    if (ts > 1.5e12 && ts < 4e12) ms = ts;
-  }
-  return ms ? new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10) : "";
-}
-
-// The function a trip with no "Goes to" was loaded for (owner ask 2026-12-10: "loading from different dates or venues must never get
-// mixed up" - Alankrita's truck for Evara Farms showed as arriving at Deewan Palace): the first function on or after the day it went
-// out / was started, else the last one. null when that can't be told (no day, or no function has a date).
-export function tripAnchorFn(trip, mpFns) {
-  const day = tripDayOf(trip);
-  if (!day) return null;
-  const dated = (mpFns || []).map((f, fi) => ({ fi, d: String(f?.date || "").slice(0, 10) })).filter((x) => x.d).sort((a, b) => a.d.localeCompare(b.d) || a.fi - b.fi);
-  if (!dated.length) return null;
-  return (dated.find((x) => x.d >= day) || dated[dated.length - 1]).fi;
-}
-
-// Does this trip bring things to function `fi`? Its own "Goes to" decides; "All functions" serves every function; a trip with no
-// destination serves the functions at the venue of the function it was loaded for (tripAnchorFn) - every function when that can't be
-// told, as before. Without mpFns: the old rule (no destination = every function).
+// Does this trip bring things to function `fi`? Its own "Goes to" decides. "All functions", no destination, or a "Goes to" that no
+// longer exists (the function was removed in Studio) serves every function - never guessed from dates (QA 2026-12-11: a guess by
+// dispatch day hid a Wedding truck that left the evening before from its own venue). Dispatch asks for "Goes to" on a booking with
+// several functions, so a trip without one is an old one.
 export function tripServesFn(trip, fi, mpFns) {
   const own = tripFnOf(trip);
-  if (own != null) return own === fi;
-  if (trip?.fnAll || !mpFns) return true;
-  const a = tripAnchorFn(trip, mpFns);
-  if (a == null || !mpFns[a] || !mpFns[fi]) return true;
-  return a === fi || normVenue(mpFns[a].venue) === normVenue(mpFns[fi].venue);
+  if (own != null && (!Array.isArray(mpFns) || own < mpFns.length)) return own === fi;
+  return true;
 }
 
 // The event's trucks with only the trips that go to function `fi` (tripServesFn); a truck with none left is dropped.

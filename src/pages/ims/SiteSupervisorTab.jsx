@@ -115,8 +115,10 @@ export default function SiteSupervisorTab({ eventOrders, setEventOrders, invento
   // here (owner ask 2026-12-10, same as Dept Ops). The Receiving / Crew chips then have no All functions and no other venue's
   // function. Opened from search: every function, as before. Every function still opens for everyone (no supervisor lock).
   const selFnsAll = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
-  const startVenue = startFn != null && selFnsAll.length > 1 && selFnsAll[startFn] ? normVenue(selFnsAll[startFn]?.venue || sel?.venue || "") : null;
-  const myFns = startVenue == null ? null : selFnsAll.map((_, i) => i).filter((i) => normVenue(selFnsAll[i]?.venue || sel?.venue || "") === startVenue);
+  const venueOfFn = (f) => normVenue(f?.venue || sel?.venue || "");
+  // only a booking at 2+ venues is split (one venue: every function, All functions as before)
+  const startVenue = startFn != null && selFnsAll[startFn] && new Set(selFnsAll.map(venueOfFn)).size > 1 ? venueOfFn(selFnsAll[startFn]) : null;
+  const myFns = startVenue == null ? null : selFnsAll.map((_, i) => i).filter((i) => venueOfFn(selFnsAll[i]) === startVenue);
   const [reopenPrompt, setReopenPrompt] = useState(false);
   const [reopenReason, setReopenReason] = useState("");
   const lock = sel ? actualsLockState(sel, settings) : { locked: false, reopened: false };

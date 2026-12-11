@@ -62,7 +62,7 @@ import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
 import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches } from "../../lib/ims/eventTrucks";
-import { loadingStops, stopKeyForDate, fnIdxForDate, truckInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
+import { loadingStops, stopKeyForDate, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -1315,7 +1315,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // Kept locally because onFocusHandled clears the incoming props on the same tick, and the
     // "Build this deal in Studio" button below needs the LMS entry number at render time.
     setLeadEntry(focusLeadEntry || null);
-    if (focusEventId && (eventOrders || []).some(e => e.id === focusEventId)) setSelId(focusEventId);
+    // opened from elsewhere (not this calendar): every venue, no date scope left over from before
+    if (focusEventId && (eventOrders || []).some(e => e.id === focusEventId)) { setLoadStopPick(null); setSelId(focusEventId); }
     else if (focusSearch) setSelId(null);
     onFocusHandled?.();
   }, [focusEventId, focusSearch, focusLeadEntry, eventOrders, onFocusHandled]);
@@ -1438,7 +1439,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Opened from a calendar date (loadStopPick): start on that date's function, not All functions (owner ask 2026-12-10)
   useEffect(() => {
     const fns = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : [];
-    const st = fns.length > 1 && loadStopPick && loadStopPick.eventId === selId && loadStopPick.key ? loadingStops(fns).find((x) => x.key === loadStopPick.key) : null;
+    const st = fns.length > 1 && loadStopPick && loadStopPick.eventId === selId && loadStopPick.key != null ? loadingStops(fns, sel?.venue).find((x) => x.key === loadStopPick.key) : null;
     const fi = st ? (st.fis.includes(loadStopPick.fi) ? loadStopPick.fi : st.fis[0]) : "all";
     setMpFn(fi); setInvFn(fi);
   }, [selId, loadStopPick?.key, loadStopPick?.fi]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1821,8 +1822,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited,
   } = crew;
   // venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
-  const loadStopsAll = loadingStops(mpFns);
-  const loadStop = mpFns.length > 1 && loadStopPick && loadStopPick.eventId === sel?.id && loadStopPick.key
+  const loadStopsAll = loadingStops(mpFns, sel?.venue);
+  const loadStop = mpFns.length > 1 && loadStopPick && loadStopPick.eventId === sel?.id && loadStopPick.key != null
     ? loadStopsAll.find((st) => st.key === loadStopPick.key) || null : null;
   // within the venue, one function at a time (owner ask 2026-12-10: Mehendi and Haldi at the same venue "alag alag dikhenge") -
   // the date that opened it, else the venue's first; loadView is that one function's slice of the venue
@@ -1979,7 +1980,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // data (invFn/mpFn index into sel.functionsDetail — never clubbed across functions).
   // Opened for one venue (loadStop): only that venue's functions, no All functions (it would bring the other venue's items
   // back in); the header's "Show all venues" steps out (owner ask 2026-12-10: "wedding ka venue alag hai toh vo yahan show ni hoga").
-  const chipVenueKey = loadStop ? normVenue(loadStop.venue || sel?.venue || "") : null;
+  // only on a booking with 2+ venues: a one-venue booking keeps All functions and has no other venue to hide
+  const chipVenueKey = loadStop && loadStopsAll.length > 1 ? loadStop.key : null;
   const fnChipRow = (value, setValue) => mpFns.length > 1 && (
     // Phone: one row that scrolls sideways, with the date as "23 Nov" - four chips wrapped onto three rows before (owner screenshot 2026-11-21)
     <ChipScrollRow className="m-2.5 mb-0">
@@ -2938,6 +2940,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // One truck open at a time: opening another closes the last, so the next truck's header is on
   // screen at once instead of below a screen of the previous truck's items.
   const [openTruck, setOpenTruck] = useState(null);
+  // open a truck even when it goes to another function than the one on screen (an existing vehicle typed again): step out to
+  // every venue first, or the opened truck would stay hidden (QA 2026-12-11)
+  const showTruckAnyStop = (id) => {
+    const t = eventTruckList.find((x) => x.id === id);
+    if (loadView && t && !truckInStop(t, loadView, mpFns)) setLoadStopPick({ eventId: sel?.id, key: null });
+    setOpenTruck(id);
+  };
   // "Add an item not in this deal" opens in a modal (owner ask 2026-11-25) - its sub-category chips ran three rows across every
   // open truck. { truckId, tripId, title, sub, invId, qty, q, added } while open.
   const [addItemModal, setAddItemModal] = useState(null);
@@ -3002,10 +3011,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         const nextNo = (Array.isArray(dup.trips) ? dup.trips.length : 1) + 1;
         confirm({ title: `${clean.vehicle} is Truck ${no}`, body: `Truck ${no} has been dispatched. Start Trip ${nextNo} on it for this load?`, confirmLabel: `Start Trip ${nextNo}`, danger: false })
           // eslint-disable-next-line no-use-before-define -- runs on a click, long after addTrip (below) is defined
-          .then(ok => { if (!ok) return; dropDraft(key); addTrip(dup.id); setOpenTruck(dup.id); });
+          .then(ok => { if (!ok) return; dropDraft(key); addTrip(dup.id); showTruckAnyStop(dup.id); });
       } else {
         confirm({ title: `${clean.vehicle} is already Truck ${no}`, body: `Load it on Truck ${no} - or use "+ Add trip" there for another run.`, confirmLabel: `Open Truck ${no}`, danger: false })
-          .then(ok => { if (!ok) return; dropDraft(key); setOpenTruck(dup.id); });
+          .then(ok => { if (!ok) return; dropDraft(key); showTruckAnyStop(dup.id); });
       }
       return false;
     }
@@ -5616,7 +5625,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               const dayFn = fnForDate(eo, pickDay);
                               const vc = venueCalendarColor(settings, dayFn?.venue || eo.venue || "");
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, pickDay), fi: fnIdxForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, pickDay, eo.venue), fi: fnIdxForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
                                   className="w-full text-left rounded-xl bg-gray-50 ring-1 ring-gray-100 hover:bg-blue-50 hover:ring-blue-100 active:bg-blue-100 px-4 py-3.5 flex items-center gap-3.5 cursor-pointer transition-colors">
                                   <span aria-hidden="true" className={`shrink-0 w-2 h-2 rounded-full ring-4 ring-opacity-30 ${vc.dot} ${vc.ring}`} />
                                   <span className="min-w-0 flex-1">
@@ -5683,7 +5692,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // full venue name on every chip, in-house ones too ("Exotica › Aura", not just AE) - owner ask 2026-12-10
                               const outVenue = venueWithParent(settings, dayFn?.venue || eo.venue || "") || (vc.code === "ADD" ? "" : vc.label);
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, ds), fi: fnIdxForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, ds, eo.venue), fi: fnIdxForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                                   className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
                                   <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
                                     <span className="shrink-0 text-[9px] font-bold opacity-70">{vc.code}</span>
@@ -5759,7 +5768,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     It clears `search` as well as the selection: arriving from an unmatched LMS
                     lead leaves a client name in there, and with it still set the empty-list
                     branch would show "not a Studio deal yet" instead of the calendar. */}
-                <button onClick={() => { setSelId(null); setSearch(""); }}
+                <button onClick={() => { setSelId(null); setSearch(""); setLoadStopPick(null); }}
                   title="Back to the calendar" aria-label="Back to the calendar"
                   className="group shrink-0 w-8 h-8 rounded-lg bg-white ring-1 ring-gray-200 hover:ring-gray-300 hover:bg-gray-50 flex items-center justify-center text-gray-500 hover:text-gray-900 transition-colors">
                   <svg width="13" height="13" viewBox="0 0 15 15" fill="none" aria-hidden="true">
@@ -7982,7 +7991,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 )}
                 {loadStop && otherStopTrucks > 0 && (
                   <div className="mt-1.5 text-[11px] text-gray-500">
-                    {otherStopTrucks === 1 ? "1 truck going to another function is not shown here." : `${otherStopTrucks} trucks going to other functions are not shown here.`}
+                    {otherStopTrucks === 1 ? "1 truck going to another function is not shown here." : <><b>{otherStopTrucks}</b> {"trucks going to other functions are not shown here."}</>}
                   </div>
                 )}
                 {/* "+ Add truck" refused: a truck's vehicle / driver / phone are not in yet (no way past it), or a loading truck
@@ -8252,7 +8261,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         // loaded (every earlier one is locked, see `locked` below), so landing there
                         // by default (first open, or after removing whichever trip WAS showing) means
                         // never landing on a read-only tab with the one actually in progress a click away.
-                        const activeTripId = (activeTrip[t.id] && t.trips.some(tr => tr.id === activeTrip[t.id])) ? activeTrip[t.id] : t.trips[t.trips.length - 1]?.id;
+                        // not picked: the newest trip - on a venue / function screen, the newest one going there (QA 2026-12-11)
+                        const lastHere = loadView ? [...t.trips].reverse().find(tr => tripInStop(tr, loadView, mpFns)) : null;
+                        const activeTripId = (activeTrip[t.id] && t.trips.some(tr => tr.id === activeTrip[t.id])) ? activeTrip[t.id] : (lastHere || t.trips[t.trips.length - 1])?.id;
                         const trip = t.trips.find(tr => tr.id === activeTripId) || t.trips[0];
                         const tripI = t.trips.findIndex(tr => tr.id === trip.id);
                         const multi = t.trips.length > 1;
@@ -8366,7 +8377,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     <button type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={allOn}
                                       onClick={async () => {
                                         if (allOn) { setTripFn(t.id, trip.id, null); return; } // tap again: back to not picked
-                                        if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Send this trip to all functions?", body: "The items already loaded stay on the truck. The trip will count for every function.", confirmLabel: "Remove", danger: false }))) return;
+                                        if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Send this trip to all functions?", body: "The items already loaded stay on the truck. The trip will count for every function.", confirmLabel: "Send to all", danger: false }))) return;
                                         setTripFn(t.id, trip.id, null, true);
                                       }}
                                       className={"text-[11px] font-semibold px-2 py-0.5 rounded-full border transition-colors disabled:opacity-60 disabled:cursor-not-allowed " + (allOn ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50")}>
@@ -8385,7 +8396,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         // app's own dialog, not the browser's
                                         if (tripHasLoads && !(await confirm(on
                                           // fixed sentences (no function name inside), so the Hindi screen finds them whole (lib/ims/uiHindiMore)
-                                          ? { title: "Take this trip off this function?", body: "The items already loaded stay on the truck. The trip will count at the venue of the day it goes out.", confirmLabel: "Remove", danger: false }
+                                          ? { title: "Take this trip off this function?", body: "The items already loaded stay on the truck. The trip will count for every function until a function is picked.", confirmLabel: "Remove", danger: false }
                                           : { title: "Send this trip to another function?", body: "The items already loaded stay on the truck. Anything the new function does not need gets a mark.", confirmLabel: "Change", danger: false }))) return;
                                         setTripFn(t.id, trip.id, on ? null : fi);
                                       }}
@@ -8394,7 +8405,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     </button>
                                   );
                                 })}
-                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - counts at the venue of the date it goes out"}</span>}
+                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - pick one before Dispatch"}</span>}
                               </div>
                             )}
                             <div className="flex items-center gap-2 flex-wrap">
@@ -8404,6 +8415,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <button type="button" disabled={locked || !canEditPlanning}
                                   title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : undefined}
                                   onClick={async () => {
+                                    // several functions: a trip must say where it goes before it leaves (QA 2026-12-11) - never guessed later
+                                    if (multiFnTrucks && tripFnOf(trip) == null && !trip.fnAll) { notice("Pick where this trip goes", "Tap its function on \"Goes to\" (or All functions), then Dispatch."); return; }
                                     const n = truckNumById.get(t.id), tripTxt = t.trips.length > 1 ? ` · Trip ${tripI + 1}` : "";
                                     // the truck's own details in the dialog (owner report 2026-12-04: "Dispatch pe click krke truck details dikhni chaiye")
                                     const nLines = challanLinesOfTrip(trip, inventory, trussInv).length + challanToolsOfTrip(trip).length;

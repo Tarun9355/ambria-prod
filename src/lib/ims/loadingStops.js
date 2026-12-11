@@ -1,18 +1,19 @@
 // Venue "stops" of a booking, for planning and loading (owner ask 2026-12-10): one client, three functions - two at one venue, one at
 // another - is two separate plans. Opening the 12th at Deewan Palace shows only Deewan Palace; the two Evara Farms functions (10th
 // and 11th) load together as one stop and show on their own dates. A stop is every function of the booking at one venue.
-import { tripFnOf, tripServesFn } from "./eventTrucks.js";
+import { tripServesFn } from "./eventTrucks.js";
 import { normVenue } from "./fixedVenues.js";
 
 const dateOf = (f) => String(f?.date || "").slice(0, 10);
 
 // [{ key, venue, date (first), dates, fis: [function indexes] }] in order of each venue's first date. A function with no venue is a
 // stop of its own venue "" (every venue-less function together).
-export function loadingStops(fns) {
+export function loadingStops(fns, fallbackVenue = "") {
   const list = Array.isArray(fns) ? fns : [];
   const byKey = new Map();
   list.forEach((f, fi) => {
-    const venue = String(f?.venue || "").trim();
+    // a function with no venue of its own is at the booking's venue - the same fallback the header and chips use
+    const venue = String(f?.venue || fallbackVenue || "").trim();
     const key = normVenue(venue);
     if (!byKey.has(key)) byKey.set(key, { key, venue, date: "", dates: [], fis: [] });
     const st = byKey.get(key);
@@ -22,7 +23,8 @@ export function loadingStops(fns) {
   });
   const out = [...byKey.values()];
   out.forEach((st) => { st.dates.sort(); st.date = st.dates[0] || ""; });
-  return out.sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : 0));
+  // date order; a venue with no dated function last
+  return out.sort((a, b) => (a.date && b.date ? a.date.localeCompare(b.date) : a.date ? -1 : b.date ? 1 : 0));
 }
 
 // The stop a calendar date opens: the first function on that date (the one the calendar chip itself names). null when no
@@ -35,34 +37,28 @@ export function fnIdxForDate(fns, date) {
   return fi < 0 ? null : fi;
 }
 
-export function stopKeyForDate(fns, date) {
+export function stopKeyForDate(fns, date, fallbackVenue = "") {
   const list = Array.isArray(fns) ? fns : [];
   const fi = fnIdxForDate(list, date);
   if (fi == null) return null;
-  return loadingStops(list).find((s) => s.fis.includes(fi))?.key || null;
+  const st = loadingStops(list, fallbackVenue).find((s) => s.fis.includes(fi));
+  return st ? st.key : null;
 }
 
-const hasLoads = (trip) =>
-  Object.values(trip?.loads || {}).some((d) => Object.values(d || {}).some((q) => Number(q) > 0))
-  || Object.values(trip?.extra || {}).some((d) => Object.values(d || {}).some((q) => Number(q) > 0))
-  || Object.values(trip?.custom || {}).some((arr) => Array.isArray(arr) && arr.length > 0);
-
-// Does this trip belong on a stop's loading screen? Its own "Goes to" function is in the stop. "All functions", and a fresh trip
-// not yet pointed anywhere with nothing on it, show on every stop (a truck just added is never hidden). A trip loaded with no
-// destination shows at the venue of the function it was loaded for - the same rule the Site page uses (tripServesFn).
+// Does this trip belong on a stop's loading screen? Its own "Goes to" function is in the stop. "All functions", no destination yet,
+// or a "Goes to" that no longer exists shows on every stop - nothing on its way is ever hidden (tripServesFn).
 export function tripInStop(trip, stop, mpFns) {
   if (!stop) return true;
-  const fi = tripFnOf(trip);
-  if (fi != null) return stop.fis.includes(fi);
-  if (trip?.fnAll || !hasLoads(trip)) return true;
   return stop.fis.some((f) => tripServesFn(trip, f, mpFns));
 }
 
-// A truck shows on a stop when any of its trips does. A truck whose every trip goes to another date / venue is hidden there.
+// A truck shows on a stop when one of its trips still LOADING does (a dispatched trip to another venue does not pull the truck onto
+// this one's loading list); a truck with no trip loading is judged on all of them.
 export function truckInStop(truck, stop, mpFns) {
   if (!stop) return true;
   const trips = Array.isArray(truck?.trips) && truck.trips.length ? truck.trips : [truck || {}];
-  return trips.some((tr) => tripInStop(tr, stop, mpFns));
+  const loading = trips.filter((tr) => (tr?.status || "loading") === "loading");
+  return (loading.length ? loading : trips).some((tr) => tripInStop(tr, stop, mpFns));
 }
 
 // "Goes to" for a new trip started on a stop: its one function; a stop with several functions leaves it to be picked.

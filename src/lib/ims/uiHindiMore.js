@@ -600,7 +600,7 @@ None of this event's functions are yours to receive. ¦ इस इवेंट �
 Send this trip to another function? ¦ यह ट्रिप दूसरे फ़ंक्शन में भेजें?
 The items already loaded stay on the truck. Anything the new function does not need gets a mark. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। जो नए फ़ंक्शन में नहीं चाहिए, उस पर निशान लग जाएगा।
 Take this trip off this function? ¦ यह ट्रिप इस फ़ंक्शन से हटाएँ?
-The items already loaded stay on the truck. The trip will count at the venue of the day it goes out. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। यह ट्रिप उस दिन के वेन्यू में गिनी जाएगी जिस दिन जाएगी।
+The items already loaded stay on the truck. The trip will count for every function until a function is picked. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। जब तक फ़ंक्शन न चुना जाए, यह ट्रिप हर फ़ंक्शन में गिनी जाएगी।
 Send this trip to all functions? ¦ यह ट्रिप सभी फ़ंक्शन के लिए करें?
 The items already loaded stay on the truck. The trip will count for every function. ¦ जो सामान लद चुका है वह ट्रक पर ही रहेगा। यह ट्रिप हर फ़ंक्शन में गिनी जाएगी।
 Change ¦ बदलें
@@ -611,8 +611,8 @@ Pick where this trip goes (Goes to, above) to see that function's items. ¦ उ�
 Repeat with nothing set up here before: ¦ यहाँ पहले कुछ नहीं लगा, फिर भी रिपीट:
 its items are listed to bring. Ask sales to check the Repeat chips in Build. ¦ इसका सामान लाने की लिस्ट में है। सेल्स से बिल्ड में रिपीट चिप जाँचने को कहें।
 Goes to: ¦ कहाँ जाएगा:
-not set - counts at the venue of the date it goes out ¦ तय नहीं - जिस दिन जाएगी, उस दिन के वेन्यू में गिना जाएगा
-Showing this function's items and the trips going to it. A trip with no destination set in Planning counts at the venue it was loaded for. ¦ इस फ़ंक्शन का सामान और इसके लिए जाने वाली ट्रिप दिख रही हैं। जिस ट्रिप की मंज़िल प्लानिंग में तय नहीं, वह उसी वेन्यू में गिनी जाती है जिसके लिए लोड हुई थी।
+not set - pick one before Dispatch ¦ तय नहीं - डिस्पैच से पहले चुनें
+Showing this function's items and the trips going to it. A trip with no destination set in Planning counts for every function. ¦ इस फ़ंक्शन का सामान और इसके लिए जाने वाली ट्रिप दिख रही हैं। जिस ट्रिप की मंज़िल प्लानिंग में तय नहीं, वह हर फ़ंक्शन में गिनी जाती है।
 BLOCKED · NOT IN DEAL CHECK ¦ ब्लॉक है · डील चेक में नहीं
 Blocked for this event in Inventory - not in Deal Check's list ¦ इन्वेंटरी में इस इवेंट के लिए ब्लॉक है - डील चेक की लिस्ट में नहीं
 Only an Admin can change rates, the conversion factors and the In Build switch - you can update stock, photos and colours ¦ रेट, कन्वर्ज़न फ़ैक्टर और बिल्ड वाला स्विच सिर्फ़ एडमिन बदल सकता है - आप स्टॉक, फ़ोटो और रंग बदल सकते हैं
@@ -655,6 +655,15 @@ loaded here — not in the platform plan any more ¦ यहाँ लदा — 
 Same floor also takes ¦ इसी फ़्लोर में साथ में लगेंगे:
 platform structure (blended Wood+Iron rate) ¦ प्लेटफ़ॉर्म ढांचा (लकड़ी+लोहा, मिला-जुला रेट)
 What the stock plan pulls of this size for this floor ¦ इस फ़्लोर के लिए स्टॉक से इस साइज़ के कितने पीस निकलेंगे
+Loading for: ¦ किसके लिए लोडिंग:
+All venues ¦ सभी वेन्यू
+No venue ¦ कोई वेन्यू नहीं
+Show all venues ¦ सभी वेन्यू दिखाएँ
+1 truck going to another function is not shown here. ¦ दूसरे फ़ंक्शन में जाने वाला 1 ट्रक यहाँ नहीं दिख रहा।
+trucks going to other functions are not shown here. ¦ ट्रक दूसरे फ़ंक्शन में जा रहे हैं, वे यहाँ नहीं दिख रहे।
+Send to all ¦ सभी के लिए भेजें
+Pick where this trip goes ¦ यह ट्रिप कहाँ जाएगी, चुनें
+Tap its function on "Goes to" (or All functions), then Dispatch. ¦ "Goes to" में उसका फ़ंक्शन (या All functions) चुनें, फिर डिस्पैच करें।
 `;
 
 export const UI_HI_MORE = Object.fromEntries(LIST.split("\n").map(l => l.split(" ¦ ")).filter(p => p.length === 2 && p[0].trim()).map(([en, hi]) => [en.trim(), hi.trim()]));
