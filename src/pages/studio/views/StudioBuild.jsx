@@ -1376,7 +1376,7 @@ export default function StudioBuild({ ctx }) {
     enabledEls, setEnabledEls: setEnabledElsRaw, customMode, toggleEl: toggleElRaw,
     zoneElements, setZoneElements: setZoneElementsRaw, zoneConfig, setZoneConfig, setActiveZones,
     zoneOrder, setZoneOrder,
-    calcElsCost, calcStructCost, calcPhotoCost, getElPrice, applyFloralRatio,
+    calcElsCost, calcStructCost, calcPhotoCost, getElPrice, stockShareInfo, applyFloralRatio,
     elSelectedPhoto, selectElPhoto, setElSelectedPhoto, grpSel, setGrpSel, elNotes, setElNotes,
     elMultiPhotos, isMultiPhotoZone, toggleMultiElPhoto,
     setElGallery, setGalleryIdx,
@@ -5859,6 +5859,10 @@ undefined
                         })}
                         {hasSizes&&!priceInfo.isFloralBlend&&<button onClick={()=>{const elems=[...(zoneElements[k]||[])];const used=new Set(elems.filter(e=>e.name===el.name).map(e=>e.size||"M"));const ns=["B","M","S"].find(s=>!used.has(s))||"B";elems.splice(idx+1,0,applyQty(k,{...el,size:ns},1));setZoneElements(p=>({...p,[k]:elems}));}} title="Split into another size (e.g. 3 Big + 2 Small)" style={{padding:"1px 6px",borderRadius:4,border:`1px dashed ${border}`,fontSize:11,fontWeight:600,cursor:"pointer",background:"transparent",color:accent}}>＋ size</button>}
                         {/* no Ratio / % where it changes nothing (owner call 2026-12-06), and no label in its place: an inventory item of an "Art" sub-category (always 100% artificial), or a recipe made only of inventory pieces / real-only flowers (patternRatioInfo) */}{priceInfo.isFloralBlend&&!priceInfo.floralLocked&&<span style={{display:"flex",alignItems:"center",gap:3,fontSize:11,fontWeight:700}}>{"🌸"}<button onClick={()=>{const elems=[...(zoneElements[k]||[])];elems[idx]={...elems[idx],realPct:typeof el.realPct==="number"?undefined:100};setZoneElements(p=>({...p,[k]:elems}));}} title={typeof el.realPct==="number"?"Priced at "+el.realPct+"% of the recipe's Studio rate — tap to go back to this sub-category's default ratio":"Using this sub-category's default real/artificial ratio — tap to price at 100% of the recipe's Studio rate"} style={floralPill(typeof el.realPct==="number")}>{typeof el.realPct==="number"?`${el.realPct}%`:"Ratio"}</button><input type="number" min="0" max="100" value={el.realPct??""} placeholder={String(priceInfo.realPct??"")} onChange={e=>{const v=e.target.value;const elems=[...(zoneElements[k]||[])];elems[idx]={...elems[idx],realPct:v===""?undefined:Math.max(0,Math.min(100,parseFloat(v)||0))};setZoneElements(p=>({...p,[k]:elems}));}} title="Manually set the exact % real — overrides Ratio/100%" style={{width:44,padding:"2px 6px",borderRadius:6,border:`1px solid ${border}`,background:cardBg,color:textP,fontSize:11,textAlign:"center"}} /></span>}
+                        {/* Artificial flowers short in stock (owner ask 2026-12-11): the share of this element's artificial part the stock
+                            cannot cover is bought - and, on a deal not yet booked, billed - as real flowers (lib/studio/floralStockBilling.js) */}
+                        {(()=>{const si=stockShareInfo?stockShareInfo(el,k,idx):null;if(!si||!(si.share>0))return null;const pct=Math.max(1,Math.round(si.share*100));
+                          return <div role="note" style={{flexBasis:"100%",fontSize:11,lineHeight:1.4,color:"#92400E",marginTop:2}}>⚠ Artificial stock short: {pct}% of the artificial part goes real{si.billed?" and is billed at the real rate":" (booked deal: price not changed)"}</div>;})()}
                         {/* §23 Phase 2.9 → Paint Allocation Ops (05 Jun 2026) — item-level paintability */}
                         {(()=>{
                           // New rule: paintable iff sub-category has ≥1 IMS item with paintCost > 0

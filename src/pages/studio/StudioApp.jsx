@@ -1652,6 +1652,8 @@ export default function StudioApp() {
   // Artificial flowers short in stock, billed at the real rate (lib/studio/floralStockBilling.js): { [fnIdx]: stockShareByEl } from
   // the floral engine, set by the effect after calcFnFloralSourcingCost (declared further down). {} on a booked deal.
   const [floralStockShare, setFloralStockShare] = useState({});
+  // the open deal is booked: the shares above are still worked out (Build's card says what is short) but never billed
+  const [floralStockBooked, setFloralStockBooked] = useState(false);
   // true while Deal Check's own figures are worked out: Deal Check prices and splits income as before this billing (owner ask
   // 2026-12-11 - "deal check iss logic se pehle jese thi vesi dikhni chaiye"); only Build's client price follows stock.
   const stockBillingOffRef = useRef(false);
@@ -5450,12 +5452,17 @@ export default function StudioApp() {
   // The stock-short share of one element (or a kit's recipe part "p:<patternId>"): by its place when the caller knows it (the
   // per-function rollup), else found in the open function's zones (Build passes the element itself).
   const stockShareFor = useCallback((el, fnIdx, zoneKey, elIdx, part = null) => {
-    if (stockBillingOffRef.current) return 0; // Deal Check: as before (plainPricing)
+    if (stockBillingOffRef.current || floralStockBooked) return 0; // Deal Check: as before (plainPricing); a booked deal: price never moves
     if (zoneKey != null && elIdx != null) return stockShareAt(floralStockShare, fnIdx ?? activeFnIdx, zoneKey, elIdx, part);
     if (fnIdx != null && fnIdx !== activeFnIdx) return 0;
     const at = locateEl(zoneElements, el);
     return at ? stockShareAt(floralStockShare, activeFnIdx, at.zoneKey, at.elIdx, part) : 0;
-  }, [floralStockShare, activeFnIdx, zoneElements]);
+  }, [floralStockShare, floralStockBooked, activeFnIdx, zoneElements]);
+  // For Build's card line: { share, billed } of an element of the open function - share even on a booked deal (billed false there).
+  const stockShareInfo = useCallback((el, zoneKey, elIdx, part = null) => {
+    const share = zoneKey != null && elIdx != null ? stockShareAt(floralStockShare, activeFnIdx, zoneKey, elIdx, part) : 0;
+    return { share, billed: share > 0 && !floralStockBooked };
+  }, [floralStockShare, floralStockBooked, activeFnIdx]);
   const getElPriceFromPattern = useCallback((el, fnRatio, fnIdx, loc = null) => {
     const fnFloralRatio = typeof fnRatio === "number" ? fnRatio : floralRatio;
     const floralSrc = sharedFloralSettings;
@@ -7893,15 +7900,14 @@ export default function StudioApp() {
   // so this settles in one pass; a booked deal gets none (its agreed price does not move with stock).
   useEffect(() => {
     let next = {};
-    if (!activeDealBooked) {
-      try {
-        allFunctionData.forEach((f) => {
-          const r = calcFnFloralSourcingCost(f);
-          if (r?.stockShareByEl && Object.keys(r.stockShareByEl).length) next[f.fnIdx] = r.stockShareByEl;
-        });
-      } catch (e) { console.warn("[floral] stock-short shares failed:", e?.message || e); next = {}; }
-    }
+    try {
+      allFunctionData.forEach((f) => {
+        const r = calcFnFloralSourcingCost(f);
+        if (r?.stockShareByEl && Object.keys(r.stockShareByEl).length) next[f.fnIdx] = r.stockShareByEl;
+      });
+    } catch (e) { console.warn("[floral] stock-short shares failed:", e?.message || e); next = {}; }
     setFloralStockShare((prev) => (sameStockShares(prev, next) ? prev : next));
+    setFloralStockBooked(activeDealBooked);
   }, [allFunctionData, calcFnFloralSourcingCost, activeDealBooked]);
   // The mapped artificial items one function needs, in pieces (lib/ims/liveFloralPlan mappedPiecesByItem — the same
   // count IMS shows on Floral's Inventory blocked list), for the sold-deal reconcile below, which is declared far later.
@@ -8672,7 +8678,7 @@ export default function StudioApp() {
   // so Deal Check shows prices, totals and the income split exactly as before it. A deal with no stock-short share gets the
   // originals (nothing differs).
   const dcPlainPricing = useMemo(() => {
-    if (!Object.keys(floralStockShare).length) return null;
+    if (floralStockBooked || !Object.keys(floralStockShare).length) return null;
     const plain = (f) => (typeof f !== "function" ? f : (...a) => {
       const prev = stockBillingOffRef.current;
       stockBillingOffRef.current = true;
@@ -8685,7 +8691,7 @@ export default function StudioApp() {
       eventGrandTotal: plain(grandTotalWith)(calcFunctionCostPlain),
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [floralStockShare, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal]);
+  }, [floralStockShare, floralStockBooked, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal]);
 
   const cat = getCat(grandTotal);
 
@@ -17290,7 +17296,7 @@ export default function StudioApp() {
     ledgerStockGateModal, setLedgerStockGateModal,
     dcSwapSearch, setDcSwapSearch, dcSwapPicked, setDcSwapPicked, dcSwapMode, setDcSwapMode, dcSwapSplitQty, setDcSwapSplitQty,
     // pricing helpers
-    rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
+    rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, stockShareInfo, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
     calcPhotoCost, calcStructCost, calcFullEventCost, getFullCost, totalCost, transportCalc, grandTotal, lastSavedFnTotal, agencyFeeAmt, houseAgencyFeePct, carpetReuseHere, pricingReady,
     collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses,
     // deal check orchestration + persistence (overlay)

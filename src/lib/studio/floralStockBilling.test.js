@@ -107,6 +107,11 @@ describe("kit floral component top-up", () => {
 });
 
 describe("Studio wiring", () => {
+  it("Build's floral card says when the artificial part is short in stock", () => {
+    const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
+    expect(build).toContain("const si=stockShareInfo?stockShareInfo(el,k,idx):null;");
+    expect(build).toContain("⚠ Artificial stock short: {pct}% of the artificial part goes real");
+  });
   const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
   it("every floral price path bills the stock-short share", () => {
     expect(app).toContain("const billedPct = stockBilledRealPct(realPct, stockShare);");
@@ -114,12 +119,14 @@ describe("Studio wiring", () => {
     expect(app).toContain("stockShareOf: (id) => stockShareFor(el, opts?.fnIdx, opts?.zoneKey, opts?.elIdx, `i:${id}`)");
     expect(app).toContain("`p:${pattern.id}`");
   });
-  it("a booked deal is not re-priced by stock (no shares)", () => {
-    expect(app).toMatch(/if \(!activeDealBooked\) \{\s*try \{\s*allFunctionData\.forEach/);
+  it("a booked deal is not re-priced by stock: shares still worked out (card line), never billed", () => {
+    expect(app).toContain("setFloralStockBooked(activeDealBooked);");
+    expect(app).toContain("if (stockBillingOffRef.current || floralStockBooked) return 0;");
+    expect(app).toContain("return { share, billed: share > 0 && !floralStockBooked };");
+    expect(app).toContain("if (floralStockBooked || !Object.keys(floralStockShare).length) return null;");
   });
   it("Deal Check shows prices, totals and the income split as before (owner ask 2026-12-11)", () => {
     expect(app).not.toContain("billStockShortAsReal: !activeDealBooked");
-    expect(app).toContain("if (stockBillingOffRef.current) return 0;");
     expect(app).toContain("const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;");
     expect(app).toContain("<DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />");
     expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />");
