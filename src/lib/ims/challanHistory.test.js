@@ -123,9 +123,11 @@ describe("a trip's Goes to has an All functions chip (owner ask 2026-12-02)", ()
   it("All functions sets the trip back to every function (fnIdx null) and is lit when none is picked", () => {
     const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     // "All" is its own state (fnAll), not "nothing picked" - which shows no load list on a multi-function booking
-    expect(ops).toMatch(/const allOn = tripFnOf\(trip\) == null && !!trip\.fnAll;/);
+    // tripAllFns: picked All (fnAll), or nothing picked on a booking whose functions are all at one venue (owner ask 2026-12-11)
+    expect(ops).toMatch(/const tripAllFns = \(trip\) => tripFnOf\(trip\) == null && \(!!trip\?\.fnAll \|\| oneVenueMultiFn\);/);
+    expect(ops).toMatch(/const allOn = tripAllFns\(trip\);/);
     expect(ops).toMatch(/setTripFn\(t\.id, trip\.id, null, true\);/);
-    expect(ops).toMatch(/const needsFn = multiFnTrucks && tripFi == null && !tripHasLoads && !trip\.fnAll;/);
+    expect(ops).toMatch(/const needsFn = multiFnTrucks && !tripHasLoads && tripFi == null && !tripAllFns\(trip\);/);
     expect(ops).toMatch(/fnAll: fi == null && all \? true : undefined/);
   });
 });

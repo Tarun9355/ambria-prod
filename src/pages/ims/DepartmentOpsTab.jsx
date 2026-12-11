@@ -2979,7 +2979,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const truckSpaceTimer = useRef(null);
   useEffect(() => () => clearTimeout(truckSpaceTimer.current), []);
   // a trip started while one venue is open goes there (its one function); a stop with several functions is picked on "Goes to"
-  const newTrip = () => { const fi = newTripFnForStop(loadView); return { id: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "loading", loads: {}, extra: {}, custom: {}, ...(fi != null ? { fnIdx: fi } : {}) }; };
+  // Every function of the booking at ONE venue (owner ask 2026-12-11: Haldi + Mehendi both at Surya Hotel): a new trip goes to
+  // All functions by default, and a trip with nothing picked counts as All functions (no pick needed before Dispatch). Functions
+  // at different venues keep the pick: All there would show the truck arriving at the other venue too.
+  const oneVenueMultiFn = mpFns.length > 1 && loadStopsAll.length === 1;
+  const tripAllFns = (trip) => tripFnOf(trip) == null && (!!trip?.fnAll || oneVenueMultiFn);
+  const newTrip = () => { const fi = oneVenueMultiFn ? null : newTripFnForStop(loadView); return { id: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), status: "loading", loads: {}, extra: {}, custom: {}, ...(fi != null ? { fnIdx: fi } : {}), ...(oneVenueMultiFn ? { fnAll: true } : {}) }; };
   // ── A NEW TRUCK IS A DRAFT UNTIL ITS DETAILS ARE IN ── (owner ask 2026-11-25: "add krne do new truck but jab tk details
   // fill na kre tab tak na register ho") "+ Add truck" opens a form at the top - pick from the fleet or type vehicle no.,
   // driver and a 10-digit phone - and the truck is saved (registered for every department) only on "Save truck". Nothing
@@ -8287,7 +8292,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         const tripHasLoads = Object.values(trip.loads || {}).some(d => Object.values(d || {}).some(q => Number(q) > 0))
                           || Object.values(trip.extra || {}).some(d => Object.values(d || {}).some(q => Number(q) > 0))
                           || Object.values(trip.custom || {}).some(arr => Array.isArray(arr) && arr.length > 0);
-                        const needsFn = multiFnTrucks && tripFi == null && !tripHasLoads && !trip.fnAll;
+                        const needsFn = multiFnTrucks && !tripHasLoads && tripFi == null && !tripAllFns(trip);
                         // the function's items, plus anything already on this trip that is not one of them (loaded before the destination
                         // changed) - never hidden, tagged as another function's
                         const fnBase = multiFnTrucks && tripFi != null ? (fnLoadItemsByFn[tripFi] || []) : null;
@@ -8372,11 +8377,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <span className="text-[11px] font-semibold text-gray-500">{"Goes to:"}</span>
                                 {/* All functions (owner ask 2026-12-02): no one destination - the trip serves every function (fnIdx null, the default) */}
                                 {(() => {
-                                  const allOn = tripFnOf(trip) == null && !!trip.fnAll;
+                                  const allOn = tripAllFns(trip);
                                   return (
                                     <button type="button" disabled={locked || !canEditPlanning || onsiteOnly} aria-pressed={allOn}
                                       onClick={async () => {
-                                        if (allOn) { setTripFn(t.id, trip.id, null); return; } // tap again: back to not picked
+                                        if (allOn) { if (!oneVenueMultiFn) setTripFn(t.id, trip.id, null); return; } // tap again: back to not picked (one venue: All is the default, stays)
                                         if (tripFnOf(trip) != null && tripHasLoads && !(await confirm({ title: "Send this trip to all functions?", body: "The items already loaded stay on the truck. The trip will count for every function.", confirmLabel: "Send to all", danger: false }))) return;
                                         setTripFn(t.id, trip.id, null, true);
                                       }}
@@ -8405,7 +8410,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     </button>
                                   );
                                 })}
-                                {tripFnOf(trip) == null && !trip.fnAll && <span className="text-[10.5px] text-amber-700">{"not set - pick one before Dispatch"}</span>}
+                                {tripFnOf(trip) == null && !tripAllFns(trip) && <span className="text-[10.5px] text-amber-700">{"not set - pick one before Dispatch"}</span>}
                               </div>
                             )}
                             <div className="flex items-center gap-2 flex-wrap">
@@ -8416,7 +8421,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   title={truckMissing(t).length > 0 ? `Fill ${truckMissing(t).join(", ")} first` : undefined}
                                   onClick={async () => {
                                     // several functions: a trip must say where it goes before it leaves (QA 2026-12-11) - never guessed later
-                                    if (multiFnTrucks && tripFnOf(trip) == null && !trip.fnAll) { notice("Pick where this trip goes", "Tap its function on \"Goes to\" (or All functions), then Dispatch."); return; }
+                                    if (multiFnTrucks && tripFnOf(trip) == null && !tripAllFns(trip)) { notice("Pick where this trip goes", "Tap its function on \"Goes to\" (or All functions), then Dispatch."); return; }
                                     const n = truckNumById.get(t.id), tripTxt = t.trips.length > 1 ? ` · Trip ${tripI + 1}` : "";
                                     // the truck's own details in the dialog (owner report 2026-12-04: "Dispatch pe click krke truck details dikhni chaiye")
                                     const nLines = challanLinesOfTrip(trip, inventory, trussInv).length + challanToolsOfTrip(trip).length;
