@@ -93,7 +93,10 @@ describe("wiring", () => {
   const ops = fs.readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
   const tab = fs.readFileSync(new URL("../../pages/ims/ChallanHistoryTab.jsx", import.meta.url), "utf8");
   it("every save of an event's trucks goes through the stamp, with the signed-in user's name", () => {
-    expect(ops).toMatch(/const next = stampDispatches\(eventTruckList, fn\(eventTruckList\), \{ name: authUser\?\.name/);
+    expect(ops).toMatch(/const who = \{ name: authUser\?\.name/);
+    expect(ops).toMatch(/const stamped = stampDispatches\(eventTruckList, fn\(eventTruckList\), who\);/);
+    // a shared run's dispatch reaches the other events of it (lib/ims/sharedTrucks)
+    expect(ops).toMatch(/syncSharedTrips\(prev\.map\(e => e\.id === sel\.id \? \{ \.\.\.e, trucks: next \} : e\), sel\.id, eventTruckList, next, who\)/);
   });
   it("the compact Export Manpower Plan menu opens to the right, so a wrapped heading row cannot push it off the card; the Hindi screen knows 'Dispatched by'", () => {
     const exp = fs.readFileSync(new URL("../../pages/ims/ManpowerPlanExportButton.jsx", import.meta.url), "utf8");
