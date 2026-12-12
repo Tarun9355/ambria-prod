@@ -64,9 +64,12 @@ export function kitDefaultColour(palette, catalogue, lizaStock) {
   // the SAME pick the truss's own Liza makes from the palette (pricing.js autoFillFabricAllocation): per Master colour, the
   // stock colour matching it with the most stock - so a function's kit cloth and truss Liza land on one colour (testing agent 2026-12-05)
   const stock = (Array.isArray(lizaStock) ? lizaStock : []).filter((r) => r && r.colour);
+  // ...and like it, an exact colour name wins first ("Gold" is Gold, not the bigger "Rose Gold" - browser QA 2026-12-12)
+  const nameKey = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
   for (const a of anchors) {
     let best = null;
-    for (const r of stock) {
+    const exact = stock.filter((r) => nameKey(r.colour) === nameKey(a));
+    for (const r of (exact.length ? exact : stock)) {
       if (!fuzzyColourMatch(a, String(r.colour))) continue;
       const have = Number(r.stockKg) || 0;
       if (!best || have > best.have) best = { colour: String(r.colour).trim(), have };

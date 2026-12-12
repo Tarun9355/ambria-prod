@@ -1218,9 +1218,13 @@ export const autoFillFabricAllocation = (totalQty, paletteAnchors, stockArray, q
   const anchors = Array.isArray(paletteAnchors) ? paletteAnchors : [];
   // 1. Each anchor's stock colour: the highest-stock IMS colour fuzzy-matching it (one entry per distinct colour, in palette order).
   const matched = [];
+  // An exact name wins first: "Orange" is Orange, never "Rust Orange" just because that one has more stock (browser QA
+  // 2026-12-12 - Orange's Old stock was never used up). Only with no exact name does the loose match pick the highest stock.
+  const nameKey = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
   for (const a of anchors) {
     let best = null;
-    for (const s of stocks) {
+    const exact = stocks.filter((s) => nameKey(s.colour) === nameKey(anchorName(a)));
+    for (const s of (exact.length ? exact : stocks)) {
       if (fuzzyColourMatch(anchorName(a), s.colour)) {
         const stockVal = Number(s[qtyField]) || 0;
         if (!best || stockVal > best.stockVal) best = { colour: s.colour, stockVal, pct: a && typeof a === "object" ? Number(a.pct) || 0 : null };

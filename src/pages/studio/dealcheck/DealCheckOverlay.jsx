@@ -1408,8 +1408,8 @@ export default function DealCheckOverlay({ ctx }) {
                       const fabShare = fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`];
                       const pushFab = (qty, unitLabel, name, oldKey, newKey, part) => {
                         if (!(qty > 0)) return;
-                        // the New part comes from the row's whole fabric (+ its loose fabric), the same figure the cost bills on
-                        const atNewQty = row.useNewFabric ? 0 : Math.min(qty, fabricNewPart(fabShare, part, qty + (looseFabricQty(row)[part] || 0)));
+                        // qty is the row's whole fabric of this kind (its own + loose) - the figure the cost bills on, so the Old/New lines add up
+                        const atNewQty = row.useNewFabric ? 0 : Math.min(qty, fabricNewPart(fabShare, part, qty));
                         const line = (q, label, asNew) => {
                           if (!(q > 0)) return;
                           const unit = rateFor(oldKey, newKey, asNew) * dcFabricMultOf(row, part);
@@ -1418,9 +1418,12 @@ export default function DealCheckOverlay({ ctx }) {
                         line(qty - atNewQty, tierLabel, !!row.useNewFabric);
                         line(atNewQty, "New", true);
                       };
-                      pushFab(fab.maskingPieces, "pc", "Wall Masking", "maskingPieceRate", "maskingPieceRateNew", "masking");
-                      pushFab(fab.lizaKg, "kg", "Liza Fabric", "lizaKgRate", "lizaKgRateNew", "liza");
-                      pushFab(fab.curtainPieces, "pc", "Velvet Curtains", "curtainPieceRate", "curtainPieceRateNew", "curtain");
+                      // + the row's loose fabric (Build's "Loose fabric" rows, billed with it - calcZoneFabricCost), which had no line here
+                      // before (browser QA 2026-12-12); a kit's cloth is in the kit's rate and stays out (looseFabricQty)
+                      const looseQ = looseFabricQty(row);
+                      pushFab(fab.maskingPieces + looseQ.masking, "pc", "Wall Masking", "maskingPieceRate", "maskingPieceRateNew", "masking");
+                      pushFab(fab.lizaKg + looseQ.liza, "kg", "Liza Fabric", "lizaKgRate", "lizaKgRateNew", "liza");
+                      pushFab(fab.curtainPieces + looseQ.curtain, "pc", "Velvet Curtains", "curtainPieceRate", "curtainPieceRateNew", "curtain");
                     }
                   });
                 });

@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview, fabricNewPart, looseFabricQty } from "../../../../lib/studio/pricing";
+import { calcZoneFabric, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, calcFabricAllocationTotal, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, snapRowDimsForProduction, trussInvForMaterial, dcFabricMultOf, scaleTrussPreview, fabricNewPart, looseFabricQty, looseFabricRows } from "../../../../lib/studio/pricing";
 import { fixedVenueFor } from "../../../../lib/ims/fixedVenues";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../../lib/ims/trussEngine";
 import { TRUSS_ALLOC_SK } from "../../../../lib/studio/keys.js";
@@ -693,7 +693,9 @@ export default function DCTrussTab({ ctx }) {
                                       const showMasking = fab.maskingPieces > 0;
                                       const showLiza    = fab.lizaKg > 0;
                                       const showCurtain = fab.curtainPieces > 0;
-                                      if (!showMasking && !showLiza && !showCurtain) return null;
+                                      // Build's "Loose fabric" rows on this truss (billed with it, calcZoneFabricCost) - a kit's cloth is in the kit's rate
+                                      const looseList = looseFabricRows(row).filter((r) => r && !r.inKit && (Number(r.qty) || 0) > 0 && ["liza", "masking", "curtain"].includes(r.kind));
+                                      if (!showMasking && !showLiza && !showCurtain && !looseList.length) return null;
 
                                       const fnPalette = fn.fnPalette || "Custom";
                                       const anchors = anchorsForPalette(imsPaletteCatalogue, fnPalette);
@@ -872,7 +874,18 @@ export default function DCTrussTab({ ctx }) {
                                         );
                                       };
 
-                                      const fabricSubtotal = (showMasking ? (maskingTotals.total||0) : 0) + (showLiza ? (lizaTotals.total||0) : 0) + (showCurtain ? (curtainTotals.total||0) : 0);
+                                      // Loose fabric, per kind: its own qty, and its part of the New-rate qty (the row's whole New part less what the
+                                      // truss's own fabric line above already shows), at the same rates - so the lines add up to what Build bills.
+                                      const looseKinds = [["liza", "🧣", "Liza", "kg", fab.lizaKg, lizaRate, lizaNewRate, lizaNewQty], ["masking", "🧱", "Wall Masking", "pc", fab.maskingPieces, maskRate, maskNewRate, maskNewQty], ["curtain", "🎀", "Velvet Curtains", "pc", fab.curtainPieces, curtainRate, curtainNewRate, curtainNewQty]]
+                                        .map(([kind, emoji, label, unit, ownQty, rate, newRate, ownNew]) => {
+                                          const q = looseQ[kind] || 0;
+                                          if (!(q > 0)) return null;
+                                          const allNew = useNewFabric ? 0 : fabricNewPart(newShare, kind, (Number(ownQty) || 0) + q);
+                                          const atNew = Math.min(q, Math.max(0, allNew - (ownNew || 0)));
+                                          const colours = looseList.filter((r) => r.kind === kind).map((r) => `${String(r.colour || "").trim() || "no colour"} ${Math.round((Number(r.qty) || 0) * 100) / 100}`);
+                                          return { kind, emoji, label, unit, q, atNew, colours, total: Math.round(((q - atNew) * rate + atNew * newRate) * repeatFabMult * 100) / 100 };
+                                        }).filter(Boolean);
+                                      const fabricSubtotal = (showMasking ? (maskingTotals.total||0) : 0) + (showLiza ? (lizaTotals.total||0) : 0) + (showCurtain ? (curtainTotals.total||0) : 0) + looseKinds.reduce((t, k) => t + k.total, 0);
                                       return (
                                         <div style={{marginTop:12,padding:"11px 12px",background:TILE_BG,border:"1px dashed #D3D7DF",borderRadius:8}}>
                                           <div style={{fontSize:10.5,fontWeight:700,color:INK_2,letterSpacing:0.7,textTransform:"uppercase",marginBottom:7,display:"flex",alignItems:"center",justifyContent:"space-between",gap:6,flexWrap:"wrap"}}>
@@ -911,6 +924,20 @@ export default function DCTrussTab({ ctx }) {
                                             })()}
                                             discounted={costs?.isRepeat} useNewFabric={useNewFabric} multPart="curtain" newQty={curtainNewQty}
                                           />}
+                                          {looseKinds.length > 0 && (
+                                            <div style={{flex:"1 1 260px",border:"1px solid rgba(67,56,202,0.18)",borderRadius:10,padding:"10px 12px",background:"#FFFFFF"}}>
+                                              <div style={{fontSize:12,fontWeight:700,color:"#1A1A2E",marginBottom:6}}>🧺 Loose fabric <span style={{fontWeight:400,color:INK_3,fontSize:11}}>(added by hand in Build)</span></div>
+                                              {looseKinds.map((k) => (
+                                                <div key={k.kind} style={{display:"flex",flexWrap:"wrap",alignItems:"baseline",gap:"2px 8px",fontSize:12,color:INK_2,padding:"3px 0"}}>
+                                                  <span>{k.emoji} {k.label}</span>
+                                                  <span style={{...NUM,fontWeight:600,color:"#1A1A2E"}}>{Math.round(k.q * 100) / 100} {k.unit}</span>
+                                                  <span style={{fontSize:11,color:INK_3}}>{k.colours.join(" · ")}</span>
+                                                  {k.atNew > 0 && <span style={{fontSize:11,fontWeight:600,color:"#B45309"}}>{Math.round(k.atNew * 100) / 100} {k.unit} at New rate</span>}
+                                                  <span style={{...NUM,marginLeft:"auto",fontWeight:600,color:"#1A1A2E"}}>{fmtRs(k.total)}</span>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
                                           </div>
                                         </div>
                                       );

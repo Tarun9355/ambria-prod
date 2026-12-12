@@ -20,8 +20,9 @@ describe("kit cloth default colour from the Master palette", () => {
     expect(kitDefaultColour("Custom", [], lizaStock)).toBe("");
     expect(kitDefaultColour("Ivory", [], [])).toBe("");
   });
-  it("same pick as the truss's own Liza: the matching stock colour with the most stock (a Build-hidden row too)", () => {
-    expect(kitDefaultColour("Gold", [], [{ colour: "Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }])).toBe("Rose Gold");
+  it("same pick as the truss's own Liza: the exact colour name first, else the matching stock colour with the most stock (a Build-hidden row too)", () => {
+    expect(kitDefaultColour("Gold", [], [{ colour: "Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }])).toBe("Gold"); // exact first (2026-12-12)
+    expect(kitDefaultColour("Gold", [], [{ colour: "Old Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }])).toBe("Rose Gold"); // no exact: most stock
     expect(kitDefaultColour("Hidden Gold", [], lizaStock)).toBe("Hidden Gold");
   });
   it("a palette name that is also a preset is not swapped for the preset's colours (owner rule 2026-12-07)", () => {

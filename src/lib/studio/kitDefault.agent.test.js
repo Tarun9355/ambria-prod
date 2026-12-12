@@ -121,8 +121,9 @@ describe("problems found", () => {
 
   it("FIXED (low-med): kit cloth and the SAME function's truss Liza land on the same stock colour", () => {
     const stock = [{ colour: "Gold", stockKg: 5 }, { colour: "Rose Gold", stockKg: 40 }];
-    expect(kitDefaultColour("Gold", [], stock)).toBe("Rose Gold");
-    expect(resolveFabricAllocation([], 10, fabricAnchorsForRow({}, "liza", anchorsForPaletteByMaterial([], "Gold", "liza")), stock, "stockKg")).toEqual([{ qty: 10, colour: "Rose Gold" }]);
+    // exact name first on both sides since 2026-12-12 (was "Rose Gold", the bigger loose match): still one colour for both
+    expect(kitDefaultColour("Gold", [], stock)).toBe("Gold");
+    expect(resolveFabricAllocation([], 10, fabricAnchorsForRow({}, "liza", anchorsForPaletteByMaterial([], "Gold", "liza")), stock, "stockKg")).toEqual([{ qty: 10, colour: "Gold" }]);
     const stock2 = [{ colour: "Rose Gold", stockKg: 5 }, { colour: "Dusty Rose", stockKg: 40 }];
     expect(kitDefaultColour("Rose", [], stock2)).toBe("Dusty Rose");
     expect(resolveFabricAllocation([], 10, ["Rose"], stock2, "stockKg")).toEqual([{ qty: 10, colour: "Dusty Rose" }]);
