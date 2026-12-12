@@ -137,7 +137,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       if (e.id !== sel.id) return e;
       const ops = { ...(e.deptOps || {}) };
       const at = Date.now(), by = authUser?.name || "—";
-      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by) };
+      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by, ops[dept]) };
       return { ...e, deptOps: ops };
     }));
   };
@@ -155,7 +155,7 @@ export default function SiteDismantlePanel({ sel, eventOrders, setEventOrders, i
       if (!patch) return e;
       const ops = { ...(e.deptOps || {}) };
       const at = Date.now(), by = authUser?.name || "—";
-      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by) };
+      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by, ops[dept]) };
       return { ...e, deptOps: ops };
     }));
   };

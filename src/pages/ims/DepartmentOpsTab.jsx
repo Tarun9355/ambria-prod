@@ -1891,7 +1891,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const ops = { ...(e.deptOps || {}) };
       const at = Date.now(), by = authUser?.name || "—";
       // which block this save changed, for the "changed in the last 48 h" marks (lib/ims/recentChanges)
-      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by) };
+      ops[dept] = { ...(ops[dept] || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops[dept]?.changes, patch, at, by, ops[dept]) };
       return { ...e, deptOps: ops };
     }));
   };
@@ -2526,7 +2526,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       if (!patch) return e;
       if (patchTouchesActuals(patch) && actualsLockState(e, settings, Date.now()).locked) return e;
       const ops = { ...(e.deptOps || {}) };
-      ops.Floral = { ...(ops.Floral || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops.Floral?.changes, patch, at, by) };
+      ops.Floral = { ...(ops.Floral || {}), ...patch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(ops.Floral?.changes, patch, at, by, ops.Floral) };
       return { ...e, deptOps: ops };
     }));
   };
@@ -2557,7 +2557,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       const { mandiGrandReal: nextGrandReal } = deriveMandiView({ ...floral, ...patch }, fpForTotal, mandiMappingKeys);
       const fullPatch = { ...patch, realMandi: nextGrandReal };
       const ops = { ...(e.deptOps || {}) };
-      ops.Floral = { ...floral, ...fullPatch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(floral.changes, fullPatch, at, by) };
+      ops.Floral = { ...floral, ...fullPatch, updatedAt: at, updatedBy: by, changes: stampDeptChanges(floral.changes, fullPatch, at, by, floral) };
       return { ...e, deptOps: ops };
     }));
   };
@@ -6218,7 +6218,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     {list.map((c, i) => {
                       const canGo = deptOptions.includes(c.dept);
                       const entry = (
-                        <ChangeLogEntry items={c.section === "inv" ? c.items : null} title={`${c.label} updated`} by={c.by} when={agoText(c.at, lockNow)}
+                        <ChangeLogEntry items={c.section === "inv" ? c.items : null} title={`${c.label} updated`} note={c.section === "inv" ? "" : c.text} by={c.by} when={agoText(c.at, lockNow)}
                           stamp={new Date(c.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
                           sub={c.section === "inv" ? c.label : ""} times={c.times}
                           trailing={canGo ? <span aria-hidden="true" className="text-amber-700 font-semibold">›</span> : null} />

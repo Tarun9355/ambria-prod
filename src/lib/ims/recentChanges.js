@@ -27,17 +27,88 @@ export const SECTION_LABEL = {
   inv: "Inventory blocked", actuals: "Actuals", mp: "Manpower plan", truss: "Truss plan", carpet: "Carpet plan",
   truck: "Truck planning", dism: "Dismantle plan", fabreq: "Fabric plan", route: "Dismantle & routing", plan: "Plan",
 };
+// An inventory-log row written by Studio for something other than the held inventory (lib/studio/buildChangeLog): its own label.
+export const SOURCE_LABEL = { build: "Build change", palette: "Palette changed" };
 // keys a save carries that are bookkeeping, not a change anyone made to the plan
 const NOT_A_CHANGE = new Set(["updatedAt", "updatedBy", "changes", "seen", "mpSeen", "changesSeen"]);
 
 export const sectionOfKey = (k) => KEY_SECTION[k] || "plan";
 
-// The department's `changes` after a save of `patch`: each block the patch touches stamped with when and by whom.
-export function stampDeptChanges(prevChanges, patch, at, by) {
+// ── WHAT A DEPT OPS SAVE CHANGED ── (Kanishk's gaps list, 2026-12-12: the entry said "Truss plan updated" and nothing else)
+// The values that differ between the block before the save and the patch, as short "where: old → new" parts - the first 3,
+// then "+N more". Kept small on purpose: it is stored on the event order (one per block, the newest), not a history.
+const SKIP_LEAF = new Set(["at", "by", "updatedAt", "updatedBy", "changes", "seen", "mpSeen", "changesSeen", "photo", "img", "photoUrls"]);
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const KEY_WORD = {
+  mpDay: "Manpower", mpWin: "Shifts", mpWinCount: "Shift count", mpOverrides: "Manpower", mpExtra: "Extra manpower", expenses: "Expense",
+  trussPlan: "Truss", trussFabric: "Truss fabric", carpetChoice: "Carpet", itemChoice: "Design", dispatch: "Dispatch", discount: "Discount",
+  dismantlePlan: "Dismantle", dismantleSites: "Dismantle site", movements: "Routing", shortAlloc: "Short items",
+  label: "label", amount: "amount", vehicle: "vehicle", driver: "driver", phone: "phone", name: "",
+};
+const pathWord = (seg) => {
+  const s = String(seg);
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (d) return `${Number(d[3])} ${MONTHS[Number(d[2]) - 1] || d[2]}`;
+  if (/^\d+$/.test(s)) return `#${Number(s) + 1}`;
+  if (s in KEY_WORD) return KEY_WORD[s];
+  if (/^[a-z]+_[a-z0-9]{6,}$/i.test(s) || /^[a-z]{1,3}\d{6,}/i.test(s)) return ""; // a generated id says nothing to a person
+  return s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ");
+};
+const leafText = (v) => {
+  if (v === undefined || v === null || v === "") return "—";
+  if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v)) return v.length ? v.map((x) => (x && typeof x === "object" ? (x.name || x.label || "…") : String(x))).join(", ") : "—";
+  if (typeof v === "object") return v.name || v.label || "…";
+  const s = String(v);
+  return s.length > 28 ? s.slice(0, 25) + "…" : s;
+};
+function diffLeaves(a, b, path, out) {
+  if (out.length > 20) return;
+  if (JSON.stringify(a ?? null) === JSON.stringify(b ?? null)) return;
+  const isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
+  const scalarArr = (x) => Array.isArray(x) && x.every((y) => y === null || typeof y !== "object");
+  // a row that is new or gone is one part ("+ Carpet 10 Dec: Red Velvet"), not every field of it
+  // a decided row (carpet, design) says which function and date it is for - better than its generated key
+  const rowLabel = (x, y) => { const r = (isObj(y) && (y.fnType || y.date)) ? y : x; return isObj(r) ? [r.fnType, r.date ? pathWord(r.date) : ""].filter(Boolean).join(" ") : ""; };
+  if ((a === undefined || a === null) && isObj(b)) { out.push({ path, from: "—", to: leafText(b), row: rowLabel(a, b) }); return; }
+  if (isObj(a) && (b === undefined || b === null)) { out.push({ path, from: leafText(a), to: "removed", row: rowLabel(a, b) }); return; }
+  if (isObj(a) && isObj(b)) {
+    // a picked thing (carpet, design) that names itself: one part, its name old → new
+    if ((a.name || b.name) && a.name !== b.name) { out.push({ path, from: leafText(a), to: leafText(b), row: rowLabel(a, b) }); return; }
+    new Set([...Object.keys(a), ...Object.keys(b)]).forEach((k) => { if (!SKIP_LEAF.has(k)) diffLeaves(a[k], b[k], [...path, k], out); });
+    return;
+  }
+  if (Array.isArray(a) && Array.isArray(b) && !scalarArr(a) && !scalarArr(b)) {
+    if (a.length !== b.length) { out.push({ path, from: `${a.length} rows`, to: `${b.length} rows` }); return; }
+    a.forEach((x, i) => diffLeaves(x, b[i], [...path, i], out));
+    return;
+  }
+  out.push({ path, from: leafText(a), to: leafText(b) });
+}
+export function describeDeptChange(prevOps, patch, keys) {
+  const parts = [];
+  (keys || Object.keys(patch || {})).forEach((k) => { if (!NOT_A_CHANGE.has(k)) diffLeaves(prevOps?.[k], patch?.[k], [k], parts); });
+  if (!parts.length) return "";
+  const one = (p) => {
+    const where = (p.row ? [pathWord(p.path[0]), p.row] : p.path.map(pathWord)).filter(Boolean).join(" ");
+    return `${where}${where ? ": " : ""}${p.from} → ${p.to}`;
+  };
+  const shown = parts.slice(0, 3).map(one).join(" · ");
+  return parts.length > 3 ? `${shown} · +${parts.length - 3} more` : shown;
+}
+
+// The department's `changes` after a save of `patch`: each block the patch touches stamped with when and by whom, and - when the
+// block as it was is passed (prevOps) - what changed in it (`what`, describeDeptChange).
+export function stampDeptChanges(prevChanges, patch, at, by, prevOps) {
   const out = { ...(prevChanges && typeof prevChanges === "object" ? prevChanges : {}) };
+  const bySection = {};
   Object.keys(patch || {}).forEach((k) => {
     if (NOT_A_CHANGE.has(k)) return;
-    out[sectionOfKey(k)] = { at, by: by || "—" };
+    (bySection[sectionOfKey(k)] = bySection[sectionOfKey(k)] || []).push(k);
+  });
+  Object.entries(bySection).forEach(([section, keys]) => {
+    const what = prevOps ? describeDeptChange(prevOps, patch, keys) : "";
+    out[section] = { at, by: by || "—", ...(what ? { what } : {}) };
   });
   return out;
 }
@@ -55,6 +126,7 @@ export function itemsSummary(items, max = 3) {
     // falling through to "Item" with no "+"/"-" and no indication anything is different.
     if (it.change === "recipe_changed") return `${name} recipe`;
     if (it.change === "mandi_changed") return `${name} mandi price/settings`;
+    if (it.change === "setting" || it.change === "palette_changed") return `${name}: ${it.from ?? "—"} → ${it.to ?? "—"}`;
     const q = Number(it.qty ?? (it.change === "removed" ? it.from : it.to)) || 0;
     return `${sign[it.change] || ""}${q ? q + " " : ""}${name}`;
   };
@@ -102,13 +174,13 @@ export function eventChanges(eo, amendRequests, now = Date.now(), windowMs = CHA
     if (at < since || at > now + 60000) return;
     // names: the items as they stand now (added / changed / swapped in) - the rows to light up when the line is opened
     const names = (Array.isArray(r.items) ? r.items : []).filter((it) => it && it.change !== "removed").map((it) => String(it.name || "").trim()).filter(Boolean);
-    out.push({ at, by: r.requestedBy || "—", dept: r.department || "", section: "inv", label: SECTION_LABEL.inv, text: itemsSummary(r.items), names, items: Array.isArray(r.items) ? r.items : [], sig: changeSignature(r.items) });
+    out.push({ at, by: r.requestedBy || "—", dept: r.department || "", section: "inv", label: SOURCE_LABEL[r.source] || SECTION_LABEL.inv, text: itemsSummary(r.items), names, items: Array.isArray(r.items) ? r.items : [], sig: changeSignature(r.items) });
   });
   Object.entries(eo.deptOps || {}).forEach(([dept, ops]) => {
     Object.entries((ops && ops.changes) || {}).forEach(([section, c]) => {
       const at = Number(c?.at) || 0;
       if (at < since || at > now + 60000) return;
-      out.push({ at, by: c.by || "—", dept, section, label: SECTION_LABEL[section] || SECTION_LABEL.plan, text: "" });
+      out.push({ at, by: c.by || "—", dept, section, label: SECTION_LABEL[section] || SECTION_LABEL.plan, text: String(c.what || "") });
     });
   });
   const fresh = unseenChanges(out, eo, userKey);

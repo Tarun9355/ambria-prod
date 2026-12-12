@@ -50,7 +50,9 @@ export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 
 
   (amendRequests || [])
     .filter((r) => r && r.eventOrderId === sel.id && r.department === dept && r.status === "logged"
-      && Number(r.requestedAt) >= from && r.requestedBy !== STOCK_RECOUNT_BY)
+      && Number(r.requestedAt) >= from && r.requestedBy !== STOCK_RECOUNT_BY
+      // a Build setup / department-list log (lib/studio/buildChangeLog) is for reading, never a late charge
+      && r.source !== "build" && r.source !== "palette")
     .sort((a, b) => (Number(a.requestedAt) || 0) - (Number(b.requestedAt) || 0)) // oldest first - the running count needs chronological order
     .forEach((r) => {
       const by = r.requestedBy || "", at = Number(r.requestedAt) || 0;

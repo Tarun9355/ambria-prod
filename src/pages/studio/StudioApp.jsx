@@ -41,6 +41,7 @@ import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
 import { renameLegacyTrussKeys } from "../../lib/studio/trussLines";
+import { buildChangesByDept, changedPalettes, ordersUsingPalette } from "../../lib/studio/buildChangeLog";
 import { artStockFor, artColourSharesOf, paletteColourStock } from "../../lib/studio/artStockFallback";
 import { stockShareAt, stockLinesAt, stockBilledRealPct, stockBilledUnit, locateEl, sameStockShares } from "../../lib/studio/floralStockBilling";
 import { normVenue } from "../../lib/ims/fixedVenues";
@@ -1993,6 +1994,7 @@ export default function StudioApp() {
   const [deletedCatalogue, setDeletedCatalogue] = useState(EMPTY_DELETED_CATALOGUE);
   // Bundled live rate settings passed to calcStructCost everywhere — one object instead of a
   // growing list of positional args as more of these settings-driven rates get added.
+  const paletteLogRef = useRef(null); // set below, after the amend-request writer (palette change log)
   // Save colour + palette catalogues to Studio-owned PALETTE_SK
   const savePaletteData = useCallback((colours, palettes) => {
     if (!paletteLoadedRef.current) {
@@ -2001,6 +2003,7 @@ export default function StudioApp() {
     }
     const data = { colourCatalogue: colours || imsColourCatalogue, paletteCatalogue: palettes || imsPaletteCatalogue };
     reliableSave(PALETTE_SK, JSON.stringify(data), "Palette catalogue").catch(() => {});
+    if (palettes) paletteLogRef.current?.(imsPaletteCatalogue, palettes);
   }, [imsColourCatalogue, imsPaletteCatalogue]);
   // Category → Department map (Deal Check department income). Stored in the settings table as a
   // plain key→value row so the Deal Check rollup reads it; empty falls back to keyword matching.
@@ -4709,11 +4712,60 @@ export default function StudioApp() {
     catch (e) { showMsg?.("Amend request failed: " + (e?.message || e), "red"); }
     return r;
   }, [showMsg]);
+  // ── A SOLD DEAL'S BUILD CHANGE, LOGGED FOR IMS ── (Kanishk's gaps list, 2026-12-12) The inventory a sold deal holds is logged by
+  // reconcileSoldInventoryBlocks; this logs the rest - the department list lines with no inventory id (truss pieces, platform, fabric,
+  // masking, carpet...) and the zone setup / palettes (lib/studio/buildChangeLog) - at the two writes that carry them to IMS
+  // (persistBuildLayoutSnapshot, persistDeptSnapshot): `cur` the order as IMS has it, `next` what is being written.
+  // Only when the Build itself was edited - by this tab's user a moment ago, or anywhere since the last sync (buildUpdatedAt) - so a
+  // re-push after a settings / rules change is never logged as somebody's edit. listsComparable: false when the stored list was
+  // built by older rules (its lines can differ with nobody changing anything).
+  const logBuildChangesRef = useRef(null);
+  // (the helper itself is set further down, beside userEditedAtRef which it reads)
   // Row-level event-order persistence to the shared `event_orders` TABLE (mirrors IMS's writer).
   // Upserts only changed EOs + deletes removed/explicit ids. Because Studio now READS the table,
   // each eo carries IMS-owned deptOps, so writing it back preserves them (no clobber).
   const eventOrdersRef2 = useRef([]);
   useEffect(() => { eventOrdersRef2.current = eventOrders; }, [eventOrders]);
+  // ── A PALETTE'S COLOURS CHANGED → THE SOLD DEALS USING IT HEAR ABOUT IT ── (Kanishk's gaps list, 2026-12-12: recipe and mandi
+  // edits were logged on the deals they touch, palettes were not.) A deal names its palette in its function's Fabric / Flower
+  // Palette, so a changed colour list changes what Fabric / Floral set up. Clicks on the colours come one by one: each palette's
+  // first "before" and latest "after" are gathered for 3 s, then one entry per deal and department (lib/studio/buildChangeLog).
+  const palettePendingRef = useRef(new Map());
+  const paletteTimerRef = useRef(null);
+  paletteLogRef.current = (prev, next) => {
+    try {
+      changedPalettes(prev, next).forEach((c) => {
+        const k = String(c.name || "").trim().toLowerCase();
+        const had = palettePendingRef.current.get(k);
+        palettePendingRef.current.set(k, { name: c.name, from: had ? had.from : c.from, to: c.to });
+      });
+      if (!palettePendingRef.current.size) return;
+      clearTimeout(paletteTimerRef.current);
+      paletteTimerRef.current = setTimeout(() => {
+        const pending = [...palettePendingRef.current.values()];
+        palettePendingRef.current = new Map();
+        const today = new Date().toISOString().slice(0, 10);
+        pending.forEach((c) => {
+          if (c.from === c.to) return;
+          // one entry per deal and department, the functions using it as the item's "where"
+          const byKey = new Map();
+          ordersUsingPalette(eventOrdersRef2.current || [], c.name, today).forEach(({ eo, dept, fn }) => {
+            const key = `${eo.id}|${dept}`;
+            const e = byKey.get(key) || { eo, dept, fns: [] };
+            if (!e.fns.includes(fn)) e.fns.push(fn);
+            byKey.set(key, e);
+          });
+          byKey.forEach(({ eo, dept, fns }) => {
+            submitAmendRequest({ ...makeAmendRequest({
+              eventOrderId: eo.id, clientId: eo.clientId || null, clientName: eo.clientName || "", department: dept,
+              items: [{ name: `${c.name} palette`, change: "palette_changed", from: c.from, to: c.to, fn: fns.join(", "), zones: [] }],
+              reason: "Auto-logged: a palette this deal uses was changed in Manage → Library", requestedBy: authUser?.name || "—",
+            }), status: "logged", source: "palette" });
+          });
+        });
+      }, 3000);
+    } catch (e) { console.warn("[palette change log]", e?.message || e); }
+  };
   const saveEventOrders = useCallback(async (neo, deletedIds = []) => {
     const prev = eventOrdersRef2.current || [];
     eventOrdersRef2.current = neo; setEventOrders(neo);
@@ -4960,7 +5012,9 @@ export default function StudioApp() {
           if (Date.now() - Number(cur.deptSyncedAt) > 600000) await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION }) }, "id", { report: false });
           return;
         }
-        await retryingUpdate("event_orders", eo.id, { data: compactEoData(applySnap(cur)) });
+        const nextData = applySnap(cur);
+        logBuildChangesRef.current?.(eo, cur, nextData, { listsComparable: !planningSnapshotOutdated(cur) });
+        await retryingUpdate("event_orders", eo.id, { data: compactEoData(nextData) });
       } else {
         // No table row yet → create it from the local EO (first sync).
         const merged = applySnap(eo);
@@ -5042,7 +5096,10 @@ export default function StudioApp() {
       const cur = row.data;
       if (cur.layoutSig === laySig) return; // already in sync — no write
       const withLayout = (fns) => Array.isArray(fns) ? fns.map((f, i) => { const k = f?.fnIdx ?? i; return (f && layout.has(k)) ? { ...f, ...layout.get(k) } : f; }) : fns; // fnIdx, else position (see persistDeptSnapshot)
-      await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, functionsDetail: withLayout(cur.functionsDetail), layoutSig: laySig }) });
+      const nextFns = withLayout(cur.functionsDetail);
+      // only the zone setup / palettes here - the department list is persistDeptSnapshot's
+      logBuildChangesRef.current?.(eo, cur, { functionsDetail: nextFns }, { withLists: false });
+      await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, functionsDetail: nextFns, layoutSig: laySig }) });
     } catch (e) { /* best-effort, same as persistDeptSnapshot/syncDealValueNow */ }
   }, [eventOrders, activeClientId, clientName]);
   // Pushes the just-applied deal value straight onto the mirrored event_orders row, immediately —
@@ -11033,6 +11090,31 @@ export default function StudioApp() {
   // USER_EDIT_TTL_MS; any other change is logged as the system's.
   const lastUserInputAtRef = useRef(0);
   const userEditedAtRef = useRef({}); // clientId -> when this tab's user last edited that deal
+  // A sold deal's Build change logged for IMS - see logBuildChangesRef's comment (by persistDeptSnapshot).
+  logBuildChangesRef.current = (eo, cur, next, { listsComparable = true, withLists = true } = {}) => {
+    try {
+      if (!eo?.id || !cur || !next) return;
+      const clientId = activeClientId;
+      const editedByMe = Date.now() - (Number(userEditedAtRef.current?.[clientId]) || 0) < USER_EDIT_TTL_MS;
+      const editedSinceSync = Number(cur.buildUpdatedAt) > (Number(cur.deptSyncedAt) || 0);
+      if (!editedByMe && !editedSinceSync) return;
+      const hadList = cur.deptInventory && typeof cur.deptInventory === "object" && Object.keys(cur.deptInventory).length > 0;
+      const byDept = buildChangesByDept({
+        prevInventory: cur.deptInventory, nextInventory: next.deptInventory,
+        prevFns: cur.functionsDetail, nextFns: next.functionsDetail,
+        listsComparable: withLists && listsComparable && hadList,
+      });
+      const cli = (clientLedgerRef.current || []).find((c) => c.id === clientId);
+      Object.entries(byDept).forEach(([dept, items]) => {
+        if (!items.length) return;
+        submitAmendRequest({ ...makeAmendRequest({
+          eventOrderId: eo.id, clientId: clientId || cli?.id || null, clientName: cli?.name || eo.clientName || "",
+          department: dept, items, reason: "Auto-logged: Build changed on a sold deal (setup / department list)",
+          requestedBy: editedByMe ? (authUser?.name || "—") : "Studio (Build edit)",
+        }), status: "logged", source: "build" });
+      });
+    } catch (e) { console.warn("[build change log]", e?.message || e); }
+  };
   useEffect(() => {
     const onInput = (e) => { if (e && e.isTrusted) lastUserInputAtRef.current = Date.now(); };
     ["pointerdown", "keydown", "input", "change"].forEach((t) => document.addEventListener(t, onInput, true));

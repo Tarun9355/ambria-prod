@@ -21,14 +21,19 @@ const VERB = {
   // Same idea as recipe_changed, for the mandi catalogue (price/markup/name/category/...) - a
   // different global input, so its own label rather than reading as a recipe edit.
   mandi_changed: { label: "Mandi flower changed", mark: "🌼", tile: "bg-pink-50 text-pink-700 ring-1 ring-pink-200", qty: "text-pink-700" },
+  // A Build setup field (truss type, platform height, masking, carpet, a palette - lib/studio/buildChangeLog), or a palette's
+  // colours changed in the catalogue: not a count, so the row says the old and new value.
+  setting: { label: "Setup changed", mark: "⚙", tile: "bg-sky-50 text-sky-700 ring-1 ring-sky-200", qty: "text-sky-700" },
+  palette_changed: { label: "Palette colours changed", mark: "🎨", tile: "bg-fuchsia-50 text-fuchsia-700 ring-1 ring-fuchsia-200", qty: "text-fuchsia-700" },
 };
 const EDIT_TILE = "bg-amber-50 text-amber-700 ring-1 ring-amber-200";
 
-const verbOf = (it) => (it.change === "swapped" ? "swapped" : it.change === "removed" ? "removed" : it.change === "recipe_changed" ? "recipe_changed" : it.change === "mandi_changed" ? "mandi_changed" : (it.change === "qty_changed" || it.change === "changed") ? "qty_changed" : "added");
+const verbOf = (it) => (it.change === "swapped" ? "swapped" : it.change === "removed" ? "removed" : it.change === "recipe_changed" ? "recipe_changed" : it.change === "mandi_changed" ? "mandi_changed" : it.change === "setting" ? "setting" : it.change === "palette_changed" ? "palette_changed" : (it.change === "qty_changed" || it.change === "changed") ? "qty_changed" : "added");
 
 // What the row says on its right: the count, "151 → 157 (+6)" for a change, "×8 → ×4" for a switch. Entries logged before
 // from / to were recorded have only qty.
 const qtyText = (k, it) => {
+  if (k === "setting" || k === "palette_changed") return "";
   const from = Number(it.from), to = Number(it.to);
   const has = Number.isFinite(from) && Number.isFinite(to) && it.from != null && it.to != null;
   if (k === "qty_changed" && has) { const d = to - from; return `${from} → ${to} (${d > 0 ? "+" : ""}${d})`; }
@@ -40,11 +45,11 @@ const qtyText = (k, it) => {
 // where: the function and zone(s)
 const whereText = (it) => [it.fn, (Array.isArray(it.zones) ? it.zones : []).join(", ")].filter(Boolean).join(" · ");
 
-export default function ChangeLogEntry({ items, title = "", by, when, stamp = "", sub = "", times = 1, trailing = null }) {
+export default function ChangeLogEntry({ items, title = "", note = "", by, when, stamp = "", sub = "", times = 1, trailing = null }) {
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   const groups = {};
   list.forEach((it) => { const k = verbOf(it); (groups[k] = groups[k] || []).push(it); });
-  const keys = ["swapped", "added", "qty_changed", "removed", "recipe_changed", "mandi_changed"].filter((k) => groups[k]);
+  const keys = ["swapped", "added", "qty_changed", "removed", "setting", "palette_changed", "recipe_changed", "mandi_changed"].filter((k) => groups[k]);
   // The mark takes the verb of the entry's largest group; a mixed entry still lists each verb below.
   const lead = keys.slice().sort((a, b) => groups[b].length - groups[a].length)[0] || null;
   const count = list.length;
@@ -67,6 +72,8 @@ export default function ChangeLogEntry({ items, title = "", by, when, stamp = ""
           </span>
         </div>
         <div className="mt-0.5 text-xs text-gray-500">{`by ${by || "—"}`}{sub ? <span className="text-gray-400">{` · ${sub}`}</span> : null}</div>
+        {/* A Dept Ops edit: what it changed ("Shifts Labours 10 Dec: m, e → m, e, ln"), when the save recorded it. */}
+        {!count && note ? <div className="mt-2 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700 break-words">{note}</div> : null}
         {/* One row per item - name left, qty right-aligned in a column - scans like the inventory it is. */}
         {keys.map((k) => (
           <div key={k} className="mt-2.5">
@@ -81,6 +88,14 @@ export default function ChangeLogEntry({ items, title = "", by, when, stamp = ""
                       {k === "swapped"
                         ? <div className="text-xs text-gray-700" title={`${it.fromName || "?"} → ${it.name}`}><span className="text-gray-500 line-through decoration-gray-300">{it.fromName || "?"}</span> <span aria-hidden="true" className="text-indigo-500">→</span> <span className="font-semibold text-gray-900">{it.name}</span></div>
                         : <div className={"truncate text-xs " + (k === "removed" ? "text-gray-500 line-through decoration-gray-300" : "text-gray-700")} title={it.name}>{it.name}</div>}
+                      {/* a setting: its old value struck, the new one after it */}
+                      {(k === "setting" || k === "palette_changed") && (
+                        <div className="mt-0.5 text-xs break-words" title={`${it.from ?? "—"} → ${it.to ?? "—"}`}>
+                          <span className="text-gray-500 line-through decoration-gray-300">{String(it.from ?? "—")}</span>
+                          {" "}<span aria-hidden="true" className={VERB[k].qty}>→</span><span className="sr-only">changed to</span>{" "}
+                          <span className="font-semibold text-gray-900">{String(it.to ?? "—")}</span>
+                        </div>
+                      )}
                       {where && <div className="mt-0.5 truncate text-[11px] text-gray-400" title={where}>{where}</div>}
                     </div>
                     {q ? <span className={"shrink-0 text-xs font-semibold tabular-nums whitespace-nowrap " + VERB[k].qty}>{q}</span> : null}
