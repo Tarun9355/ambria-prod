@@ -3510,7 +3510,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const joinable = venueGroupMulti ? joinableTrucks(eventOrders, venueGroup, sel?.id).filter(j => !j.joined) : []; // a run this event is on shows as its own truck below
   const joinRun = (j) => {
     if (!sel || !canEditPlanning || onsiteOnly) return;
-    const fi = oneVenueMultiFn ? null : newTripFnForStop(loadView);
+    // the function this tab is open on (the one at this venue that day) - so the Site page shows the truck under that function only
+    const fi = shareFi;
     const ids = { shareId: j.trip.shareId || newShareId(), truckId: "trk_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tripId: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) };
     const args = { fromId: j.eo.id, truckId: j.truck.id, tripId: j.trip.id, toId: sel.id, fnIdx: fi, ids };
     const { truckId, reason } = joinSharedTruck(eventOrders, args);
