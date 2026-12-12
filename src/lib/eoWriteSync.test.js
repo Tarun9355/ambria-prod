@@ -132,3 +132,31 @@ describe("event_orders writers use the truck merge + stamped echo guard", () => 
     expect(studio).toMatch(/mergeTrucks\(before\.trucks \|\| \[\], eo\.trucks \|\| \[\], cur\.trucks \|\| \[\]\)/);
   });
 });
+
+describe("mergeTrucks: both sides changed the same truck (shared trucks review 2026-12-12)", () => {
+  const trk = (trips, extra = {}) => ({ id: "t1", vehicle: "DL1", driver: "A", trips, ...extra });
+  it("my dispatch and their new load on the same trip both survive", () => {
+    const base = [trk([{ id: "r1", status: "loading", loads: { Furniture: { k: 2 } } }])];
+    const mine = [trk([{ id: "r1", status: "dispatched", serial: 1, loads: { Furniture: { k: 2 } } }])];
+    const theirs = [trk([{ id: "r1", status: "loading", loads: { Furniture: { k: 2, chair: 20 } } }])];
+    expect(mergeTrucks(base, mine, theirs)[0].trips[0]).toEqual({ id: "r1", status: "dispatched", serial: 1, loads: { Furniture: { k: 2, chair: 20 } } });
+  });
+  it("two departments loading one trip at once: both loads kept", () => {
+    const base = [trk([{ id: "r1", loads: {} }])];
+    const mine = [trk([{ id: "r1", loads: { Floral: { a: 1 } } }])];
+    const theirs = [trk([{ id: "r1", loads: { Tenting: { b: 3 } } }])];
+    expect(mergeTrucks(base, mine, theirs)[0].trips[0].loads).toEqual({ Floral: { a: 1 }, Tenting: { b: 3 } });
+  });
+  it("their new trip and my driver change both kept; the same field changed on both sides takes mine", () => {
+    const base = [trk([{ id: "r1", status: "dispatched" }])];
+    const mine = [trk([{ id: "r1", status: "at-site" }], { driver: "B" })];
+    const theirs = [trk([{ id: "r1", status: "returned" }, { id: "r2", status: "loading" }])];
+    const out = mergeTrucks(base, mine, theirs)[0];
+    expect(out.driver).toBe("B");
+    expect(out.trips.map((x) => [x.id, x.status])).toEqual([["r1", "at-site"], ["r2", "loading"]]);
+  });
+  it("a legacy truck without trips: mine, as before", () => {
+    const base = [{ id: "t1", loads: {} }], mine = [{ id: "t1", loads: { a: 1 } }], theirs = [{ id: "t1", loads: { b: 1 } }];
+    expect(mergeTrucks(base, mine, theirs)).toEqual(mine);
+  });
+});

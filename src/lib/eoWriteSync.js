@@ -89,7 +89,8 @@ export function mergeTrucks(base, mine, theirs) {
   arr(theirs).forEach((t) => {
     const k = truckKey(t);
     const b = baseM.get(k), m = mineM.get(k);
-    if (m) out.push(b && sig(m) === sig(b) ? t : m); // untouched by me → theirs; changed/added by me → mine
+    // untouched by me → theirs; only I changed it → mine; both changed it → merged trip by trip, field by field (mergeTruck)
+    if (m) out.push(b && sig(m) === sig(b) ? t : b && sig(t) !== sig(b) ? mergeTruck(b, m, t) : m);
     else if (!b) out.push(t);                       // added by them
     else if (sig(t) !== sig(b)) out.push(t);        // I removed it, they changed it meanwhile → keep
     // else: I removed it and they left it alone → gone
@@ -103,4 +104,52 @@ export function mergeTrucks(base, mine, theirs) {
     // else: they removed it and I left it alone → gone
   });
   return out;
+}
+
+// ── Both sides changed the same truck ── (review 2026-12-12, shared trucks: Sweta's head dispatches the run while Paarth's head
+// loads 20 chairs on Paarth's copy - the dispatch must not put Paarth's load back to what Sweta's tab last saw) Field by field
+// against the base: a field only one side changed takes that side; both changed it - a trip's per-department maps (loads, extra,
+// custom, tools) merge per department the same way, anything else takes mine. Trips match by id, added / removed the way
+// mergeTrucks does trucks.
+const sigOf = (v) => JSON.stringify(v === undefined ? null : v);
+const isPlain = (v) => v && typeof v === "object" && !Array.isArray(v);
+function mergeFields(b, m, t, deep = new Set()) {
+  const out = {};
+  const keys = new Set([...Object.keys(b || {}), ...Object.keys(m || {}), ...Object.keys(t || {})]);
+  keys.forEach((k) => {
+    const bv = b?.[k], mv = m?.[k], tv = t?.[k];
+    let v;
+    if (sigOf(mv) === sigOf(bv)) v = tv;
+    else if (sigOf(tv) === sigOf(bv)) v = mv;
+    else if (deep.has(k) && isPlain(mv) && isPlain(tv)) v = mergeFields(isPlain(bv) ? bv : {}, mv, tv);
+    else v = mv;
+    if (v !== undefined) out[k] = v;
+  });
+  return out;
+}
+const TRIP_MAPS = new Set(["loads", "extra", "custom", "tools"]);
+function mergeTrips(base, mine, theirs) {
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  const id = (tr) => (tr && tr.id != null ? tr.id : JSON.stringify(tr));
+  const baseM = new Map(arr(base).map((x) => [id(x), x]));
+  const mineM = new Map(arr(mine).map((x) => [id(x), x]));
+  const theirsIds = new Set(arr(theirs).map(id));
+  const out = [];
+  arr(theirs).forEach((t) => {
+    const b = baseM.get(id(t)), m = mineM.get(id(t));
+    if (m) out.push(!b ? m : sigOf(m) === sigOf(b) ? t : sigOf(t) === sigOf(b) ? m : mergeFields(b, m, t, TRIP_MAPS));
+    else if (!b || sigOf(t) !== sigOf(b)) out.push(t);
+  });
+  arr(mine).forEach((m) => {
+    if (theirsIds.has(id(m))) return;
+    const b = baseM.get(id(m));
+    if (!b || sigOf(m) !== sigOf(b)) out.push(m);
+  });
+  return out;
+}
+function mergeTruck(b, m, t) {
+  // a legacy truck (no trips array) on any side: the whole truck, mine (as before)
+  if (![b, m, t].every((x) => Array.isArray(x?.trips))) return m;
+  const { trips: _b, ...bRest } = b, { trips: _m, ...mRest } = m, { trips: _t, ...tRest } = t;
+  return { ...mergeFields(bRest, mRest, tRest), trips: mergeTrips(b.trips, m.trips, t.trips) };
 }

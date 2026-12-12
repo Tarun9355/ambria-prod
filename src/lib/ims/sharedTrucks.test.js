@@ -89,7 +89,7 @@ describe("joinableTrucks / sharedPartners", () => {
 describe("syncSharedTrips", () => {
   const orders = () => [
     eo("sweta", [], [truck("t1", "DL1", [trip("a1", { shareId: "S" })])]),
-    eo("paarth", [], [truck("t2", "DL1", [trip("old", { status: "loading" }), trip("b1", { shareId: "S" })])]),
+    eo("paarth", [], [truck("t2", "DL1", [trip("old", { status: "loading" }), trip("b1", { shareId: "S", loads: { Furniture: { "inv:1": 3 } } })])]),
     eo("x", [], [truck("t9", "DL1", [trip("z")])]),
   ];
   it("dispatching on one event dispatches the run on the others, with their own serial; unrelated trips untouched", () => {
@@ -125,5 +125,47 @@ describe("leaveSharedTruck", () => {
   it("drops the shareId, keeps the load", () => {
     const t = [truck("t1", "DL1", [trip("a1", { shareId: "S", loads: { F: { k: 1 } } })])];
     expect(leaveSharedTruck(t, "a1")[0].trips[0]).toEqual({ id: "a1", status: "loading", loads: { F: { k: 1 } }, extra: {}, custom: {} });
+  });
+});
+
+describe("review / QA fixes (2026-12-12)", () => {
+  it("a truck loading for the other event's function on another day or venue is not offered", () => {
+    const orders = [
+      eo("a", [fn("2026-12-12", "Alstonia")]),
+      eo("b", [fn("2026-12-12", "Emerald Green"), fn("2026-12-14", "Alstonia")], [truck("t1", "DL1", [trip("x", { fnIdx: 1 })]), truck("t2", "DL2", [trip("y", { fnIdx: 0 })])]),
+    ];
+    const g = eventsAtVenueOnDay(orders, settings, "Alstonia", "2026-12-12", "a");
+    expect(joinableTrucks(orders, g, "a").map((j) => j.truck.id)).toEqual(["t2"]);
+  });
+  it("venue spacing and plates written differently still match", () => {
+    expect(venueGroupKey(settings, "Emerald  Green")).toBe("manaktala");
+    const o = [eo("a", [], [truck("t1", "DL 1AB-1234", [trip("a1")])]), eo("b", [], [truck("p1", "dl1ab1234", [trip("b1")])])];
+    const { orders, truckId } = joinSharedTruck(o, { fromId: "a", truckId: "t1", tripId: "a1", toId: "b", ids: { shareId: "S" } });
+    expect(truckId).toBe("p1");
+    expect(orders[1].trucks).toHaveLength(1);
+  });
+  it("this event's trip on that vehicle already on another run: not moved", () => {
+    const o = [eo("a", [], [truck("t1", "DL1", [trip("a1")])]), eo("b", [], [truck("p1", "DL1", [trip("b1", { shareId: "OTHER" })])])];
+    const r = joinSharedTruck(o, { fromId: "a", truckId: "t1", tripId: "a1", toId: "b", ids: { shareId: "S" } });
+    expect(r).toMatchObject({ truckId: null, reason: "other-run" });
+    expect(r.orders).toBe(o);
+  });
+  it("an empty partner trip leaves the run instead of being dispatched", () => {
+    const o = [eo("a", [], [truck("t1", "DL1", [trip("a1", { shareId: "S" })])]), eo("b", [], [truck("p1", "DL1", [trip("b1", { shareId: "S" })])])];
+    const next = [{ ...o[0].trucks[0], trips: [{ ...o[0].trucks[0].trips[0], status: "dispatched" }] }];
+    const b1 = syncSharedTrips(o, "a", o[0].trucks, next).find((e) => e.id === "b").trucks[0].trips[0];
+    expect(b1.status).toBe("loading");
+    expect(b1.shareId).toBeUndefined();
+    expect(b1.serial).toBeUndefined();
+  });
+  it("back to Loading never reopens a partner trip that is no longer its truck's last", () => {
+    const o = [eo("a", [], [truck("t1", "DL1", [trip("a1", { shareId: "S" })])]), eo("b", [], [truck("p1", "DL1", [trip("b1", { shareId: "S", status: "dispatched" }), trip("b2")])])];
+    const prev = [{ ...o[0].trucks[0], trips: [{ ...o[0].trucks[0].trips[0], status: "dispatched" }] }];
+    expect(syncSharedTrips(o, "a", prev, o[0].trucks)).toBe(o);
+  });
+  it("a new vehicle reaches only a run still loading; a cancelled partner is not on the run", () => {
+    const o = [eo("a", [], [truck("t1", "DL1", [trip("a1", { shareId: "S", status: "returned" }), trip("a2")])]), eo("b", [], [truck("p1", "DL1", [trip("b1", { shareId: "S", status: "returned" })])]), eo("c", [], [truck("q1", "DL1", [trip("c1", { shareId: "S" })])], "cancelled")];
+    expect(syncSharedTrips(o, "a", o[0].trucks, [{ ...o[0].trucks[0], vehicle: "DL7777" }])).toBe(o);
+    expect(sharedPartners(o, "a", "S").map((p) => p.eo.id)).toEqual(["b"]);
   });
 });

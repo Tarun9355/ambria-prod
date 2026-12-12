@@ -63,9 +63,9 @@ import { renderDeptBook, loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForU
 import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
-import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches } from "../../lib/ims/eventTrucks";
+import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches, tripLeft as tripLeftNow } from "../../lib/ims/eventTrucks";
 import { loadingStops, stopKeyForDate, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
-import { eventsAtVenueOnDay, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
+import { eventsAtVenueOnDay, venueGroupName, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
@@ -149,14 +149,6 @@ function crewIcon(type) {
 // shared row for a header to sit above) but is hidden from sm up, where the inventory-blocked list
 // now has ONE sticky header row instead — repeating it on every card there was the exact "confusing"
 // the header replaces.
-
-// The property name for the "N events at …" line: the parent of the first event's venue, else the venue itself.
-const venueGroupKeyLabel = (group, settings) => {
-  const v = String(group?.[0]?.fn?.venue || group?.[0]?.eo?.venue || "").trim();
-  let parents = settings?.venueParents || {};
-  if (typeof parents === "string") { try { parents = JSON.parse(parents); } catch { parents = {}; } }
-  return String(parents?.[v] || v || "this venue").trim();
-};
 
 // What a truck still needs before it is a real truck (Loading & dispatch): vehicle no. and driver. The phone is optional (owner ask
 // 2026-11-25) - but a number typed in must be all 10 digits, so a half-typed one is never saved as the driver's number.
@@ -1855,7 +1847,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const venueGroupMulti = new Set(venueGroup.map(g => g.eo.id)).size > 1;
   const openVenueGroupEvent = (g) => {
     if (g.eo.id === sel?.id && g.fi === shareFi) return;
-    setLoadStopPick({ eventId: g.eo.id, key: stopKeyForDate(g.eo.functionsDetail, shareDay, g.eo.venue), fi: g.fi });
+    // the stop holding THIS function - not the first one that day (Lunch at Aura, Dinner at Emerald Green: the tab is the Dinner)
+    const st = loadingStops(g.eo.functionsDetail, g.eo.venue).find((x) => x.fis.includes(g.fi));
+    setLoadStopPick({ eventId: g.eo.id, key: st ? st.key : stopKeyForDate(g.eo.functionsDetail, shareDay, g.eo.venue), fi: g.fi });
     setSelId(g.eo.id);
   };
   const orderWinIds = (ids, winDefs, date) => orderWinIdsShared(ids, winDefs, date, mpFns);
@@ -2835,11 +2829,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // a trip leaving Loading in this change is stamped with who sent it, when, and its serial (owner ask 2026-12-05)
     const who = { name: authUser?.name || authUser?.username || "" };
     const stamped = stampDispatches(eventTruckList, fn(eventTruckList), who);
-    // a trip on a run shared with other events at this venue (lib/ims/sharedTrucks) keeps how full THIS event's load makes the
-    // truck, so the other events can add it up without this event's lists
-    const next = !Array.isArray(stamped) ? stamped : stamped.map(t => (!Array.isArray(t?.trips) || !t.trips.some(tr => tr.shareId) ? t
+    // every trip keeps how full THIS event's load makes the truck (`fill`), so when other clients' events at this venue load on it
+    // too (lib/ims/sharedTrucks) they can add it up without this event's lists - already there the moment someone joins
+    const fillOf = (tr) => {
+      if (tripLeftNow(tr)) return tr.fill; // a trip that left keeps what it had
       // eslint-disable-next-line no-use-before-define -- runs on a save, long after truckOcc (below) is defined
-      : { ...t, trips: t.trips.map(tr => (tr.shareId ? { ...tr, fill: Math.round(truckOcc(tr).used * 1000) / 1000 } : tr)) }));
+      return Math.round(truckOcc(tr).used * 1000) / 1000;
+    };
+    const next = !Array.isArray(stamped) ? stamped : stamped.map(t => (!Array.isArray(t?.trips) ? t
+      : { ...t, trips: t.trips.map(tr => { const f = fillOf(tr); return f == null || f === tr.fill ? tr : { ...tr, fill: f }; }) }));
     // dispatching a shared run, or a new vehicle / driver on it, goes to the other events of the run too
     setEventOrders(prev => syncSharedTrips(prev.map(e => e.id === sel.id ? { ...e, trucks: next } : e), sel.id, eventTruckList, next, who));
   };
@@ -3369,7 +3367,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const partners = tr.shareId ? sharedPartners(eventOrders, sel?.id, tr.shareId) : [];
     if (!partners.length) return [tr.id, own];
     const pu = partners.reduce((s, p) => s + (Number(p.trip.fill) || 0), 0);
-    return [tr.id, { ...own, used: own.used + pu, byDept: pu > 0 ? [...own.byDept, { dept: "Other events", used: pu }] : own.byDept, partners }];
+    // an event whose trip has no `fill` yet (saved before this existed): its share is not known until its next save - said on the card
+    const partnersUnknown = partners.filter(p => !Number.isFinite(Number(p.trip.fill)) || p.trip.fill == null).map(p => p.eo.clientName || "another event");
+    return [tr.id, { ...own, used: own.used + pu, byDept: pu > 0 ? [...own.byDept, { dept: "Other events", used: pu }] : own.byDept, partners, partnersUnknown }];
   })));
   const fullTrucks = eventTruckList.reduce((s, t) => s + tripsOf(t).filter(tr => (truckOccs[tr.id]?.used || 0) >= 0.999).length, 0);
   // ── ITEMS ADDED ON A TRUCK (NOT IN THE DEAL) ── (owner ask 2026-11-25: "jo bhi add krenge vo inventory block mai add hora
@@ -3513,8 +3513,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const fi = oneVenueMultiFn ? null : newTripFnForStop(loadView);
     const ids = { shareId: j.trip.shareId || newShareId(), truckId: "trk_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tripId: "trip_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) };
     const args = { fromId: j.eo.id, truckId: j.truck.id, tripId: j.trip.id, toId: sel.id, fnIdx: fi, ids };
-    const { truckId } = joinSharedTruck(eventOrders, args);
-    if (!truckId) { notice("That truck has left", "It is no longer loading. Add a truck of your own, or pick another one."); return; }
+    const { truckId, reason } = joinSharedTruck(eventOrders, args);
+    if (!truckId) {
+      if (reason === "other-run") notice(`${j.truck.vehicle} is already loading here with other events`, "This event's trip on that vehicle is on another shared run. Dispatch it or stop sharing it first.");
+      else notice("That truck has left", "It is no longer loading. Add a truck of your own, or pick another one.");
+      return;
+    }
     setEventOrders(prev => joinSharedTruck(prev, args).orders);
     setOpenTruck(truckId);
   };
@@ -8009,7 +8013,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             {(modal === "truck" || modal === "dism" || modal === "challans") && venueGroupMulti && (
               <div className="rounded-lg bg-indigo-50/70 ring-1 ring-indigo-100 px-2.5 py-2">
                 <div className="text-[11px] font-semibold text-indigo-900">
-                  {`${new Set(venueGroup.map(g => g.eo.id)).size} events at ${venueGroupKeyLabel(venueGroup, settings)} on ${new Date(shareDay + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}
+                  {`${new Set(venueGroup.map(g => g.eo.id)).size} events at ${venueGroupName(settings, venueGroup[0]?.fn?.venue || venueGroup[0]?.eo?.venue) || "this venue"} on ${new Date(shareDay + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })}`}
                   <span className="font-normal text-indigo-700">{" — load each one's goods from its tab; a truck can carry all of them."}</span>
                 </div>
                 <div role="tablist" aria-label="Events at this venue" className="mt-1.5 flex gap-1.5 overflow-x-auto sm:flex-wrap">
@@ -8482,6 +8486,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-indigo-50/70 ring-1 ring-indigo-100 px-3 py-2 text-xs text-indigo-900">
                                   <span className="min-w-0 flex-1">
                                     <b>{"Shared truck"}</b>{names.length ? ` — also carrying ${names.join(", ")}. Each event loads its own items; the fill, challan and dispatch are for the whole truck.` : " — no other event is on it now."}
+                                    {oc.partnersUnknown?.length > 0 && <span className="block mt-0.5 text-amber-800">{`${[...new Set(oc.partnersUnknown)].join(", ")}: not in the fill yet — it shows once their truck is saved again.`}</span>}
                                   </span>
                                   {!locked && canEditPlanning && !onsiteOnly && (
                                     <button type="button" onClick={() => leaveRun(t.id, trip.id)} className="shrink-0 text-[11px] font-semibold text-indigo-700 hover:text-indigo-900 underline-offset-2 hover:underline">{"Stop sharing"}</button>
