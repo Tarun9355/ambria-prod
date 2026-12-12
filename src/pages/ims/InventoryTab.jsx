@@ -232,7 +232,7 @@ export default function InventoryTab({ inventory, setInventory, functions, setFu
   const [importMode, setImportMode] = useState("both");
   const [importDone, setImportDone] = useState({ added: 0, updated: 0, skipped: 0 });
 
-  const [form, setForm] = useState({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "", unit: "Piece", loc: "", price: "", cost: "", breakagePct: 0, notes: "", img: "" });
+  const [form, setForm] = useState({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "", unit: "Piece", loc: "", price: "", cost: "", breakagePct: 0, truckLoadQty: "", notes: "", img: "" });
   const voiceRef = useRef(null);
   const [listening, setListening] = useState(false);
 
@@ -270,7 +270,7 @@ export default function InventoryTab({ inventory, setInventory, functions, setFu
 
   function openPhotoScan() {
     setPhotoImg(null); setPhotoError(""); setPhotoReady(false);
-    setForm({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "1", unit: "Piece", loc: "", price: "", cost: "", breakagePct: 0, notes: "", img: "" });
+    setForm({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "1", unit: "Piece", loc: "", price: "", cost: "", breakagePct: 0, truckLoadQty: "", notes: "", img: "" });
     setPhotoModal(true);
     setTimeout(() => photoInputRef.current?.click(), 200);
   }
@@ -595,6 +595,9 @@ Rules:
     // Blank = no override, use the sub-category's own cost% (see saveEdit's matching comment).
     const oosRaw = form.oosCostPct;
     const oosNum = (oosRaw === "" || oosRaw === null || oosRaw === undefined) ? undefined : Math.max(0, Number(oosRaw) || 0);
+    // Blank = not yet filled in, not "zero fit in a truck" — not used anywhere yet, just captured for later.
+    const truckRaw = form.truckLoadQty;
+    const truckNum = (truckRaw === "" || truckRaw === null || truckRaw === undefined) ? undefined : Math.max(0, parseInt(truckRaw) || 0);
     const paintNum = form.paintCost ? (parseFloat(form.paintCost) || 0) : 0;
     // OFF unless ticked (owner ask 2026-10-31): no item is paintable because of its category or a colour on file -
     // the department head turns it on per item.
@@ -629,6 +632,7 @@ Rules:
         cost: costNum,
         breakagePct: breakNum,
         oosCostPct: oosNum,
+        truckLoadQty: truckNum,
         canBeMade: form.canBeMade === true, // OFF unless ticked - the department head turns production on per item
         noRepeatDiscount: !!form.noRepeatDiscount,
         baseColour: form.baseColour || "",
@@ -641,7 +645,7 @@ Rules:
         photoUrls: img ? [img] : [],
       }];
     });
-    setForm({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "", unit: "Piece", loc: "Production House", price: "", cost: "", breakagePct: 0, oosCostPct: "", canBeMade: true, noRepeatDiscount: false, dimL: "", dimW: "", dimH: "", dimUnit: "Feet", printL: "", printW: "", printUnit: "Feet", baseColour: "", paintCost: "", notes: "", img: "" });
+    setForm({ name: "", cat: defaultAddCat, subCat: "", type: "Budgeted", itemClass: "discrete", qty: "", unit: "Piece", loc: "Production House", price: "", cost: "", breakagePct: 0, oosCostPct: "", truckLoadQty: "", canBeMade: true, noRepeatDiscount: false, dimL: "", dimW: "", dimH: "", dimUnit: "Feet", printL: "", printW: "", printUnit: "Feet", baseColour: "", paintCost: "", notes: "", img: "" });
     setAddModal(false);
     // Reveal the new row: the item is appended at the END, so with active filters or while on
     // page 1 of 20+ it would be off-screen — making a successful save look like "added but not
@@ -701,6 +705,7 @@ Rules:
       cost: String(it.cost ?? ""),
       breakagePct: it.breakagePct ?? 0,
       oosCostPct: it.oosCostPct ?? "",
+      truckLoadQty: it.truckLoadQty ?? "",
       canBeMade: it.canBeMade === true, // shown as it really is: an item nobody ticked is not made
       noRepeatDiscount: !!it.noRepeatDiscount,
       // kg in ONE piece of an artificial flower / green item counted in pieces (lib/studio/artStockFallback.js) - blank = not known
@@ -838,6 +843,9 @@ Rules:
     // short". Only a number the admin actually typed gets stored.
     const oosRaw = f.oosCostPct;
     const oosNum = (oosRaw === "" || oosRaw === null || oosRaw === undefined) ? undefined : Math.max(0, Number(oosRaw) || 0);
+    // Blank = not yet filled in, not "zero fit in a truck" — not used anywhere yet, just captured for later.
+    const truckRaw = f.truckLoadQty;
+    const truckNum = (truckRaw === "" || truckRaw === null || truckRaw === undefined) ? undefined : Math.max(0, parseInt(truckRaw) || 0);
     setInventory((prev) => prev.map((i) => {
       if (i.id !== f.id) return i;
       const next = {
@@ -854,6 +862,7 @@ Rules:
         cost: costNum,
         breakagePct: breakNum,
         oosCostPct: oosNum,
+        truckLoadQty: truckNum,
         canBeMade: f.canBeMade === true,
         noRepeatDiscount: !!f.noRepeatDiscount,
         // blank / 0 / not a number clears it - the artificial stock rule then puts no limit on this item (never a guess)
@@ -1657,7 +1666,7 @@ Rules:
             </div>
 
             {/* Number / text fields */}
-            {[["Quantity *", "qty", "number"], ["Rental Price ₹", "price", "number"], ["Cost Price ₹", "cost", "number"], ["Breakage %", "breakagePct", "number"], ["Out of Stock Cost %", "oosCostPct", "number"]].map(([l, k, t]) => (
+            {[["Quantity *", "qty", "number"], ["Rental Price ₹", "price", "number"], ["Cost Price ₹", "cost", "number"], ["Breakage %", "breakagePct", "number"], ["Out of Stock Cost %", "oosCostPct", "number"], ["Qty per Truck Load", "truckLoadQty", "number"]].map(([l, k, t]) => (
               <div key={k}>
                 <label className="text-xs text-gray-500">{l}{k === "oosCostPct" && <span className="text-gray-400"> (blank = sub-category default)</span>}</label>
                 <input type={t} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
@@ -2164,6 +2173,12 @@ Rules:
                   <input type="number" min="0" max="100" value={editForm.oosCostPct ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, oosCostPct: e.target.value }))}
                     placeholder={"Sub-category default"} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
                   <div className="text-[10px] text-gray-400 mt-0.5">When this item is short for a booking, Studio bills the shortfall at Cost × this % — leave blank to use the sub-category's own default (Admin → Settings → Sub-Categories).</div>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500">Qty per Truck Load</label>
+                  <input type="number" min="0" value={editForm.truckLoadQty ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, truckLoadQty: e.target.value }))}
+                    placeholder="e.g. 20" className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
+                  <div className="text-[10px] text-gray-400 mt-0.5">How many of this item fit in one truck load. Not used anywhere yet.</div>
                 </div>
                 {/* Can be made — gates whether a shortfall on THIS item bills at the Out of Stock
                     Cost % above at all. Unticked, Build/Deal Check flag a short unit "Out of stock"
