@@ -7839,10 +7839,17 @@ export default function StudioApp() {
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
   // the costing changes, so it can never hand back an old figure. Callers only read the result.
   const floralCostCache = useMemo(() => new WeakMap(), [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData]);
+  // Deal Check shows florals fully artificial, as if stock were enough (owner call 2026-12-12): while its plain mode is on
+  // (stockBillingOffRef, dcPlainPricing) the costing runs with no stock limit, cached apart. Build, and what Deal Check pushes to
+  // IMS for buying (calcFnFloralSourcingCostStock), keep the stock-aware figure - the short part is bought real.
+  const floralCostPlainCache = useMemo(() => new WeakMap(), [floralCostCache]);
   const calcFnFloralSourcingCost = useCallback((fn) => {
+    const plainMode = stockBillingOffRef.current;
+    const cache = plainMode ? floralCostPlainCache : floralCostCache;
     const cacheable = fn && typeof fn === "object";
-    if (cacheable && floralCostCache.has(fn)) return floralCostCache.get(fn);
-    const result = computeFnFloralCost(fn, collectAllFunctionData(), floralOptsFor(fn));
+    if (cacheable && cache.has(fn)) return cache.get(fn);
+    const opts = plainMode ? { ...floralOptsFor(fn), mappedFreeOf: null, artStock: null } : floralOptsFor(fn);
+    const result = computeFnFloralCost(fn, collectAllFunctionData(), opts);
     const breakdown = buildMandiBreakdown(result.flowerAgg);
     const tReal = result.fixedExtras + breakdown.reduce((s, f) => s + (f.cost || 0), 0);
     const out = {
@@ -7858,9 +7865,9 @@ export default function StudioApp() {
       // artificial flower kg needed before any stock limit (Build's Flower Palette picker)
       artFlowerNeedKg: result.artNeedKg?.flowers ?? (Number(result.artFlowerBunches) || 0) / (Number(sharedFloralSettings.artificialFlowerBunchesPerKg ?? 16) || 16),
     };
-    if (cacheable) floralCostCache.set(fn, out);
+    if (cacheable) cache.set(fn, out);
     return out;
-  }, [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData, floralCostCache]);
+  }, [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData, floralCostCache, floralCostPlainCache]);
   // Build's Flower Palette picker (owner ask 2026-12-11): is a colour's artificial stock short for the OPEN function - free kg of its
   // colour item on the function's date (less this deal's earlier same-day draw, as the billing counts it) against the kg it would
   // take. palette: the function's colours now ([{ name, pct }]). lib/studio/artStockFallback.js paletteColourStock.
@@ -8749,8 +8756,8 @@ export default function StudioApp() {
   // Deal Check's pricing helpers: the same functions with the stock-short billing switched off while they run (stockBillingOffRef),
   // so Deal Check shows prices, totals and the income split exactly as before it. A deal with no stock-short share gets the
   // originals (nothing differs).
+  // Always on now: Deal Check's floral costs are fully artificial too (owner call 2026-12-12), which can differ even with no billed share.
   const dcPlainPricing = useMemo(() => {
-    if (!Object.keys(floralStockShare).length) return null;
     const plain = (f) => (typeof f !== "function" ? f : (...a) => {
       const prev = stockBillingOffRef.current;
       stockBillingOffRef.current = true;
@@ -8761,13 +8768,15 @@ export default function StudioApp() {
     return {
       getElPrice: plain(getElPrice), getElPriceForFn: plain(getElPriceForFn), calcElsCost: plain(calcElsCost), calcElsCostForFn: plain(calcElsCostForFn),
       calcFunctionCost: calcFunctionCostPlain, calcFunctionBreakdown: plain(calcFunctionBreakdown),
+      // florals fully artificial on screen; the stock-aware costing stays for what is pushed to IMS to buy
+      calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost), calcFnFloralSourcingCostStock: calcFnFloralSourcingCost,
       get eventGrandTotal() { if (plainTotal === undefined) plainTotal = plain(grandTotalWith)(calcFunctionCostPlain); return plainTotal; },
       // the deal value Deal Check pushes to IMS (dealValue amount / pending) is what the client is quoted - Build's billed total, the same
       // figure bookedSystemTotal was captured from - not the plain display total (review 2026-12-11: a false "pending" in IMS)
       eventGrandTotalBilled: eventGrandTotal,
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [floralStockShare, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal]);
+  }, [floralStockShare, getElPrice, getElPriceForFn, calcElsCost, calcElsCostForFn, calcFunctionCost, calcFunctionBreakdown, eventGrandTotal, calcFnFloralSourcingCost]);
 
   const cat = getCat(grandTotal);
 

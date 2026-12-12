@@ -230,7 +230,19 @@ describe("Studio wiring", () => {
     expect(app).not.toMatch(/activeDealBooked|floralStockBooked/);
     expect(app).toContain("if (stockBillingOffRef.current) return none;");
     expect(app).toContain("return { share, billed: share > 0 };");
-    expect(app).toContain("if (!Object.keys(floralStockShare).length) return null;");
+  });
+  it("Deal Check shows florals fully artificial; IMS gets the stock-aware buying figures (owner call 2026-12-12)", () => {
+    expect(app).not.toContain("if (!Object.keys(floralStockShare).length) return null;"); // Deal Check always gets the plain helpers
+    expect(app).toContain("const opts = plainMode ? { ...floralOptsFor(fn), mappedFreeOf: null, artStock: null } : floralOptsFor(fn);");
+    expect(app).toContain("const cache = plainMode ? floralCostPlainCache : floralCostCache;");
+    expect(app).toContain("calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost), calcFnFloralSourcingCostStock: calcFnFloralSourcingCost,");
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    expect(dc).toContain("const fnFloralForIms = calcFnFloralSourcingCostStock || calcFnFloralSourcingCost;");
+    expect(dc).toContain("buildArtFlowerPlan(dcCostRollup.fns || [], fnFloralForIms)");
+    expect(dc).toContain("floralPlanByFn(dcCostRollup.fns || [], fnFloralForIms)");
+    expect(dc).toContain("const fl = calcFnFloralSourcingCost(fn).grandTotal;"); // the on-screen rollup: the plain one
+    const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCFloralsTab.jsx", import.meta.url), "utf8");
+    expect(tab).not.toContain("floralStockOptsFor");
   });
   it("Deal Check shows prices, totals and the income split as before (owner ask 2026-12-11)", () => {
     expect(app).not.toContain("billStockShortAsReal:");

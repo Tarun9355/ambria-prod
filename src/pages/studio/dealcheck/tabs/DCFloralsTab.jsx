@@ -40,7 +40,7 @@ export default function DCFloralsTab({ ctx }) {
     // floral state
     dcFloralCalcOpen, setDcFloralCalcOpen,
     dcArtFlowerAlloc, setDcArtFlowerAlloc, dcArtFlowerAllocSrc, setDcArtFlowerAllocSrc, dcArtFlowerModal, setDcArtFlowerModal,
-    dcFloralColorPrefs, setDcFloralColorPrefs, floralStockOptsFor,
+    dcFloralColorPrefs, setDcFloralColorPrefs,
     dcColorModal, setDcColorModal, dcPrefModal, setDcPrefModal,
     setFloralOverrides,
     // swap modal state
@@ -111,8 +111,8 @@ export default function DCFloralsTab({ ctx }) {
                     artGreenRatePerKg: Number(dealCheckData?.artificialGreenRatePerKg ?? 40),
                     artGreenBunchesPerKg: Number(dealCheckData?.artificialGreenBunchesPerKg ?? 23) || 23,
                     reuseSeasons: dealCheckData?.floralReuseSeasons ?? null, // seasonal flower reuse % (IMS Admin → Mandi Prices)
-                    // artificial pieces the item's free stock cannot cover are bought real (the same call the rollup makes)
-                    ...(floralStockOptsFor ? floralStockOptsFor(activeFn) : {}),
+                    // no stock limit here: Deal Check shows florals fully artificial, as if stock were enough (owner call 2026-12-12) -
+                    // Build bills the short part real, and IMS buys it real
                   });
                   if (elementBreakdown.length === 0) {
                     return <div style={{padding:"50px 30px",textAlign:"center",color:"#1A1A2E",fontSize:13}}>No floral elements in this function.</div>;

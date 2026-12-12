@@ -273,7 +273,7 @@ export default function DealCheckOverlay({ ctx }) {
     // the exact same field Build's own Print tile writes.
     zoneConfig, setZoneConfig,
     // pricing helpers
-    collectAllFunctionData, calcFnFloralSourcingCost, calcFnFloralDetail, calcFunctionBreakdown, calcFunctionCost, dateCategoryMultiplierFor,
+    collectAllFunctionData, calcFnFloralSourcingCost, calcFnFloralSourcingCostStock, calcFnFloralDetail, calcFunctionBreakdown, calcFunctionCost, dateCategoryMultiplierFor,
     // Shared availability picker — the same one Build's IconBox control opens.
     openAvailModal,
     calcZoneTrussPreview, calcZoneFabricCost, calcZoneCarpet, buildPlatformPlan, imsField,
@@ -289,6 +289,10 @@ export default function DealCheckOverlay({ ctx }) {
     // build that's actually out of stock either (defense in depth; see syncToOps below).
     scanOutOfStockElements, setOosGateModal, setOosGateReason, oosGatePushAnywayRef,
   } = ctx;
+  // What is pushed to IMS for buying (mandi list, artificial-item plan, Dept florals) keeps the stock-aware floral costing - the
+  // artificial part short in stock is bought real. What Deal Check SHOWS is fully artificial (calcFnFloralSourcingCost here is
+  // StudioApp's plain one, owner call 2026-12-12).
+  const fnFloralForIms = calcFnFloralSourcingCostStock || calcFnFloralSourcingCost;
 
   // Effective per-unit rental for a card's item — the ONE answer to "what does this cost", used by
   // every rental path below so they cannot disagree.
@@ -2476,7 +2480,7 @@ export default function DealCheckOverlay({ ctx }) {
         // once sold. No same-day contention with other deals here, same reasoning as dcFabricBuy.
         const dcArtFlowerBuy = (() => {
           let plan = { byItem: [] };
-          try { plan = buildArtFlowerPlan(dcCostRollup.fns || [], calcFnFloralSourcingCost); }
+          try { plan = buildArtFlowerPlan(dcCostRollup.fns || [], fnFloralForIms); }
           catch { return { plan, lines: [] }; }
           try { return { plan, ...artFlowerBuyLinesFromNeed(plan, artFlowerStockIndex(dcInventoryCache)) }; }
           catch { return { plan, lines: [] }; }
@@ -2531,7 +2535,7 @@ export default function DealCheckOverlay({ ctx }) {
             // flowers" ₹ total with no colour breakdown — the Color Split itself never left Studio.
             const colorSplitAgg = {};
             (dcCostRollup.fns || []).forEach((fn, fi) => {
-              const r = calcFnFloralSourcingCost(fn);
+              const r = fnFloralForIms(fn);
               artTotal += r.totalArtificial || 0;
               afBunches += r.artFlowerBunches || 0; agBunches += r.artGreenBunches || 0;
               incReal += r.income?.real || 0; incArt += r.income?.art || 0;
@@ -2572,7 +2576,7 @@ export default function DealCheckOverlay({ ctx }) {
             // Mirrors StudioApp.jsx's identical persistBuildLayoutSnapshot-area wiring exactly (same
             // iteration this block's own agg loop above already runs, same calcFn signature) so the
             // two floralPlan builders stay unable to drift, per this file's own established rule.
-            const byFn = floralPlanByFn(dcCostRollup.fns || [], calcFnFloralSourcingCost);
+            const byFn = floralPlanByFn(dcCostRollup.fns || [], fnFloralForIms);
             floralPlan = { projected: Math.round(flowers.reduce((s, f) => s + f.cost, 0)), flowers, artificial, income, byFn, season: dcSeasonInfo, capturedAt: Date.now() };
             // `sub: "Artificial Flowers"` on BOTH rows (greens included) — Studio's own guest-facing
             // truck/transport cost (StudioApp.jsx's addSub call sites) already lumps flower + green

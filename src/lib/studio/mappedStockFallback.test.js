@@ -83,14 +83,14 @@ describe("wiring", () => {
     const plan = readFileSync(new URL("../ims/liveFloralPlan.js", import.meta.url), "utf8");
     expect(plan).toContain("mappedFreeOf: fn.mappedFree ? (id) => fn.mappedFree[id] : null");
   });
-  it("Studio feeds the engine from the item's free stock on the function's date, saves it with the plan and Deal Check's Florals tab uses it", () => {
+  it("Studio feeds the engine from the item's free stock on the function's date, saves it with the plan (Deal Check's Florals tab no longer does - fully artificial there)", () => {
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
     const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCFloralsTab.jsx", import.meta.url), "utf8");
     expect(app).toContain("...floralStockOptsFor(fn),");
     expect(app).toContain("return { mappedFreeOf: (id) => left(mappedFreeForFn(id, fn), earlier.mapped.get(id)), artStock };");
     expect(app).toContain("if (Object.keys(mf).length) out.mappedFree = mf;");
     expect(app).toContain("fabricOverflow, mappedFreeForFn, floralStockOptsFor, paletteCatalogueLoaded");
-    expect(tab).toContain("...(floralStockOptsFor ? floralStockOptsFor(activeFn) : {}),");
+    expect(tab).not.toContain("floralStockOptsFor"); // owner call 2026-12-12: Deal Check shows florals fully artificial, no stock limit
     expect(tab).toContain("{rl.fromArtStock > 0 && <tr>"); // the real table explains a quantity that the real % alone does not
   });
 });
