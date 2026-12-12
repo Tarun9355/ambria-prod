@@ -20,21 +20,14 @@ const detail = (over = {}) => ({ fnIdx: 0, type: "Wedding", date: "2026-12-20", 
   zones: {}, enabledEls: { s: true }, elements: { s: [{ name: "X", patternId: "P1", qty: 40, realPct: 0 }] }, floralOverrides: { rows: [] }, floralColorPrefs: {}, ...over });
 
 describe("IMS live plan carries the saved free stock", () => {
-  it("mappedFree + artStock from the saved detail change the plan exactly as the engine does; a JSON round trip keeps them", () => {
+  it("owner call 2026-12-12: saved mappedFree + artStock no longer change Planning - fully artificial, the same plan as with no stock saved", () => {
     const saved = JSON.parse(JSON.stringify(detail({ mappedFree: { inv_x: 15 }, artStock: { flowers: [{ share: 1, freeKg: 2 }], greensFreeKg: null } })));
     const live = buildLiveFloralPlan([saved], LOADED);
     const none = buildLiveFloralPlan([detail()], LOADED);
-    const roseQty = (p) => p.byFn[0]?.flowers.find((f) => f.name === "Rose")?.qty || 0;
-    const mapQty = (p) => p.byFn[0]?.flowers.find((f) => f.name === "Map")?.qty || 0;
-    expect(mapQty(none)).toBe(0);
-    expect(mapQty(live)).toBe(25); // 40 wanted, 15 free -> 25 bought real
-    // 40 rose = 80 bunches = 5 kg, 2 free -> 3/5 short -> 24 kg real
-    expect(roseQty(live)).toBe(24);
-    expect(live.floralDetail[0].art.mapped[0].pcs).toBe(15);
-    // direct engine agrees
-    const fn = fnFromDetail(saved, 0);
-    const direct = buildMandiBreakdown(computeFnFloralCost(fn, [fn], { flowerPatterns: [pattern], mandiCatalogue: [mapfl, rose, fern], mandiMults: {}, seasonMap: {}, floralRatio: 100, rcItems: [], rcFloralModeByKey: {}, resolveMandiFlower, imsInventory: INV, dcInventoryCache: [], mappedFreeOf: (id) => fn.mappedFree[id], artStock: fn.artStock }).flowerAgg);
-    expect(live.byFn[0].flowers).toEqual(direct);
+    expect(fnFromDetail(saved, 0).mappedFree).toEqual({ inv_x: 15 }); // still read and kept
+    expect(live.byFn).toEqual(none.byFn);
+    expect(live.floralDetail).toEqual(none.floralDetail);
+    expect(live.byFn[0]?.flowers.find((f) => f.name === "Map")).toBeUndefined(); // nothing bought real for the mapped flower
   });
   it("a saved mappedFree missing the item, null values, or garbage never limits / never throws", () => {
     for (const mappedFree of [{}, { inv_x: null }, { inv_x: "" }, { inv_x: "abc" }, { other: 3 }, [], "x", 5]) {

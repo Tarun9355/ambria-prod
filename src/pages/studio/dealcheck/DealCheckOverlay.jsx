@@ -273,7 +273,7 @@ export default function DealCheckOverlay({ ctx }) {
     // the exact same field Build's own Print tile writes.
     zoneConfig, setZoneConfig,
     // pricing helpers
-    collectAllFunctionData, calcFnFloralSourcingCost, calcFnFloralSourcingCostStock, calcFnFloralDetail, calcFunctionBreakdown, calcFunctionCost, dateCategoryMultiplierFor,
+    collectAllFunctionData, calcFnFloralSourcingCost, calcFnFloralDetail, calcFunctionBreakdown, calcFunctionCost, dateCategoryMultiplierFor,
     // Shared availability picker — the same one Build's IconBox control opens.
     openAvailModal,
     calcZoneTrussPreview, calcZoneFabricCost, calcZoneCarpet, buildPlatformPlan, imsField,
@@ -289,10 +289,9 @@ export default function DealCheckOverlay({ ctx }) {
     // build that's actually out of stock either (defense in depth; see syncToOps below).
     scanOutOfStockElements, setOosGateModal, setOosGateReason, oosGatePushAnywayRef,
   } = ctx;
-  // What is pushed to IMS for buying (mandi list, artificial-item plan, Dept florals) keeps the stock-aware floral costing - the
-  // artificial part short in stock is bought real. What Deal Check SHOWS is fully artificial (calcFnFloralSourcingCost here is
-  // StudioApp's plain one, owner call 2026-12-12).
-  const fnFloralForIms = calcFnFloralSourcingCostStock || calcFnFloralSourcingCost;
+  // What Deal Check shows AND pushes to IMS Planning (mandi list, artificial-item plan, Dept florals) is fully artificial -
+  // calcFnFloralSourcingCost here is StudioApp's plain one (owner call 2026-12-12: only Build bills the short part real).
+  const fnFloralForIms = calcFnFloralSourcingCost;
 
   // Effective per-unit rental for a card's item — the ONE answer to "what does this cost", used by
   // every rental path below so they cannot disagree.

@@ -7839,9 +7839,9 @@ export default function StudioApp() {
   // memoized allFunctionData hands out the same one until something changes); the cache is new whenever any input of
   // the costing changes, so it can never hand back an old figure. Callers only read the result.
   const floralCostCache = useMemo(() => new WeakMap(), [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData]);
-  // Deal Check shows florals fully artificial, as if stock were enough (owner call 2026-12-12): while its plain mode is on
-  // (stockBillingOffRef, dcPlainPricing) the costing runs with no stock limit, cached apart. Build, and what Deal Check pushes to
-  // IMS for buying (calcFnFloralSourcingCostStock), keep the stock-aware figure - the short part is bought real.
+  // Deal Check and IMS Planning show florals fully artificial, as if stock were enough (owner call 2026-12-12): while plain mode is
+  // on (stockBillingOffRef - dcPlainPricing, calcFnFloralSourcingCostPlain) the costing runs with no stock limit, cached apart.
+  // Only Studio Build keeps the stock-aware figure (the short part billed real).
   const floralCostPlainCache = useMemo(() => new WeakMap(), [floralCostCache]);
   const calcFnFloralSourcingCost = useCallback((fn) => {
     const plainMode = stockBillingOffRef.current;
@@ -7868,6 +7868,13 @@ export default function StudioApp() {
     if (cacheable) cache.set(fn, out);
     return out;
   }, [dealCheckData, studioFloralData, floralOptsFor, collectAllFunctionData, floralCostCache, floralCostPlainCache]);
+  // The fully artificial floral costing (no stock limit) for anything outside Build - what a sale pushes to IMS Planning
+  // (owner call 2026-12-12: Deal Check and Planning show florals fully artificial; only Build bills the short part real).
+  const calcFnFloralSourcingCostPlain = useCallback((fn) => {
+    const prev = stockBillingOffRef.current;
+    stockBillingOffRef.current = true;
+    try { return calcFnFloralSourcingCost(fn); } finally { stockBillingOffRef.current = prev; }
+  }, [calcFnFloralSourcingCost]);
   // Build's Flower Palette picker (owner ask 2026-12-11): is a colour's artificial stock short for the OPEN function - free kg of its
   // colour item on the function's date (less this deal's earlier same-day draw, as the billing counts it) against the kg it would
   // take. palette: the function's colours now ([{ name, pct }]). lib/studio/artStockFallback.js paletteColourStock.
@@ -8768,8 +8775,8 @@ export default function StudioApp() {
     return {
       getElPrice: plain(getElPrice), getElPriceForFn: plain(getElPriceForFn), calcElsCost: plain(calcElsCost), calcElsCostForFn: plain(calcElsCostForFn),
       calcFunctionCost: calcFunctionCostPlain, calcFunctionBreakdown: plain(calcFunctionBreakdown),
-      // florals fully artificial on screen; the stock-aware costing stays for what is pushed to IMS to buy
-      calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost), calcFnFloralSourcingCostStock: calcFnFloralSourcingCost,
+      // florals fully artificial in Deal Check, on screen and in what it pushes to IMS Planning (owner call 2026-12-12)
+      calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost),
       get eventGrandTotal() { if (plainTotal === undefined) plainTotal = plain(grandTotalWith)(calcFunctionCostPlain); return plainTotal; },
       // the deal value Deal Check pushes to IMS (dealValue amount / pending) is what the client is quoted - Build's billed total, the same
       // figure bookedSystemTotal was captured from - not the plain display total (review 2026-12-11: a false "pending" in IMS)
@@ -11289,7 +11296,7 @@ export default function StudioApp() {
       const fbAgg = {};
       let artTotal = 0, afBunches = 0, agBunches = 0, incReal = 0, incArt = 0;
       allFns.forEach(fnData => {
-        const r = calcFnFloralSourcingCost(fnData);
+        const r = calcFnFloralSourcingCostPlain(fnData);
         artTotal += r.totalArtificial || 0;
         afBunches += r.artFlowerBunches || 0; agBunches += r.artGreenBunches || 0;
         incReal += r.income?.real || 0; incArt += r.income?.art || 0;
@@ -11324,7 +11331,7 @@ export default function StudioApp() {
       const income = { real: Math.round(incReal), artificial: Math.round(incArt), total: Math.round(incReal + incArt) };
       // byFn — see floralPlanByFn's own header (lib/studio/floralCost.js) for why: Dept Ops' Mandi
       // Shopping List reads this to show one tab per function instead of one combined total.
-      const byFn = floralPlanByFn(allFns, calcFnFloralSourcingCost);
+      const byFn = floralPlanByFn(allFns, calcFnFloralSourcingCostPlain);
       floralPlan = { projected: Math.round(flowers.reduce((s, f) => s + f.cost, 0)), flowers, artificial, income, byFn, capturedAt: Date.now() };
     } catch {}
     // Snapshot the system manpower plan (counts + how each was derived) so dept heads see it.
@@ -11478,7 +11485,7 @@ export default function StudioApp() {
     // Fill IMS Dept Ops for the booking now, rather than whenever someone next opens Deal Check.
     syncDeptOpsHeadless();
     return true;
-  }, [collectAllFunctionData, activeFnIdx, calcFunctionBreakdown, dcCustomItems, floralRatio, dcFloralColorPrefs, dcPhotoOverrides, dcSkipped, dcProductionAccepted, dcDedupOverrides, calcFnFloralSourcingCost, manpowerPlanForBooking, saveEventOrders, clientDate, clientPhone, clientShift, clientBrideGroom, clientPax, zoneConfig, zoneElements, enabledEls, elTiers, dcManualItems, venue, authUser, logActivity, syncDeptOpsHeadless]);
+  }, [collectAllFunctionData, activeFnIdx, calcFunctionBreakdown, dcCustomItems, floralRatio, dcFloralColorPrefs, dcPhotoOverrides, dcSkipped, dcProductionAccepted, dcDedupOverrides, calcFnFloralSourcingCost, calcFnFloralSourcingCostPlain, manpowerPlanForBooking, saveEventOrders, clientDate, clientPhone, clientShift, clientBrideGroom, clientPax, zoneConfig, zoneElements, enabledEls, elTiers, dcManualItems, venue, authUser, logActivity, syncDeptOpsHeadless]);
 
   // Every function's Carpet Old floors with some but fewer than 3 preferences - none named is "no carpet added" and passes.
   const scanCarpetPrefs = useCallback(() => {

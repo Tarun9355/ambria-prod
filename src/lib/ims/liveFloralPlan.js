@@ -92,7 +92,9 @@ export function buildLiveFloralPlan(functionsDetail, { settings = {}, rcItems = 
   const floralDetail = {};
   const agg = {};
   fns.forEach((fn) => {
-    const r = computeFnFloralCost(fn, fns, { ...base, colorPrefsForFn: colorPrefsByFnIdx[fn.fnIdx] || {}, mappedFreeOf: fn.mappedFree ? (id) => fn.mappedFree[id] : null, artStock: fn.artStock || null });
+    // no stock limit: Planning shows florals fully artificial, as Deal Check does (owner call 2026-12-12) - only Studio Build bills
+    // the part short in stock as real. (fn.mappedFree / fn.artStock are still saved with the plan, just not used here.)
+    const r = computeFnFloralCost(fn, fns, { ...base, colorPrefsForFn: colorPrefsByFnIdx[fn.fnIdx] || {} });
     const flowers = buildMandiBreakdown(r.flowerAgg).filter((f) => (Number(f.qty) || 0) > 0);
     // Flowers this function takes over from the function right before it (shared palette colour, floralCost.js) - not bought
     // again, so they are not in `flowers`; the tab names them so nobody wonders where they went.

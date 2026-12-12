@@ -77,11 +77,12 @@ describe("mapping flower: artificial pieces beyond free stock become real flower
 });
 
 describe("wiring", () => {
-  it("IMS's live plan reads the free pieces Deal Check saved on each function", () => {
+  it("IMS keeps the free pieces Deal Check saved on each function (no longer limits Planning)", () => {
     expect(fnFromDetail({ date: "2026-12-20", mappedFree: { inv_m: 30 } }, 0).mappedFree).toEqual({ inv_m: 30 });
     expect(fnFromDetail({ date: "2026-12-20" }, 0).mappedFree).toBeNull();
     const plan = readFileSync(new URL("../ims/liveFloralPlan.js", import.meta.url), "utf8");
-    expect(plan).toContain("mappedFreeOf: fn.mappedFree ? (id) => fn.mappedFree[id] : null");
+    // owner call 2026-12-12: Planning shows florals fully artificial - the saved free pieces are kept but not used there
+    expect(plan).not.toContain("mappedFreeOf: fn.mappedFree");
   });
   it("Studio feeds the engine from the item's free stock on the function's date, saves it with the plan (Deal Check's Florals tab no longer does - fully artificial there)", () => {
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");

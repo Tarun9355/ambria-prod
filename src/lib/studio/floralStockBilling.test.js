@@ -231,13 +231,19 @@ describe("Studio wiring", () => {
     expect(app).toContain("if (stockBillingOffRef.current) return none;");
     expect(app).toContain("return { share, billed: share > 0 };");
   });
-  it("Deal Check shows florals fully artificial; IMS gets the stock-aware buying figures (owner call 2026-12-12)", () => {
+  it("Deal Check and IMS Planning show florals fully artificial - only Build follows stock (owner call 2026-12-12)", () => {
     expect(app).not.toContain("if (!Object.keys(floralStockShare).length) return null;"); // Deal Check always gets the plain helpers
     expect(app).toContain("const opts = plainMode ? { ...floralOptsFor(fn), mappedFreeOf: null, artStock: null } : floralOptsFor(fn);");
     expect(app).toContain("const cache = plainMode ? floralCostPlainCache : floralCostCache;");
-    expect(app).toContain("calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost), calcFnFloralSourcingCostStock: calcFnFloralSourcingCost,");
+    expect(app).toContain("calcFnFloralSourcingCost: plain(calcFnFloralSourcingCost),");
+    expect(app).not.toContain("calcFnFloralSourcingCostStock");
+    expect(app).toContain("const r = calcFnFloralSourcingCostPlain(fnData);"); // the sale push to IMS
+    expect(app).toContain("floralPlanByFn(allFns, calcFnFloralSourcingCostPlain)");
     const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
-    expect(dc).toContain("const fnFloralForIms = calcFnFloralSourcingCostStock || calcFnFloralSourcingCost;");
+    expect(dc).toContain("const fnFloralForIms = calcFnFloralSourcingCost;");
+    const live = readFileSync(new URL("../ims/liveFloralPlan.js", import.meta.url), "utf8");
+    expect(live).not.toContain("mappedFreeOf: fn.mappedFree");
+    expect(live).not.toContain("artStock: fn.artStock");
     expect(dc).toContain("buildArtFlowerPlan(dcCostRollup.fns || [], fnFloralForIms)");
     expect(dc).toContain("floralPlanByFn(dcCostRollup.fns || [], fnFloralForIms)");
     expect(dc).toContain("const fl = calcFnFloralSourcingCost(fn).grandTotal;"); // the on-screen rollup: the plain one
