@@ -5,7 +5,11 @@
 //
 // The two apps share a join key for free: both independently store the same raw LMS entry number
 // — Ambria IMS as client_ledger.lmsLeadId (carried onto event_orders as `lmsLeadId`), Ambria Ops
-// as events.contract_no — so no new column or form field was needed on either side.
+// as events.contract_no — so no new column or form field was needed on either side. Callers should
+// pass `opsContractNoFor(eo)` (lib/studio/lmsRelink.js), not a bare `eo.lmsLeadId`: for a deal
+// linked via an LMS VENUE contract (in-house venues only), Ambria Ops' own join is decor-only, so
+// opsContractNoFor swaps in the auto-resolved sibling decor contract instead when one's been found
+// — falling back to lmsLeadId unchanged for every already-decor-linked deal (the majority).
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;

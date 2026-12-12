@@ -19,6 +19,18 @@
 // comment) — a silent, no-human-review write can't risk that. This matches on PHONE + FUNCTION DATE
 // instead, the same two-factor test StudioEventInfo.jsx's lmsDealAlreadyInStudio already uses to
 // decide whether an LMS lead is "the same job" as an existing Studio deal.
+//
+// A second, related gap lives here too: LMS ALSO runs a separate VENUE contract sequence (fisc_*
+// fields) for Ambria's own in-house venues (Exotica/Pushpanjali/Restro/Emerald Green) — a different
+// numbering sequence again, never comparable to a decor entry number. A deal linked via a venue
+// contract (`lmsDept: "venue"`, set by the IMS Calendar's venue-booking deep link into Studio) has
+// no decor entry number for Ambria Ops' join to match AT ALL, even though an in-house booking
+// normally has its own separate decor-dept LMS contract for the same guest (confirmed with Ambria
+// Ops — their own join is decor-only). `planVenueOpsLinks`/`planEventOrderOpsLink` below resolve
+// that sibling decor contract by the SAME phone+date matching, but never touch lmsLeadId/lmsDept —
+// they write a purely additive side field instead (see `opsContractNoFor`), since lmsLeadId also
+// serves a re-identification role elsewhere (re-finding an already-loaded client when the same LMS
+// record is reopened, StudioApp.jsx's loadLmsLead) that repointing it would break.
 
 import { ownEventOrderIds } from "./eventOrderFor.js";
 
@@ -35,6 +47,15 @@ export function digits10(v) {
 // change) — not a real backlog of individually-good matches. Trip the breaker and write nothing
 // rather than silently relink a pile of deals unattended.
 export const RELINK_CIRCUIT_BREAKER = 15;
+
+// Separate breaker for planVenueOpsLinks below, tunable independently of the lead->contract one —
+// a backlog of historical venue deals on the fix's first run is a different shape of problem than
+// an ongoing lead->contract correction ever trips on.
+export const OPS_LINK_CIRCUIT_BREAKER = 15;
+
+// Indian mobiles only (10 digits) — module-level so planVenueOpsLinks below can reuse it; was a
+// closure inside planLmsRelinks only, hoisted with no behaviour change.
+const myPhonesOf = (c) => new Set([digits10(c.phone)].filter((d) => d.length === 10));
 
 const dateSet = (items, field) => {
   const set = new Set();
@@ -86,7 +107,6 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
   const leadByEntryNo = new Map(leads.map((l) => [String(l.entryNo), l]));
   const clientList = (Array.isArray(clients) ? clients : []).filter((c) => c && c.id);
 
-  const myPhonesOf = (c) => new Set([digits10(c.phone)].filter((d) => d.length === 10));
   const phoneOk = (rec, myPhones) => hasOverlap(contractPhones(rec), myPhones);
 
   // What a client's CURRENT id (curId) actually is, using positive evidence from both this run's
@@ -122,9 +142,15 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
   // phone-matching direct link, OR a client waiting on reapply after a stale revert) can never be
   // handed to a second client by the fresh phone+date search below, however that search resolves.
   // Non-decor clients never claim (a venue or ongoing client whose id happens to collide with a
-  // decor contract's number must never lock that contract away from its real decor client).
+  // decor contract's number must never lock that contract away from its real decor client) — EXCEPT
+  // a venue client's own resolved Ops link (planVenueOpsLinks below), which names a real decor
+  // contract on purpose and must not be handed to an unrelated decor-lead client by this search.
   const claimedByOther = new Map();
   clientList.forEach((c) => {
+    if (c.lmsDept === "venue") {
+      if (opsLinkCurrent(c)) claimedByOther.set(String(c.lmsOpsContractEntryNo), c.id);
+      return;
+    }
     if ((c.lmsDept || "decor") !== "decor") return;
     const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
     if (curId) {
@@ -180,7 +206,7 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
     if (c.status !== "booked") return; // Ops expenses only exist for executed jobs — out of scope
     const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
     if (!curId) return; // never linked to LMS at all — a different, out-of-scope case
-    if ((c.lmsDept || "decor") !== "decor") return; // venue-linked — Ops' join is decor-only
+    if ((c.lmsDept || "decor") !== "decor") return; // venue-linked — see planVenueOpsLinks below instead
 
     const myPhones = myPhonesOf(c);
     const k = classify(c, curId, myPhones);
@@ -252,6 +278,177 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
     return { relinks: [], reapply: [], verify: [], skipped: [{ reason: "circuit-breaker" }], tripped: true, newlyMissingVerifiedIds, withheld: { relinks: finalRelinks, reapply: finalReapply } };
   }
   return { relinks: finalRelinks, reapply: finalReapply, verify, skipped, newlyMissingVerifiedIds };
+}
+
+// True when a venue-linked record's lmsOpsContractEntryNo is still trustworthy: it was resolved FOR
+// the record's current lmsLeadId (lmsOpsLinkedFrom === lmsLeadId), not left over from before a human
+// re-linked the deal to a different LMS record. A stale anchor means "resolve fresh", never "use it
+// anyway" — see opsContractNoFor and planVenueOpsLinks below.
+const opsLinkCurrent = (rec) => {
+  if (!rec || rec.lmsDept !== "venue" || !rec.lmsOpsContractEntryNo) return false;
+  const cur = rec.lmsLeadId ? String(rec.lmsLeadId) : "";
+  return !!cur && String(rec.lmsOpsLinkedFrom || "") === cur;
+};
+
+/**
+ * The contract number Ambria Ops actually knows this deal by — the single place that decides
+ * between a deal's own lmsLeadId and (for a venue-linked deal) its auto-resolved decor twin.
+ * Works on a client_ledger client OR an event_orders row; both carry the same field names.
+ * Ambria Ops' expense join is decor-only (confirmed on their side), so a venue-dept lmsLeadId can
+ * never match there — but only while lmsOpsContractEntryNo is still anchored to THIS record's
+ * current lmsLeadId; a human re-link invalidates it instead of silently reusing a stale decor number.
+ * @param {object} rec client_ledger client or event_orders row
+ * @returns {string|null}
+ */
+export function opsContractNoFor(rec) {
+  const cur = rec?.lmsLeadId ? String(rec.lmsLeadId) : "";
+  if (opsLinkCurrent(rec)) return String(rec.lmsOpsContractEntryNo);
+  return cur || null;
+}
+
+/**
+ * Resolves, for each booked VENUE-linked client, the separate DECOR contract LMS keeps for the same
+ * job — Ambria Ops' expense join is decor-only, so a venue entry number never matches there, but an
+ * in-house venue booking normally also has its own decor-dept contract for the same guest (confirmed
+ * with Ambria Ops). Purely additive: never touches lmsLeadId/lmsDept, only the lmsOpsContractEntryNo
+ * side field (consumed via opsContractNoFor above). Matched on phone + function date exactly like
+ * planLmsRelinks' own fresh search; name is never consulted.
+ *
+ * @param {object} args
+ * @param {Array}  args.clients        client_ledger rows (id, phone, status, lmsLeadId, lmsDept,
+ *                                     lmsOpsContractEntryNo, lmsOpsLinkedFrom, functions, eventDate)
+ * @param {Array}  args.decorContracts lms_contracts.data rows, dept="decor" only
+ * @param {boolean} [args.syncSuspect] true when planLmsRelinks tripped "sync-incomplete" this same
+ *                                     run — write nothing, since a fresh search against a partial
+ *                                     sync can look uniquely matched when it isn't.
+ * @param {number} [args.circuitBreaker=OPS_LINK_CIRCUIT_BREAKER]
+ * @param {Array<string>} [args.extraClaimedTargets] decor contract entry numbers a SAME-run decor
+ *                                     relink/reapply attempted but didn't actually land (withheld by
+ *                                     its own circuit breaker, a lost CAS race, or a thrown write
+ *                                     error) — caller-supplied (runLmsRelinkPass) so this run's fresh
+ *                                     search can't hand a venue client a contract the decor pass is
+ *                                     still trying for, which would otherwise let the venue client
+ *                                     claim it permanently (planLmsRelinks' own claims loop treats a
+ *                                     current Ops link as a real claim forever after) purely because
+ *                                     of which pass happened to run first in an unlucky run —
+ *                                     regression review, 2026-12-12. A target that only EVENTUALLY
+ *                                     fails after this call returns isn't covered — this is a same-
+ *                                     run-only guard, not a cross-run lock.
+ * @returns {{links: Array<{clientId:string, anchor:string, to:string}>, skipped: Array<{clientId?:string, reason:string}>, tripped?: boolean, tripReason?: string, withheld?: Array}}
+ */
+export function planVenueOpsLinks({ clients, decorContracts, syncSuspect, circuitBreaker = OPS_LINK_CIRCUIT_BREAKER, extraClaimedTargets }) {
+  if (syncSuspect) {
+    return { links: [], skipped: [{ reason: "sync-incomplete" }], tripped: true, tripReason: "sync-incomplete" };
+  }
+  const contracts = (Array.isArray(decorContracts) ? decorContracts : []).filter((c) => c && c.entryNo);
+  const clientList = (Array.isArray(clients) ? clients : []).filter((c) => c && c.id);
+
+  // Claims — a decor contract already spoken for (by a decor-linked client's own direct id/contract
+  // link, by another venue client's already-current Ops link, or by a same-run decor relink attempt
+  // that hasn't actually landed yet) can never be handed to a second venue client by the fresh
+  // search below, however that search resolves. Overclaiming only ever costs a skip, never a wrong
+  // write. A sentinel owner (never a real client id) for extraClaimedTargets is enough — nothing
+  // needs to KEEP that claim, only block a venue client from taking it this run.
+  const claimedByOther = new Map();
+  (Array.isArray(extraClaimedTargets) ? extraClaimedTargets : []).forEach((to) => {
+    if (to) claimedByOther.set(String(to), "__pending_decor_relink__");
+  });
+  clientList.forEach((c) => {
+    if (c.lmsDept === "venue") {
+      if (opsLinkCurrent(c)) claimedByOther.set(String(c.lmsOpsContractEntryNo), c.id);
+      return;
+    }
+    if ((c.lmsDept || "decor") !== "decor") return;
+    const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
+    if (curId) claimedByOther.set(curId, c.id);
+    if (c.lmsContractEntryNo) claimedByOther.set(String(c.lmsContractEntryNo), c.id);
+  });
+
+  const links = [];
+  const skipped = [];
+
+  clientList.forEach((c) => {
+    if (c.status !== "booked") return;
+    if (c.lmsDept !== "venue") return; // strict — decor/unset deals are planLmsRelinks' own scope
+    const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
+    if (!curId) return;
+
+    if (opsLinkCurrent(c)) {
+      // Already resolved for this exact venue id — a no-op even if missing from today's fetch
+      // (the transient-sync case `ops-contract-missing` exists to protect, same philosophy as
+      // planLmsRelinks' own "verified"). Never re-searched, never blanked automatically.
+      const contractExists = contracts.some((ct) => String(ct.entryNo) === String(c.lmsOpsContractEntryNo));
+      if (!contractExists) skipped.push({ clientId: c.id, reason: "ops-contract-missing" });
+      return;
+    }
+
+    // Fresh resolution (no link yet, or a stale one whose anchor no longer matches lmsLeadId) —
+    // find exactly one decor contract sharing this client's own phone AND a function date. No
+    // entryNo-collision exclusion needed here (unlike planLmsRelinks): venue and decor entry numbers
+    // are different sequences, so a string match against this decor-only list is never this same
+    // venue id read back.
+    const myPhones = myPhonesOf(c);
+    if (!myPhones.size) { skipped.push({ clientId: c.id, reason: "no-phone" }); return; }
+    const myDates = clientDates(c);
+    if (!myDates.size) { skipped.push({ clientId: c.id, reason: "no-date" }); return; }
+
+    const candidates = contracts.filter((ct) => hasOverlap(contractPhones(ct), myPhones) && hasOverlap(contractDates(ct), myDates));
+    if (candidates.length !== 1) {
+      skipped.push({ clientId: c.id, reason: candidates.length === 0 ? "no-match" : "ambiguous" });
+      return;
+    }
+    const to = String(candidates[0].entryNo);
+    const claimedBy = claimedByOther.get(to);
+    if (claimedBy && claimedBy !== c.id) { skipped.push({ clientId: c.id, reason: "contract-claimed" }); return; }
+    links.push({ clientId: c.id, anchor: curId, to });
+  });
+
+  // Two (or more) venue clients independently resolving to the SAME decor contract this run is
+  // exactly as ambiguous as planLmsRelinks' own duplicate-target case — neither is written.
+  const byTarget = new Map();
+  links.forEach((l) => { (byTarget.get(l.to) || byTarget.set(l.to, []).get(l.to)).push(l); });
+  const dupTargets = new Set([...byTarget.entries()].filter(([, list]) => list.length > 1).map(([to]) => to));
+  const finalLinks = links.filter((l) => !dupTargets.has(l.to));
+  links.forEach((l) => { if (dupTargets.has(l.to)) skipped.push({ clientId: l.clientId, reason: "duplicate-target:" + l.to }); });
+
+  if (finalLinks.length > circuitBreaker) {
+    return { links: [], skipped: [{ reason: "circuit-breaker" }], tripped: true, tripReason: "circuit-breaker", withheld: finalLinks };
+  }
+  return { links: finalLinks, skipped };
+}
+
+/**
+ * event_orders side of planVenueOpsLinks above: every live order of a client with a CURRENT Ops
+ * link that doesn't yet carry it (or carries a stale one) — same re-derive-every-call shape as
+ * planEventOrderLmsSync, for the same reason (C6: a previously-failed patch must resurface on its
+ * own, with no separate failure-tracking). Never writes onto an order whose own lmsLeadId disagrees
+ * with the anchor this link was resolved for — that order simply hasn't been re-pushed yet, and
+ * opsContractNoFor's own anchor check would reject a mismatched value anyway.
+ *
+ * @param {object} args
+ * @param {Array}  args.clients     client_ledger rows
+ * @param {Array}  args.eventOrders event_orders rows ({id, clientId, clientName, lmsLeadId,
+ *                                  lmsOpsContractEntryNo, lmsOpsLinkedFrom, status})
+ * @returns {{patches: Array<{eoId:string, clientId:string, expect:string, to:string, anchor:string}>, skipped: Array<{eoId:string, reason:string}>}}
+ */
+export function planEventOrderOpsLink({ clients, eventOrders }) {
+  const patches = [];
+  const skipped = [];
+  (Array.isArray(clients) ? clients : []).forEach((c) => {
+    if (!c || c.status !== "booked" || !opsLinkCurrent(c)) return;
+    const anchor = String(c.lmsLeadId);
+    const to = String(c.lmsOpsContractEntryNo);
+    const ids = ownEventOrderIds(eventOrders, c.id, c.name);
+    ids.forEach((eoId) => {
+      const eo = (Array.isArray(eventOrders) ? eventOrders : []).find((e) => e.id === eoId);
+      if (!eo) return;
+      const eoLeadId = eo.lmsLeadId == null ? "" : String(eo.lmsLeadId);
+      if (eoLeadId !== anchor) { skipped.push({ eoId, reason: "eo-lmsLeadId-mismatch:" + (eo.lmsLeadId ?? "null") }); return; }
+      if (String(eo.lmsOpsContractEntryNo || "") === to && String(eo.lmsOpsLinkedFrom || "") === anchor) return; // already correct
+      patches.push({ eoId, clientId: c.id, expect: anchor, to, anchor });
+    });
+  });
+  return { patches, skipped };
 }
 
 /**

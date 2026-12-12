@@ -62,6 +62,13 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
 
+  // Optional body, used only for a manual backfill invoke (always behind the cron secret above) —
+  // the ongoing hourly cron call sends none. opsLinkBreaker overrides planVenueOpsLinks' own
+  // OPS_LINK_CIRCUIT_BREAKER for a one-off run against a historical backlog bigger than an ONGOING
+  // pass should ever need to clear in one go.
+  const body = await req.json().catch(() => ({}));
+  const opsLinkBreaker = Number(body?.opsLinkBreaker) || undefined;
+
   let runId = null;
   try {
     const { data: runRow, error: insErr } = await sb
@@ -97,9 +104,10 @@ Deno.serve(async (req) => {
     // never abort the client_ledger relinks themselves — those don't depend on event_orders at all.
     let eventOrders = [];
     try {
-      const eoRows = await pageAll(sb, "event_orders", "id, status, data->>clientId, data->>clientName, data->>lmsLeadId, dataStatus:data->>status");
+      const eoRows = await pageAll(sb, "event_orders", "id, status, data->>clientId, data->>clientName, data->>lmsLeadId, data->>lmsOpsContractEntryNo, data->>lmsOpsLinkedFrom, dataStatus:data->>status");
       eventOrders = eoRows.map((r) => ({
         id: r.id, clientId: r.clientId, clientName: r.clientName, lmsLeadId: r.lmsLeadId,
+        lmsOpsContractEntryNo: r.lmsOpsContractEntryNo, lmsOpsLinkedFrom: r.lmsOpsLinkedFrom,
         // Exactly StudioApp.jsx's rowToEO: `row.status ?? row?.data?.status`, no further fallback —
         // a row NULL on both sides stays null/undefined, which isCancelled (eventOrderFor.js) simply
         // treats as "not cancelled", same as today.
@@ -130,7 +138,7 @@ Deno.serve(async (req) => {
 
     const result = await runLmsRelinkPass({
       clients, eventOrders, decorContracts, decorLeads, knownMissingVerifiedIds,
-      patchClient, patchEventOrder,
+      patchClient, patchEventOrder, opsLinkBreaker,
     });
 
     const status = result.tripped ? "tripped" : (result.errors.length ? "partial" : "ok");
@@ -145,10 +153,19 @@ Deno.serve(async (req) => {
       skipped: result.skipped, eo_skipped: result.eoSkipped, errors: result.errors,
       withheld: result.withheld ?? null,
       newly_missing_verified_ids: result.newlyMissingVerifiedIds,
+      ops_link: result.opsLink,
     };
     console.log("[lms-relink]", JSON.stringify({
       status, relinked: result.relinked.length, reapplied: result.reapplied.length,
       eoPatched: result.eoPatched.length, errors: result.errors.length, tripped: result.tripped,
+      opsLinked: result.opsLink.linked.length,
+      // opsLinkTripped is its own field, deliberately NOT folded into the top-level `tripped`/
+      // `status` above (an ops-link-only trip — e.g. a one-time backlog of historical venue deals
+      // on this fix's first few runs — shouldn't read as a decor-relink trip to anything watching
+      // those existing fields) — but it still needs to be visible somewhere other than only inside
+      // the run row's own `ops_link` jsonb, or a tripped ops pass could silently write nothing for
+      // weeks with nothing surfacing it. Regression review, 2026-12-12.
+      opsLinkTripped: result.opsLink.tripped,
     }));
     if (runId != null) {
       const { error } = await sb.from("lms_relink_runs").update(summary).eq("id", runId);
