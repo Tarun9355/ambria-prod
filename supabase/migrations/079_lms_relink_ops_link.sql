@@ -1,0 +1,14 @@
+-- ═══ VENUE→DECOR OPS-CONTRACT CROSS-LINK: run report column ═══
+-- lms-relink's run pass now ALSO resolves, for a booked client linked to an LMS VENUE contract
+-- (in-house venues only — Exotica/Pushpanjali/Restro/Emerald Green), the SEPARATE decor-dept LMS
+-- contract Ambria Ops needs for its expense join (Ops' join is decor-only, confirmed on their side;
+-- src/lib/studio/lmsRelink.js's planVenueOpsLinks/planEventOrderOpsLink, purely additive — never
+-- touches client_ledger.lmsLeadId/lmsDept, only the new side field lmsOpsContractEntryNo already
+-- living inside the existing `data` jsonb column, so THAT needs no migration). This column just
+-- gives that pass's own report somewhere to go in the run log, alongside every existing one.
+--
+-- Deploy order matters: this migration MUST land before `supabase functions deploy lms-relink` —
+-- otherwise the run row's UPDATE (writing ops_link) fails on the missing column, and the run stays
+-- stuck at status='running' with no newly_missing_verified_ids ever written, quietly breaking the
+-- next run's canary carry-forward until someone notices.
+alter table public.lms_relink_runs add column if not exists ops_link jsonb;

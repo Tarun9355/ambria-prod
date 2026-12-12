@@ -187,6 +187,7 @@ import { registerFlushBeforeReload, unregisterFlushBeforeReload, flushBeforeRelo
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { prefetchImages, AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { eventOrderFor, ownEventOrderIds } from "../../lib/studio/eventOrderFor.js";
+import { opsContractNoFor } from "../../lib/studio/lmsRelink.js";
 import { buildDealFabricPlan } from "../../lib/studio/dealFabricPlan.js";
 import { fabricNewOverflow, othersOldOnDate, soldAtOf } from "../../lib/studio/fabricOldFirst.js";
 import { tripsOf } from "../../lib/ims/eventTrucks";
@@ -5095,7 +5096,9 @@ export default function StudioApp() {
     const reqId = ++dcOpsExpensesReqRef.current;
     setDcOpsExpenses([]);
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
-    const contractNo = eo?.lmsLeadId;
+    // Venue-linked deal (in-house venues only): Ambria Ops' join is decor-only, so swap in the
+    // auto-resolved sibling decor contract when one's been found — see opsContractNoFor.
+    const contractNo = opsContractNoFor(eo);
     if (!contractNo) return;
     const byDept = await Promise.all(OPS_DEPTS.map((d) =>
       fetchOpsExpenses(contractNo, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
@@ -11442,6 +11445,12 @@ export default function StudioApp() {
       phone: clientPhone.trim(),
       lmsLeadId: client.lmsLeadId || null,
       lmsDept: client.lmsDept || null,
+      // Mirrored explicitly (not left to the hourly cron's own event_orders sync alone) so a re-push
+      // right after a human re-link immediately carries the CURRENT value — including clearing it
+      // back to null when loadLmsLead just cleared the client's own copy — instead of the `{
+      // ...existingActive, ...eoPlan }` spread below silently keeping an old order's stale one.
+      lmsOpsContractEntryNo: client.lmsOpsContractEntryNo || null,
+      lmsOpsLinkedFrom: client.lmsOpsLinkedFrom || null,
       lmsPriority: client.lmsPriority || null,
       lmsStatus: client.lmsStatus || null,
       date: clientDate,
@@ -12628,11 +12637,18 @@ export default function StudioApp() {
       // deliberate human pick of a specific contract, number-collision or not), is a deliberate
       // human re-link and writes lead.entryNo as it always has.
       const keepContractId = lead.source === "decor-lead" && existing.lmsContractEntryNo && existing.lmsLeadEntryNo === lead.entryNo;
+      const newLmsLeadId = keepContractId ? existing.lmsContractEntryNo : lead.entryNo;
+      // The venue->decor Ops link (planVenueOpsLinks, lib/studio/lmsRelink.js) is anchored to the
+      // SPECIFIC lmsLeadId it was resolved for (opsContractNoFor's own guard already makes a stale
+      // one inert) — but clearing it explicitly here too, rather than relying on that guard alone,
+      // means a client who's re-linked AWAY from an LMS record and back doesn't carry a decor number
+      // that merely happens to still read as "current" by string match alone.
+      const lmsUnchanged = String(existing.lmsLeadId || "") === String(newLmsLeadId || "") && existing.lmsDept === lead.dept;
       client = {
         ...existing,
         name: existing.name || lead.guestName,
         phone: existing.phone || lead.phone,
-        lmsLeadId: keepContractId ? existing.lmsContractEntryNo : lead.entryNo,
+        lmsLeadId: newLmsLeadId,
         lmsDept: lead.dept,
         lmsPriority: lead.priority,
         lmsStatus: lead.status,
@@ -12645,6 +12661,7 @@ export default function StudioApp() {
         // this client could sit in "human-relinked" limbo forever, un-correctable even once a real
         // matching contract later appears.
         ...(keepContractId ? {} : { lmsLeadEntryNo: null, lmsContractEntryNo: null }),
+        ...(lmsUnchanged ? {} : { lmsOpsContractEntryNo: null, lmsOpsLinkedFrom: null, lmsOpsLinkedAt: null, lmsOpsLinkedBy: null, lmsOpsLinkMatch: null }),
       };
       const updated = clientLedger.map(c => c.id === client.id ? client : c);
       saveClientLedger(updated);

@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { digits10, planLmsRelinks, planEventOrderLmsSync, RELINK_CIRCUIT_BREAKER } from "./lmsRelink.js";
+import {
+  digits10, planLmsRelinks, planEventOrderLmsSync, RELINK_CIRCUIT_BREAKER,
+  planVenueOpsLinks, planEventOrderOpsLink, opsContractNoFor, OPS_LINK_CIRCUIT_BREAKER,
+} from "./lmsRelink.js";
 
 const contract = (entryNo, contactNo, dates, extra = {}) => ({
   dept: "decor", entryNo, contactNo,
@@ -342,6 +345,278 @@ describe("planEventOrderLmsSync — C6: event_orders drift is re-derived every r
     const clients = [client("CLI_1", { lmsLeadId: "01488" })]; // no lmsContractEntryNo at all
     const eventOrders = [eo("eo1", "CLI_1", null)];
     const { patches } = planEventOrderLmsSync({ clients, eventOrders });
+    expect(patches).toEqual([]);
+  });
+});
+
+const venueClient = (id, patch = {}) => client(id, { lmsLeadId: "00741", lmsDept: "venue", ...patch });
+
+describe("opsContractNoFor", () => {
+  it("a decor record just returns lmsLeadId", () => {
+    expect(opsContractNoFor({ lmsLeadId: "00477" })).toBe("00477");
+  });
+  it("a venue record with a current (anchored) ops link returns the resolved decor number", () => {
+    expect(opsContractNoFor({ lmsLeadId: "00741", lmsDept: "venue", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })).toBe("00477");
+  });
+  it("a venue record whose ops link was resolved for a DIFFERENT (stale) lmsLeadId falls back to lmsLeadId", () => {
+    expect(opsContractNoFor({ lmsLeadId: "00999", lmsDept: "venue", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })).toBe("00999");
+  });
+  it("a venue record with no ops link at all falls back to lmsLeadId", () => {
+    expect(opsContractNoFor({ lmsLeadId: "00741", lmsDept: "venue" })).toBe("00741");
+  });
+  it("an empty record returns null", () => {
+    expect(opsContractNoFor({})).toBeNull();
+    expect(opsContractNoFor(null)).toBeNull();
+  });
+});
+
+describe("planVenueOpsLinks — the in-house-venue case", () => {
+  it("resolves a booked venue-linked client to the sibling decor contract sharing its phone+date", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(skipped).toEqual([]);
+    expect(links).toEqual([{ clientId: "CLI_1", anchor: "00741", to: "00477" }]);
+  });
+
+  it("matches on the secondary contact number too", () => {
+    const contracts = [contract("00477", "0000000000", ["2026-11-04"], { secondaryContact: "9871440883" })];
+    const clients = [venueClient("CLI_1")];
+    const { links } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([{ clientId: "CLI_1", anchor: "00741", to: "00477" }]);
+  });
+
+  it("no phone on the client — skipped, not guessed", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { phone: "" })];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "no-phone" }]);
+  });
+
+  it("no function date on the client — skipped, not guessed", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { functions: [] })];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "no-date" }]);
+  });
+
+  it("zero candidate contracts — no-match", () => {
+    const contracts = [contract("00477", "9999999999", ["2099-01-01"])];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "no-match" }]);
+  });
+
+  it("phone matches but the date doesn't — still no-match", () => {
+    const contracts = [contract("00477", "9871440883", ["2099-01-01"])];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "no-match" }]);
+  });
+
+  it("two candidate decor contracts both matching — ambiguous", () => {
+    const contracts = [
+      contract("00477", "9871440883", ["2026-11-04"]),
+      contract("00500", "9871440883", ["2026-11-04"]),
+    ];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "ambiguous" }]);
+  });
+
+  it("two venue clients independently resolving to the SAME decor contract — neither is linked", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [
+      venueClient("CLI_1", { lmsLeadId: "00741" }),
+      venueClient("CLI_2", { lmsLeadId: "00742" }),
+    ];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped.map((s) => s.clientId).sort()).toEqual(["CLI_1", "CLI_2"]);
+    expect(skipped.every((s) => s.reason === "duplicate-target:00477")).toBe(true);
+  });
+
+  it("a decor contract already claimed by a decor-linked client is never handed to a venue client too", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [
+      client("CLI_DECOR", { lmsLeadId: "00477" }), // a real decor-linked client sitting directly on this contract
+      venueClient("CLI_VENUE"),
+    ];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_VENUE", reason: "contract-claimed" }]);
+  });
+
+  it("a decor contract already claimed by ANOTHER venue client's current ops link is never double-assigned", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [
+      venueClient("CLI_1", { lmsLeadId: "00741", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" }),
+      venueClient("CLI_2", { lmsLeadId: "00742" }),
+    ];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_2", reason: "contract-claimed" }]);
+  });
+
+  it("trips its own circuit breaker instead of writing a pile of fresh links at once", () => {
+    const contracts = [];
+    const clients = [];
+    for (let i = 0; i < OPS_LINK_CIRCUIT_BREAKER + 1; i++) {
+      contracts.push(contract(`C${i}`, `98714408${String(i).padStart(2, "0")}`, ["2026-11-04"]));
+      clients.push(venueClient(`CLI_${i}`, { lmsLeadId: `V${i}`, phone: `98714408${String(i).padStart(2, "0")}` }));
+    }
+    const { links, skipped, tripped, withheld } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(tripped).toBe(true);
+    expect(skipped).toEqual([{ reason: "circuit-breaker" }]);
+    expect(withheld.length).toBe(OPS_LINK_CIRCUIT_BREAKER + 1);
+  });
+
+  it("a custom circuitBreaker override is honoured", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"]), contract("00478", "9871440884", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { lmsLeadId: "00741" }), venueClient("CLI_2", { lmsLeadId: "00742", phone: "9871440884" })];
+    const { links, tripped } = planVenueOpsLinks({ clients, decorContracts: contracts, circuitBreaker: 1 });
+    expect(tripped).toBe(true);
+    expect(links).toEqual([]);
+  });
+
+  it("an already-current link with its contract still present is left exactly as is (no-op)", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([]);
+  });
+
+  it("an already-current link whose contract is missing from today's fetch is reported, never blanked or re-searched — even if a different contract would now match", () => {
+    // A different decor contract that WOULD look like a fresh one-and-only match if the current
+    // link were ever ignored — proving this case never falls through to the fresh search below.
+    const contracts = [contract("00500", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "ops-contract-missing" }]);
+  });
+
+  it("a stale link (anchored to a DIFFERENT, older lmsLeadId) is re-resolved fresh against the current id", () => {
+    const contracts = [contract("00500", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1", { lmsLeadId: "00742", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(skipped).toEqual([]);
+    expect(links).toEqual([{ clientId: "CLI_1", anchor: "00742", to: "00500" }]);
+  });
+
+  it("syncSuspect (the decor pass's own canary tripped this run) writes nothing", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped, tripped, tripReason } = planVenueOpsLinks({ clients, decorContracts: contracts, syncSuspect: true });
+    expect(links).toEqual([]);
+    expect(tripped).toBe(true);
+    expect(tripReason).toBe("sync-incomplete");
+    expect(skipped).toEqual([{ reason: "sync-incomplete" }]);
+  });
+
+  it("out of scope, no output at all: a decor-linked client, an unbooked client, a venue client with no lmsLeadId", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [
+      client("CLI_DECOR", { lmsLeadId: "01488" }),
+      venueClient("CLI_UNBOOKED", { status: "ongoing" }),
+      venueClient("CLI_NOID", { lmsLeadId: "" }),
+    ];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([]);
+  });
+
+  it("extraClaimedTargets blocks a fresh match to a same-run decor relink attempt that hasn't landed yet", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1")];
+    const { links, skipped } = planVenueOpsLinks({ clients, decorContracts: contracts, extraClaimedTargets: ["00477"] });
+    expect(links).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "contract-claimed" }]);
+  });
+
+  it("an extraClaimedTargets entry with no actual match is a no-op", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [venueClient("CLI_1")];
+    const { links } = planVenueOpsLinks({ clients, decorContracts: contracts, extraClaimedTargets: ["00999"] });
+    expect(links).toEqual([{ clientId: "CLI_1", anchor: "00741", to: "00477" }]);
+  });
+
+  it("a venue lmsLeadId that happens to collide with a decor contract's own entry number doesn't auto-pick it without a phone+date match", () => {
+    const contracts = [
+      contract("00741", "0000000000", ["2099-01-01"]), // shares the venue id as a STRING, unrelated job
+      contract("00477", "9871440883", ["2026-11-04"]),  // this client's actual decor twin
+    ];
+    const clients = [venueClient("CLI_1")];
+    const { links } = planVenueOpsLinks({ clients, decorContracts: contracts });
+    expect(links).toEqual([{ clientId: "CLI_1", anchor: "00741", to: "00477" }]);
+  });
+});
+
+describe("planLmsRelinks — a venue client's current Ops link blocks a fresh decor relink to the same contract", () => {
+  it("skips a decor-lead client that would otherwise cleanly resolve to a contract a venue client already Ops-links to", () => {
+    const contracts = [contract("00477", "9000000002", ["2026-11-04"])];
+    const clients = [
+      venueClient("CLI_VENUE", { lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" }),
+      client("CLI_DECOR", { lmsLeadId: "01488", phone: "9000000002" }),
+    ];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_DECOR", reason: "contract-claimed" }]);
+  });
+});
+
+describe("planEventOrderOpsLink — event_orders side of planVenueOpsLinks", () => {
+  const eo = (id, clientId, lmsLeadId, extra = {}) => ({ id, clientId, lmsLeadId, status: "sold", ...extra });
+  const linkedClient = (id, patch = {}) => venueClient(id, { lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741", ...patch });
+
+  it("an order on the right venue id with no ops field yet gets patched", () => {
+    const clients = [linkedClient("CLI_1")];
+    const eventOrders = [eo("eo1", "CLI_1", "00741")];
+    const { patches } = planEventOrderOpsLink({ clients, eventOrders });
+    expect(patches).toEqual([{ eoId: "eo1", clientId: "CLI_1", expect: "00741", to: "00477", anchor: "00741" }]);
+  });
+
+  it("an order already carrying the correct ops fields needs no patch", () => {
+    const clients = [linkedClient("CLI_1")];
+    const eventOrders = [eo("eo1", "CLI_1", "00741", { lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" })];
+    const { patches, skipped } = planEventOrderOpsLink({ clients, eventOrders });
+    expect(patches).toEqual([]);
+    expect(skipped).toEqual([]);
+  });
+
+  it("an order with a stale ops value is re-patched", () => {
+    const clients = [linkedClient("CLI_1")];
+    const eventOrders = [eo("eo1", "CLI_1", "00741", { lmsOpsContractEntryNo: "00999", lmsOpsLinkedFrom: "00741" })];
+    const { patches } = planEventOrderOpsLink({ clients, eventOrders });
+    expect(patches).toEqual([{ eoId: "eo1", clientId: "CLI_1", expect: "00741", to: "00477", anchor: "00741" }]);
+  });
+
+  it("an order whose own lmsLeadId doesn't (yet) match the anchor is left alone, not overwritten", () => {
+    const clients = [linkedClient("CLI_1")];
+    const eventOrders = [eo("eo1", "CLI_1", null)];
+    const { patches, skipped } = planEventOrderOpsLink({ clients, eventOrders });
+    expect(patches).toEqual([]);
+    expect(skipped).toEqual([{ eoId: "eo1", reason: "eo-lmsLeadId-mismatch:null" }]);
+  });
+
+  it("a cancelled order is ignored entirely", () => {
+    const clients = [linkedClient("CLI_1")];
+    const eventOrders = [eo("eo1", "CLI_1", "00741", { status: "cancelled" })];
+    const { patches } = planEventOrderOpsLink({ clients, eventOrders });
+    expect(patches).toEqual([]);
+  });
+
+  it("a client whose ops link isn't current produces nothing", () => {
+    const clients = [venueClient("CLI_1")]; // no lmsOpsContractEntryNo at all
+    const eventOrders = [eo("eo1", "CLI_1", "00741")];
+    const { patches } = planEventOrderOpsLink({ clients, eventOrders });
     expect(patches).toEqual([]);
   });
 });

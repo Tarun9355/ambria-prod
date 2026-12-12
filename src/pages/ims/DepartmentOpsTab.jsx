@@ -20,6 +20,7 @@ import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
 import { fetchOpsExpenses } from "../../lib/ims/opsExpenses";
+import { opsContractNoFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
@@ -1839,11 +1840,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [opsExpenses, setOpsExpenses] = useState([]);
   useEffect(() => {
     let cancelled = false;
-    const contractNo = sel?.lmsLeadId;
+    // For a venue-linked deal (in-house venues only), Ambria Ops' own join is decor-only, so its
+    // venue-dept lmsLeadId never matches there — opsContractNoFor swaps in the auto-resolved sibling
+    // decor contract instead when one's been found (lib/studio/lmsRelink.js's planVenueOpsLinks), and
+    // falls back to lmsLeadId unchanged for every already-decor-linked deal (the majority).
+    const contractNo = opsContractNoFor(sel);
     if (!contractNo || dept === PAINT) { setOpsExpenses([]); return; }
     fetchOpsExpenses(contractNo, dept).then((rows) => { if (!cancelled) setOpsExpenses(rows); });
     return () => { cancelled = true; };
-  }, [sel?.id, sel?.lmsLeadId, dept]);
+  }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
   // Ops' decor-dept Casual Labour vendors (lib/ims/opsVendors.js), for the Manpower split picker
   // below — fetched once per department (not per deal/dihari), since the list doesn't depend on
