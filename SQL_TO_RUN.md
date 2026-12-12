@@ -149,7 +149,7 @@ No redeploy needed — this column is only read/written by the client (`src/lib/
 ## Appended automatically as the build proceeds
 (New tables/migrations for later phases are added below as they're created.)
 
-## "Changed in the last 48 hours" live in IMS (migration 080) — ⬜ pending
+## "Changed in the last 48 hours" live in IMS (migration 080) — ✅ run 2026-12-12 (check query returned 1)
 Kanishk's gaps list / browser test 2026-12-12: `amend_requests` was never in the realtime publication, so a change Studio
 logs (inventory, Build, palette) reached an open IMS screen only after a reload. One line, safe to re-run.
 Run the whole file in the SQL Editor: `supabase/migrations/080_amend_requests_realtime.sql`.
