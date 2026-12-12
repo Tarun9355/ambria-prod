@@ -1340,7 +1340,7 @@ export default function DealCheckOverlay({ ctx }) {
                       const pillarRftRateEff = pv.costs.pillarRft > 0 ? pv.costs.pillarCost / pv.costs.pillarRft : 0;
                       const beamRftRateEff = pv.costs.beamRft > 0 ? pv.costs.beamCost / pv.costs.beamRft : 0;
                       // one line per stock item and size - a ground beam joins its size's "Truss beam Nft" line (lib/studio/trussLines)
-                      trussPieceLines({ pillars: pmap, beams: bmap, bases: smap }, pillarRftRateEff, beamRftRateEff)
+                      trussPieceLines({ pillars: pmap, beams: bmap, bases: smap }, pillarRftRateEff, beamRftRateEff, row.trussMaterial)
                         // fnIdx: which function this truss is in — kept per function on the merged line (byFn), so IMS Dept Ops'
                         // one-function view lists it; without it the truss read as "not in any of this function's zones" and was
                         // hidden there (owner report 2026-11-21: "haldi mai truss kyu ni aari, build mai toh hai")

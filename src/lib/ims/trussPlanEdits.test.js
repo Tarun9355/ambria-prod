@@ -40,14 +40,14 @@ describe("truss plan edits reach Inventory blocked", () => {
   it("beams changed to a size the snapshot did not have: the old size drops out, the new one gets its own line among the truss lines", () => {
     const out = applyTrussPlanEdits(rows(), { zones: [zone()], trussPlan: { "0|stage|0": { beams: [{ n: 4, len: 10 }] } }, trussInv: inv });
     expect(out.find((x) => x.name === "Truss beam 12ft")).toBeUndefined();
-    const b10 = out.find((x) => x.name === "Truss beam 10ft");
+    const b10 = out.find((x) => x.name === "Iron Truss beam 10ft"); // a new line gets the material in its name (2026-12-12)
     expect(b10).toMatchObject({ qty: 4, unit: 150, total: 600, sub: "truss structure" });
-    expect(out.map((x) => x.name)).toEqual(["Truss pillar 12ft", "Truss beam 10ft", "Food Canopy"]);
+    expect(out.map((x) => x.name)).toEqual(["Truss pillar 12ft", "Iron Truss beam 10ft", "Food Canopy"]); // the saved list's old names still take edits
   });
 
   it("a beam set at the ground under a pillar (beam: true) lands on the beam line", () => {
     const pcs = trussZonePieces(zone(), { pillars: [{ n: 4, len: 12 }, { n: 2, len: 2, beam: true }] }, inv);
-    expect(pcs).toContainEqual({ name: "Truss beam 2ft", ft: 2, n: 2, rateKind: "pillar" });
+    expect(pcs).toContainEqual({ name: "Iron Truss beam 2ft", ft: 2, n: 2, rateKind: "pillar" });
   });
 
   it("a Repeat zone's change moves the count but costs nothing (Deal Check lists it at Rs 0)", () => {

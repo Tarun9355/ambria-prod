@@ -37,6 +37,7 @@ import { isTrussFoc, isPlatformFoc } from "../../lib/studio/foc.js";
 import { resolveBeamSegment, resolvePillarHeight } from "../../lib/ims/trussEngine";
 import { trussDiagramSvg } from "../../lib/ims/trussDiagramSvg";
 import { trussZonePieces, editedBayResolver } from "../../lib/ims/trussPlanEdits";
+import { legacyTrussPieceName } from "../../lib/studio/trussLines";
 import { platformPullPlan, platformPullPlansByFn, platformFloorsFromParts, platformPieceKey, PLATFORM_MATERIAL_LABEL, virtualPlatformItems } from "../../lib/ims/platformEngine";
 import { riserPullRows, legacySupportCatalogRow, LEGACY_PLATFORM_SUPPORT_KEY, PLATFORM_SUPPORT_NAME } from "../../lib/ims/platformRisers";
 import { RC_SK_TR } from "../../lib/studio/keys";
@@ -1028,7 +1029,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         });
       } catch (e) { console.warn("[deptOps] live truss use failed", e); }
     }
-    return _trussUse.get(name) || null;
+    if (_trussUse.has(name)) return _trussUse.get(name);
+    // a list saved before the material was in the name ("Truss pillar 10ft"): every material's pieces of that size
+    const legacy = [];
+    _trussUse.forEach((u, nm) => { if (nm !== name && legacyTrussPieceName(nm) === name) legacy.push(...u); });
+    return legacy.length ? legacy : null;
   };
   const fabricEntriesOf = () => plans().fabricEntriesOf();
   const fabricPalettesOf = () => plans().fabricPalettesOf();

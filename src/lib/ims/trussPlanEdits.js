@@ -18,6 +18,7 @@
 import { resolveBeamSegment, resolvePillarHeight } from "./trussEngine";
 import { trussInvForMaterial, repeatCatFor } from "../studio/pricing";
 import { isTrussFoc } from "../studio/foc.js";
+import { trussPieceName, legacyTrussPieceName } from "../studio/trussLines.js";
 
 const TRUSS_SUB = "truss structure";
 
@@ -38,7 +39,7 @@ export function trussZonePieces(z, ed, trussInv) {
   const push = (kind, ft, n, rateKind) => {
     const f = Number(ft) || 0, q = Number(n) || 0;
     if (!(f > 0) || !(q > 0)) return;
-    out.push({ name: `Truss ${kind} ${f}ft`, ft: f, n: q, rateKind });
+    out.push({ name: trussPieceName(kind, f, z.row.trussMaterial), ft: f, n: q, rateKind });
   };
   // pillars (a beam at the ground under a pillar joins its size's beam line, priced inside the pillar - lib/studio/trussLines)
   if (Array.isArray(ed?.pillars)) ed.pillars.forEach((g) => push(g?.beam ? "beam" : "pillar", g?.len, g?.n, "pillar"));
@@ -138,7 +139,9 @@ export function applyTrussPlanEdits(rows, { zones, trussPlan, trussInv }) {
       const dn = (now[name]?.n || 0) - (was[name]?.n || 0);
       const dt = (now[name]?.total || 0) - (was[name]?.total || 0);
       if (!dn && !dt) return;
-      const i = out.findIndex((r) => isTruss(r) && r.name === name);
+      // a list Deal Check saved before the material was in the name ("Truss pillar 10ft") still takes the edit
+      let i = out.findIndex((r) => isTruss(r) && r.name === name);
+      if (i < 0) i = out.findIndex((r) => isTruss(r) && r.name === legacyTrussPieceName(name));
       if (i >= 0) {
         const r = out[i];
         const qty = (Number(r.qty) || 0) + dn;

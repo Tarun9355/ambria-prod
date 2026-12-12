@@ -105,7 +105,9 @@ export function planningUpcoming(eo, now = Date.now()) {
 // v32 (2026-12-02): truss is always new - a same-named zone in the previous function no longer makes the next function's truss
 // Repeat (Repeat-rate cost, pieces dropped from Tenting's list); only the zone's own Truss & Masking Repeat chip does.
 // v33 (2026-12-02): a Flex floor (not a stock carpet) no longer gets a line in Tenting's inventory list - its cost stays.
-export const PLANNING_SNAPSHOT_VERSION = 33;
+// v34 (2026-12-12): a truss pillar / beam line names its material - "Iron Truss pillar 10ft", "Pole Truss beam 8ft", "Aluminium
+// Truss pillar 12ft" (a deal with two materials gets two lines); and the Florals plan Deal Check pushes is fully artificial (no stock limit).
+export const PLANNING_SNAPSHOT_VERSION = 34;
 const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-12-02T10:00:00Z");
 export const planningSnapshotOutdated = (eo) => (Number(eo?.deptSnapVer) || 1) < PLANNING_SNAPSHOT_VERSION;
 
