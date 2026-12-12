@@ -149,6 +149,13 @@ No redeploy needed — this column is only read/written by the client (`src/lib/
 ## Appended automatically as the build proceeds
 (New tables/migrations for later phases are added below as they're created.)
 
+## "Changed in the last 48 hours" live in IMS (migration 080) — ⬜ pending
+Kanishk's gaps list / browser test 2026-12-12: `amend_requests` was never in the realtime publication, so a change Studio
+logs (inventory, Build, palette) reached an open IMS screen only after a reload. One line, safe to re-run.
+Run the whole file in the SQL Editor: `supabase/migrations/080_amend_requests_realtime.sql`.
+Check: `select count(*) from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'amend_requests';` (1 = done).
+Nothing in the app needs to change after it runs - IMS already subscribes.
+
 ## Mapping flower "100% inventory" switch (migration 077) — ⬜ pending (run BEFORE the push that ships it)
 Run the whole file in the SQL Editor: `supabase/migrations/077_mandi_map_full.sql`. Adds `mandi_flowers.artificial_map_full`
 and turns it ON for the Rajni chain Mapping flowers (name contains "rajni"). Other Mapping flowers (e.g. guldavari hanging)

@@ -42,6 +42,7 @@ import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
 import { renameLegacyTrussKeys } from "../../lib/studio/trussLines";
 import { buildChangesByDept, changedPalettes, ordersUsingPalette } from "../../lib/studio/buildChangeLog";
+import { changeSignature } from "../../lib/ims/recentChanges";
 import { artStockFor, artColourSharesOf, paletteColourStock } from "../../lib/studio/artStockFallback";
 import { stockShareAt, stockLinesAt, stockBilledRealPct, stockBilledUnit, locateEl, sameStockShares } from "../../lib/studio/floralStockBilling";
 import { normVenue } from "../../lib/ims/fixedVenues";
@@ -5013,8 +5014,9 @@ export default function StudioApp() {
           return;
         }
         const nextData = applySnap(cur);
-        logBuildChangesRef.current?.(eo, cur, nextData, { listsComparable: !planningSnapshotOutdated(cur) });
-        await retryingUpdate("event_orders", eo.id, { data: compactEoData(nextData) });
+        const logChanges = logBuildChangesRef.current?.(eo, cur, nextData, { listsComparable: !planningSnapshotOutdated(cur) });
+        const res = await retryingUpdate("event_orders", eo.id, { data: compactEoData(nextData) });
+        if (res?.ok) logChanges?.();
       } else {
         // No table row yet → create it from the local EO (first sync).
         const merged = applySnap(eo);
@@ -5098,8 +5100,9 @@ export default function StudioApp() {
       const withLayout = (fns) => Array.isArray(fns) ? fns.map((f, i) => { const k = f?.fnIdx ?? i; return (f && layout.has(k)) ? { ...f, ...layout.get(k) } : f; }) : fns; // fnIdx, else position (see persistDeptSnapshot)
       const nextFns = withLayout(cur.functionsDetail);
       // only the zone setup / palettes here - the department list is persistDeptSnapshot's
-      logBuildChangesRef.current?.(eo, cur, { functionsDetail: nextFns }, { withLists: false });
-      await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, functionsDetail: nextFns, layoutSig: laySig }) });
+      const logChanges = logBuildChangesRef.current?.(eo, cur, { functionsDetail: nextFns }, { withLists: false });
+      const res = await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, functionsDetail: nextFns, layoutSig: laySig }) });
+      if (res?.ok) logChanges?.();
     } catch (e) { /* best-effort, same as persistDeptSnapshot/syncDealValueNow */ }
   }, [eventOrders, activeClientId, clientName]);
   // Pushes the just-applied deal value straight onto the mirrored event_orders row, immediately —
@@ -11090,6 +11093,8 @@ export default function StudioApp() {
   // USER_EDIT_TTL_MS; any other change is logged as the system's.
   const lastUserInputAtRef = useRef(0);
   const userEditedAtRef = useRef({}); // clientId -> when this tab's user last edited that deal
+  const buildEditedHereRef = useRef({}); // clientId -> when this tab's Build last changed (the debounced-save effect below)
+  const buildLogSeenRef = useRef(new Map()); // "eo|dept|item" -> when this tab logged it (the Build change log's 5-minute repeat guard)
   // A sold deal's Build change logged for IMS - see logBuildChangesRef's comment (by persistDeptSnapshot).
   logBuildChangesRef.current = (eo, cur, next, { listsComparable = true, withLists = true } = {}) => {
     try {
@@ -11097,7 +11102,12 @@ export default function StudioApp() {
       const clientId = activeClientId;
       const editedByMe = Date.now() - (Number(userEditedAtRef.current?.[clientId]) || 0) < USER_EDIT_TTL_MS;
       const editedSinceSync = Number(cur.buildUpdatedAt) > (Number(cur.deptSyncedAt) || 0);
-      if (!editedByMe && !editedSinceSync) return;
+      // this tab's own Build edit, marked the moment it happened - buildUpdatedAt is stamped by a separate write that can land
+      // after this one reads the order (browser test 2026-12-12: a truss height put back was not logged)
+      const buildEditedHere = Date.now() - (Number(buildEditedHereRef.current?.[clientId]) || 0) < USER_EDIT_TTL_MS;
+      if (!editedByMe && !editedSinceSync && !buildEditedHere) return;
+      // who: this tab's person when they were at the keyboard / mouse lately, else Studio
+      const handsOn = editedByMe || (buildEditedHere && Date.now() - (Number(lastUserInputAtRef.current) || 0) < USER_EDIT_TTL_MS);
       const hadList = cur.deptInventory && typeof cur.deptInventory === "object" && Object.keys(cur.deptInventory).length > 0;
       const byDept = buildChangesByDept({
         prevInventory: cur.deptInventory, nextInventory: next.deptInventory,
@@ -11105,15 +11115,31 @@ export default function StudioApp() {
         listsComparable: withLists && listsComparable && hadList,
       });
       const cli = (clientLedgerRef.current || []).find((c) => c.id === clientId);
-      Object.entries(byDept).forEach(([dept, items]) => {
-        if (!items.length) return;
-        submitAmendRequest({ ...makeAmendRequest({
-          eventOrderId: eo.id, clientId: clientId || cli?.id || null, clientName: cli?.name || eo.clientName || "",
-          department: dept, items, reason: "Auto-logged: Build changed on a sold deal (setup / department list)",
-          requestedBy: editedByMe ? (authUser?.name || "—") : "Studio (Build edit)",
-        }), status: "logged", source: "build" });
-      });
-    } catch (e) { console.warn("[build change log]", e?.message || e); }
+      // Worked out now, written only once the save to IMS has landed (the caller runs what this returns) - a save that failed or
+      // was superseded logged a change IMS never got, and the next sync logged it again (browser test 2026-12-12).
+      return () => {
+        try {
+          const now = Date.now();
+          buildLogSeenRef.current.forEach((t, k) => { if (now - t > 5 * 60 * 1000) buildLogSeenRef.current.delete(k); });
+          Object.entries(byDept).forEach(([dept, rawItems]) => {
+            // The layout save and Deal Check's list save can both see the same setup change (browser test 2026-12-12: "Zone size
+            // H 17 → 18" was logged twice) - an item this tab logged for this deal and department in the last 5 minutes is left out.
+            const items = rawItems.filter((it) => {
+              const k = `${eo.id}|${dept}|${changeSignature([it])}`;
+              if (buildLogSeenRef.current.has(k)) return false;
+              buildLogSeenRef.current.set(k, now);
+              return true;
+            });
+            if (!items.length) return;
+            submitAmendRequest({ ...makeAmendRequest({
+              eventOrderId: eo.id, clientId: clientId || cli?.id || null, clientName: cli?.name || eo.clientName || "",
+              department: dept, items, reason: "Auto-logged: Build changed on a sold deal (setup / department list)",
+              requestedBy: handsOn ? (authUser?.name || "—") : "Studio (Build edit)",
+            }), status: "logged", source: "build" });
+          });
+        } catch (e) { console.warn("[build change log]", e?.message || e); }
+      };
+    } catch (e) { console.warn("[build change log]", e?.message || e); return null; }
   };
   useEffect(() => {
     const onInput = (e) => { if (e && e.isTrusted) lastUserInputAtRef.current = Date.now(); };
@@ -11139,6 +11165,7 @@ export default function StudioApp() {
     // edit afterward (which never touches this ref) schedules normally.
     if (fnSwitchNoSaveRef.current) { fnSwitchNoSaveRef.current = false; return; }
     noteUserEditRef.current?.(activeClientId);
+    if (activeClientId) buildEditedHereRef.current = { ...buildEditedHereRef.current, [activeClientId]: Date.now() };
     unsavedEditRef.current = true;
     setHasUnsavedChanges(true);
     const t = setTimeout(() => autoSaveBuild({ edited: true }), 1500);
