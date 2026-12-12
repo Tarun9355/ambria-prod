@@ -457,6 +457,33 @@ export async function checkExistingLibraryIds(ids) {
   return existing;
 }
 
+/** Every library row that was uploaded via a video's "📷 Add photo" button (handleVideoPhotoUpload,
+ * ManageLibrary.jsx) — `_linkedVideoId` lives inside `tags` (one of the typed mirror columns, always
+ * written on save: libItemToRow does `tags: it.tags || {}` unconditionally) rather than the catch-all
+ * `data` JSONB, so it survives the Images grid's light-column fetch → edit → save round trip (e.g.
+ * verifying the photo there, the normal next step once it lands in Needs review) instead of being
+ * silently wiped the first time anyone edits it outside this video-specific flow. Filters on the JSON
+ * path directly, the same way applyCommonFilters already does for `tags->>venue`. Powers the video
+ * card's real "photos uploaded for this video" count/list — the OLD badge read `tag.photos`, a field
+ * nothing in this app ever writes to. Light columns only + paginated via .range() (full-table read,
+ * same reasoning as fetchAllLibraryRowsMinimal). */
+export async function fetchVideoLinkedLibraryPhotos(onProgress) {
+  const PAGE = 1000;
+  const out = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from("library")
+      .select("id,name,url,created_at,linkedVideoId:tags->>_linkedVideoId")
+      .not("tags->>_linkedVideoId", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...(data || []));
+    onProgress?.(out.length);
+    if (!data || data.length < PAGE) break;
+  }
+  return out;
+}
+
 /** Every library row's id/name/url, across the WHOLE table (no folder/status filter) — for the
  * orphaned-image scan (find rows whose Cloudinary asset was deleted outside the app). Paginated
  * via .range() since this is a full-table read, unlike the batched existence checks above. */

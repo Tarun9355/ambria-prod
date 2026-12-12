@@ -19,7 +19,7 @@ import { IconCamera, IconPlay, IconClipboardCheck, IconPalette, IconSliders, Ico
 // Info are drawn on, from the shared module so the pages cannot drift apart.
 import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
 import { applyAiTagResult } from "../../../lib/studio/tagging/applyResult.js";
-import { fetchLibraryPage, fetchLibraryCounts, checkExistingLibraryUrls, fetchAllLibraryRowsMinimal, LIB_STATUS, TAG_SOURCE, LIBRARY_PAGE_SIZE } from "../../../lib/studio/libraryQueries";
+import { fetchLibraryPage, fetchLibraryCounts, checkExistingLibraryUrls, fetchAllLibraryRowsMinimal, fetchVideoLinkedLibraryPhotos, fetchLibraryItem, LIB_STATUS, TAG_SOURCE, LIBRARY_PAGE_SIZE } from "../../../lib/studio/libraryQueries";
 import { isHiddenSubcat } from "../../../lib/rateCard";
 import { supabase, subscribeTable } from "../../../lib/supabase";
 import { deleteStorageObjects, listStorageTree, uploadToStorage, compressImageForUpload, STORAGE_FOLDERS } from "../../../lib/storage";
@@ -444,6 +444,76 @@ export default function ManageLibrary({ ctx }) {
   // { v, items: [{ key, file, url, zones: [] }] } while the review step is open.
   const [vidPhotoPick, setVidPhotoPick] = useState(null);
   const vidPhotoRef = useRef(null);
+  // videoId -> [{id,name,url,createdAt}] — every Library row actually uploaded via a video's
+  // "Add photo" button (tags._linkedVideoId, handleVideoPhotoUpload below). Loaded once on mount and
+  // kept current locally (appended on upload, trimmed on delete) rather than refetched on every
+  // change — this is the real count/list; the old thumbnail badge read tag.photos, which nothing ever
+  // wrote to.
+  //
+  // _linkedVideoId lives inside `tags`, not as a top-level item field: `tags` is one of the typed
+  // mirror columns (libItemToRow writes `tags: it.tags || {}` unconditionally), so it round-trips
+  // through the Images grid's light-column fetch → edit → save cycle (verifying/re-tagging a video's
+  // photo there is the NORMAL next step once it lands in Needs review). A top-level field would only
+  // live in the catch-all `data` JSONB, which a save from a light (no-`data`) item silently overwrites
+  // with `data: it` — wiping the link the first time anyone verifies the photo the normal way.
+  const [videoPhotoMap, setVideoPhotoMap] = useState({});
+  const loadVideoPhotoMap = useCallback(() => {
+    fetchVideoLinkedLibraryPhotos().then((rows) => {
+      const map = {};
+      for (const r of rows) {
+        if (!r.linkedVideoId) continue;
+        (map[r.linkedVideoId] ||= []).push({ id: r.id, name: r.name, url: r.url, createdAt: r.created_at });
+      }
+      // Merge in, don't replace: an upload that lands between mount and this fetch resolving has
+      // already appended its rows locally (below) — a snapshot taken before the insert must not
+      // wipe them back out.
+      setVideoPhotoMap((prev) => {
+        for (const [vid, arr] of Object.entries(prev)) {
+          const have = new Set((map[vid] || []).map((p) => p.id));
+          const extra = arr.filter((p) => !have.has(p.id));
+          if (extra.length) map[vid] = [...(map[vid] || []), ...extra];
+        }
+        return map;
+      });
+    }).catch(() => {});
+  }, []);
+  useEffect(() => { loadVideoPhotoMap(); }, [loadVideoPhotoMap]);
+  // Drop a photo id from the map (and the review popup, if it's open on it) — shared by every path
+  // that can delete a library row out from under it: this modal's own ✕, the photo editor's Delete
+  // button, and the orphan-cleanup bulk delete.
+  const unlinkDeletedPhoto = useCallback((photoId) => {
+    setVideoPhotoMap((prev) => {
+      let changed = false;
+      const next = {};
+      for (const [vid, arr] of Object.entries(prev)) {
+        const filtered = arr.filter((p) => p.id !== photoId);
+        if (filtered.length !== arr.length) changed = true;
+        next[vid] = filtered;
+      }
+      return changed ? next : prev;
+    });
+    setVideoPhotosModal((m) => (m ? { ...m, photos: m.photos.filter((p) => p.id !== photoId) } : m));
+  }, []);
+  // { v, photos } — the "📸 N uploaded" review popup opened from a video card's badge.
+  const [videoPhotosModal, setVideoPhotosModal] = useState(null);
+  const openLinkedPhotoEditor = async (photoId) => {
+    try {
+      const full = await fetchLibraryItem(photoId);
+      if (!full) { showMsg("That photo no longer exists — it was deleted elsewhere.", "orange"); unlinkDeletedPhoto(photoId); return; }
+      setVideoPhotosModal(null);
+      setLibEditImg(full);
+      // The photo editor only renders inside the Images tab (LibraryBrowse) — opening it from a
+      // Videos-tab popup needs to switch tabs too, or nothing visible happens.
+      setLibView("images");
+    } catch (e) { showMsg("Couldn't open that photo: " + (e?.message || e), "red"); }
+  };
+  const removeLinkedPhoto = async (photoId) => {
+    if (!ctx.canDelLib) { showMsg("View only — your access to Library doesn't include deleting.", "red"); return; }
+    const res = await saveLib([], [photoId]);
+    if (res?.ok === false) { showMsg("Delete failed — nothing was removed. (Check your Library access, or try again.)", "red"); return; }
+    libPage.removeItem(photoId);
+    unlinkDeletedPhoto(photoId);
+  };
   // Colour Catalogue's own reference-photo upload — which row (by index) is currently uploading,
   // so only that chip shows a busy state rather than locking the whole catalogue.
   const [colourRefBusy, setColourRefBusy] = useState(null);
@@ -523,9 +593,11 @@ export default function ManageLibrary({ ctx }) {
           id: res.path || storageKeyFromUrl(res.url) || `${folder}/${file.name}`,
           name: file.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " "), url: res.url, folder,
           // Each photo carries its OWN zones from the review step; the rest is the video's.
-          tags: { ...tags, ...(zones.length ? { areasElements: [...zones] } : {}) },
+          // _linkedVideoId/_linkedVideoTitle live INSIDE tags (not as top-level item fields) so they
+          // persist through the typed `tags` mirror column — see videoPhotoMap's comment above.
+          tags: { ...tags, ...(zones.length ? { areasElements: [...zones] } : {}), _linkedVideoId: v.id, _linkedVideoTitle: v.title },
           elements: [], addedAt: Date.now(), width: null, height: null,
-          source: "video-upload", _linkedVideoId: v.id, _linkedVideoTitle: v.title,
+          source: "video-upload",
         });
       } catch (e) { failed++; if (!firstErr) firstErr = e?.message || "unknown error"; }
     }
@@ -537,7 +609,11 @@ export default function ManageLibrary({ ctx }) {
         const res = await saveLib(fresh);
         // saveLib shows its own red toast on a failed write; don't follow it with a green "added".
         if (res && res.ok === false) saveFailed = true;
-        else libPage.prependItems(fresh.filter(r => libStatus === (libPhotoIsTagged(r) ? LIB_STATUS.REVIEW : LIB_STATUS.UNTAGGED)));
+        else {
+          libPage.prependItems(fresh.filter(r => libStatus === (libPhotoIsTagged(r) ? LIB_STATUS.REVIEW : LIB_STATUS.UNTAGGED)));
+          // Keep the video card's own "uploaded for this video" count/list current without a refetch.
+          setVideoPhotoMap(prev => ({ ...prev, [v.id]: [...fresh.map(r => ({ id: r.id, name: r.name, url: r.url, createdAt: r.addedAt })), ...(prev[v.id] || [])] }));
+        }
       }
     }
     setVidPhotoBusy(null);
@@ -609,7 +685,7 @@ export default function ManageLibrary({ ctx }) {
       // genuine save failure — without this check, either case still showed "✓ Deleted" for rows
       // that were never actually touched.
       if (res && res.ok === false) { showMsg("Delete failed — nothing was removed. (Check your Library access, or try again.)", "red"); setOrphanDeleting(false); return; }
-      ids.forEach((id) => libPage.removeItem(id));
+      ids.forEach((id) => { libPage.removeItem(id); unlinkDeletedPhoto(id); });
       logBulk(authUser, "photo.delete-orphans", ids.length, { ok: true }, { ids: ids.slice(0, 50) });
       showMsg(`✓ Deleted ${ids.length} orphaned row(s).`, "green");
       setOrphanScan({ running: false, msg: "", result: null });
@@ -1243,7 +1319,7 @@ export default function ManageLibrary({ ctx }) {
                       // Dim the Save button when Full Box + no density to give visual cue
                       opacity: (libEditImg.dims?.trussL && libEditImg.dims?.trussW && libEditImg.dims?.trussH && !libEditImg.dims?.drapeDensity) ? 0.45 : 1
                     }}>{libEditImg._verified ? "✅ Save" : "✅ Save & Verify"}</button>
-                    <button onClick={async () => { const res = await saveLib([], [libEditImg.id]); if (!res?.ok) return; libPage.removeItem(libEditImg.id); setLibEditImg(null); }} style={{ ...S.btn(false), fontSize: 11, padding: "6px 12px", color: "#E11D48" }}>Delete</button>
+                    <button onClick={async () => { const res = await saveLib([], [libEditImg.id]); if (!res?.ok) return; libPage.removeItem(libEditImg.id); unlinkDeletedPhoto(libEditImg.id); setLibEditImg(null); }} style={{ ...S.btn(false), fontSize: 11, padding: "6px 12px", color: "#E11D48" }}>Delete</button>
                     <button onClick={() => setLibEditImg(null)} style={{ ...S.btn(false), fontSize: 11, padding: "6px 12px" }}>Close</button>
                   </div>
                 </div>
@@ -2511,6 +2587,30 @@ export default function ManageLibrary({ ctx }) {
         </div>;
       })()}
       <input ref={vidPhotoRef} type="file" accept="image/*" multiple style={{display:"none"}} onChange={e=>{if(e.target.files.length)openVidPhotoPick(e.target.files);e.target.value="";}} />
+      {/* "📸 N" badge on a video card — the photos actually uploaded for it via "Add photo"
+          (handleVideoPhotoUpload). Click a thumbnail to open it in the full photo editor (libEditImg);
+          ✕ deletes it from the Library entirely (same action as the Delete button there). */}
+      {videoPhotosModal && (() => {
+        const { v, photos } = videoPhotosModal;
+        return <div onClick={() => setVideoPhotosModal(null)} style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 900, maxHeight: "85vh", display: "flex", flexDirection: "column", background: cardBg, borderRadius: 14, border: `1px solid ${border}`, boxShadow: "0 12px 48px rgba(0,0,0,0.45)" }}>
+            <div style={{ padding: "16px 18px 12px", borderBottom: `1px solid ${border}`, display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ fontSize: 15, fontWeight: 700, color: textP }}>📸 {photos.length} photo{photos.length === 1 ? "" : "s"} uploaded for this video</div>
+              <span onClick={() => setVideoPhotosModal(null)} style={{ marginLeft: "auto", fontSize: 18, cursor: "pointer", color: textS, fontWeight: 700 }}>✕</span>
+            </div>
+            <div style={{ fontSize: 11, color: textS, padding: "8px 18px 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.title}</div>
+            <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 14, display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(160px,1fr))", gridAutoRows: "max-content", alignContent: "start", gap: 10 }}>
+              {photos.map(p => <div key={p.id} style={{ border: `1px solid ${border}`, borderRadius: 10, overflow: "hidden", background: isDark ? "rgba(255,255,255,0.03)" : "#fff" }}>
+                <div style={{ position: "relative", cursor: "pointer" }} onClick={() => openLinkedPhotoEditor(p.id)} title="Open in the photo editor">
+                  <img src={p.url} alt={p.name || ""} loading="lazy" style={{ width: "100%", height: 120, objectFit: "cover", display: "block" }} onError={e => { e.target.style.display = "none"; }} />
+                  <span onClick={(e) => { e.stopPropagation(); if (window.confirm("Delete this photo from the Library? This can't be undone.")) removeLinkedPhoto(p.id); }} title="Delete this photo" style={{ position: "absolute", top: 5, right: 5, width: 22, height: 22, borderRadius: 11, background: "rgba(0,0,0,0.65)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, cursor: "pointer" }}>✕</span>
+                </div>
+                <div style={{ padding: "6px 8px", fontSize: 10, color: textS, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name || "—"}</div>
+              </div>)}
+            </div>
+          </div>
+        </div>;
+      })()}
       {/* Under everything, above nothing. See .ml-wash. */}
       <div className="ml-wash" aria-hidden="true">
         <span className="ml-wash-a"/><span className="ml-wash-b"/><span className="ml-wash-c"/>
@@ -3087,6 +3187,9 @@ export default function ManageLibrary({ ctx }) {
               const rank=vidRank(v.id); // 0 = most recently tagged, 1e9 = not touched this session
               const linkedEvts=(savedTag.linkedEvents||[]).map(eid=>events.find(e=>e.id===eid)).filter(Boolean);
               const hasTag=savedTag.venue||savedTag.fn||(savedTag.styles||[]).length||savedTag.tier||savedTag.io||(savedTag.colors||[]).length;
+              // Photos actually uploaded via this card's own "📷 Add photo" button (handleVideoPhotoUpload) —
+              // NOT tag.photos, which nothing in this app writes to.
+              const linkedPhotos=videoPhotoMap[v.id]||[];
               // ml-tile (glass + hover lift) only on the plain cards. A card that is being edited or
               // is rank-highlighted carries an accent border that says so, and the glass would
               // overwrite the fill that border is sitting on — the same exception the Images grid
@@ -3137,8 +3240,10 @@ export default function ManageLibrary({ ctx }) {
                     {(tag.colors||[]).length>0&&<span style={{fontSize:8,padding:"2px 6px",borderRadius:4,background:"rgba(249,115,22,0.9)",color:"#fff",fontWeight:700}}>{tag.colors[0]}{tag.colors.length>1?` +${tag.colors.length-1}`:""}</span>}
                   </div>
                   {linkedEvts.length>0&&<div style={{position:"absolute",top:4,right:4,background:"rgba(5,150,105,0.9)",color:"#fff",fontSize:8,padding:"2px 6px",borderRadius:4,fontWeight:700}}>🔗 {linkedEvts.length}</div>}
-                  {getPhotos(tag).length>0&&!linkedEvts.length&&<div style={{position:"absolute",top:4,right:4,background:"rgba(14,165,233,0.9)",color:"#fff",fontSize:8,padding:"2px 6px",borderRadius:4,fontWeight:700}}>📸 {getPhotos(tag).length}</div>}
-                  {getPhotos(tag).length>0&&linkedEvts.length>0&&<div style={{position:"absolute",top:22,right:4,background:"rgba(14,165,233,0.9)",color:"#fff",fontSize:8,padding:"2px 6px",borderRadius:4,fontWeight:700}}>📸 {getPhotos(tag).length}</div>}
+                  {/* Real count of photos uploaded for this video — click to see/edit them (videoPhotosModal below) */}
+                  {linkedPhotos.length>0&&<button onClick={(e)=>{e.stopPropagation();setVideoPhotosModal({v,photos:linkedPhotos});}}
+                    title="See/edit the photos uploaded for this video"
+                    style={{position:"absolute",top:linkedEvts.length?22:4,right:4,zIndex:3,border:"none",cursor:"pointer",background:"rgba(14,165,233,0.9)",color:"#fff",fontSize:8,padding:"2px 6px",borderRadius:4,fontWeight:700}}>📸 {linkedPhotos.length}</button>}
                 </div>
                 {/* Title + date */}
                 <div style={{padding:"8px 10px"}}>
