@@ -19,6 +19,75 @@ export const trussPieceName = (kind, ft, material) => `${trussMaterialName(mater
 // The name a line had before the material was added ("Truss pillar 10ft") - for lists IMS saved before 2026-12-12.
 export const legacyTrussPieceName = (name) => String(name || "").replace(/^\S+ (Truss (?:pillar|beam) )/, "$1");
 
+// A truss line has no inventory id, so IMS keys what is saved against it by name (deptLoadList's truckKeyOf: "nm:truss pillar 10ft") -
+// truck loads / spares (truck and trip loads[dept], extra[dept]) and Site receipts (receiving.trucks[id].items[dept]). When the
+// new list (material in the name) replaces the old one, those keys move to the new name with it, or a deal already loading would
+// lose its truss loads and receipts. Only when exactly one new line had that old name - a deal with Iron and Pole 10ft pillars had
+// one combined old line, which cannot be split, so it is left as it was. Returns `data` itself when nothing is renamed.
+const nmKey = (name) => "nm:" + String(name || "").trim().toLowerCase();
+export function renameLegacyTrussKeys(data, deptInventory) {
+  if (!data || typeof data !== "object") return data;
+  const targets = new Map(); // old key -> Set of new keys
+  Object.values(deptInventory || {}).forEach((rows) => (Array.isArray(rows) ? rows : []).forEach((r) => {
+    if (!r || r.invId || r.imsId) return;
+    const name = String(r.name || "");
+    const old = legacyTrussPieceName(name);
+    if (old === name) return;
+    const k = nmKey(old);
+    if (!targets.has(k)) targets.set(k, new Set());
+    targets.get(k).add(nmKey(name));
+  }));
+  const rename = new Map([...targets].filter(([, s]) => s.size === 1).map(([k, s]) => [k, [...s][0]]));
+  if (!rename.size) return data;
+  let changed = false;
+  // { key: value } -> the same with old keys renamed; a number already under the new key is added to, anything else kept as it is
+  const renameIn = (obj) => {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj) || !Object.keys(obj).some((k) => rename.has(k))) return obj;
+    const out = { ...obj };
+    Object.keys(obj).forEach((k) => {
+      const to = rename.get(k);
+      if (!to) return;
+      const v = out[k];
+      delete out[k];
+      if (!(to in out)) out[to] = v;
+      else if (typeof out[to] === "number" && typeof v === "number") out[to] += v;
+    });
+    changed = true;
+    return out;
+  };
+  const perDept = (byDept) => {
+    if (!byDept || typeof byDept !== "object" || Array.isArray(byDept)) return byDept;
+    let any = false;
+    const out = {};
+    Object.entries(byDept).forEach(([d, m]) => { out[d] = renameIn(m); if (out[d] !== m) any = true; });
+    return any ? out : byDept;
+  };
+  const loadsOf = (t) => {
+    if (!t || typeof t !== "object") return t;
+    const loads = perDept(t.loads), extra = perDept(t.extra);
+    return loads === t.loads && extra === t.extra ? t : { ...t, ...(t.loads ? { loads } : {}), ...(t.extra ? { extra } : {}) };
+  };
+  const trucks = Array.isArray(data.trucks) ? data.trucks.map((t) => {
+    const t2 = loadsOf(t);
+    if (!Array.isArray(t2?.trips)) return t2;
+    const trips = t2.trips.map(loadsOf);
+    return trips.some((tr, i) => tr !== t2.trips[i]) ? { ...t2, trips } : t2;
+  }) : data.trucks;
+  const rt = data.receiving?.trucks;
+  let receiving = data.receiving;
+  if (rt && typeof rt === "object") {
+    const next = {};
+    let any = false;
+    Object.entries(rt).forEach(([id, t]) => {
+      const items = t && typeof t === "object" ? perDept(t.items) : undefined;
+      next[id] = items !== undefined && items !== t.items ? { ...t, items } : t;
+      if (next[id] !== t) any = true;
+    });
+    if (any) receiving = { ...data.receiving, trucks: next };
+  }
+  return changed ? { ...data, ...(data.trucks ? { trucks } : {}), ...(data.receiving ? { receiving } : {}) } : data;
+}
+
 export function trussPieceLines({ pillars = {}, beams = {}, bases = {} } = {}, pillarRftRate = 0, beamRftRate = 0, material) {
   const out = [];
   const each = (ft, rate) => Math.round(Number(ft) * (Number(rate) || 0));

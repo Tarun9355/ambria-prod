@@ -40,6 +40,7 @@ import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } fr
 import { itemDaySlot, withAdjacentDates } from "../../lib/ims/shiftWindows";
 import { customSplitAlloc } from "../../lib/studio/splitQty.js";
 import { holdersOfItem } from "../../lib/studio/itemHolders";
+import { renameLegacyTrussKeys } from "../../lib/studio/trussLines";
 import { artStockFor, artColourSharesOf, paletteColourStock } from "../../lib/studio/artStockFallback";
 import { stockShareAt, stockLinesAt, stockBilledRealPct, stockBilledUnit, locateEl, sameStockShares } from "../../lib/studio/floralStockBilling";
 import { normVenue } from "../../lib/ims/fixedVenues";
@@ -4920,7 +4921,9 @@ export default function StudioApp() {
         return { ...f, ...patch };
       });
     };
-    const applySnap = (base) => {
+    const applySnap = (rawBase) => {
+      // truss lines now name their material: carry truck loads / receipts saved on the old name over to the new one (lib/studio/trussLines)
+      const base = renameLegacyTrussKeys(rawBase, snap.inventory);
       const nextFunctionsDetail = withLayout(base.functionsDetail);
       // The order's own date follows its first function's (what IMS falls back to when it needs
       // one date) — derived from the POST-GUARD functionsDetail, not the raw local layout, so a
