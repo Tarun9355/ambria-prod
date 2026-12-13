@@ -112,7 +112,7 @@ export function ledgerPreflightShortfalls({ fns, inventory, blocksDetailByDate, 
         const prevEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[prevDate]?.[itemId] || [], eventOrders, prevDate, [...ownIds]);
         const nextEntries = blockEntriesWithVenueShift(blocksDetailByDate?.[nextDate]?.[itemId] || [], eventOrders, nextDate, [...ownIds]);
         const othersTotal = othersWithAdjacent({ sameDay: otherEntries, prev: prevEntries, next: nextEntries, own, settings, itemId, ownedQty });
-        const nbCompetes = competingNeighbours({ prev: prevEntries, next: nextEntries, own }).length > 0;
+        const nbCompetes = competingNeighbours({ prev: prevEntries, next: nextEntries, own, settings }).length > 0;
         // The free zone is unconditional slack — it costs nothing regardless of whether OTHERS already
         // exceed owned stock (a pre-existing shortfall that isn't this request's doing), so it adds on
         // TOP of whatever headroom is left after others, rather than being netted into `others` first

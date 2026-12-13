@@ -431,7 +431,7 @@ export default function StudioModals({ ctx }) {
                                 </div>
                                 {near ? (
                                   <div style={{marginTop:2,fontSize:10.5,fontWeight:600,color:"#B45309"}}>
-                                    {h.rel === "before" ? "Day before" : "Day after"} at another venue: it can't be moved in time for your function, so it counts here
+                                    {h.rel === "before" ? "Day before" : "Day after"} at {h.venue ? `${h.venue}, ` : ""}another venue: it can't be moved in time for your function, so it counts here
                                   </div>
                                 ) : null}
                               </div>

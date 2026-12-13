@@ -226,3 +226,11 @@ realtime, same as every other table) and an 18h auto-close cron for forgotten pu
 Run the whole file in the SQL Editor: `supabase/migrations/033_labour_attendance.sql`.
 Until it runs, the Labour Punch screen shows a "relation … does not exist" error; the staff punch
 in/out is unaffected.
+
+## Next-day rule: halls of one property = same venue (migration 081) — ⬜ pending
+Owner ask 2026-12-13. A Night hold at Aura on day 1 no longer blocks a Morning booking at Poolside / Valencia on day 2 —
+they are all Exotica halls (settings.venueParents). Studio's picker and pre-Sold check already follow the new rule; this
+migration makes the sell-time hold (apply_block_ops) agree. Until it runs, Studio can show such a piece as free and the
+sale is still refused at the hold step.
+Run the whole file in the SQL Editor: `supabase/migrations/081_next_day_rule_same_property.sql`.
+Check: `select public.venue_group_name('Aura'), public.venue_group_name('Poolside');` → `exotica | exotica`.

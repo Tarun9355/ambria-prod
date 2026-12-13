@@ -6328,8 +6328,9 @@ export default function StudioApp() {
       clientOf: (o) => cliOf(o)?.name || "",
       salespersonOf: (o) => cliOf(o)?.bookedBy || cliOf(o)?.createdBy || "",
       venueOf: (o) => cliOf(o)?.venue || "",
+      settings: fvCfgForRepeat,
     });
-  }, [eventOrders, activeClientId, clientName, clientLedger]);
+  }, [eventOrders, activeClientId, clientName, clientLedger, fvCfgForRepeat]);
   const freeOnActiveDate = useCallback((it) => {
     if (!it) return { free: 0, why: "" };
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);

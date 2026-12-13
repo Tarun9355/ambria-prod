@@ -26,15 +26,16 @@ export function eventTimesOn(eo, date) {
 function entrySlot(entry, eo, date) {
   const evSlot = eventDaySlot(eo, date);
   const own = entrySlotRanks(entry);
-  return own ? { venue: evSlot.venue, start: own[0], end: own[1] } : evSlot;
+  return own ? { venue: evSlot.venue, ...(evSlot.venues ? { venues: evSlot.venues } : {}), start: own[0], end: own[1] } : evSlot;
 }
 
 // itemId, date: the item and the booking's date. detailFor(date) -> { [itemId]: entries[] } (undefined when not loaded).
+// settings: { venueParents } - halls of one property count as the same venue (shiftWindows slotGroup).
 // ownIds: this deal's own order ids (never listed). ownSlot: this booking's window (itemDaySlot) - without a known shift nothing on
 // the neighbouring days is listed, as the rule itself. clientOf(order) / salespersonOf(order): optional lookups for the names.
 // Returns [{ client, cancelled, salesperson, venue, qty, date, rel: "same" | "before" | "after", times }] - same day first (most pieces
 // first), then the day before, then the day after.
-export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ownSlot, clientOf, salespersonOf, venueOf }) {
+export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ownSlot, clientOf, salespersonOf, venueOf, settings }) {
   if (!itemId || !date || typeof detailFor !== "function") return [];
   const own = new Set((ownIds || []).filter(Boolean));
   const eoById = new Map((eventOrders || []).map((e) => [e.id, e]));
@@ -66,7 +67,7 @@ export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ow
         const o = eoById.get(b.eventId);
         if (o?.status === "cancelled") return;
         const slot = entrySlot(b, o, d);
-        const competes = competingNeighbours({ prev: rel === "before" ? [{ qty: b.qty, slot }] : [], next: rel === "after" ? [{ qty: b.qty, slot }] : [], own: ownSlot }).length > 0;
+        const competes = competingNeighbours({ prev: rel === "before" ? [{ qty: b.qty, slot }] : [], next: rel === "after" ? [{ qty: b.qty, slot }] : [], own: ownSlot, settings }).length > 0;
         if (competes) perEvent.set(b.eventId, (perEvent.get(b.eventId) || 0) + Number(b.qty));
       });
       [...perEvent.entries()].sort((a, b) => b[1] - a[1]).forEach(([id, q]) => push(rel, d, id, q));

@@ -27,7 +27,7 @@
 // every item with no registration step, matching the original "all items" instruction.)
 import { fixedVenueFor } from "./fixedVenues.js";
 import { isCancelledEO, isLiveBlockStatus } from "./liveBlocks.js";
-import { eventDaySlot, shiftDate, entrySlotRanks } from "./shiftWindows.js";
+import { eventDaySlot, shiftDate, entrySlotRanks, slotGroup } from "./shiftWindows.js";
 
 const DAY_SHIFTS = new Set(["brunch", "morning", "lunch"]);
 const NIGHT_SHIFTS = new Set(["dinner", "night", "latenight", "late night"]);
@@ -210,7 +210,7 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
     // slot: the hold's window that day (lib/ims/shiftWindows) - read only by the next-day shift rule. Its own stored
     // window (the functions that use the item) when Studio wrote one, else the event's whole day.
     const evSlot = eventDaySlot(eo, date);
-    out.push({ qty, venueName, shift, slot: ownWin ? { venue: evSlot.venue, start: ownWin[0], end: ownWin[1] } : evSlot });
+    out.push({ qty, venueName, shift, slot: ownWin ? { venue: evSlot.venue, ...(evSlot.venues ? { venues: evSlot.venues } : {}), start: ownWin[0], end: ownWin[1] } : evSlot });
   });
   return out;
 }
@@ -227,13 +227,15 @@ export function blockEntriesWithVenueShift(blockEntriesForItem, eventOrders, dat
 // MIRRORED IN SQL: apply_block_ops (supabase/migrations/076_adjacent_day_shift_rule.sql).
 // The day-before / day-after holds that compete with this booking: [{ qty, start, end }] in this day's own
 // coordinates. Empty when this booking's shift is unknown.
-export function competingNeighbours({ prev, next, own }) {
+export function competingNeighbours({ prev, next, own, settings }) {
   const nb = [];
   if (!own || own.start == null) return nb;
+  // same venue = same property (Aura / Poolside / Valencia are all Exotica - settings.venueParents, slotGroup)
+  const ownG = slotGroup(own, settings);
   const addNb = (list, offset) => (list || []).forEach((e) => {
     const sl = e?.slot;
     if (!sl || sl.start == null || !(Number(e.qty) > 0)) return;
-    if (own.venue && sl.venue && own.venue === sl.venue) return; // same venue: the item stays there
+    if (ownG && slotGroup(sl, settings) === ownG) return; // same venue / property: the item stays there or moves in time
     const start = sl.start + offset, end = sl.end + offset;
     if (end <= own.start || start >= own.end) return; // never overlaps this booking
     nb.push({ qty: Number(e.qty), start, end });
@@ -245,7 +247,7 @@ export function competingNeighbours({ prev, next, own }) {
 
 export function othersWithAdjacent({ sameDay, prev, next, own, settings, itemId, ownedQty }) {
   const base = effectiveBlockedTotal(sameDay, settings, itemId, ownedQty);
-  const nb = competingNeighbours({ prev, next, own });
+  const nb = competingNeighbours({ prev, next, own, settings });
   if (!nb.length) return base;
   let worst = base;
   for (let t = own.start; t < own.end; t++) {
@@ -298,6 +300,6 @@ export function getSharingAwareAvailable(item, blocksDetailForDate, eventOrders,
   // The Fixed Venue free-zone credit reuses pieces another deal holds the same day; a competing hold the day before / after
   // may need those very pieces, so the credit is not given then (testing agent 2026-12-06: Lunch + Dinner at Pushpanjali
   // shared 10, while the Lunch deal's 10 were also due at another venue's Lunch the next day - an overbook).
-  const freeZone = adj && competingNeighbours({ prev, next, own: adj.ownSlot }).length ? 0 : sharingFreeZone(entries, settings, item?.id, ownVenueName, ownShift, ownedQty);
+  const freeZone = adj && competingNeighbours({ prev, next, own: adj.ownSlot, settings }).length ? 0 : sharingFreeZone(entries, settings, item?.id, ownVenueName, ownShift, ownedQty);
   return Math.max(Math.max(owned - othersTotal, 0) + freeZone, 0);
 }

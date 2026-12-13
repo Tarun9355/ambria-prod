@@ -37,15 +37,42 @@ export function releaseRank(r) { return r == null ? null : Math.min(r, 2); }
 
 const venueNameOf = (v) => (typeof v === "string" ? v : (v?.name || ""));
 
-// One day's hold window from a list of {venue, shift} pairs: { venue, start, end } in that day's own
-// coordinates (start 0..3, end 4..6). venue is the normalised venue when every pair agrees on one, else null.
-// start/end are null when no pair has a known shift (no next-day rule then).
+// One day's hold window from a list of {venue, shift} pairs: { venue, venues, start, end } in that day's own
+// coordinates (start 0..3, end 4..6). venue is the normalised venue when every pair agrees on one, else null;
+// venues (only when the pairs span more than one): every pair's normalised venue (the property check below reads them). start/end are null when no
+// pair has a known shift (no next-day rule then).
 export function slotOfPairs(pairs) {
   const venues = new Set((pairs || []).map((p) => normVenue(venueNameOf(p.venue))));
   const venue = venues.size === 1 ? ([...venues][0] || null) : null;
   const ranks = (pairs || []).map((p) => shiftRank(p.shift)).filter((r) => r != null);
-  if (!ranks.length) return { venue, start: null, end: null };
-  return { venue, start: Math.min(...ranks), end: 4 + releaseRank(Math.max(...ranks)) };
+  const many = venues.size > 1 ? { venues: [...venues] } : {}; // only a day across several halls needs the list
+  if (!ranks.length) return { venue, ...many, start: null, end: null };
+  return { venue, ...many, start: Math.min(...ranks), end: 4 + releaseRank(Math.max(...ranks)) };
+}
+
+// Same venue for the next-day rule = the same PROPERTY (owner ask 2026-12-13: Aura, Poolside and Valencia are halls of Exotica - a
+// piece moves between them in time, so a Night hold at Aura must not block a Morning booking at Poolside the next day). A hall's
+// property comes from settings.venueParents (hall -> property, may be a JSON string); a name with no parent is its own property.
+// MIRRORED IN SQL: venue_group_name / event_day_slot (supabase/migrations/081_next_day_rule_same_property.sql).
+function parentsNorm(settings) {
+  let p = settings?.venueParents || {};
+  if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
+  const out = new Map();
+  if (p && typeof p === "object") Object.entries(p).forEach(([k, v]) => { const kk = normVenue(k), vv = normVenue(v); if (kk && vv) out.set(kk, vv); });
+  return out;
+}
+export function venueGroupOf(normName, settings) {
+  const n = normVenue(normName);
+  if (!n) return null;
+  return parentsNorm(settings).get(n) || n;
+}
+// The one property a day's window is at, or null when it spans several (or has no venue).
+export function slotGroup(slot, settings) {
+  if (!slot) return null;
+  const list = Array.isArray(slot.venues) && slot.venues.length ? slot.venues : [slot.venue];
+  const map = parentsNorm(settings);
+  const groups = new Set(list.map((v) => { const n = normVenue(v); return n ? (map.get(n) || n) : ""; }));
+  return groups.size === 1 ? ([...groups][0] || null) : null;
 }
 
 // An event order's hold window on `date`: its functionsDetail rows that date (date/fnDate, venue/fnVenue, shift),
