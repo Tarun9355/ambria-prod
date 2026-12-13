@@ -930,10 +930,40 @@ export function platformStandingDiscount(sqftNeeded, rate, venueTruss) {
 //     Density comes from selected photo's library tag (libItem.dims.drapeDensity = "minimum|moderate|dense")
 // Curtains: count = pillarCount × curtainsPerPillar (default 4)
 // Returns: {maskingPieces, lizaKg, lizaModel, curtainPieces, physL, physW, pillarCount, density}
+// ── PLATFORM MASKING ── (owner ask 2026-12-13) every platform is masked in fabric by default: Wall Masking pieces on its three
+// open sides - the front (Width) and both sides (Depth); the back stands against the stage. 0.078 piece per running foot for a
+// raised platform (1ft-3ft: one 13 ft piece covers it, whatever the exact height) and a third of that (0.026) for 4 inch, whose
+// piece is cut in three strips. Each platform rounded up on its own, × its Qty. FOC platforms and ones with no size count nothing.
+// Read by calcZoneFabric for the zone's own row (row 0 carries plH / floorDims / extraPlatformRows), so it is billed, held, coloured
+// from the Fabric Palette, loaded and shown everywhere Wall Masking already is.
+export const PLATFORM_MASK_PER_RFT = 0.078;
+export const platformMaskingRft = (row) => {
+  const fd = row?.floorDims || {};
+  const L = Number(fd.L) || 0, W = Number(fd.W) || 0;
+  return L > 0 && W > 0 ? W + 2 * L : 0;
+};
+export const platformMaskingOfRow = (row) => {
+  if (!row?.plH || isPlatformFoc(row)) return 0;
+  const rft = platformMaskingRft(row);
+  if (!(rft > 0)) return 0;
+  const perRft = row.plH === "4in" ? PLATFORM_MASK_PER_RFT / 3 : PLATFORM_MASK_PER_RFT;
+  const qty = Math.max(1, Math.round(Number(row.plQty) || 1));
+  // a hair under, so 0.078 x 50 rft = 3.9000000000000004 is 4 pieces, not 5
+  return Math.ceil(rft * perRft - 1e-9) * qty;
+};
+export const platformMaskingPieces = (zc) => {
+  if (!zc || zc.plMaskOff === true) return 0;
+  const rows = [{ plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(Array.isArray(zc.extraPlatformRows) ? zc.extraPlatformRows : [])];
+  return rows.reduce((s, row) => s + platformMaskingOfRow(row), 0);
+};
+
 export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   const preview = calcZoneTrussPreview(zc, trussInv);
+  // the platform's own masking (above) - never scaled by trussQty or switched off by the truss's "No fabric"
+  const platMask = platformMaskingPieces(zc);
   if (!preview || !preview.topology) {
-    return { maskingPieces: 0, lizaKg: 0, lizaModel: "none", curtainPieces: 0, physL: 0, physW: 0, pillarCount: 0, density: drapeDensity||"moderate" };
+    // no truss (or a FOC one): only the platform's masking, if any
+    return { maskingPieces: platMask, platMaskPieces: platMask, lizaKg: 0, lizaModel: "none", curtainPieces: 0, physL: 0, physW: 0, pillarCount: 0, density: drapeDensity||"moderate" };
   }
   const topo = preview.topology;
   const mkWalls = zc.mkWalls || {};
@@ -1054,7 +1084,8 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   // default on): every reader — guest price, Deal Check's allocation, the truck count — follows.
   const lz = zc.fabLiza === false ? 0 : 1, ct = zc.fabCurtain === false ? 0 : 1;
   return {
-    maskingPieces: (maskingPieces + extMaskingPieces) * qty * fab,
+    maskingPieces: (maskingPieces + extMaskingPieces) * qty * fab + platMask,
+    platMaskPieces: platMask, // the platform's share of maskingPieces (platformMaskingPieces)
     maskL,             // §23 Phase 2.9e — outer footprint used for masking RFT
     maskW,
     // the running feet of the walls actually masked in fabric, for ONE truss (Deal Check's "RFT ÷ 13" note) - before
@@ -1490,9 +1521,11 @@ export const fabricNewPart = (newShare, kind, totalQty) => {
 };
 export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mults, newShare) => {
   if (!zCfg || !trussInv) return 0;
-  if (isTrussFoc(zCfg)) return 0; // FOC truss - its drape, masking and loose fabric are already up at the venue
+  // FOC truss - its drape, masking and loose fabric are already up at the venue; a platform's own masking is still billed
+  // (calcZoneFabric gives only that for a FOC truss)
+  const trussFoc = isTrussFoc(zCfg);
   const fab = calcZoneFabric(zCfg, trussInv, density || "moderate");
-  const loose = looseFabricQty(zCfg);
+  const loose = trussFoc ? { liza: 0, masking: 0, curtain: 0 } : looseFabricQty(zCfg);
   const rates = trussInv.rates || {};
   const tier = zCfg.useNewFabric ? "new" : "old";
   let cost = 0;

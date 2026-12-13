@@ -24,7 +24,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformMaskingPieces } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -1161,6 +1161,24 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                         {[...(Number(zc.plHft)===1?[1]:[]),1.5,2,2.5,3].map(v=><option key={v} value={v}>{v}ft</option>)}
                       </select>
                     </>}
+                    {/* Platform masking (owner ask 2026-12-13): on by default - Wall Masking pieces on the front + both sides of every
+                        platform in the zone (0.078 / rft raised, a third for 4 inch; pricing.js platformMaskingPieces), billed and held
+                        with the zone's fabric. Pressing it switches it off for this zone (zc.plMaskOff), pressing again back on. */}
+                    {zc.plH && (()=>{
+                      const off = zc.plMaskOff === true;
+                      const pcs = platformMaskingPieces({ ...zc, plMaskOff: false });
+                      if (!off && !(pcs > 0)) return null;
+                      return (
+                        <button type="button" aria-pressed={!off} onClick={()=>sZ({plMaskOff: off ? undefined : true})}
+                          title={off
+                            ? "Platform masking is off for this zone — press to add it back"
+                            : `Wall Masking on the front and both sides of the platform${(zc.extraPlatformRows||[]).length ? "s" : ""}: ${pcs} pc (0.078 piece per running ft, a third of that for 4 inch). Billed and sent with the fabric — press to switch off.`}
+                          style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
+                            border:`1px solid ${off ? border : accent}`,background:off?"transparent":`${accent}22`,color:off?textS:textP,textDecoration:off?"line-through":"none"}}>
+                          {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}
+                        </button>
+                      );
+                    })()}
                   {/* THIS footprint's own cost, not st.platform. st.platform is the zone's total
                       across every footprint, so it could only be shown on the first card — which
                       left every added platform with no price against it at all, and made the first

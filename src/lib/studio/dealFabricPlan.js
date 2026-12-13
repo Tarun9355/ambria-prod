@@ -40,8 +40,10 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
           if (photoUrl) { const li = (libItems || []).find(l => l.url === photoUrl); if (li?.dims?.drapeDensity) density = li.dims.drapeDensity; }
           // A zone can carry more than one truss row — each row's own allocation (or auto-fill).
           [zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {
-            if (isTrussFoc(row)) return; // FOC - its fabric is already up at the venue; nothing for the Fabric dept to send
+            // FOC truss - its fabric is already up at the venue; only a platform's own masking (calcZoneFabric gives just that) is sent
+            const trussFoc = isTrussFoc(row);
             const fab = calcZoneFabric(row, trussInv, row.drapeDensity || density);
+            if (trussFoc && !(fab.platMaskPieces > 0)) return;
             // Owner ask (2026-10-15): the Fabric dept needs to know WHICH tier a requirement is
             // for, not just a colour+qty total — row.useNewFabric (the salesperson's own Build
             // toggle) says so directly, so every row/colour here is tagged old vs new instead of
@@ -64,6 +66,7 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
               else { bump("(unassigned)", Math.ceil(totalQty)); byRow.push({ fi: fnI, zk, ri, kind: key, colour: "(unassigned)", qty: Math.ceil(totalQty), realQty: totalQty, tier }); }
             };
             add("masking", fab.maskingPieces, trussInv.maskingStock, "stockPieces", "maskingAllocation");
+            if (trussFoc) return;
             add("liza", fab.lizaKg, trussInv.lizaStock, "stockKg", "lizaAllocation");
             add("curtain", fab.curtainPieces, trussInv.curtainStock, "stockPieces", "curtainAllocation");
             // Loose Liza/Masking/Curtain (Build's own "Loose fabric" rows, 2026-11-02) — the

@@ -386,7 +386,9 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
       // which calls calcZoneFabricCost(zc, ...) directly, not through this truncated row — always
       // showed the correct number right next to it.
       useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric, elLooseFabric: zc.elLooseFabric,
-      trussFoc: zc.trussFoc }, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
+      trussFoc: zc.trussFoc, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
+      // the zone's platforms: their own Wall Masking is billed with this row's fabric (pricing.js platformMaskingPieces) - row 0 only
+      plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows, plMaskOff: zc.plMaskOff },
     ...(zc.extraTrussRows || []),
   ];
   const maskingByRow = []; // each truss row's masking before any discount — the Repeat discount below is per row
