@@ -3048,7 +3048,7 @@ export default function StudioApp() {
   const autoSyncedClientsRef = useRef(new Set());
   // The hidden run IMS starts with "Load Deal Check details" (#/studio?sweep=1&order=ID&force=1): that one order is
   // synced even though no setting changed since its last sync.
-  const forceSyncOrderRef = useRef((() => { try { const h = window.location.hash; const m = /[?&]force=1/.test(h) && /[?&]order=([^&]+)/.exec(h); return m ? decodeURIComponent(m[1]) : null; } catch { return null; } })());
+  const forceSyncOrderRef = useRef((() => { try { const h = window.location.hash; const m = /[?&]force=1\b/.test(h) && /[?&]order=([^&]+)/.exec(h); return m ? decodeURIComponent(m[1]) : null; } catch { return null; } })());
   // The startup sweep (further down, after startNewDeal) walks every stale booked deal through this
   // same auto-sync. `id` is the deal it has open right now; autoSaveBuild stands still while it is
   // set — a sweep never edits anything, and its screen is covered so nobody else can.

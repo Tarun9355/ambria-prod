@@ -96,7 +96,7 @@ export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, set
         // ...or with a platform: its own Wall Masking (pricing.js platformMaskingPieces, owner ask 2026-12-13)
         const platMask = platformMaskingPieces(zc);
         if (!looseFabricRows(zc).some((lf) => (Number(lf?.qty) || 0) > 0) && !(platMask > 0)) return;
-        const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\w/g, (c) => c.toUpperCase());
+        const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
         out.push({ fi, zk, ri: 0, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
           fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: platMask, platMaskPieces: platMask }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false });
       });

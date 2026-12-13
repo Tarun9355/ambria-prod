@@ -47,6 +47,7 @@ import ChallanHistoryTab from "./ChallanHistoryTab.jsx"; // 📜 Challan History
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { swatchHexFor } from "../../lib/studio/colours";
 import PlanningSyncButton from "./PlanningSyncButton.jsx";
+import MinusOneSetupToggle from "./MinusOneSetupToggle.jsx";
 import FabricBlock from "./FabricBlock.jsx";
 import FixedVenueStockCard from "./FixedVenueStockCard.jsx";
 import PaintDeptView from "./PaintDeptView.jsx";
@@ -7457,6 +7458,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   wedged under the header. It explains how every figure below is arrived at, so
                   it is the thing to read before the rows — at 10px grey on grey it read as a
                   caption on the header and was skipped. */}
+              {/* −1 day early setup, set right here (owner ask 2026-12-13) - the same switch as Studio Deal Check → Manpower */}
+              {hasMpSnapshot && <div className="m-2.5 mb-0"><MinusOneSetupToggle eo={sel} /></div>}
               {sel.mpPhases && (
                 <div className="m-2.5 mb-0 px-2.5 py-2 rounded-xl bg-gray-50 flex items-start gap-2 text-[11px] text-gray-600 leading-relaxed">
                   <span aria-hidden="true" className="shrink-0 text-sm leading-none mt-px">📅</span>
