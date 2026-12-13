@@ -54,11 +54,17 @@ export function slotOfPairs(pairs) {
 // piece moves between them in time, so a Night hold at Aura must not block a Morning booking at Poolside the next day). A hall's
 // property comes from settings.venueParents (hall -> property, may be a JSON string); a name with no parent is its own property.
 // MIRRORED IN SQL: venue_group_name / event_day_slot (supabase/migrations/081_next_day_rule_same_property.sql).
+// Cached on the raw venueParents value (the same string / object gives the same map): Build asks this for every element on every
+// keystroke, and re-parsing it each time was the biggest single cost of typing there (perf, 2026-12-13). Treat the map as read-only.
+let _pnRaw, _pnMap;
 function parentsNorm(settings) {
-  let p = settings?.venueParents || {};
+  const raw = settings?.venueParents || {};
+  if (_pnMap && raw === _pnRaw) return _pnMap;
+  let p = raw;
   if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
   const out = new Map();
   if (p && typeof p === "object") Object.entries(p).forEach(([k, v]) => { const kk = normVenue(k), vv = normVenue(v); if (kk && vv) out.set(kk, vv); });
+  _pnRaw = raw; _pnMap = out;
   return out;
 }
 export function venueGroupOf(normName, settings) {

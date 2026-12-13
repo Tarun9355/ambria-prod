@@ -24,7 +24,17 @@ import { isCancelledEO } from "./liveBlocks.js";
 // stripping a second time (bug 6, 2026-11-15 adversarial matrix) — deliberately still NOT merged into
 // venueKey.js's own `venueKey`/`fnVenueKey` (see that file's header comment for why: those answer a
 // different, intentionally raw-string question for the bug-8-hardened per-venue allocation code).
-export function normVenue(s) { return String(s || "").trim().toLowerCase().replace(/^ambria\s+/, "").trim().replace(/[.,;:]+$/, "").trim(); }
+// Memoised (a pure string -> string map; Build's availability asks it thousands of times per keystroke, perf 2026-12-13).
+const _normVenueMemo = new Map();
+export function normVenue(s) {
+  const raw = String(s || "");
+  const hit = _normVenueMemo.get(raw);
+  if (hit !== undefined) return hit;
+  const out = raw.trim().toLowerCase().replace(/^ambria\s+/, "").trim().replace(/[.,;:]+$/, "").trim();
+  if (_normVenueMemo.size > 5000) _normVenueMemo.clear();
+  _normVenueMemo.set(raw, out);
+  return out;
+}
 
 // Truss materials a Fixed Venue's standing pillars/beams can be tracked against — the same set
 // Build's own truss material picker offers (TRUSS_MATERIALS, lib/studio/taxonomy.js).

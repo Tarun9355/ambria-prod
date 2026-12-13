@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { flushSync } from "react-dom";
 
 // ═══ NUMERIC INPUT THAT ACTUALLY LETS YOU RETYPE IT ═══
 // A plain controlled <input type="number"> re-renders its DOM value from whatever the last commit
@@ -15,10 +16,36 @@ import { useState, useRef, useEffect } from "react";
 // (Escape puts the old value back). Used for a quantity, where "4" and "40" on the way to "400" must never
 // become the deal's quantity, and the box must never show a number the deal does not hold. Ctrl+Z then only
 // steps through what is being typed, never through quantities that were already applied.
+// commitOn="pause": as "keystroke", but the number is applied once typing pauses (PAUSE_MS after the last key), when the
+// box is left, or if it goes away - not on every key. On a heavy page (Studio Build) each applied number re-renders the
+// whole page, which made typing "24.5" stutter (perf, 2026-12-13); the same onCommit runs, with the same refusal
+// handling, just once per pause instead of once per digit.
+const PAUSE_MS = 250;
 export default function NumField({ value, onCommit, min = 0, allowDecimal = true, commitOn = "keystroke", blankCommit = false, onFocus, onBlur, ...rest }) {
   const [text, setText] = useState(() => (value === null || value === undefined ? "" : String(value)));
   const editingRef = useRef(false);
   useEffect(() => { if (!editingRef.current) setText(value === null || value === undefined ? "" : String(value)); }, [value]);
+  // commitOn="pause": the text waiting to be applied, and the latest props for a commit that lands after this render
+  const pauseTimer = useRef(null);
+  const pausePending = useRef(null);
+  const live = useRef({});
+  live.current = { onCommit, value, min };
+  const asText = (v) => (v === null || v === undefined ? "" : String(v));
+  // apply the waiting text now; sync: re-render first, so the box can then show what the deal really holds
+  const applyPaused = (sync) => {
+    clearTimeout(pauseTimer.current);
+    const raw = pausePending.current;
+    pausePending.current = null;
+    if (raw === null) return false;
+    const n = parseFloat(raw);
+    if (Number.isNaN(n)) return false;
+    let refused = false;
+    const run = () => { refused = live.current.onCommit(Math.max(live.current.min, n)) === false; };
+    if (sync) flushSync(run); else run();
+    if (refused) setText(asText(live.current.value)); // refused (e.g. more than is in stock): back to what the deal holds
+    return true;
+  };
+  useEffect(() => () => { applyPaused(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const re = allowDecimal ? /^-?\d*\.?\d*$/ : /^-?\d*$/;
   return (
     <input
@@ -36,6 +63,12 @@ export default function NumField({ value, onCommit, min = 0, allowDecimal = true
         const prevText = text;
         setText(raw);
         if (commitOn === "blur") return; // applied when the box is left
+        if (commitOn === "pause") { // applied once typing pauses
+          pausePending.current = raw;
+          clearTimeout(pauseTimer.current);
+          pauseTimer.current = setTimeout(() => applyPaused(false), PAUSE_MS);
+          return;
+        }
         const n = parseFloat(raw);
         // A commit handler may refuse the value by returning false (e.g. more carpet than is in
         // stock): the field goes back to what it showed, so the screen never holds an unsaved number.
@@ -44,6 +77,14 @@ export default function NumField({ value, onCommit, min = 0, allowDecimal = true
       onBlur={(e) => {
         const wasEditing = editingRef.current;
         editingRef.current = false;
+        if (commitOn === "pause" && !(wasEditing && text === "" && blankCommit)) {
+          // the number still waiting is applied now; then the box shows what the deal holds, as "keystroke" does on leaving
+          applyPaused(true);
+          setText(asText(live.current.value));
+          onBlur?.(e);
+          return;
+        }
+        if (commitOn === "pause") { clearTimeout(pauseTimer.current); pausePending.current = null; }
         // blankCommit: a field left empty on blur commits `min` instead of snapping back to
         // whatever it held before — lets a value actually be cleared via backspace rather than
         // the backspace getting silently undone the moment the field loses focus.

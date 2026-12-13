@@ -2,6 +2,7 @@ import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo } from 
 import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
+import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
 import { applyQtyCeiling } from "../../../lib/studio/qtyCeiling";
@@ -421,7 +422,7 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                     rescales a Platform row's own Qty and a print row's own qty, keeping a per-set
                     base across changes (see setZoneScale). */}
                 {zc.trT&&<div style={{flex:1}}><div style={{fontSize:11.5,color:textS,marginBottom:3}} title="0 = no truss structure billed — keep the dims above to drive Liza/Masking/Curtain fabric only (e.g. a client-owned or pre-existing frame).">Truss Qty</div>
-                  <NumField min={0} allowDecimal={false} value={zc.trussQty??1} onCommit={nextQty=>{
+                  <NumField commitOn="pause" min={0} allowDecimal={false} value={zc.trussQty??1} onCommit={nextQty=>{
                     sZ({trussQty:nextQty, trussQtyBase: scale>1?nextQty/scale:nextQty});
                   }} style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center"}}/></div>}
                 {zc.trT&&<div style={{flex:1}}><div style={{fontSize:11.5,color:textS,marginBottom:3}} title="Single-U extension on each front side, this many ft long. Priced as 2× Single U truss. Rare.">Front ext (ft/side)</div>
@@ -956,7 +957,7 @@ export function PrintRefPhoto({ value, onChange, S, textS, border, accent }) {
   return (
     <div style={{marginTop:6}}>
       <div style={{display:"flex",gap:6,alignItems:"center"}}>
-        <input value={value||""} onChange={e=>onChange(e.target.value)} placeholder="Reference image URL (optional)" style={{...S.input,fontSize:11.5,padding:"3px 8px",marginBottom:0,flex:1,minWidth:0}} />
+        <SmoothInput value={value||""} onChange={e=>onChange(e.target.value)} placeholder="Reference image URL (optional)" style={{...S.input,fontSize:11.5,padding:"3px 8px",marginBottom:0,flex:1,minWidth:0}} />
         <button type="button" onClick={()=>fileRef.current&&fileRef.current.click()} disabled={busy} title="Upload a reference photo from this device"
           style={{flexShrink:0,padding:"4px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:busy?textS:accent,fontSize:11.5,fontWeight:700,cursor:busy?"default":"pointer",whiteSpace:"nowrap"}}>{busy?"Uploading…":"Upload photo"}</button>
         <input ref={fileRef} type="file" accept="image/*" style={{display:"none"}} onChange={e=>pick(e.target.files&&e.target.files[0])} />
@@ -1208,9 +1209,9 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                       here should suggest it still does. A blank field really does mean 0 sqft now.
                       blankCommit: backspacing it clear actually commits 0 on blur instead of the
                       field just snapping back to its old value. */}
-                  <NumField value={fd.W||""} onCommit={n=>guardFd("W",n)} blankCommit style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center"}} placeholder="—"/></div>
+                  <NumField commitOn="pause" value={fd.W||""} onCommit={n=>guardFd("W",n)} blankCommit style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center"}} placeholder="—"/></div>
                 <div style={{flex:1,minWidth:96}}><div style={{fontSize:11.5,color:textS,marginBottom:3}}>Floor Depth (ft)</div>
-                  <NumField value={fd.L||""} onCommit={n=>guardFd("L",n)} blankCommit style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center"}} placeholder="—"/></div>
+                  <NumField commitOn="pause" value={fd.L||""} onCommit={n=>guardFd("L",n)} blankCommit style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center"}} placeholder="—"/></div>
                 {/* How many identical footprints this one row is — Scale By (the zone header's "set
                     of N" multiplier) rescales this the same way it rescales Truss Qty and a print
                     row's own qty, keeping a per-set base across changes (see setZoneScale).
@@ -1219,7 +1220,7 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                     CARPET_OFF the moment that happened, so this mirrors that same "no floor yet"
                     state rather than leaving a live-looking qty box for a floor that isn't there. */}
                 <div style={{flex:"0 0 64px"}}><div style={{fontSize:11.5,color:textS,marginBottom:3}}>Qty</div>
-                  <NumField min={1} allowDecimal={false} disabled={dimsCleared} title={dimsCleared?"Set a floor width & depth first":undefined} value={zc.plQty||1} onCommit={nextQty=>{
+                  <NumField commitOn="pause" min={1} allowDecimal={false} disabled={dimsCleared} title={dimsCleared?"Set a floor width & depth first":undefined} value={zc.plQty||1} onCommit={nextQty=>{
                     sZ({plQty:nextQty, plQtyBase: scale>1?nextQty/scale:nextQty});
                   }} style={{...S.input,padding:"6px 8px",fontSize:14,fontWeight:600,textAlign:"center",...(dimsCleared?{opacity:0.45,cursor:"not-allowed",background:isDark?"rgba(255,255,255,0.03)":"#F3F4F6"}:{})}}/></div>
                 <div style={{flex:1.5,minWidth:150}}>
@@ -3832,7 +3833,7 @@ undefined
               <button onClick={()=>setVideoAttachOpen(false)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:13,cursor:"pointer"}}>✕</button>
             </div>
             <div style={{padding:"10px 18px"}}>
-              <input value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
+              <SmoothInput value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
                 style={{width:"100%",padding:"8px 10px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#1A1A2E":"#fff",color:textP,fontSize:12}}/>
             </div>
             <div style={{padding:"0 18px 16px",overflowY:"auto",flex:1}}>
@@ -4284,7 +4285,7 @@ undefined
           </div>
           {fabricPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
-            <input autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
+            <SmoothInput autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
             <div style={{maxHeight:220,overflowY:"auto"}}>
               {matched.map(v=>optRow(v))}
@@ -5388,7 +5389,7 @@ undefined
                       onClick={()=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:setElLoose(p[k],[{kind:"liza",colour:"",qty:0}])}));setLooseOpenZones(p=>({...p,[k]:true}));}}
                       title="Add loose Liza, masking or curtains to this zone - billed with Truss & Masking"
                       style={{fontSize:11,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:7,padding:"3px 9px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
-                    <input value={zoneElSearch[k]||""}
+                    <SmoothInput value={zoneElSearch[k]||""}
                       onChange={e=>{
                         setZoneElSearch(p=>({...p,[k]:e.target.value}));
                         const r=e.currentTarget.getBoundingClientRect(); const POP=340;
@@ -6269,12 +6270,12 @@ undefined
                         {matDeleted&&<option disabled value={mat.id}>⚠ {mat.name} (deleted, ₹{mat.ratePerSqft}/sqft)</option>}
                         {(imsPrintMaterials||[]).map(m=><option key={m.id} value={m.id}>{m.name} (₹{m.ratePerSqft}/sqft)</option>)}
                       </select>
-                      <NumField min={0} value={p.areaW||""} onCommit={n=>setPrint({areaW:n})} placeholder="W ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}} />
+                      <NumField commitOn="pause" min={0} value={p.areaW||""} onCommit={n=>setPrint({areaW:n})} placeholder="W ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}} />
                       <span style={{fontSize:11.5,color:textS}}>×</span>
-                      <NumField min={0} value={p.areaD||""} onCommit={n=>setPrint({areaD:n})} placeholder="D ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}} />
+                      <NumField commitOn="pause" min={0} value={p.areaD||""} onCommit={n=>setPrint({areaD:n})} placeholder="D ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}} />
                       <span style={{fontSize:11.5,color:textS}}>ft = {sqft?sqft.toFixed(1):0} sqft</span>
                       <span style={{fontSize:11.5,color:textS}}>×</span>
-                      <NumField min={1} allowDecimal={false} value={p.qty??1} onCommit={rawQty=>{
+                      <NumField commitOn="pause" min={1} allowDecimal={false} value={p.qty??1} onCommit={rawQty=>{
                         const nextQty=Math.max(1,Math.round(rawQty||1));
                         const s=zoneScaleVal(k);
                         setPrint({qty:nextQty, qtyBase: s>1?nextQty/s:nextQty});
@@ -6303,7 +6304,7 @@ undefined
                       </div>
                     ) : (
                       <div>
-                        <input value={linkQ} onChange={e=>setZonePrintSearch(prev=>({...prev,[p.id]:e.target.value}))} placeholder="Link to an inventory item (optional)" style={{...S.input,fontSize:11.5,padding:"3px 8px",width:"100%",marginBottom:0}} />
+                        <SmoothInput value={linkQ} onChange={e=>setZonePrintSearch(prev=>({...prev,[p.id]:e.target.value}))} placeholder="Link to an inventory item (optional)" style={{...S.input,fontSize:11.5,padding:"3px 8px",width:"100%",marginBottom:0}} />
                         {linkQ.trim() && (()=>{
                           const tokens=linkQ.toLowerCase().trim().split(/\s+/).filter(Boolean);
                           const matches=(imsInventory||[]).filter(it=>tokens.every(t=>(it.name+" "+(it.subCat||it.subcategory||"")+" "+(it.cat||"")).toLowerCase().includes(t))).slice(0,40);
@@ -6434,7 +6435,7 @@ undefined
                 {elNotes[k]&&<span style={{fontSize:11,padding:"1px 6px",borderRadius:4,background:isDark?"rgba(255,255,255,0.06)":"#F0F0F0",color:textS}}>Will appear in PPT</span>}
                 {!elNotes[k]&&<span onClick={()=>setNotesOpen(p=>({...p,[k]:false}))} title="Close" style={{marginLeft:"auto",cursor:"pointer",color:textS,fontSize:14,lineHeight:1}}>×</span>}
               </div>
-              <textarea autoFocus={!!notesOpen[k]&&!elNotes[k]} value={elNotes[k]||""} onChange={e=>setElNotes(p=>({...p,[k]:e.target.value}))}
+              <SmoothTextarea autoFocus={!!notesOpen[k]&&!elNotes[k]} value={elNotes[k]||""} onChange={e=>setElNotes(p=>({...p,[k]:e.target.value}))}
                 placeholder={`e.g. "Remove couch from stage", "Use only white roses", "Client wants minimal lighting"...`}
                 style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#12121F":"#fff",color:textP,fontSize:12.5,outline:"none",resize:"vertical",minHeight:36,maxHeight:100,boxSizing:"border-box",fontFamily:"inherit"}}/>
             </div>
@@ -6488,7 +6489,7 @@ undefined
           {zoneKeys.map(zk=><option key={zk} value={zk} style={{color:"#111827",background:"#fff"}}>{zoneLabelsD[zk]?.label||zk}</option>)}
           <option value={OTHER} style={{color:"#111827",background:"#fff"}}>Other — type a name…</option>
         </select>
-        {isOther&&<input autoFocus value={newCzOtherName} onChange={e=>setNewCzOtherName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addZone();}}
+        {isOther&&<SmoothInput autoFocus value={newCzOtherName} onChange={e=>setNewCzOtherName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addZone();}}
           placeholder="e.g. Gajra Counter, Artist Stage" style={{...S.input,flex:1,marginBottom:0,fontSize:12.5,minWidth:0}}/>}
         <button onClick={addZone}
           title={isOther?(otherName?`Adds "${otherName}" — a named zone with no photos or pricing of its own`:"Type a name first"):(newCzSrc?`Adds "${autoName}" — same photos, elements and pricing as ${srcLabel}`:"Choose a zone first")}
@@ -6809,7 +6810,7 @@ undefined
           </div>
           <div style={{flex:1,minWidth:0,padding:16,overflowY:"auto"}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8,gap:8}}>
-              <input value={correctPhoto.name} onChange={e=>setCorrectPhoto(p=>({...p,name:e.target.value}))} style={{...S.input,fontSize:14,fontWeight:600,flex:1}}/>
+              <SmoothInput value={correctPhoto.name} onChange={e=>setCorrectPhoto(p=>({...p,name:e.target.value}))} style={{...S.input,fontSize:14,fontWeight:600,flex:1}}/>
               <div style={{display:"flex",gap:6,flexShrink:0}}>
                 <button onClick={save} style={{...S.btn(true),fontSize:11,padding:"6px 12px",display:"inline-flex",alignItems:"center",gap:5}}><IconSave size={12}/> {isNewMaster?"Save to Library":"Save to master"}</button>
                 <button onClick={()=>setCorrectPhoto(null)} style={{...S.btn(false),fontSize:11,padding:"6px 12px"}}>Close</button>
@@ -6951,7 +6952,7 @@ undefined
                 <div style={sectionBox}>
                   {secHead(<IconClipboard size={14}/>,"Element Breakdown","#7C3AED",
                     <div className="ael-widget" style={{position:"relative"}}>
-                      <input value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"5px 9px",width:220,marginBottom:0}}/>
+                      <SmoothInput value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"5px 9px",width:220,marginBottom:0}}/>
                       {q&&<div className="ael-widget" style={{position:"absolute",top:"100%",right:0,zIndex:20,width:320,maxHeight:300,overflowY:"auto",marginTop:2,background:cardBg,border:`1px solid ${border}`,borderRadius:8,boxShadow:"0 4px 16px rgba(0,0,0,0.2)"}}>
                         {addMatches.length===0&&<div style={{padding:"8px 10px",fontSize:11.5,color:textS}}>No matches</div>}
                         {addMatches.map(m=><div key={m.key} onClick={()=>{writeEls(list=>[...list,m.make()]);setZoneElSearch(prev=>({...prev,[zk]:""}));}}
@@ -6981,7 +6982,7 @@ undefined
                             {el.unit&&<div style={{fontSize:10.5,color:textS}}>{el.unit}</div>}
                           </div>
                           <button onClick={()=>setQty(idx,(el.qty||0)-1)} style={{width:26,height:26,borderRadius:6,border:`1px solid ${border}`,background:cardBg,cursor:"pointer",fontSize:14,fontWeight:600,color:textS}}>−</button>
-                          <NumField min={0} value={el.qty||0} onCommit={n=>setQty(idx,n)} style={{...S.input,width:56,fontSize:12,padding:"4px 6px",textAlign:"center",marginBottom:0}}/>
+                          <NumField commitOn="pause" min={0} value={el.qty||0} onCommit={n=>setQty(idx,n)} style={{...S.input,width:56,fontSize:12,padding:"4px 6px",textAlign:"center",marginBottom:0}}/>
                           <button onClick={()=>setQty(idx,(el.qty||0)+1)} style={{width:26,height:26,borderRadius:6,border:`1px solid ${border}`,background:cardBg,cursor:"pointer",fontSize:14,fontWeight:600,color:textS}}>+</button>
                           <span onClick={()=>removeEl(idx)} title="Remove" style={{cursor:"pointer",color:"#E11D48",fontWeight:700,fontSize:14,padding:"0 4px"}}>×</span>
                         </div>;
@@ -7016,11 +7017,11 @@ undefined
                               {matDeleted&&<option disabled value={mat.id}>⚠ {mat.name} (deleted, ₹{mat.ratePerSqft}/sqft)</option>}
                               {(imsPrintMaterials||[]).map(m=><option key={m.id} value={m.id}>{m.name} (₹{m.ratePerSqft}/sqft)</option>)}
                             </select>
-                            <NumField min={0} value={p.areaW||""} onCommit={n=>setPrint(pi,{areaW:n})} placeholder="W ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}}/>
+                            <NumField commitOn="pause" min={0} value={p.areaW||""} onCommit={n=>setPrint(pi,{areaW:n})} placeholder="W ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}}/>
                             <span style={{fontSize:11.5,color:textS}}>×</span>
-                            <NumField min={0} value={p.areaD||""} onCommit={n=>setPrint(pi,{areaD:n})} placeholder="D ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}}/>
+                            <NumField commitOn="pause" min={0} value={p.areaD||""} onCommit={n=>setPrint(pi,{areaD:n})} placeholder="D ft" style={{...S.input,fontSize:11.5,padding:"3px 6px",width:56,marginBottom:0,textAlign:"center"}}/>
                             <span style={{fontSize:11.5,color:textS}}>ft = {sqft?sqft.toFixed(1):0} sqft ×</span>
-                            <NumField min={1} allowDecimal={false} value={p.qty??1} onCommit={rawQty=>{const nq=Math.max(1,Math.round(rawQty||1));const s=scaleFor;setPrint(pi,{qty:nq,qtyBase:s>1?nq/s:nq});}} style={{...S.input,fontSize:11.5,padding:"3px 6px",width:44,marginBottom:0,textAlign:"center"}}/>
+                            <NumField commitOn="pause" min={1} allowDecimal={false} value={p.qty??1} onCommit={rawQty=>{const nq=Math.max(1,Math.round(rawQty||1));const s=scaleFor;setPrint(pi,{qty:nq,qtyBase:s>1?nq/s:nq});}} style={{...S.input,fontSize:11.5,padding:"3px 6px",width:44,marginBottom:0,textAlign:"center"}}/>
                             {showCosts&&<span style={{fontSize:12,fontWeight:700,color:"#0EA5E9",marginLeft:"auto"}}>{rate>0?fmt(pCostShown):"— pick material"}</span>}
                             <span onClick={()=>removePrint(pi)} style={{cursor:"pointer",color:"#E11D48",fontWeight:700,fontSize:12.5,marginLeft:showCosts?0:"auto"}}>×</span>
                           </div>
@@ -7267,7 +7268,7 @@ undefined
           <div className="ui-pop-in" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP,flex:1,minWidth:0}}>🌸 {idx==null?"Which flower?":`Change flower${curEl?.name?` (now ${curEl.name})`:""}`}</div>
-              <input autoFocus value={flowerPickQ} onChange={e=>setFlowerPickQ(e.target.value)} placeholder="Search flowers…"
+              <SmoothInput autoFocus value={flowerPickQ} onChange={e=>setFlowerPickQ(e.target.value)} placeholder="Search flowers…"
                 style={{width:180,maxWidth:"40vw",padding:"6px 10px",borderRadius:8,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:13,fontFamily:"inherit"}}/>
               <button onClick={close} aria-label="Close" style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:14.5,cursor:"pointer"}}>✕</button>
             </div>

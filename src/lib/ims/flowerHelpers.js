@@ -222,16 +222,34 @@ export function flowerPatternToRow(p) {
 // ("Flower Pot  Small") renders identically to the clean label but compares as a different string,
 // the exact bug already found/fixed for the Inventory tab's sub-category chips.
 const squeezeKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+// First pattern per sub-category / per name, indexed once per patterns list (cached on the array, rebuilt when its length changes):
+// the same answer as the two .find() scans, without re-squeezing every pattern for every element on every keystroke (perf 2026-12-13).
+const _patternIndex = new WeakMap();
+const patternIndexOf = (patterns) => {
+  const hit = _patternIndex.get(patterns);
+  if (hit && hit.len === patterns.length) return hit;
+  const bySub = new Map(), byName = new Map();
+  patterns.forEach((p) => {
+    const s = squeezeKey(p?.sub), n = squeezeKey(p?.name);
+    if (!bySub.has(s)) bySub.set(s, p);
+    if (!byName.has(n)) byName.set(n, p);
+  });
+  const idx = { len: patterns.length, bySub, byName };
+  _patternIndex.set(patterns, idx);
+  return idx;
+};
 export const matchFlowerPattern = (item, flowerPatterns) => {
   const patterns = flowerPatterns || [];
+  if (!patterns.length) return null;
+  const idx = patternIndexOf(patterns);
   const itemSub = squeezeKey(item?.subcategory || item?.subCat);
   if (itemSub) {
-    const bySub = patterns.find((p) => squeezeKey(p?.sub) === itemSub);
+    const bySub = idx.bySub.get(itemSub);
     if (bySub) return bySub;
   }
   const tn = squeezeKey(item?.name);
   if (!tn) return null;
-  return patterns.find((p) => squeezeKey(p?.name) === tn) || null;
+  return idx.byName.get(tn) || null;
 };
 
 // Real (Studio rate) + artificial unit rates for a matched pattern at a resolved size key.
