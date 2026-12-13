@@ -227,7 +227,7 @@ Run the whole file in the SQL Editor: `supabase/migrations/033_labour_attendance
 Until it runs, the Labour Punch screen shows a "relation … does not exist" error; the staff punch
 in/out is unaffected.
 
-## Next-day rule: halls of one property = same venue (migration 081) — ⬜ pending
+## Next-day rule: halls of one property = same venue (migration 081) — ✅ run 2026-12-13
 Owner ask 2026-12-13. A Night hold at Aura on day 1 no longer blocks a Morning booking at Poolside / Valencia on day 2 —
 they are all Exotica halls (settings.venueParents). Studio's picker and pre-Sold check already follow the new rule; this
 migration makes the sell-time hold (apply_block_ops) agree. Until it runs, Studio can show such a piece as free and the
