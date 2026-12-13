@@ -64,7 +64,7 @@ import useFixedVenueSettings from "../../lib/ims/useFixedVenueSettings";
 import { actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "../../lib/ims/actualsLock";
 import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeLogs } from "../../lib/ims/recentChanges";
 import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches, tripLeft as tripLeftNow } from "../../lib/ims/eventTrucks";
-import { loadingStops, stopKeyForDate, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
+import { loadingStops, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
 import { eventsAtVenueOnDay, venueGroupName, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
@@ -1839,7 +1839,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // ── OTHER CLIENTS AT THIS VENUE TODAY ── (owner ask 2026-12-12) every live event with a function the same day at the same
   // in-house property (Alstonia and Emerald Green are both Manaktala) - a tab each above Going / Dismantle, so a head loads each
   // event's goods in turn on the same trucks (lib/ims/sharedTrucks). Needs one day: the function open, or a one-function booking.
-  const shareFi = loadFn != null ? loadFn : (mpFns.length === 1 ? 0 : null);
+  // the function this event was opened for: the venue's one open, else the calendar date it was opened from (all venues are
+  // shown by default - owner ask 2026-12-13), else a one-function booking's own
+  const pickFi = loadStopPick && loadStopPick.eventId === sel?.id && Number.isInteger(loadStopPick.fi) && mpFns[loadStopPick.fi] ? loadStopPick.fi : null;
+  const shareFi = loadFn != null ? loadFn : pickFi != null ? pickFi : (mpFns.length === 1 ? 0 : null);
   const shareDay = shareFi != null ? String(mpFns[shareFi]?.date || "").slice(0, 10) : "";
   const shareVenue = shareFi != null ? (mpFns[shareFi]?.venue || sel?.venue || "") : "";
   const venueGroup = useMemo(() => (sel && shareDay ? eventsAtVenueOnDay(eventOrders, settings, shareVenue, shareDay, sel.id) : []),
@@ -1847,9 +1850,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const venueGroupMulti = new Set(venueGroup.map(g => g.eo.id)).size > 1;
   const openVenueGroupEvent = (g) => {
     if (g.eo.id === sel?.id && g.fi === shareFi) return;
-    // the stop holding THIS function - not the first one that day (Lunch at Aura, Dinner at Emerald Green: the tab is the Dinner)
-    const st = loadingStops(g.eo.functionsDetail, g.eo.venue).find((x) => x.fis.includes(g.fi));
-    setLoadStopPick({ eventId: g.eo.id, key: st ? st.key : stopKeyForDate(g.eo.functionsDetail, shareDay, g.eo.venue), fi: g.fi });
+    // every venue open (owner ask 2026-12-13: all functions by default); fi keeps which function this tab is for (Lunch at Aura,
+    // Dinner at Emerald Green on one day: the tab is the Dinner)
+    setLoadStopPick({ eventId: g.eo.id, key: null, fi: g.fi });
     setSelId(g.eo.id);
   };
   const orderWinIds = (ids, winDefs, date) => orderWinIdsShared(ids, winDefs, date, mpFns);
@@ -2982,7 +2985,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // every venue first, or the opened truck would stay hidden (QA 2026-12-11)
   const showTruckAnyStop = (id) => {
     const t = eventTruckList.find((x) => x.id === id);
-    if (loadView && t && !truckInStop(t, loadView, mpFns)) setLoadStopPick({ eventId: sel?.id, key: null });
+    if (loadView && t && !truckInStop(t, loadView, mpFns)) setLoadStopPick({ eventId: sel?.id, key: null, fi: loadStopPick?.fi ?? null });
     setOpenTruck(id);
   };
   // "Add an item not in this deal" opens in a modal (owner ask 2026-11-25) - its sub-category chips ran three rows across every
@@ -5705,7 +5708,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               const dayFn = fnForDate(eo, pickDay);
                               const vc = venueCalendarColor(settings, dayFn?.venue || eo.venue || "");
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, pickDay, eo.venue), fi: fnIdxForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: null, fi: fnIdxForDate(eo.functionsDetail, pickDay) }); setSelId(eo.id); }}
                                   className="w-full text-left rounded-xl bg-gray-50 ring-1 ring-gray-100 hover:bg-blue-50 hover:ring-blue-100 active:bg-blue-100 px-4 py-3.5 flex items-center gap-3.5 cursor-pointer transition-colors">
                                   <span aria-hidden="true" className={`shrink-0 w-2 h-2 rounded-full ring-4 ring-opacity-30 ${vc.dot} ${vc.ring}`} />
                                   <span className="min-w-0 flex-1">
@@ -5772,7 +5775,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // full venue name on every chip, in-house ones too ("Exotica › Aura", not just AE) - owner ask 2026-12-10
                               const outVenue = venueWithParent(settings, dayFn?.venue || eo.venue || "") || (vc.code === "ADD" ? "" : vc.label);
                               return (
-                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: stopKeyForDate(eo.functionsDetail, ds, eo.venue), fi: fnIdxForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
+                                <button key={eo.id} onClick={() => { setLoadStopPick({ eventId: eo.id, key: null, fi: fnIdxForDate(eo.functionsDetail, ds) }); setSelId(eo.id); }} title={deptChangesOf(eo.id).length ? changeTip(deptChangesOf(eo.id)) : `Plan ${eo.clientName || "Event"}${fnsText ? ` · ${fnsText}` : shift ? ` · ${shift}` : ""}${eo.salesperson ? ` · booked by ${eo.salesperson}` : ""} — ${outVenue || vc.label}`}
                                   className={`w-full text-left pl-2 pr-1.5 py-1 rounded-md border-l-[3px] ${vc.border} ${vc.bg} ${vc.text} hover:brightness-95 transition-colors`}>
                                   <span className="flex items-center gap-1 text-[11px] font-medium leading-tight">
                                     <span className="shrink-0 text-[9px] font-bold opacity-70">{vc.code}</span>
@@ -8083,7 +8086,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const days = st ? st.dates.map((d) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })).join(", ") : "";
                       return (
                         <button key={st ? st.key : "all"} type="button" aria-pressed={on}
-                          onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null, fi: st ? st.fis[0] : null })}
+                          onClick={() => setLoadStopPick({ eventId: sel?.id, key: st ? st.key : null, fi: st ? st.fis[0] : (loadStopPick?.eventId === sel?.id ? loadStopPick?.fi ?? null : null) })}
                           className={"min-h-8 text-[11px] font-semibold px-2.5 py-1 rounded-full border text-left transition-colors " + (on ? "bg-blue-600 text-white border-transparent" : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50")}>
                           {st ? <>{[venueWithParent(settings, st.venue || sel?.venue || ""), days].filter(Boolean).join(" · ") || "No venue"}<span className="text-gray-500 font-normal">{" · "}{st.fis.map((fi) => mpFns[fi]?.type || `Function ${fi + 1}`).join(", ")}</span></> : "All venues"}
                         </button>
