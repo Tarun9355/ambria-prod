@@ -24,7 +24,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformMaskingPieces } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformMaskingPieces, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -265,11 +265,13 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // Old stock first, then New (owner ask 2026-12-09): this truss row's part past its colour's Old stock on the date bills at the New
   // rate (StudioApp's fabricOverflow -> structRates.fabricNewShare, keyed "<zone>|<row>": row 0 = the zone's own truss).
   const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;
-  const fabricAll = fabricInv ? calcZoneFabricCost(zc, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
+  // the platform's own masking (pricing.js platformMaskingPieces) is shown with its price on the platform row, so it is left out of
+  // this truss card's figures (still billed with the zone's fabric)
+  const fabricAll = fabricInv ? calcZoneFabricCost({ ...zc, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   // What each drape preset would pull, in the units Deal Check allocates (RC-82, the preset tooltips).
   const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric(zc, fabricInv, density) : null);
   const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${roundKg(f.lizaKg)} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
-  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {} }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
+  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {}, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   const wallPanelCost = Math.max(0, fabricAll - fabricCost);
   // The Custom Ceiling panel bills inside rowCost.truss (and takes the Repeat discount with it), but
   // it replaces the ceiling drape, so it's pulled out of Truss and shown on its own under Drape
@@ -967,7 +969,7 @@ export function PrintRefPhoto({ value, onChange, S, textS, border, accent }) {
   );
 }
 
-export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory = [], nested = false, title, onRemove, scale = 1, openAvailModal, zoneKey, rowIdx = 0, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier = 1, guestDiscPct = 0 , carpetNewShare = null}) {
+export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory = [], nested = false, title, onRemove, scale = 1, openAvailModal, zoneKey, rowIdx = 0, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier = 1, guestDiscPct = 0 , carpetNewShare = null}) {
   // imsCarpetMaterials/imsPlatformRates stay LIVE-only (the picker's own choices — a deleted
   // material must never be newly pickable); the …Priced fallbacks (migration 059, default to the
   // live list when the caller hasn't passed the merged one) are for PRICE/LABEL lookups only, so a
@@ -1168,6 +1170,10 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                       const off = zc.plMaskOff === true;
                       const pcs = platformMaskingPieces({ ...zc, plMaskOff: false });
                       if (!off && !(pcs > 0)) return null;
+                      // guest price: Wall Masking piece rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the
+                      // zone's fabric bill adds for it (calcStructCost)
+                      const mInv = structRates?.trussInv;
+                      const price = mInv ? Math.round(pcs * fabricRentalRate(mInv.rates || {}, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
                       return (
                         <button type="button" aria-pressed={!off} onClick={()=>sZ({plMaskOff: off ? undefined : true})}
                           title={off
@@ -1175,7 +1181,7 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
                             : `Wall Masking on the front and both sides of the platform${(zc.extraPlatformRows||[]).length ? "s" : ""}: ${pcs} pc (0.078 piece per running ft, a third of that for 4 inch). Billed and sent with the fabric — press to switch off.`}
                           style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
                             border:`1px solid ${off ? border : accent}`,background:off?"transparent":`${accent}22`,color:off?textS:textP,textDecoration:off?"line-through":"none"}}>
-                          {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}
+                          {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}{!off && showCosts && price != null ? ` · ${fmt(price)}` : ""}
                         </button>
                       );
                     })()}
@@ -1324,12 +1330,12 @@ export function FloorCard({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, 
 //
 // platformRowCost already runs per row over zc.extraPlatformRows and buildPlatformPlan draws one
 // ops entry each, so the cost and the plan were ready long before there was a way to add one.
-export function FloorStack({ S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory = [], scale = 1, openAvailModal, zoneKey, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier = 1, guestDiscPct = 0, carpetNewShare = null }) {
+export function FloorStack({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory = [], scale = 1, openAvailModal, zoneKey, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier = 1, guestDiscPct = 0, carpetNewShare = null }) {
   const rows = zc.extraPlatformRows || [];
   const write = (next) => sZ({ extraPlatformRows: next });
   // accent rides in `shared`, so both the first floor and every added row get it from one place —
   // FloorCard needs it for the platform-height control's selected fill.
-  const shared = { S, zm, st, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory, scale, openAvailModal, zoneKey, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier, guestDiscPct, carpetNewShare };
+  const shared = { structRates, S, zm, st, fmt, showCosts, isDark, border, accent, textP, textS, imsCarpetMaterials, imsPlatformRates, imsCarpetMaterialsPriced, imsPlatformRatesPriced, imsInventory, scale, openAvailModal, zoneKey, onCarpetAll, carpetShortOf, carpetRemainingOf, carpetReuse, guestPriceMultiplier, guestDiscPct, carpetNewShare };
   return (<>
     <FloorCard {...shared} zc={zc} sZ={sZ} sFD={sFD} fd={fd} title={rows.length ? "Floor 1" : "Floor"} />
     {rows.map((row, ri) => {
@@ -6390,7 +6396,7 @@ undefined
                 isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
                 customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(zc,"truss")} trussRepeat={repeatCatFor(zc,"truss")||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
               {/* ── PLATFORM + CARPET → then floor dims ── */}
-              {zoneSection[k]==="platform"&&<FloorStack S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
+              {zoneSection[k]==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} imsInventory={imsInventory} scale={zoneScaleVal(k)} openAvailModal={openAvailModal} zoneKey={k} onCarpetAll={applyCarpetToAll} carpetShortOf={carpetShortOf} carpetRemainingOf={carpetRemainingOf} carpetReuse={carpetReuseNow()} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(zc,aVenue)?.platform?25:0}  carpetNewShare={structRates?.carpetNewShare} />}
             </div>);
           })()}
@@ -6941,7 +6947,7 @@ undefined
                   <TrussStack S={S} customCeilingField={ownsLive?customCeilingField:noCustomField} k={zk} zc={cfgCur} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
                     customMaskingField={ownsLive?customMaskingField:noCustomField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={scaleFor} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(cfgCur,"truss")} trussRepeat={repeatCatFor(cfgCur,"truss")||!!structDiscountFor(cfgCur,aVenue)?.truss} trussReserved={ownsLive?trussReserved:undefined} stockDateLabel={ownsLive?stockDateLabel:""} />
-                  <FloorStack S={S} zc={cfgCur} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
+                  <FloorStack structRates={structRates} S={S} zc={cfgCur} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} scale={scaleFor} openAvailModal={ownsLive?openAvailModal:undefined} zoneKey={zk} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.platform?25:0}  carpetNewShare={ownsLive?structRates?.carpetNewShare:null} />
                 </div>
                 <div style={sectionBox}>
