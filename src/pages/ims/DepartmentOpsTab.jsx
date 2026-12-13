@@ -9035,7 +9035,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const dL = parseFloat(row.dims?.L) || 0, dW = parseFloat(row.dims?.W) || 0, dH = parseFloat(row.dims?.H) || 0;
                       const phyL = topo.physicalL ? Math.round(topo.physicalL * 100) / 100 : 0, phyW = topo.physicalW ? Math.round(topo.physicalW * 100) / 100 : 0;
                       const fabRows = fab ? [
-                        fab.maskingPieces > 0 && { ic: "🧱", label: "Wall Masking", needN: fab.maskingPieces, allocs: row.maskingAllocation, unit: "pc", part: "masking", stockKey: "maskingStock", qtyField: "stockPieces" },
+                        fab.maskingPieces > 0 && { ic: "🧱", label: "Wall Masking", needN: fab.maskingPieces, ...(fab.platMaskPieces > 0 ? { note: `incl. ${fab.platMaskPieces} pc for the platform` } : {}), allocs: row.maskingAllocation, unit: "pc", part: "masking", stockKey: "maskingStock", qtyField: "stockPieces" },
                         fab.lizaKg > 0 && { ic: "🧣", label: "Liza", needN: fab.lizaKg, note: fab.lizaModel === "wrap+ceiling" ? `wrap ${roundKg(fab.lizaWrapKg)}kg + ceiling ${roundKg(fab.lizaCeilingKg)}kg` : "wrap only", allocs: row.lizaAllocation, unit: "kg", part: "liza", stockKey: "lizaStock", qtyField: "stockKg" },
                         fab.curtainPieces > 0 && { ic: "🎀", label: "Velvet Curtains", needN: fab.curtainPieces, allocs: row.curtainAllocation, unit: "pc", part: "curtain", stockKey: "curtainStock", qtyField: "stockPieces" },
                       ].filter(Boolean).map(f => {

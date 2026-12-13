@@ -16,6 +16,7 @@ import NumField from "../../../components/ui/NumField.jsx";
 import { feePctOf } from "../../../lib/studio/agencyFee";
 import { LOGO_ASSET, logoCrop } from "../../../lib/studio/brand.js";
 import { getCat, carpetPricingFor, trussRateFor, trussBaseArea } from "../../../lib/studio/taxonomy";
+import { platformMaskingPieces, fabricRentalRate, guestFabricMultiplier } from "../../../lib/studio/pricing";
 import { proratedVenueDiscount } from "../../../lib/ims/fixedVenues";
 import { makeDeleteClient } from "../../../lib/studio/clientDelete";
 import { swatchHexFor, nearestColourName } from "../../../lib/studio/colours";
@@ -3114,12 +3115,25 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                                 // "mixed materials ₹30,000"). One material on every wall reads as that material.
                                 const matOf=wId=>{const ov=zc.mkWallMat?.[wId];return ov?.customItemId?"custom panel":(ov?.matKey||zc.mkT||"masking");};
                                 const mats=maskedWalls.map(matOf);
-                                const label=!hasOv?`${zc.mkT} masking (${zc.mkS} side${zc.mkS>1?"s":""})`
+                                // the number of masked walls when mkS is not saved (it read "(undefined side)")
+                                const nSides=Number(zc.mkS)||maskedWalls.length;
+                                const label=!hasOv?`${zc.mkT} masking (${nSides} side${nSides>1?"s":""})`
                                   :new Set(mats).size===1?`${mats[0]} masking (${mats.length} side${mats.length>1?"s":""})`
                                   :maskedWalls.map((wId,i)=>`${wId} ${mats[i]}`).join(" · ");
                                 return <div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🧱 {label}</span><span style={{fontWeight:600}}>{fmt(eb.zl.masking)}</span></div>;
                               })()}
                               {eb.zl.platform>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🏗️ Platform ({eb.zc?.plH})</span><span style={{fontWeight:600}}>{fmt(eb.zl.platform)}</span></div>}
+                              {/* The zone's fabric (Liza / curtains / wall masking pieces) was in the zone total but had no line here; the
+                                  platform's own masking (owner ask 2026-12-13) on a line of its own - same split as the cost sheet. */}
+                              {eb.zl.fabric>0&&(()=>{
+                                const pc=platformMaskingPieces(eb.zc);
+                                const inv=structRates?.trussInv;
+                                const plat=pc>0&&inv?Math.min(eb.zl.fabric,Math.round(pc*fabricRentalRate(inv.rates||{},"masking",eb.zc?.useNewFabric?"new":"old")*guestFabricMultiplier(structRates))):0;
+                                return <>
+                                  {eb.zl.fabric-plat>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🧵 Drape Fabric</span><span style={{fontWeight:600}}>{fmt(eb.zl.fabric-plat)}</span></div>}
+                                  {plat>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🧱 Platform Masking ({pc} pc)</span><span style={{fontWeight:600}}>{fmt(plat)}</span></div>}
+                                </>;
+                              })()}
                               {eb.zl.carpet>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🟫 Carpet ({carpetPricingFor(eb.zc?.cpT, structRates?.carpetMaterials || imsCarpetMaterials).label})</span><span style={{fontWeight:600}}>{fmt(eb.zl.carpet)}</span></div>}
                               {eb.zl.arches>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🏛️ Arches ({eb.zc?.archT?.toUpperCase()} ×{eb.zc?.archQty})</span><span style={{fontWeight:600}}>{fmt(eb.zl.arches)}</span></div>}
                               {eb.zl.pillars>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"3px 0",fontSize:12}}><span style={{color:textS}}>🏛️ Pillars (×{eb.zc?.pillarQty})</span><span style={{fontWeight:600}}>{fmt(eb.zl.pillars)}</span></div>}

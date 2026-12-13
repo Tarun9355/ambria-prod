@@ -117,7 +117,7 @@ import { RC_D, RC_CATS_DEFAULT } from "../../lib/studio/constants";
 import {
   resolveTrussConfig, findZoneForArea, findAreaForZone, makeZoneId,
   defaultZoneFromArea, resolveMandiFlower, calcZoneTrussPreview,
-  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
+  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, platformMaskingPieces, fabricRentalRate, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
   buildTopology, trussRowCost, repeatCatFor, repeatCatsOn, REPEAT_CAT_LABELS,
   freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice,
 } from "../../lib/studio/pricing";
@@ -14271,12 +14271,16 @@ export default function StudioApp() {
         if (_lizaKg > 0) _fabParts.push(`${roundKg(_lizaKg)}kg Liza`);
         if (_curtainPc > 0) _fabParts.push(`${_curtainPc} curtains`);
         if (_maskPc > 0) _fabParts.push(`${_maskPc} masking pc`);
-        structItems.push({
+        // the platform's own masking (owner ask 2026-12-13) on its own line, so the sheet shows it - out of the Drape Fabric figure
+        const _platPc = platformMaskingPieces(zc);
+        const _platCost = _platPc > 0 && _fabTrussInv ? Math.min(zl.fabric, Math.round(_platPc * fabricRentalRate(_fabRates, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
+        if (zl.fabric - _platCost > 0) structItems.push({
           // Just the cost on the sheet (owner ask): no kg / pieces / per-kg rate in the line — the
           // quantities behind it stay in Build and Deal Check.
           name: "Drape Fabric",
-          total: zl.fabric,
+          total: zl.fabric - _platCost,
         });
+        if (_platCost > 0) structItems.push({ name: "Platform Masking", qty: _platPc, unit: "pc", total: _platCost });
       }
       if (zl.masking > 0) {
         // Back/Left/Right can each carry their OWN material now (zc.mkWallMat) instead of sharing

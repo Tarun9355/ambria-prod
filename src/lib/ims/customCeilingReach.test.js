@@ -36,7 +36,10 @@ describe("Deal Check sends the ceiling to the department list Planning reads", (
   const zoneLoop = dc.slice(dc.indexOf("[zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {"));
   const block = zoneLoop.slice(zoneLoop.indexOf("if (row.customCeilingItemId && !skipTrussPull)"), zoneLoop.indexOf("// ── CUSTOM MASKING ──"));
   it("walks the zone's own row and every extra truss row, skipping only FOC", () => {
-    expect(zoneLoop.indexOf("if (isTrussFoc(row)) return;")).toBeGreaterThan(-1);
+    // a FOC row bills only its platform's masking, then returns before the ceiling block
+    const foc = zoneLoop.indexOf("if (isTrussFoc(row)) {");
+    expect(foc).toBeGreaterThan(-1);
+    expect(zoneLoop.indexOf("return;", foc)).toBeLessThan(zoneLoop.indexOf("if (row.customCeilingItemId && !skipTrussPull)"));
     expect(block.length).toBeGreaterThan(0);
   });
   it("the ceiling is not inside the truss-structure (topology / Truss Qty) branch, so a Truss Qty 0 row still lists it", () => {

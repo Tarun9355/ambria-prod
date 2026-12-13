@@ -26,7 +26,7 @@ import { elementStockFor, elementKey, choiceNotesForRows, preferenceNotesForRows
 import { loadOnDate } from "./loadByDate";
 import { elementChoices } from "../studio/elementPrefs";
 import { orderZoneKeys } from "./zoneOrder";
-import { calcZoneFabric, dcFabricMultOf, repeatCatFor, trussInvForMaterial, parseFlowerPalette, parseFabricPalette } from "../studio/pricing";
+import { calcZoneFabric, dcFabricMultOf, repeatCatFor, trussInvForMaterial, parseFlowerPalette, parseFabricPalette, platformMaskingPieces } from "../studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "./trussEngine";
 import { platformPullPlansByFn } from "./platformEngine";
 import { riserPullRows } from "./platformRisers";
@@ -746,7 +746,12 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
           const key = `${z.fi}|${z.zoneKey}`;
           // Wall Masking: which walls the pieces go on (owner report 2026-11-13: the pieces printed with no wall, so the crew could not
           // tell where they go) - only the walls masked in fabric, the rule the pieces are counted by.
-          const wallsTxt = g.key === "masking" ? maskWallsOf(z.fi, z.zoneKey, wallsRi).fabric.map(w => t(WALL_LBL[w])).join(" + ") : "";
+          // + the platform's own pieces (pricing.js platformMaskingPieces, owner ask 2026-12-13) - the zone's (or its first truss's) chip
+          const platPcs = g.key === "masking" && (wallsRi == null || wallsRi === 0) ? platformMaskingPieces(sel?.functionsDetail?.[z.fi]?.zones?.[z.zoneKey]) : 0;
+          // a place, like the walls ("Back + Left + Platform (5 pcs)"); all of it for the platform: just "Platform" - "Black 5 pcs
+          // Platform 5 pcs" read as 10 pieces
+          const maskWalls = g.key === "masking" ? maskWallsOf(z.fi, z.zoneKey, wallsRi).fabric.map(w => t(WALL_LBL[w])) : [];
+          const wallsTxt = g.key === "masking" ? [...maskWalls, ...(platPcs > 0 ? [maskWalls.length ? `${t("Platform")} (${platPcs} ${hu("pcs")})` : t("Platform")] : [])].join(" + ") : "";
           // Two trusses in one zone come back as two zone entries (Planning's Fabric block shows each on its own); this is the
           // zone's chip line, so they are folded into ONE chip per fabric kind - both trusses' colours, the walls and Repeat once.
           const list = out.get(key) || [];
