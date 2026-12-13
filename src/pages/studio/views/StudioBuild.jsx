@@ -1176,9 +1176,7 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                       const price = mInv ? Math.round(pcs * fabricRentalRate(mInv.rates || {}, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
                       return (
                         <button type="button" aria-pressed={!off} onClick={()=>sZ({plMaskOff: off ? undefined : true})}
-                          title={off
-                            ? "Platform masking is off for this zone — press to add it back"
-                            : `Wall Masking on the front and both sides of the platform${(zc.extraPlatformRows||[]).length ? "s" : ""}: ${pcs} pc (0.078 piece per running ft, a third of that for 4 inch). Billed and sent with the fabric — press to switch off.`}
+                          title={off ? "Platform masking is off — click to add it" : "Platform masking — click to remove"}
                           style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
                             border:`1px solid ${off ? border : accent}`,background:off?"transparent":`${accent}22`,color:off?textS:textP,textDecoration:off?"line-through":"none"}}>
                           {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}{!off && showCosts && price != null ? ` · ${fmt(price)}` : ""}
