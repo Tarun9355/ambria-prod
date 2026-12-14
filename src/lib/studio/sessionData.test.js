@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { fnSnapHasData, sessionHasData, autoSaveWouldDestroy, snapshotContentEqual, findLatestBuild, sessionToRows, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, sessionHasFnBeyond, canCollapseAutosave } from "./sessionData";
+import { fnSnapHasData, sessionHasData, autoSaveWouldDestroy, snapshotContentEqual, findLatestBuild, sessionToRows, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, sessionHasFnBeyond, canCollapseAutosave, addRemovedFn, unionRemovedFns, partitionRemovedLms, shiftBucket } from "./sessionData";
+import { shiftForDropdown } from "./taxonomy";
 
 const withVideo = { sourceVideo: { id: "vid_1", title: "Poolside Haldi" } };
 const withZones = { zoneElements: { stage: ["truss"] } };
@@ -505,6 +506,312 @@ describe("mergeLmsFunctions — an LMS load adds what LMS has that Studio doesn'
     ];
     const r = mergeLmsFunctions([{ type: "", date: "", shift: "" }], lms, { landingFnIdx: 0 });
     expect(r.toAppend.map((t) => `${t.type}-${t.shift}`)).toEqual(["Haldi-Lunch", "Haldi-Dinner", "Sangeet-Dinner"]);
+  });
+});
+
+describe("mergeLmsFunctions — a function removed in Studio stays removed on the next LMS load (KAMAL 9811292273, 2026-12-13)", () => {
+  it("the incident: Reception stays, Wedding (removed) is absorbed, not appended and not a date conflict", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "Dinner" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "Dinner" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend).toEqual([]);
+    expect(r.dateConflicts).toEqual([]);
+    expect(r.droppedDuplicates).toEqual([]);
+    expect(r.blocked).toBeNull();
+    expect(r.skippedRemoved).toEqual([lms[1]]);
+  });
+  it("same inputs with no removedFns: Wedding is appended (pins the original 2026-11-04 behaviour)", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "Dinner" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "Dinner" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0 });
+    expect(r.toAppend.map((t) => t.type)).toEqual(["Wedding"]);
+    expect(r.skippedRemoved).toEqual([]);
+  });
+  it("an unrelated tombstone doesn't touch the original 2026-11-04 incident's own result", () => {
+    const restored = [{ type: "Engagement", date: "2026-11-30", shift: "Dinner" }, { type: "Haldi", date: "2026-12-01", shift: "Lunch" }];
+    const lms = [
+      { type: "Wedding", date: "2026-12-01", venue: "Sunday Resort", shift: "Dinner", pax: "250" },
+      { type: "Haldi", date: "2026-12-01", venue: "Sunday Resort", shift: "Lunch", pax: "150" },
+      { type: "Engagement", date: "2026-11-30", venue: "Sunday Resort", shift: "Dinner", pax: "100" },
+    ];
+    const removedFns = [{ type: "Sangeet", date: "2026-12-05" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend.map((t) => t.type)).toEqual(["Wedding"]);
+    expect(r.skippedRemoved).toEqual([]);
+  });
+  it("shift-tier tiebreak: tombstone shift 'Night' absorbs LMS 'Dinner' via tier b (one row, one same-bucket tombstone — unambiguous); a blank tombstone shift absorbs it via tier c (the single remaining pairing is still unambiguous)", () => {
+    for (const tombShift of ["Night", ""]) {
+      const lms = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner" }];
+      const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: tombShift }];
+      const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+      expect(r.skippedRemoved).toEqual([lms[0]]);
+    }
+  });
+  it("shift-tier ambiguity: two same-bucket rows but only one same-bucket tombstone — tier b absorbs NEITHER (can't tell which), and the lone tombstone doesn't leak into tier c either", () => {
+    const lms = [
+      { type: "Haldi", date: "2026-12-01", shift: "Dinner", venue: "Emerald Green" },
+      { type: "Haldi", date: "2026-12-01", shift: "Night", venue: "Aura" },
+    ];
+    const removedFns = [{ type: "Haldi", date: "2026-12-01", shift: "Dinner" }]; // bucket "night", no venue match either
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([]);
+    expect(r.toAppend.map((t) => t.venue)).toEqual(["Emerald Green", "Aura"]);
+  });
+  it("shift-tier count rule: two same-bucket rows, two same-bucket tombstones (two distinct removals) — both absorbed, unambiguous", () => {
+    const lms = [
+      { type: "Haldi", date: "2026-12-01", shift: "Dinner", venue: "Emerald Green" },
+      { type: "Haldi", date: "2026-12-01", shift: "Night", venue: "Aura" },
+    ];
+    const removedFns = [
+      addRemovedFn([], { type: "Haldi", date: "2026-12-01", shift: "Dinner" }, 1000),
+      addRemovedFn([], { type: "Haldi", date: "2026-12-01", shift: "Night" }, 2000),
+    ].flat();
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toHaveLength(2);
+    expect(r.toAppend).toEqual([]);
+  });
+  it("non-blank tombstone shift, blank-shift LMS row (LMS's own shift field is often blank) — tier b must NOT spend the tombstone just because its bucket has no candidate row; it survives to absorb the row via tier c (second-round regression review, High finding #2, Scenario S1)", () => {
+    const lms = [{ type: "Wedding", date: "2026-12-15", shift: "" }];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Night" }];
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([lms[0]]);
+    expect(r.toAppend).toEqual([]);
+  });
+  it("tier c is count-gated too: 3 same-bucket rows, 2 same-bucket tombstones (ambiguous, tier b absorbs none) plus 1 blank-shift tombstone left over — tier c must NOT use the leftover blank tombstone to arbitrarily absorb one of the 3 (second-round regression review, Medium-minor finding #4, Scenario S2)", () => {
+    const lms = [
+      { type: "Haldi", date: "2026-12-01", shift: "Morning", venue: "Home1" },
+      { type: "Haldi", date: "2026-12-01", shift: "Morning", venue: "Home2" },
+      { type: "Haldi", date: "2026-12-01", shift: "Morning", venue: "Home3" },
+    ];
+    const removedFns = [
+      addRemovedFn([], { type: "Haldi", date: "2026-12-01", shift: "Morning" }, 1000),
+      addRemovedFn([], { type: "Haldi", date: "2026-12-01", shift: "Morning" }, 2000),
+      addRemovedFn([], { type: "Haldi", date: "2026-12-01", shift: "" }, 3000),
+    ].flat();
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([]);
+    expect(r.toAppend).toHaveLength(3);
+  });
+  it("tier c count rule, blank-shift case: 2 blank-shift rows, 1 blank-shift tombstone — ambiguous, absorb NEITHER rather than arbitrarily picking the first (second-round regression review, Medium-minor finding #4, Scenario S4)", () => {
+    const lms = [
+      { type: "Haldi", date: "2026-12-01", shift: "", venue: "Bride home" },
+      { type: "Haldi", date: "2026-12-01", shift: "", venue: "Groom home" },
+    ];
+    const removedFns = [{ type: "Haldi", date: "2026-12-01", shift: "", venueOther: "some other address that no longer matches" }];
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([]);
+    expect(r.toAppend).toHaveLength(2);
+  });
+  it("venueOther lost on reload (Function 1 never stores it): tombstone has none, LMS has 'Farmhouse' — tier-b shift match still absorbs it", () => {
+    const lms = [{ type: "Haldi", date: "2026-12-01", shift: "Lunch", venue: "Others", venueOther: "Farmhouse" }];
+    const removedFns = [{ type: "Haldi", date: "2026-12-01", shift: "Lunch", venue: "Others" }];
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([lms[0]]);
+  });
+  it("shift tier picks the right sitting: Dinner (tombstoned) absorbed, Lunch (not tombstoned) still appended", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "" },
+      { type: "Wedding", date: "2026-12-15", shift: "Lunch", venue: "Emerald Green" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend.map((t) => t.shift)).toEqual(["Lunch"]);
+    expect(r.skippedRemoved).toEqual([lms[2]]);
+  });
+  it("a restored function (manual re-add) always wins Pass 1 first — its own tombstone sits inert, no clearing needed", () => {
+    const restored = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner" }];
+    const lms = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend).toEqual([]);
+    expect(r.skippedRemoved).toEqual([]);
+    expect(r.dateConflicts).toEqual([]);
+  });
+  it("one tombstone, two candidate rows: only the one matching its venueOther exactly is absorbed, the other is appended", () => {
+    const lms = [
+      { type: "Haldi", date: "2026-12-01", shift: "Lunch", venue: "Others", venueOther: "Bride's home" },
+      { type: "Haldi", date: "2026-12-01", shift: "Lunch", venue: "Others", venueOther: "Groom's home" },
+    ];
+    const removedFns = [{ type: "Haldi", date: "2026-12-01", shift: "Lunch", venue: "Others", venueOther: "Bride's home" }];
+    const r = mergeLmsFunctions([{ type: "Engagement", date: "2026-11-30" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend.map((t) => t.venueOther)).toEqual(["Groom's home"]);
+    expect(r.skippedRemoved).toEqual([lms[0]]);
+  });
+  it("applied before Pass 2 — a tombstoned row consumed first means the one real date-conflict left behind doesn't ALSO leave a duplicate appended", () => {
+    const restored = [{ type: "Haldi", date: "2026-12-01", shift: "Lunch" }];
+    const lms = [
+      { type: "Haldi", date: "2026-12-02", shift: "Lunch" },
+      { type: "Haldi", date: "2026-12-03", shift: "Lunch" },
+    ];
+    const removedFns = [{ type: "Haldi", date: "2026-12-02", shift: "Lunch" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([lms[0]]);
+    expect(r.dateConflicts).toHaveLength(1);
+    expect(r.dateConflicts[0]).toMatchObject({ restoredIdx: 0 });
+    expect(r.dateConflicts[0].lms.date).toBe("2026-12-03");
+    expect(r.toAppend).toEqual([]);
+  });
+  it("a moved date is NOT suppressed by an unrelated tombstone on the old date — it's appended as usual", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "" },
+      { type: "Wedding", date: "2026-12-16", shift: "" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "" }];
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend.map((t) => t.date)).toEqual(["2026-12-16"]);
+    expect(r.skippedRemoved).toEqual([]);
+  });
+  it("a tombstoned row reported twice by LMS: one absorbed as removed, the other dropped as a duplicate — neither appended", () => {
+    const lms = [
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend).toEqual([]);
+    expect(r.skippedRemoved).toHaveLength(1);
+    expect(r.droppedDuplicates).toHaveLength(1);
+  });
+  it("adoption shift: a genuinely new function (Sangeet) is still adopted into its orphan build once the tombstoned Wedding is absorbed ahead of it", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "" },
+      { type: "Wedding", date: "2026-12-15", shift: "" },
+      { type: "Sangeet", date: "2026-12-16", shift: "" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "" }];
+    const r = mergeLmsFunctions(restored, lms, {
+      landingFnIdx: 0, removedFns,
+      occupiedBuildIdxs: [1],
+      buildStamps: { 1: { fnType: "Sangeet", fnDate: "2026-12-16" } },
+    });
+    expect(r.toAppend.map((t) => t.type)).toEqual(["Sangeet"]);
+    expect(r.adoptedIdxs).toEqual([1]);
+    expect(r.evictIdxs).toEqual([]);
+  });
+  it("an orphan build stamped with the now-tombstoned function, with nothing else appended, is neither adopted nor evicted — it stays an unclaimed orphan", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "" },
+      { type: "Wedding", date: "2026-12-15", shift: "" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "" }];
+    const r = mergeLmsFunctions(restored, lms, {
+      landingFnIdx: 0, removedFns,
+      occupiedBuildIdxs: [1],
+      buildStamps: { 1: { fnType: "Wedding", fnDate: "2026-12-15" } },
+    });
+    expect(r.toAppend).toEqual([]);
+    expect(r.adoptedIdxs).toEqual([]);
+    expect(r.evictIdxs).toEqual([]);
+  });
+  it("null-safety: a malformed removedFns list (blank type/date, null, {}) never throws and never wrongly absorbs a real function", () => {
+    const restored = [{ type: "Haldi", date: "2026-12-01" }];
+    const lms = [{ type: "Wedding", date: "" }];
+    const removedFns = [{ type: "Wedding", date: "" }, null, {}];
+    expect(() => mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns })).not.toThrow();
+    const r = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r.toAppend.map((t) => t.type)).toEqual(["Wedding"]);
+    expect(() => mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns: "not-an-array" })).not.toThrow();
+  });
+  it("landingFnIdx >= R still blocks the merge entirely even with tombstones present", () => {
+    const r = mergeLmsFunctions([{ type: "Haldi", date: "2026-12-01" }], [{ type: "Wedding", date: "2026-12-02" }], {
+      landingFnIdx: 3, removedFns: [{ type: "Wedding", date: "2026-12-02" }],
+    });
+    expect(r.blocked).toBe("landing");
+    expect(r.toAppend).toEqual([]);
+    expect(r.skippedRemoved).toEqual([]);
+  });
+  it("normalization: tombstone type/whitespace-case and a timestamped LMS date still match", () => {
+    const lms = [{ type: "Wedding", date: "2026-12-15T00:00:00" }];
+    const removedFns = [{ type: "  wedding ", date: "2026-12-15" }];
+    const r = mergeLmsFunctions([{ type: "placeholder", date: "1900-01-01" }], lms, { landingFnIdx: 0, removedFns });
+    expect(r.skippedRemoved).toEqual([lms[0]]);
+  });
+  it("is idempotent — the same inputs give the same result called twice", () => {
+    const restored = [{ type: "Reception", date: "2026-12-14", shift: "Dinner" }];
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "Dinner" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const r1 = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    const r2 = mergeLmsFunctions(restored, lms, { landingFnIdx: 0, removedFns });
+    expect(r1).toEqual(r2);
+  });
+});
+
+describe("shiftBucket — parity with taxonomy's shiftForDropdown (lowercased)", () => {
+  it("matches shiftForDropdown(v).toLowerCase() for every shift spelling LMS/Studio actually use", () => {
+    for (const v of ["Morning", "Lunch", "Sundowner", "Night", "dinner", "Dinner", "evening", "brunch", "late night", "breakfast", ""]) {
+      expect(shiftBucket(v)).toBe(shiftForDropdown(v).toLowerCase());
+    }
+  });
+});
+
+describe("removed-function tombstone helpers (addRemovedFn / unionRemovedFns / partitionRemovedLms)", () => {
+  it("addRemovedFn with the same identity but a DIFFERENT removedAt keeps BOTH — two distinct removal events for a look-alike function (Critical finding C2, Scenario C)", () => {
+    const first = addRemovedFn([], { type: "Wedding", date: "2026-12-15", shift: "Dinner" }, 1000);
+    const second = addRemovedFn(first, { type: "Wedding", date: "2026-12-15", shift: "Dinner" }, 2000);
+    expect(second).toHaveLength(2);
+    expect(second.map((t) => t.removedAt)).toEqual([1000, 2000]);
+  });
+  it("addRemovedFn with the same identity AND the same removedAt de-dupes to one entry", () => {
+    const first = addRemovedFn([], { type: "Wedding", date: "2026-12-15", shift: "Dinner" }, 1000);
+    const second = addRemovedFn(first, { type: "Wedding", date: "2026-12-15", shift: "Dinner" }, 1000);
+    expect(second).toHaveLength(1);
+  });
+  it("addRemovedFn ignores an entry with no type or no date", () => {
+    expect(addRemovedFn([], { type: "", date: "2026-12-15" })).toEqual([]);
+    expect(addRemovedFn([], { type: "Wedding", date: "" })).toEqual([]);
+  });
+  it("addRemovedFn caps at the 50 most recent entries", () => {
+    let list = [];
+    for (let i = 0; i < 55; i++) list = addRemovedFn(list, { type: "Fn" + i, date: "2026-12-01" }, i);
+    expect(list).toHaveLength(50);
+    expect(list[0].removedAt).toBe(5); // the oldest 5 (removedAt 0..4) were dropped
+    expect(list[list.length - 1].removedAt).toBe(54);
+  });
+  it("unionRemovedFns keeps two distinct removal events for the same look-alike function (different removedAt), tolerates undefined/non-array input", () => {
+    const a = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", removedAt: 1000 }];
+    const b = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", removedAt: 2000 }, { type: "Haldi", date: "2026-12-01", removedAt: 500 }];
+    const u = unionRemovedFns(a, b);
+    expect(u).toHaveLength(3); // both Wedding entries are distinct removal events now (different removedAt) — neither is dropped
+    expect(u.filter((t) => t.type === "Wedding").map((t) => t.removedAt).sort()).toEqual([1000, 2000]);
+    expect(unionRemovedFns(undefined, undefined)).toEqual([]);
+    expect(unionRemovedFns("x", b)).toHaveLength(2);
+  });
+  it("unionRemovedFns de-dupes only an EXACT identity+removedAt collision (the same tombstone arriving from both sides)", () => {
+    const same = { type: "Wedding", date: "2026-12-15", shift: "Dinner", removedAt: 1000 };
+    const u = unionRemovedFns([same], [{ ...same }]);
+    expect(u).toHaveLength(1);
+  });
+  it("partitionRemovedLms matches the same rules as Pass 1T with no restored functions in play", () => {
+    const lms = [
+      { type: "Reception", date: "2026-12-14", shift: "Dinner" },
+      { type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" },
+    ];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner", venue: "Emerald Green" }];
+    const { kept, skipped } = partitionRemovedLms(lms, removedFns);
+    expect(kept).toEqual([lms[0]]);
+    expect(skipped).toEqual([lms[1]]);
+  });
+  it("partitionRemovedLms itself returns an empty kept list when every LMS function is tombstoned — loadLmsLead (StudioApp.jsx), not this function, applies the 'never leave zero functions' fallback", () => {
+    const lms = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner" }];
+    const removedFns = [{ type: "Wedding", date: "2026-12-15", shift: "Dinner" }];
+    const { kept, skipped } = partitionRemovedLms(lms, removedFns);
+    expect(kept).toEqual([]);
+    expect(skipped).toEqual([lms[0]]);
   });
 });
 

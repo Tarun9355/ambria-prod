@@ -494,7 +494,113 @@ const lmsShiftRank = (s) => { const k = normShift(s); return k in LMS_SHIFT_RANK
 // not in the known in-house list into the literal sentinel "Others" with the real text living in
 // venueOther instead (confirmed live: two private-home Haldis both arrive as venue:"Others", only
 // venueOther differs) — venue alone would make them collide and wrongly collapse.
-const identityOfLms = (f) => (f?.type && f?.date) ? normType(f.type) + "||" + normDate(f.date) + "||" + normShift(f.shift) + "||" + normVenueText(f.venue) + "||" + normVenueText(f.venueOther) : null;
+export const identityOfLms = (f) => (f?.type && f?.date) ? normType(f.type) + "||" + normDate(f.date) + "||" + normShift(f.shift) + "||" + normVenueText(f.venue) + "||" + normVenueText(f.venueOther) : null;
+// Hoisted out of mergeLmsFunctions (was a local const there) so matchRemovedTombstones can bucket
+// the SAME way without duplicating the key format.
+const keyOf = (type, date) => `${normType(type)}|${normDate(date)}`;
+// A local copy of taxonomy.js's shiftForDropdown, lowercased — sessionData.js has never imported
+// anything, and this only needs to bucket LMS's breakfast/lunch/evening/dinner vocabulary against
+// itself (Dinner/Late night -> night, Evening -> sundowner, Brunch -> lunch), never Studio's own
+// Morning/Lunch/Sundowner/Night dropdown, so duplicating the four-entry map here is cheaper than a
+// cross-file dependency for one lookup.
+export const shiftBucket = (v) => {
+  const t = String(v ?? "").trim();
+  if (!t) return "";
+  const k = t.toLowerCase().replace(/[^a-z]/g, "");
+  if (k === "morning" || k === "lunch" || k === "sundowner" || k === "night") return k;
+  return { dinner: "night", latenight: "night", evening: "sundowner", brunch: "lunch" }[k] || t.toLowerCase();
+};
+
+// Matches removed-function tombstones against LMS's own current function list, independent of
+// whatever Studio has restored — shared by mergeLmsFunctions' Pass 1T (where a restored function
+// still gets first pick before this ever runs) and partitionRemovedLms (the "no saved session yet"
+// load path, which has no restored list at all). Factored out rather than having
+// partitionRemovedLms call mergeLmsFunctions with an empty restored list, because
+// mergeLmsFunctions' own `landingFnIdx >= R` guard (R = restored.length) would immediately block
+// on R === 0 before Pass 1T ever ran.
+//
+// lmsRowsByBucket: Map<"type|date", lmsRow[]> — rows already grouped by the caller (mergeLmsFunctions
+// only offers up rows nothing restored has claimed yet; partitionRemovedLms offers every row).
+// removedFnsList: the tombstone list, same shape as an LMS row — {type, date, shift, venue, venueOther}.
+// Returns a Set of the ORIGINAL row objects (by reference) a tombstone absorbed, one row per
+// tombstone at most — the caller decides how to fold that into its own bookkeeping.
+function matchRemovedTombstones(lmsRowsByBucket, removedFnsList) {
+  const absorbed = new Set();
+  const tombByKey = new Map();
+  for (const t of (Array.isArray(removedFnsList) ? removedFnsList : [])) {
+    if (!t?.type || !t?.date) continue; // never match on a null/blank identity
+    const k = keyOf(t.type, t.date);
+    if (!tombByKey.has(k)) tombByKey.set(k, []);
+    tombByKey.get(k).push(t);
+  }
+  tombByKey.forEach((tombs, k) => {
+    const rows = lmsRowsByBucket.get(k);
+    if (!rows?.length) return;
+    const pending = [...rows];
+    const availTombs = [...tombs];
+    // Tier a — full identity match (type+date+shift+venue+venueOther): the row Studio actually removed.
+    [...pending].forEach((f) => {
+      if (!availTombs.length) return;
+      const idF = identityOfLms(f);
+      const pos = availTombs.findIndex((t) => identityOfLms(t) === idF);
+      if (pos === -1) return;
+      availTombs.splice(pos, 1);
+      absorbed.add(f);
+      pending.splice(pending.indexOf(f), 1);
+    });
+    // Tier b — both shifts non-blank and bucket the same (Studio/LMS shift vocabularies drift, and
+    // a salesperson routinely re-picks Studio's Shift field after a function is first added). Grouped
+    // by shift bucket rather than greedily paired first-available-first, because a greedy pairing can
+    // absorb the WRONG row in a bucket with more than one candidate (regression review, "Vipin Sohlet
+    // class" risk: "two family Haldis one morning" is a real, intentional pattern this file already
+    // protects elsewhere — see identityOfLms's own comment — so a bucket here can legitimately hold
+    // more than one pending row too). A bucket only ACTS when the outcome is unambiguous regardless of
+    // which specific row pairs with which specific tombstone: rows.length <= tombs.length in that
+    // bucket means every row there genuinely has a tombstone, so absorbing all of them is safe no
+    // matter how they're paired. When rows outnumber tombstones (genuinely ambiguous — some row must
+    // survive but this can't tell which), absorb NONE of them — but the bucket's tombstones are still
+    // spent either way, so they can never leak into tier c's looser pairing against some OTHER,
+    // unrelated row with a blank shift. A bucket with tombstones but NO candidate row at all (e.g. the
+    // tombstone says "Night" but LMS now reports the function with a blank shift — LMS's own shift
+    // field is frequently blank) must NOT spend those tombstones here: there is no row in this bucket
+    // to justify it, and doing so anyway just throws the tombstone away before tier c — which is where
+    // a blank-shift row actually needs it (second-round regression review, High finding #2 — this was
+    // the original KAMAL-class bug reappearing for exactly this shape).
+    const rowsByBucket = new Map();
+    pending.forEach((f) => {
+      const b = shiftBucket(f?.shift);
+      if (!b) return; // blank-shift rows fall straight through to tier c
+      if (!rowsByBucket.has(b)) rowsByBucket.set(b, []);
+      rowsByBucket.get(b).push(f);
+    });
+    const tombsByBucket = new Map();
+    availTombs.forEach((t) => {
+      const b = shiftBucket(t?.shift);
+      if (!b) return; // blank-shift tombstones stay available for tier c
+      if (!tombsByBucket.has(b)) tombsByBucket.set(b, []);
+      tombsByBucket.get(b).push(t);
+    });
+    tombsByBucket.forEach((tombsInBucket, b) => {
+      const rowsInBucket = rowsByBucket.get(b) || [];
+      if (!rowsInBucket.length) return; // no candidate row claims this bucket — leave it for tier c
+      if (rowsInBucket.length <= tombsInBucket.length) {
+        rowsInBucket.forEach((f) => { absorbed.add(f); pending.splice(pending.indexOf(f), 1); });
+      }
+      tombsInBucket.forEach((t) => { const pos = availTombs.indexOf(t); if (pos !== -1) availTombs.splice(pos, 1); });
+    });
+    // Tier c — whatever's left: blank-shift rows/tombstones, non-blank rows tier b found ambiguous, and
+    // non-blank tombstones tier b left untouched because their bucket had no candidate row. None of
+    // that has a reliable shift pairing left to go on, so it gets the same unambiguous-count rule as
+    // tier b: absorb every remaining row only when there are at least as many tombstones left as rows
+    // (second-round regression review, Medium-minor finding #4 — a loose first-available pairing here
+    // could absorb the wrong one of several same-type same-date rows, same "Vipin Sohlet class" risk
+    // tier b was rewritten to avoid). When rows outnumber tombstones, leave every row alone.
+    if (pending.length && pending.length <= availTombs.length) {
+      pending.forEach((f) => absorbed.add(f));
+    }
+  });
+  return absorbed;
+}
 
 /**
  * restored: this deal's CURRENT function list as Studio just restored it, index 0 = fn1 —
@@ -517,6 +623,11 @@ const identityOfLms = (f) => (f?.type && f?.date) ? normType(f.type) + "||" + no
  * second copy is confusing noise for what is probably the SAME function with its date just moved in
  * LMS. Only a genuinely unmatched LMS function gets appended — at the END of the function list,
  * never inserted, so every already-restored index's content stays exactly where it is.
+ *
+ * opts.removedFns: tombstones of functions a human deliberately removed via Event Info's "Remove
+ *   Function" (see recordRemovedLmsFunction, StudioApp.jsx) — same shape as one LMS row. Absorbed
+ *   silently (Pass 1T, below) before Pass 2/3 can flag or re-append them; returned as
+ *   `skippedRemoved` purely for the caller's toast/logging, same spirit as `droppedDuplicates`.
  */
 export function mergeLmsFunctions(restored, lms, opts = {}) {
   const { occupiedBuildIdxs = [], buildStamps = {}, landingFnIdx = 0 } = opts;
@@ -527,7 +638,7 @@ export function mergeLmsFunctions(restored, lms, opts = {}) {
   // The screen is live on an index beyond what's restored (an orphan being viewed) — don't touch
   // the function list out from under it.
   if (landingFnIdx >= R) {
-    return { toAppend: [], adoptedIdxs: [], evictIdxs: [], dateConflicts: [], droppedDuplicates: [], unmatchedRestoredCount: restoredList.length, blocked: "landing" };
+    return { toAppend: [], adoptedIdxs: [], evictIdxs: [], dateConflicts: [], droppedDuplicates: [], skippedRemoved: [], unmatchedRestoredCount: restoredList.length, blocked: "landing" };
   }
 
   const usedRestored = new Set();
@@ -556,7 +667,6 @@ export function mergeLmsFunctions(restored, lms, opts = {}) {
   // functions of the same type (a Lunch sitting and a Dinner sitting) must each find THEIR OWN
   // shift's restored row, not have whichever LMS row happens to come first grab the only candidate
   // regardless of whether its shift actually matches.
-  const keyOf = (type, date) => `${normType(type)}|${normDate(date)}`;
   const buckets = new Map(); // "type|date" -> { restoredIdxs: number[], lmsIdxs: number[] }
   const bucketFor = (k) => { if (!buckets.has(k)) buckets.set(k, { restoredIdxs: [], lmsIdxs: [] }); return buckets.get(k); };
   restoredList.forEach((r, ri) => bucketFor(keyOf(r?.type, r?.date)).restoredIdxs.push(ri));
@@ -597,6 +707,45 @@ export function mergeLmsFunctions(restored, lms, opts = {}) {
       if (idB) matchedLmsIdentities.add(idB);
     });
   });
+
+  // Pass 1T — tombstones: an LMS row a human already rejected in Studio (Event Info's "Remove
+  // Function") gets silently absorbed here, BEFORE Pass 2/3 can either flag it as a false "date
+  // conflict" or append it back as if it were new — owner report 2026-12-13, client KAMAL/
+  // 9811292273: removing "Wedding 15 Dec" was undone by the very next "Load ->" of the same LMS
+  // lead, because LMS's own contract record still lists it (LMS and Studio are different systems;
+  // Studio removing a function doesn't tell LMS anything). This MUST run here rather than as a
+  // filter on the final `toAppend` list: a tombstoned row consumed by Pass 2 as a false date
+  // conflict would still leave a genuinely different LMS row mis-filed behind it (e.g. the same
+  // function's date moved in LMS after Studio's copy was removed), and a call-site filter can't see
+  // inside Pass 2/3's own `resolvedLms`/`matchedLmsIdentities` bookkeeping anyway.
+  //
+  // A restored function (one Studio already has, including a manual re-add after a removal) always
+  // gets first pick in Pass 1 above — a tombstone only acts on an LMS row nothing restored already
+  // matched, so re-adding a function on purpose makes its own tombstone permanently inert without
+  // needing to clear it.
+  //
+  // No tombstones -> this pass changes nothing, so the output is byte-identical to before it
+  // existed for every call site that doesn't pass opts.removedFns.
+  const skippedRemoved = [];
+  if (Array.isArray(opts.removedFns) && opts.removedFns.length) {
+    const lmsRowsByBucket = new Map();
+    lmsList.forEach((f, li) => {
+      if (resolvedLms.has(li)) return;
+      const k = keyOf(f?.type, f?.date);
+      if (!lmsRowsByBucket.has(k)) lmsRowsByBucket.set(k, []);
+      lmsRowsByBucket.get(k).push(f);
+    });
+    const absorbed = matchRemovedTombstones(lmsRowsByBucket, opts.removedFns);
+    lmsList.forEach((f, li) => {
+      if (resolvedLms.has(li) || !absorbed.has(f)) return;
+      resolvedLms.add(li);
+      skippedRemoved.push(f);
+      // Same reasoning as Pass 1/2's own identity bookkeeping above — an identical second copy of
+      // a now-absorbed row must still be caught as a duplicate, not appended in Pass 3.
+      const idT = identityOfLms(f);
+      if (idT) matchedLmsIdentities.add(idT);
+    });
+  }
 
   // Pass 2 — same type, different date: flag it, touch nothing (see function comment for why).
   lmsList.forEach((f, li) => {
@@ -689,7 +838,72 @@ export function mergeLmsFunctions(restored, lms, opts = {}) {
     (matches ? adoptedIdxs : evictIdxs).push(idx);
   });
 
-  return { toAppend, adoptedIdxs, evictIdxs, dateConflicts, droppedDuplicates, unmatchedRestoredCount: restoredList.length - usedRestored.size, blocked: null };
+  return { toAppend, adoptedIdxs, evictIdxs, dateConflicts, droppedDuplicates, skippedRemoved, unmatchedRestoredCount: restoredList.length - usedRestored.size, blocked: null };
+}
+
+// ═══ REMOVED-FUNCTION TOMBSTONES ═══ (owner report 2026-12-13, client KAMAL/9811292273 — see
+// mergeLmsFunctions' Pass 1T above for the full incident). A small list on the client record,
+// `client.removedLmsFns`, of functions a human removed via Event Info's "Remove Function" — kept so
+// a later LMS reload (mergeLmsFunctions above, when a session already exists; partitionRemovedLms
+// below, for a client with no saved session at all) never silently re-adds one.
+const REMOVED_LMS_FNS_CAP = 50;
+
+/** Add/refresh one tombstone — de-duplicated by identity+removedAt (see tombKey below), so only an
+ *  EXACT repeat (same removal instant) collapses; two distinct removal events for functions that look
+ *  identical after a reload are kept as two tombstones. Capped to the most recent 50. A malformed
+ *  entry (no type or date) is dropped rather than stored, matching identityOfLms's own null-safety:
+ *  a tombstone with a null identity must never be allowed to "match" another null identity below. */
+// Keyed by identity+removedAt, not identity alone: two GENUINELY DISTINCT removals (different
+// moments) of functions that happen to look identical once reloaded (e.g. two home Haldis both
+// losing their distinguishing venueOther — restoredExtras, loadClientSession, drops it for function
+// 2+) must survive as two separate tombstones, or matchRemovedTombstones' tier-b count rule above
+// sees "1 tombstone" where there are really 2 removed rows and wrongly leaves one of them restored
+// (regression review, Critical finding C2 / Scenario C).
+const tombKey = (t) => `${identityOfLms(t)}|${t.removedAt}`;
+
+export function addRemovedFn(list, entry, removedAt = Date.now()) {
+  const base = Array.isArray(list) ? list : [];
+  if (!entry?.type || !entry?.date) return base;
+  const stamped = { ...entry, removedAt };
+  const key = tombKey(stamped);
+  const next = base.filter((t) => tombKey(t) !== key);
+  next.push(stamped);
+  next.sort((a, b) => (a.removedAt || 0) - (b.removedAt || 0));
+  return next.slice(-REMOVED_LMS_FNS_CAP);
+}
+
+/** Merge two removed-fn lists (e.g. two tabs' own copies racing an autosave) — de-duplicated by
+ *  identity+removedAt (so two distinct removals of look-alike functions both survive, see tombKey
+ *  above), the newer `removedAt` wins only an EXACT collision, capped to the most recent 50.
+ *  Append-only by design (see saveClientLedger/the realtime reconciler, StudioApp.jsx): there's no
+ *  un-tombstone UI yet, so a union can never lose a removal either side already knew about. */
+export function unionRemovedFns(a, b) {
+  const byKey = new Map();
+  for (const t of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
+    if (!t?.type || !t?.date) continue;
+    const key = tombKey(t);
+    const prev = byKey.get(key);
+    if (!prev || (t.removedAt || 0) > (prev.removedAt || 0)) byKey.set(key, t);
+  }
+  return [...byKey.values()].sort((a, c) => (a.removedAt || 0) - (c.removedAt || 0)).slice(-REMOVED_LMS_FNS_CAP);
+}
+
+/** Splits an LMS function list into { kept, skipped } against a removed-fn tombstone list, with NO
+ *  restored functions in play — the "client has no saved session yet" load path in loadLmsLead,
+ *  which never calls mergeLmsFunctions at all (findLatestBuild returned null, so there's nothing to
+ *  restore/merge against) and so would otherwise re-add a removed function by this second route.
+ *  Uses the exact same tombstone matcher as mergeLmsFunctions' Pass 1T — factored into
+ *  matchRemovedTombstones above specifically so the two can never disagree. */
+export function partitionRemovedLms(lms, removedFns) {
+  const lmsList = Array.isArray(lms) ? lms : [];
+  const lmsRowsByBucket = new Map();
+  lmsList.forEach((f) => {
+    const k = keyOf(f?.type, f?.date);
+    if (!lmsRowsByBucket.has(k)) lmsRowsByBucket.set(k, []);
+    lmsRowsByBucket.get(k).push(f);
+  });
+  const absorbed = matchRemovedTombstones(lmsRowsByBucket, removedFns);
+  return { kept: lmsList.filter((f) => !absorbed.has(f)), skipped: lmsList.filter((f) => absorbed.has(f)) };
 }
 
 /**
