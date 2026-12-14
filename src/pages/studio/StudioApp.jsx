@@ -12615,6 +12615,13 @@ export default function StudioApp() {
     // Tells the page that started this hidden run (IMS's "Sync planning" button) how it is going.
     // `shard` says which slice of the run this frame is (IMS's button runs several side by side).
     const shardOf = (() => { const m = /[?&]shard=(\d+)&of=(\d+)/.exec(window.location.hash); return m && Number(m[2]) > 1 ? { i: Number(m[1]), n: Number(m[2]) } : null; })();
+    // `max` (?max=N) caps how many stale deals ONE hidden run takes before reporting back and quitting,
+    // leaving the rest for a FRESH hidden run to pick up — AutoPlanningSync's background sweep passes
+    // this (the manual "Sync planning" button never does, and still runs everything in one go). A single
+    // uncapped run accumulating dozens of deals' worth of Deal Check state in one hidden Studio instance
+    // was the other half of the periodic-sweep Out-of-Memory risk, alongside the per-save cascade fixed
+    // in 9f8699a4 — this bounds how much ANY one hidden instance ever holds before it's torn down.
+    const maxBatch = (() => { const m = /[?&]max=(\d+)/.exec(window.location.hash); const n = m && Number(m[1]); return Number.isFinite(n) && n > 0 ? n : null; })();
     // `tag` (?tag=…) echoes back which run asked - IMS's automatic sync (AutoPlanningSync) and its Sync button can run at once
     const runTag = (/[?&]tag=([^&]+)/.exec(window.location.hash) || [])[1] || "";
     // `at`: ms since this hidden frame began loading - the page that started the run logs every message ("[planning-sync]"), so
@@ -12643,9 +12650,11 @@ export default function StudioApp() {
         const c = (clientLedgerRef.current || []).find(x => x.id === eo.clientId || (eo.clientName && (x.name || "").trim() === (eo.clientName || "").trim()));
         return !c || c.status !== "booked" || !findLatestBuild(c.sessions, 0);
       }).map(eo => eo.id);
-      const queue = (clientLedgerRef.current || []).filter(c => stale(c) && findLatestBuild(c.sessions, 0))
+      const queueFull = (clientLedgerRef.current || []).filter(c => stale(c) && findLatestBuild(c.sessions, 0))
         .sort((a, b) => { const ua = planningUpcoming(eoOf(a)), ub = planningUpcoming(eoOf(b)); if (ua !== ub) return ua ? -1 : 1; const da = lastDateOf(a), db = lastDateOf(b); return ua ? da.localeCompare(db) : db.localeCompare(da); })
         .map(c => c.id);
+      const queue = maxBatch ? queueFull.slice(0, maxBatch) : queueFull;
+      const more = queueFull.length > queue.length; // the rest is left for a fresh hidden run (AutoPlanningSync schedules it)
       if (!queue.length) { tell("done", { done: 0, total: 0, skipped }); return; }
       tell("ready", { total: queue.length });
       setSweepInfo({ done, total: queue.length, name: "" });
@@ -12683,7 +12692,7 @@ export default function StudioApp() {
         tell("progress", { done, total: queue.length, timing: tm });
         for (let w = 0; w < 10 && activeClientIdRef.current; w++) await sleep(300); // closed deal settles
       }
-      tell("done", { done, total: queue.length, skipped, timing });
+      tell("done", { done, total: queue.length, skipped, timing, more });
     } catch { tell("done", { done, total: 0, error: true }); /* best effort — the auto-sync on open still covers each deal */ }
     finally { sw.id = null; setSweepInfo(null); }
   };
