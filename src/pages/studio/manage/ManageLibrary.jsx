@@ -1169,8 +1169,8 @@ export default function ManageLibrary({ ctx }) {
                   being texture. */}
               <div style={{ padding: "8px 10px 10px" }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                  {(img.tags?.categoryTier || []).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: t === "Enhanced" ? "#0EA5E922" : "#6B728022", color: t === "Enhanced" ? "#0EA5E9" : textS }}>{t}</span>)}
-                  {(img.tags?.areasElements || []).slice(0, 2).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: `${accent}12`, color: accent }}>{t}</span>)}
+                  {[...new Set(img.tags?.categoryTier || [])].map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: t === "Enhanced" ? "#0EA5E922" : "#6B728022", color: t === "Enhanced" ? "#0EA5E9" : textS }}>{t}</span>)}
+                  {[...new Set(img.tags?.areasElements || [])].slice(0, 2).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: `${accent}12`, color: accent }}>{t}</span>)}
                 </div>
               </div>
             </div>

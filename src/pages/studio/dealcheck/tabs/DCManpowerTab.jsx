@@ -760,6 +760,9 @@ export default function DCManpowerTab({ ctx }) {
                     if (Object.keys(byType).length) n[type] = byType; else delete n[type];
                     return n;
                   });
+                  // A count stepped back to the derived figure stops being a hand pin (review 2026-12-15: the card stayed
+                  // "adjusted" and stopped following the build until "Reset to derived").
+                  const setWinCountOrDerived = (dateISO, type, winId, val, derived) => setWinCount(dateISO, type, winId, val === derived ? null : val);
 
                   // ── Compute booking-total cost (per-shift crew aware) ─────────
                   let bookingTotalCost = 0, bookingTotalDihari = 0;
@@ -1123,9 +1126,9 @@ The crew is recalculated from the build. This cannot be undone.`, confirmLabel: 
                                             <button onClick={canEditMp?(()=>toggleWindow(d.date, t, w.id, d.phase)):undefined} title={canEditMp?"Remove this shift":undefined} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11.5,padding:"3px 7px 3px 9px",cursor:canEditMp?"pointer":"default",border:"none",background:"transparent",color:INK,fontWeight:600}}>
                                               <span aria-hidden="true" style={{color:GOLD,fontSize:10}}>✓</span>{w.label}
                                             </button>
-                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, Math.max(0, wc-1))} title="One fewer this shift" aria-label="One fewer this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>−</button>}
+                                            {canEditMp && <button onClick={()=>setWinCountOrDerived(d.date, t, w.id, Math.max(0, wc-1), ppl)} title="One fewer this shift" aria-label="One fewer this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>−</button>}
                                             <span title="Crew in this shift" style={{fontSize:11.5,minWidth:15,textAlign:"center",color:INK,fontWeight:700,...NUM}}>{wc}</span>
-                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, wc+1)} title="One more this shift" aria-label="One more this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderRight:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>+</button>}
+                                            {canEditMp && <button onClick={()=>setWinCountOrDerived(d.date, t, w.id, wc+1, ppl)} title="One more this shift" aria-label="One more this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderRight:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>+</button>}
                                           </span>
                                         );
                                       })}

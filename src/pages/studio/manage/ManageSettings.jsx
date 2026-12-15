@@ -415,12 +415,17 @@ export default function ManageSettings({ ctx }) {
           if (t > (guestTouchMap.get(k) || 0)) guestTouchMap.set(k, t);
         }
         const guestTouch = (c) => guestTouchMap.get(guestKey(c)) || 0;
-        const allSalespeople = [...new Set(clientLedger.map(c => c.createdBy || "—").filter(Boolean))];
+        // One entry per person whatever the case it was saved in (review 2026-12-15: Ashi / ashi listed twice). Shown in
+        // the most common spelling; the filter below matches case-blind.
+        const spKey = (s) => String(s || "—").trim().toLowerCase();
+        const spSeen = new Map();
+        clientLedger.forEach(c => { const n = (c.createdBy || "—").trim() || "—"; const k = spKey(n); const m = spSeen.get(k) || new Map(); m.set(n, (m.get(n) || 0) + 1); spSeen.set(k, m); });
+        const allSalespeople = [...spSeen.values()].map(m => [...m.entries()].sort((a, b) => b[1] - a[1])[0][0]);
         const canSeeAll = isAdmin || hasPerm("canManageTeam");
         const searchLc = clientSearch.toLowerCase().trim();
         const filtered = clientLedger.filter(c => {
           if (!canSeeAll && c.createdBy !== authUser?.name) return false;
-          if (ctFilterSp && c.createdBy !== ctFilterSp) return false;
+          if (ctFilterSp && spKey(c.createdBy) !== spKey(ctFilterSp)) return false;
           if (ctFilterStatus !== "all" && c.status !== ctFilterStatus) return false;
           if (ctFilterFrom && c.eventDate && c.eventDate < ctFilterFrom) return false;
           if (ctFilterTo && c.eventDate && c.eventDate > ctFilterTo) return false;

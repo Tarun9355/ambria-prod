@@ -14,6 +14,7 @@ import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import { IconSparkle, IconExcelMark, IconCanvaMark, IconEye, IconRepeat } from "../../../components/icons.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
 import { feePctOf } from "../../../lib/studio/agencyFee";
+import { localToday } from "../../../lib/studio/pastFunctionLock";
 import { LOGO_ASSET, logoCrop } from "../../../lib/studio/brand.js";
 import { getCat, carpetPricingFor, trussRateFor, trussBaseArea } from "../../../lib/studio/taxonomy";
 import { platformMaskingPieces, fabricRentalRate, guestFabricMultiplier } from "../../../lib/studio/pricing";
@@ -958,7 +959,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
     showMsg("Generating PPT...", "blue");
     try {
       const { pptx, combined: c } = await buildPptx(combined);
-      const fileName = `Ambria_Estimate${c.clientName ? "_" + c.clientName.replace(/\s+/g, "_") : ""}_${new Date().toISOString().slice(0, 10)}`;
+      const fileName = `Ambria_Estimate${c.clientName ? "_" + c.clientName.replace(/\s+/g, "_") : ""}_${localToday()}`;
       pptx.writeFile({ fileName });
       showMsg("✓ PPT downloaded!", "green");
     } catch (err) {
@@ -3054,7 +3055,8 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                     <div style={{padding:"20px 24px",textAlign:"center",fontSize:13,color:textS}}>No zones configured yet for this function. Switch to Build to add zones & elements.</div>
                   ) : (
                     <>
-                      {breakdown.zones.map(eb => (
+                      {/* an empty zone with nothing in it and nothing charged is left out (review 2026-12-15: "lighting · 0 items · ₹0") */}
+                      {breakdown.zones.filter(eb => (eb.itemCount || 0) > 0 || (eb.tot || 0) > 0).map(eb => (
                         <div key={eb.k} style={{borderBottom:`1px solid ${border}`}}>
                           <div style={{display:"flex",justifyContent:"space-between",padding:"14px 20px",background:isDark?"rgba(201,169,110,0.03)":"#FAFAF7"}}>
                             <div style={{display:"flex",alignItems:"center",gap:10}}>
@@ -3270,18 +3272,21 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
       })()}
       <div style={{display:"flex",justifyContent:"space-between",marginTop:32}}>
         <button className="sh-nav" onClick={()=>{ if (!isFnSwitching) setStep(2); }} style={S.btn(false)}>{"←"} Adjust</button>
-        {/* Admin only, and deliberately a quiet text link rather than a third button: it sits a
-            few pixels from "Start New" and must not read as an equal peer of it. Deletes the client
-            whose summary this is, then resets to a blank deal — the confirm spells out the damage. */}
-        {isAdmin && activeClient?.id && (
-          <button onClick={()=>deleteClient(activeClient)} title={`Delete ${activeClient.name} and all its sessions`}
-            style={{alignSelf:"center",background:"none",border:"none",cursor:"pointer",color:"#E11D48",
-              fontSize:11,fontWeight:600,textDecoration:"underline",textUnderlineOffset:3,padding:"4px 8px"}}>
-            {"🗑"} Delete this client
-          </button>
-        )}
         <button onClick={startNew} className="sh-nav" style={S.btn(false)}>Start New</button>
       </div>
+      {/* Admin only, and deliberately a quiet text link rather than a button. Its own row under the
+          nav (review 2026-12-15: centred between Adjust and Start New it was an easy mis-tap on a
+          tablet). Deletes the client whose summary this is, then resets to a blank deal — the confirm
+          spells out the damage. */}
+      {isAdmin && activeClient?.id && (
+        <div style={{display:"flex",justifyContent:"flex-end",marginTop:28,paddingTop:14,borderTop:`1px solid ${border}`}}>
+          <button onClick={()=>deleteClient(activeClient)} title={`Delete ${activeClient.name} and all its sessions`}
+            style={{background:"none",border:"none",cursor:"pointer",color:"#E11D48",
+              fontSize:11,fontWeight:600,textDecoration:"underline",textUnderlineOffset:3,padding:"8px 10px",minHeight:36}}>
+            {"🗑"} Delete this client
+          </button>
+        </div>
+      )}
     </div>
 
     {csData&&(()=>{
@@ -3651,7 +3656,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
               so the cards sum to the deal amount by themselves; a further subtraction here would
               double-count it. Excel/PPT/HTML still show the discount and fee as their own explicit
               lines, since those keep every function's raw (un-folded) total for that breakdown. */}
-          <div style={{textAlign:"center",fontSize:10,color:textS,padding:"8px 0 20px"}}>Edit quantities above — totals update live across all functions. Then export as PDF or PPT.</div>
+          <div style={{textAlign:"center",fontSize:10,color:textS,padding:"8px 0 20px"}}>Edit quantities above — totals update live across all functions, and every export uses them.</div>
         </div>
       </div>);
     })()}

@@ -7,7 +7,7 @@
 // buttons that open them work standalone. JSX/logic copied verbatim;
 // inline styles preserved.
 // ═══════════════════════════════════════════════════════════════
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { parseFlowerPalette, autoSplitArtificialByPalette } from "../../../../lib/studio/pricing";
 import { thumbUrl, fitUrl } from "../../../../lib/studio/thumb.js";
 import { computeFnFloralCost, effectiveColorPrefRows, mergeSwapRows } from "../../../../lib/studio/floralCost";
@@ -30,6 +30,10 @@ const FLORAL_BG = Object.values(
 export default function DCFloralsTab({ ctx }) {
   const [artFlowerSearch, setArtFlowerSearch] = useState(""); // search-by-name for the artificial flower colour picker (long list)
   const [zoomImg, setZoomImg] = useState(null); // tap a colour-variant photo to view it full size
+  // The palette-driven artificial split is worked out while rendering, but StudioApp's state is set after the render
+  // commits: setting it mid-render raised "Cannot update a component (StudioApp) while rendering a different
+  // component" whenever this tab opened (review 2026-12-15). Same values, a moment later.
+  const pendingArtSplitRef = useRef({});
   const {
     // chrome / theme
     border, textS, textP, isDark,
@@ -49,6 +53,16 @@ export default function DCFloralsTab({ ctx }) {
     // IMS's own saved Floral data (the mandi list), read when Deal Check opens — for the dept head's colour changes
     dcEoActuals,
   } = ctx;
+
+  // after every render: apply any split the render above queued (see pendingArtSplitRef)
+  useEffect(() => {
+    const pending = pendingArtSplitRef.current;
+    const fis = Object.keys(pending);
+    if (!fis.length) return;
+    pendingArtSplitRef.current = {};
+    setDcArtFlowerAlloc(prev => { const n = { ...prev }; fis.forEach(fi => { n[fi] = pending[fi].auto; }); return n; });
+    setDcArtFlowerAllocSrc(prev => { const n = { ...prev }; fis.forEach(fi => { n[fi] = pending[fi].paletteSig; }); return n; });
+  });
 
   return (
     <>
@@ -168,10 +182,7 @@ export default function DCFloralsTab({ ctx }) {
                         .filter(it => (imsField.subcategory(it) || "").toLowerCase().trim() === "artificial flower bunch")
                         .map(it => ({ id: it.id, name: it.name, _photo: imsField.photos(it)[0] || "" }));
                       const auto = autoSplitArtificialByPalette(flowerOnlyKg, fnPaletteColors, artItemsForSplit);
-                      if (auto.length > 0) {
-                        setDcArtFlowerAlloc(prev => ({ ...prev, [fnIdx]: auto }));
-                        setDcArtFlowerAllocSrc(prev => ({ ...prev, [fnIdx]: paletteSig }));
-                      }
+                      if (auto.length > 0) pendingArtSplitRef.current[fnIdx] = { auto, paletteSig };
                     }
                   }
                   const fnArtAlloc = dcArtFlowerAlloc[fnIdx] || [];
@@ -437,7 +448,7 @@ export default function DCFloralsTab({ ctx }) {
                                     {imsColour && (
                                       <div title={imsColour.at ? `Changed on IMS's mandi list, ${new Date(imsColour.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : "Changed on IMS's mandi list"}
                                         style={{marginTop:4,fontSize:11,padding:"2px 8px",borderRadius:6,display:"inline-block",background:"rgba(245,158,11,0.12)",color:"#92400E",fontWeight:500}}>
-                                        🔁 Was <span style={{textDecoration:"line-through"}}>{imsColour.fromLabel || "your colour"}</span> → <b>{imsColour.label}</b>{imsColour.by ? ` · changed by ${imsColour.by} (Floral)` : " · changed by the Floral dept"}
+                                        🔁 {imsColour.fromLabel ? <>Was <span style={{textDecoration:"line-through"}}>{imsColour.fromLabel}</span> → </> : "Now "}<b>{imsColour.label}</b>{imsColour.by ? ` · changed by ${imsColour.by} (Floral)` : " · changed by the Floral dept"}
                                       </div>
                                     )}
                                   </td>

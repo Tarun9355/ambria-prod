@@ -34,7 +34,7 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
   const label = isProduction ? "Production" : "Buying";
   const color = isProduction ? "#A855F7" : "#F59E0B";
   const existing = editId ? customItems.find(x => x.id === editId) : null;
-  const [cForm, setCForm] = useState(existing || { qty: 0, dims: { l: "", w: "", h: "" }, notes: "", photo: zonePhoto || "" });
+  const [cForm, setCForm] = useState(existing || { qty: "", dims: { l: "", w: "", h: "" }, notes: "", photo: zonePhoto || "" });
   const [cPhotoUploading, setCPhotoUploading] = useState(false);
   const [cManualPrice, setCManualPrice] = useState(existing?.manualPrice || "");
   const [cShowManual, setCShowManual] = useState(!!existing?.manualPrice);
@@ -274,7 +274,7 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
                 {cManualPrice && refPrice > 0 && <div style={{fontSize:9,color:textS}}>System suggested ₹{Math.round(refPrice).toLocaleString("en-IN")}</div>}
               </div>
               <div style={{textAlign:"right"}}>
-                <div style={{fontSize:10,color:textS,fontWeight:600}}>Total ({cForm.qty} × ₹{Math.round(finalPrice).toLocaleString("en-IN")})</div>
+                <div style={{fontSize:10,color:textS,fontWeight:600}}>Total ({cForm.qty || 0} × ₹{Math.round(finalPrice).toLocaleString("en-IN")})</div>
                 <div style={{fontSize:18,fontWeight:800,color}}>₹{Math.round(finalPrice * (Number(cForm.qty)||1)).toLocaleString("en-IN")}</div>
               </div>
             </div>

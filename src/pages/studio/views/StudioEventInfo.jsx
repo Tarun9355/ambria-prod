@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { taxOr, mergeUniqueCI, FUNCTIONS, CLIENT_SHIFTS_DD, shiftForDropdown } from "../../../lib/studio/taxonomy";
 import { LMS_FUNCTION_TYPE_NAMES } from "../../../lib/ims/lms";
 // The SAME test the save path stamps `has_data` with. Asking the question a second way here is how
@@ -697,6 +697,12 @@ export default function StudioEventInfo({ ctx }) {
     !clientShift && "Shift",
   ].filter(Boolean);
   const canContinue = missing.length === 0;
+  // Continue resumes into Build when the client already has a build (findResumableBuild below), so the label says so
+  // (review 2026-12-15: it read "Continue to Browse" and then opened Build).
+  const willResume = useMemo(() => {
+    const c = activeClient || clientLedger.find((x) => x && x.id === activeClientId);
+    return !!(c && findLatestBuild(c.sessions, activeFnIdx));
+  }, [activeClient, clientLedger, activeClientId, activeFnIdx]);
 
   // ═══ INTERACTION LAYER ═══
   // The Studio tree is inline-styles (`S`), which can't express :hover/:focus-visible or media
@@ -1393,7 +1399,7 @@ export default function StudioEventInfo({ ctx }) {
       ? {background:"linear-gradient(180deg,#2A2350 0%,#171331 100%)",color:accent,
          border:`1px solid ${accent}59`,boxShadow:"0 12px 28px -10px rgba(21,18,42,0.75)"}
       : {background:isDark?"rgba(255,255,255,0.05)":"rgba(26,26,46,0.05)",color:textM,
-         border:`1px solid ${hairline}`,opacity:0.85,cursor:"not-allowed",boxShadow:"none"})}}>Continue to Browse →</button>
+         border:`1px solid ${hairline}`,opacity:0.85,cursor:"not-allowed",boxShadow:"none"})}}>{willResume ? "Continue to Build →" : "Continue to Browse →"}</button>
     </div>
   );
 
@@ -1904,7 +1910,8 @@ export default function StudioEventInfo({ ctx }) {
                     are gated too. Naming the scope (Function 1) instead of listing four fields: the
                     asterisks say which, and the Continue button already names what is still missing.
                     The list would only go stale again the next time the gate changes. */}
-                <div style={{marginLeft:"auto",...eyebrow,fontSize:9,color:headMeta}}>Function 1 required</div>
+                {/* only while something in it is still missing (review 2026-12-15: it stayed up with every field filled in) */}
+                {!canContinue && <div style={{marginLeft:"auto",...eyebrow,fontSize:9,color:headMeta}}>Function 1 required</div>}
               </div>
               <div style={{padding:"20px 24px 24px"}}>
 

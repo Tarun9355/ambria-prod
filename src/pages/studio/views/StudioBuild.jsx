@@ -4875,8 +4875,11 @@ undefined
                 always acts on the FULL current membership, not a blank slate — ticking more adds,
                 unticking a pinned one removes, both auto-saved. Leaving the grid hides the ticks, so
                 drop the (already-saved) selection with them — nothing left to act on unseen. */}
-            {isOn&&<button onClick={e=>{e.stopPropagation();setGridZones(g=>{
-              const on=!g[k];
+            {isOn&&<button onClick={e=>{e.stopPropagation();
+              // Worked out here, not inside a setGridZones updater: the grpSel / grpAuto setters below update StudioApp,
+              // and calling them from an updater (which React runs while rendering this view) raised "Cannot update a
+              // component (StudioApp) while rendering a different component" (review 2026-12-15).
+              const on=!gridZones[k];
               if(on){
                 // Whatever's actually driving this zone's build right now shouldn't have to be
                 // re-found and re-ticked by hand — it starts TICKED. It does not start SAVED.
@@ -4906,8 +4909,7 @@ undefined
                 setGrpSel(p=>({...p,[k]:initial}));
                 setGrpAuto(p=>({...p,[k]:auto}));
               } else hideGrpPick(k);
-              return {...g,[k]:on};
-            });
+              setGridZones(g=>({...g,[k]:on}));
             // Back to page 1. The two views hold different numbers per page (4 against 80), so a
             // carried-over index means "page 6" lands on a completely different stretch of the same
             // list depending on which view you were in when you set it.

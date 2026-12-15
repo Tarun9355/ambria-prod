@@ -5012,7 +5012,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               {tr?.truckExtrasUncounted?.length > 0 && (
                                 <div style={{padding:"9px 15px",fontSize:11.5,color:"#B45309",background:"#B453090D",borderBottom:`1px solid ${HAIRLINE}`,display:"flex",alignItems:"center",gap:6}}>
                                   <span aria-hidden="true">⚠️</span>
-                                  <span><b>{tr.truckExtrasUncounted.map(l => `${Math.round(l.qty * 100) / 100} ${l.name || l.sub}`).join(", ")}</b> added on a truck but not counted — "{tr.truckExtrasUncounted[0].sub}" has no truck capacity set up yet.</span>
+                                  <span><b>{tr.truckExtrasUncounted.map(l => `${Math.round(l.qty * 100) / 100} ${l.name || l.sub}`).join(", ")}</b> added on a truck but not counted — {tr.truckExtrasUncounted[0].sub ? `"${tr.truckExtrasUncounted[0].sub}"` : "its category"} has no truck capacity set up yet.</span>
                                 </div>
                               )}
                               {/* ── NOTHING TO TRANSPORT IS NOT NOTHING TO SAY ──
