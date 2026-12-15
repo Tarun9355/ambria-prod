@@ -23,14 +23,21 @@
 // A second, related gap lives here too: LMS ALSO runs a separate VENUE contract sequence (fisc_*
 // fields) for Ambria's own in-house venues (Exotica/Pushpanjali/Restro/Emerald Green) — a different
 // numbering sequence again, never comparable to a decor entry number. A deal linked via a venue
-// contract (`lmsDept: "venue"`, set by the IMS Calendar's venue-booking deep link into Studio) has
-// no decor entry number for Ambria Ops' join to match AT ALL, even though an in-house booking
-// normally has its own separate decor-dept LMS contract for the same guest (confirmed with Ambria
-// Ops — their own join is decor-only). `planVenueOpsLinks`/`planEventOrderOpsLink` below resolve
-// that sibling decor contract by the SAME phone+date matching, but never touch lmsLeadId/lmsDept —
-// they write a purely additive side field instead (see `opsContractNoFor`), since lmsLeadId also
-// serves a re-identification role elsewhere (re-finding an already-loaded client when the same LMS
-// record is reopened, StudioApp.jsx's loadLmsLead) that repointing it would break.
+// contract (`lmsDept: "venue"`, set by the IMS Calendar's venue-booking deep link into Studio)
+// normally also has its own separate decor-dept LMS contract for the same guest, and an in-house
+// booking's decor-flavored on-site costs can land on EITHER contract's event in Ambria Ops — their
+// join turned out NOT to be decor-only (confirmed by Ops reading their own DB directly, 2026-12-15:
+// a real expense was attached directly to a venue contract's own event, while its resolved decor
+// sibling had nothing on it at all) — so neither number alone is reliable; both must be queried
+// (each tagged with ITS OWN LMS department, Venue or Decor — contract_no is not unique across Ops'
+// own 4 LMS departments, so querying a number with no department tag or the wrong one risks a
+// same-numbered but unrelated guest's contract on the other side) and merged (`opsContractNosFor`,
+// consumed via `lib/ims/opsExpenses.js`'s `fetchOpsExpensesFor`). `planVenueOpsLinks`/
+// `planEventOrderOpsLink` below resolve the sibling decor contract by phone+date matching, but
+// never touch lmsLeadId/lmsDept — they write a purely additive side field instead (see
+// `opsContractNoFor`/`opsContractNosFor`), since lmsLeadId also serves a re-identification role
+// elsewhere (re-finding an already-loaded client when the same LMS record is reopened,
+// StudioApp.jsx's loadLmsLead) that repointing it would break.
 
 import { ownEventOrderIds } from "./eventOrderFor.js";
 
@@ -307,11 +314,55 @@ export function opsContractNoFor(rec) {
 }
 
 /**
+ * Every Ops contract (number + LMS department) worth querying for this deal's expenses — NOT just
+ * the resolved decor sibling opsContractNoFor above prefers. Ambria Ops' expense join is NOT
+ * decor-only after all (confirmed live, 2026-12-15: a venue-dept contract's own event can have real
+ * expenses attached directly — HALDI/Ambria Exotica, contract_no 00897, dept Venue — found by
+ * reading Ops' own data directly); the resolved decor sibling (00619, same guest/date) was a real,
+ * separate LMS record but had nothing attached to it at all. Ops confirmed categorization
+ * (expense_allocations.department, e.g. "Decor") and event-attachment are independent in their data
+ * model, so a venue booking's decor-flavored costs can land on EITHER contract_no, with no
+ * guarantee which — callers should fetch both and merge, not pick one.
+ *
+ * The LMS department tag MUST travel with each number: contract_no is not unique across Ops' own
+ * 4 LMS departments (Venue/Catering/Decor/Entertainment), each numbered independently, so querying
+ * a venue contract's digits with no department filter (or the wrong one) risks silently matching an
+ * unrelated guest's decor contract of the same number (regression review, 2026-12-15 — the first
+ * version of this function returned bare numbers and always queried them as Decor, which is exactly
+ * this bug for every venue-linked deal). The deal's own lmsLeadId carries its own real department
+ * (`rec.lmsDept === "venue"` -> "Venue", otherwise "Decor" — Studio's lmsDept vocabulary is
+ * lowercase decor/venue, Ops' is capitalized); the resolved sibling is always "Decor" by definition
+ * (planVenueOpsLinks only ever resolves against decor-dept LMS contracts).
+ * @param {object} rec client_ledger client or event_orders row
+ * @returns {{no:string, lmsDept:("Venue"|"Decor")}[]} contract targets to query, deduped on the
+ *   (no, lmsDept) pair; [] for a deal with no LMS link at all
+ */
+export function opsContractNosFor(rec) {
+  const cur = rec?.lmsLeadId ? String(rec.lmsLeadId) : "";
+  const sibling = opsLinkCurrent(rec) ? String(rec.lmsOpsContractEntryNo) : "";
+  const curDept = rec?.lmsDept === "venue" ? "Venue" : "Decor";
+  const seen = new Set();
+  const out = [];
+  const push = (no, lmsDept) => {
+    if (!no) return;
+    const key = no + "|" + lmsDept;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ no, lmsDept });
+  };
+  push(cur, curDept);
+  push(sibling, "Decor");
+  return out;
+}
+
+/**
  * Resolves, for each booked VENUE-linked client, the separate DECOR contract LMS keeps for the same
- * job — Ambria Ops' expense join is decor-only, so a venue entry number never matches there, but an
- * in-house venue booking normally also has its own decor-dept contract for the same guest (confirmed
- * with Ambria Ops). Purely additive: never touches lmsLeadId/lmsDept, only the lmsOpsContractEntryNo
- * side field (consumed via opsContractNoFor above). Matched on phone + function date exactly like
+ * job — an in-house venue booking normally also has its own decor-dept contract for the same guest
+ * (confirmed with Ambria Ops), and its own decor-flavored on-site costs can land there instead of
+ * (or alongside) the venue contract's own event, so both are worth querying (see opsContractNosFor
+ * above — Ambria Ops' expense join is NOT decor-only, despite this module's name). Purely additive:
+ * never touches lmsLeadId/lmsDept, only the lmsOpsContractEntryNo side field (consumed via
+ * opsContractNoFor/opsContractNosFor above). Matched on phone + function date exactly like
  * planLmsRelinks' own fresh search; name is never consulted.
  *
  * @param {object} args

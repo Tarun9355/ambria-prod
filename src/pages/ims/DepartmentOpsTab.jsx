@@ -19,8 +19,8 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpenses } from "../../lib/ims/opsExpenses";
-import { opsContractNoFor } from "../../lib/studio/lmsRelink.js";
+import { fetchOpsExpensesFor } from "../../lib/ims/opsExpenses";
+import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
@@ -1870,13 +1870,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [opsExpenses, setOpsExpenses] = useState([]);
   useEffect(() => {
     let cancelled = false;
-    // For a venue-linked deal (in-house venues only), Ambria Ops' own join is decor-only, so its
-    // venue-dept lmsLeadId never matches there — opsContractNoFor swaps in the auto-resolved sibling
-    // decor contract instead when one's been found (lib/studio/lmsRelink.js's planVenueOpsLinks), and
-    // falls back to lmsLeadId unchanged for every already-decor-linked deal (the majority).
-    const contractNo = opsContractNoFor(sel);
-    if (!contractNo || dept === PAINT) { setOpsExpenses([]); return; }
-    fetchOpsExpenses(contractNo, dept).then((rows) => { if (!cancelled) setOpsExpenses(rows); });
+    // For a venue-linked deal (in-house venues only), query BOTH the deal's own lmsLeadId and the
+    // auto-resolved sibling decor contract, each tagged with its real LMS department — Ambria Ops'
+    // join isn't decor-only after all, AND contract_no collides across Ops' own LMS departments, so
+    // the number alone was never enough (lib/studio/lmsRelink.js's opsContractNosFor, regression
+    // review 2026-12-15). A decor-linked deal (the majority) only ever has the one target.
+    const contractNos = opsContractNosFor(sel);
+    if (!contractNos.length || dept === PAINT) { setOpsExpenses([]); return; }
+    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsExpenses(rows); });
     return () => { cancelled = true; };
   }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);

@@ -31,7 +31,7 @@ import StudioBrowse from "./views/StudioBrowse.jsx";
 import StudioBuild from "./views/StudioBuild.jsx";
 import StudioSummary from "./views/StudioSummary.jsx";
 import { kvGet, kvTryGet, kvSet, reliableSave } from "../../lib/ims/kv";
-import { fetchOpsExpenses } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesFor } from "../../lib/ims/opsExpenses";
 import { hasTabPerm, userTabOn, userSubTabs } from "../../lib/ims/tabAccess";
 import { makeAmendRequest } from "../../lib/ims/amend";
 import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
@@ -190,7 +190,7 @@ import { registerFlushBeforeReload, unregisterFlushBeforeReload, flushBeforeRelo
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { prefetchImages, AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { eventOrderFor, ownEventOrderIds } from "../../lib/studio/eventOrderFor.js";
-import { opsContractNoFor } from "../../lib/studio/lmsRelink.js";
+import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { buildDealFabricPlan } from "../../lib/studio/dealFabricPlan.js";
 import { fabricNewOverflow, othersOldOnDate, soldAtOf } from "../../lib/studio/fabricOldFirst.js";
 import { tripsOf } from "../../lib/ims/eventTrucks";
@@ -5188,12 +5188,14 @@ export default function StudioApp() {
     const reqId = ++dcOpsExpensesReqRef.current;
     setDcOpsExpenses([]);
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
-    // Venue-linked deal (in-house venues only): Ambria Ops' join is decor-only, so swap in the
-    // auto-resolved sibling decor contract when one's been found — see opsContractNoFor.
-    const contractNo = opsContractNoFor(eo);
-    if (!contractNo) return;
+    // Venue-linked deal (in-house venues only): query BOTH the deal's own lmsLeadId and the
+    // auto-resolved sibling decor contract, each under its real LMS department — Ambria Ops' join
+    // isn't decor-only, AND contract_no collides across Ops' own LMS departments, so the number
+    // alone was never enough (see opsContractNosFor, regression review 2026-12-15).
+    const contractNos = opsContractNosFor(eo);
+    if (!contractNos.length) return;
     const byDept = await Promise.all(OPS_DEPTS.map((d) =>
-      fetchOpsExpenses(contractNo, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
+      fetchOpsExpensesFor(contractNos, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
     if (dcOpsExpensesReqRef.current !== reqId) return; // a newer request already landed — this one is stale
     setDcOpsExpenses(byDept.flat());
   }, [eventOrders, activeClientId, clientName]);
