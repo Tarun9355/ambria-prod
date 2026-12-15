@@ -23,19 +23,20 @@ describe("Also in Truss & Masking: loose fabric vs the platform's Liza", () => {
     const zc = { ...platform, trussQty: 0, looseFabric: [{ kind: "masking", colour: "Ivory", qty: 5 }] };
     const t = text(renderToString(<TrussStack {...base(zc, { fabric: 3120 + 3750 })} />));
     expect(t).toContain("Also in Truss & Masking");
-    expect(t).toContain("Platform Liza 4 kg · Rs3120");
+    expect(t).toContain("Platform Liza 3.12 kg · Rs3120");
     expect(t).toContain("Loose fabric · Rs3750");
   });
   it("platform alone: only the platform chip, no 'Loose fabric'", () => {
     const zc = { ...platform, trussQty: 0 };
     const t = text(renderToString(<TrussStack {...base(zc, { fabric: 3120 })} />));
-    expect(t).toContain("Platform Liza 4 kg · Rs3120");
+    expect(t).toContain("Platform Liza 3.12 kg · Rs3120");
     expect(t).not.toContain("Loose fabric ·");
   });
-  it("platform Liza switched off for the zone: no platform chip", () => {
+  it("platform Liza is always on (owner ask 2026-12-15): an old saved plMaskOff still shows it, and it has no ✕", () => {
     const zc = { ...platform, plMaskOff: true, trussQty: 0, looseFabric: [{ kind: "masking", colour: "Ivory", qty: 5 }] };
-    const t = text(renderToString(<TrussStack {...base(zc, { fabric: 3750 })} />));
-    expect(t).not.toContain("Platform Liza");
-    expect(t).toContain("Loose fabric · Rs3750");
+    const html = renderToString(<TrussStack {...base(zc, { fabric: 3120 + 3750 })} />);
+    expect(text(html)).toContain("Platform Liza 3.12 kg · Rs3120");
+    expect(text(html)).toContain("Loose fabric · Rs3750");
+    expect(html).not.toContain("Remove Platform Liza");
   });
 });

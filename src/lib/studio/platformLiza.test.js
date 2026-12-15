@@ -13,7 +13,7 @@ describe("platform Liza", () => {
     expect(platformLizaKgOfRow({ plH: "1ft", floorDims: { W: 30, L: 10 } })).toBe(3.9); // 50 x 0.078, not rounded up
     expect(platformLizaKgOfRow({ plH: "4in", floorDims: { W: 10, L: 5 } })).toBe(0.52); // 20 x 0.026
   });
-  it("x the platform's Qty; FOC, no height or no size count nothing; switched off = 0", () => {
+  it("x the platform's Qty; FOC, no height or no size count nothing; always on - an old saved plMaskOff is ignored", () => {
     const zc = { plH: "1ft", floorDims: { W: 20, L: 10 }, plQty: 2, extraPlatformRows: [
       { plH: "4in", floorDims: { W: 20, L: 10 } },
       { plH: "1ft", floorDims: { W: 20, L: 10 }, platformFoc: true },
@@ -21,7 +21,8 @@ describe("platform Liza", () => {
       { plH: "1ft", floorDims: { W: 0, L: 10 } },
     ] };
     expect(platformLizaKg(zc)).toBe(7.28); // 3.12 x 2 + 1.04
-    expect(platformLizaKg({ ...zc, plMaskOff: true })).toBe(0);
+    expect(platformLizaKg({ ...zc, plMaskOff: true })).toBe(7.28);
+    expect(platformLizaKg({ ...zc, _noPlatLiza: true })).toBe(0); // a reader's own truss-only copy
     expect(platformLizaKg({})).toBe(0);
   });
   it("a zone with no truss: the Liza kg is the platform's, no masking pieces; billed at the Liza rate", () => {
@@ -56,6 +57,6 @@ describe("guest price", () => {
     const rates = { trussInv: inv, fabricMultiplier: 3 };
     const zc = { plH: "1ft", floorDims: { W: 20, L: 10 } };
     expect(calcStructCost("stage", zc, rates, false).fabric).toBeCloseTo(3.12 * 100 * 3, 0);
-    expect(calcStructCost("stage", { ...zc, plMaskOff: true }, rates, false).fabric).toBe(0);
+    expect(calcStructCost("stage", { ...zc, plMaskOff: true }, rates, false).fabric).toBeCloseTo(3.12 * 100 * 3, 0);
   });
 });

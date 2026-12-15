@@ -936,7 +936,9 @@ export function platformStandingDiscount(sqftNeeded, rate, venueTruss) {
 // 2 decimals like the rest of the Liza. FOC platforms and ones with no size count nothing. (It was Wall Masking pieces at first;
 // the owner corrected it: the platform takes Liza, and 0.078 / 0.026 are kg.) Read by calcZoneFabric for the zone's own row
 // (row 0 carries plH / floorDims / extraPlatformRows), so it is billed, held, coloured from the Fabric Palette, loaded and shown
-// everywhere the truss's Liza already is. zc.plMaskOff (the old field name, kept for saved deals) switches it off for the zone.
+// everywhere the truss's Liza already is. Always on (owner ask 2026-12-15: "on off ni hona chaiye"): a platform always takes its Liza,
+// and the old on/off field zc.plMaskOff, still on some saved zones, is ignored. _noPlatLiza is only for a reader's own copy of the
+// zone that wants the truss's figure alone (Build's truss Fabric card) - never saved.
 export const PLATFORM_LIZA_KG_PER_RFT = 0.078;
 export const platformFabricRft = (row) => {
   const fd = row?.floorDims || {};
@@ -952,7 +954,7 @@ export const platformLizaKgOfRow = (row) => {
   return Math.round(rft * perRft * qty * 100) / 100;
 };
 export const platformLizaKg = (zc) => {
-  if (!zc || zc.plMaskOff === true) return 0;
+  if (!zc || zc._noPlatLiza === true) return 0;
   const rows = [{ plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(Array.isArray(zc.extraPlatformRows) ? zc.extraPlatformRows : [])];
   return Math.round(rows.reduce((s, row) => s + platformLizaKgOfRow(row), 0) * 100) / 100;
 };

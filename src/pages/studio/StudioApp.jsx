@@ -390,7 +390,7 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
       useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric, elLooseFabric: zc.elLooseFabric,
       trussFoc: zc.trussFoc, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
       // the zone's platforms: their own Liza is billed with this row's fabric (pricing.js platformLizaKg) - row 0 only
-      plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows, plMaskOff: zc.plMaskOff },
+      plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows },
     ...(zc.extraTrussRows || []),
   ];
   const maskingByRow = []; // each truss row's masking before any discount — the Repeat discount below is per row
@@ -14584,7 +14584,7 @@ export default function StudioApp() {
           name: "Drape Fabric",
           total: zl.fabric - _platCost,
         });
-        if (_platCost > 0) structItems.push({ name: "Platform Liza", qty: roundKg(_platKg), unit: "kg", total: _platCost });
+        if (_platCost > 0) structItems.push({ name: "Platform Liza", qty: _platKg, unit: "kg", total: _platCost });
       }
       if (zl.masking > 0) {
         // Back/Left/Right can each carry their OWN material now (zc.mkWallMat) instead of sharing
