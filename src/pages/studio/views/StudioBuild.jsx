@@ -905,8 +905,16 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
     {showCosts && (() => {
       const hasTruss = [zc, ...rows].some((r) => r && !r.trussFoc && r.trussQty !== 0 && (trussBaseArea(r).area || 0) > 0);
       const looseOn = looseFabricRows(zc).some((r) => (Number(r?.qty) || 0) > 0);
+      // st.fabric is the zone's whole fabric bill: the platform's own Liza (pricing.js platformLizaKg) is in it too, but the truss
+      // cards leave it out (it is priced on the Platform row). Named on its own here so it is not read as loose fabric (owner
+      // report 2026-12-15: "truss masking 0 tab bhi price kyu"). Same kg x rate x guest multiplier as the Platform pill.
+      const platKg = platformLizaKg(zc);
+      const platPrice = platKg > 0 && structRates?.trussInv
+        ? Math.min(st?.fabric || 0, Math.round(platKg * fabricRentalRate(structRates.trussInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
+      const looseAmt = (st?.fabric || 0) - platPrice;
       const parts = [
-        !hasTruss && looseOn && (st?.fabric || 0) > 0 ? { k: "loose", label: "Loose fabric", v: st.fabric } : null,
+        !hasTruss && looseOn && looseAmt > 0 ? { k: "loose", label: "Loose fabric", v: looseAmt, clear: { looseFabric: [], elLooseFabric: [] }, clearTip: "Remove the loose fabric rows (Elements panel's Loose fabric) from this zone" } : null,
+        platPrice > 0 ? { k: "platliza", label: `Platform Liza ${roundKg(platKg)} kg`, v: platPrice, clear: { plMaskOff: true }, clearTip: "Switch the platform's Liza off for this zone (the Liza pill on the Platform row turns it back on)" } : null,
         (st?.pillars || 0) > 0 ? { k: "pillars", label: `Pillars ×${zc.pillarQty || 0}`, v: st.pillars, clear: { pillarQty: 0 } } : null,
         (st?.arches || 0) > 0 ? { k: "arches", label: "Arches", v: st.arches, clear: { archOn: false } } : null,
         (st?.glass || 0) > 0 ? { k: "glass", label: "Glass", v: st.glass, clear: { glassOn: false } } : null,
@@ -918,8 +926,8 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
           {parts.map((p) => (
             <span key={p.k} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 999, border: `1px solid ${border}`, color: textP, fontWeight: 600 }}>
               {p.label} · {fmt(Math.round(p.v))}
-              {p.clear && <button type="button" onClick={() => sZ(p.clear)} title={`Take ${p.label.toLowerCase()} off this zone - an old setting with no control of its own here`}
-                aria-label={`Remove ${p.label}`} style={{ border: "none", background: "transparent", color: "#E11D48", cursor: "pointer", fontSize: 13, fontWeight: 700, lineHeight: 1, padding: 0 }}>✕</button>}
+              {p.clear && <button type="button" onClick={() => sZ(p.clear)} title={p.clearTip || `Take ${p.label.toLowerCase()} off this zone - an old setting with no control of its own here`}
+                aria-label={`Remove ${p.label}`} style={{ border: "none", background: "transparent", color: "#E11D48", cursor: "pointer", fontSize: 13, fontWeight: 700, lineHeight: 1, padding: 5, margin: -5 }}>✕</button>}
             </span>
           ))}
         </div>
