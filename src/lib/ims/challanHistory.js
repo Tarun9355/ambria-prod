@@ -63,6 +63,7 @@ export function challanTrips(eventOrders) {
           eoId: eo.id, client: eo.clientName || "", eventDate: evDate,
           truckId: t.id, truckNo: numById.get(t.id) || 0, tripId: trip?.id, tripNo: ti + 1, tripsOnTruck: tripsOf(t).length,
           vehicle: String(t.vehicle || "").trim(), driver: String(t.driver || "").trim(), phone: String(t.phone || "").trim(),
+          senderName: String(t.senderName || "").trim(), senderPhone: String(t.senderPhone || "").trim(),
           status: trip?.status || "loading", statusLabel: TRUCK_STATUS_LABEL[trip?.status || "loading"] || trip?.status || "Loading",
           goesTo: fd ? [fd.type || fd.fnType, fd.venue].filter(Boolean).join(" · ") : "",
           at, day: at ? dayOf(at) : evDate,

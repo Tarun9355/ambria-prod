@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { actualsEndDate, autoLockAt, actualsLockState, patchTouchesActuals, reopenActualsPatch, relockActualsPatch } from "./actualsLock";
+import { SETTINGS_DEFAULTS } from "./constants";
 
 const HOUR = 3600000;
 
@@ -94,5 +95,19 @@ describe("patchTouchesActuals", () => {
     expect(patchTouchesActuals({ loaded: true })).toBe(false);
     expect(patchTouchesActuals({ mpSeen: { sig: "x" } })).toBe(false);
     expect(patchTouchesActuals(null)).toBe(false);
+  });
+});
+
+describe("actualsAutoLock master switch (owner ask 2026-12-15)", () => {
+  const past = { date: "2020-01-01" };
+  it("explicit false never locks a past event", () => {
+    expect(actualsLockState(past, { actualsAutoLock: false }).locked).toBe(false);
+  });
+  it("missing key or true still locks", () => {
+    expect(actualsLockState(past, {}).locked).toBe(true);
+    expect(actualsLockState(past, { actualsAutoLock: true }).locked).toBe(true);
+  });
+  it("the shipped default is off", () => {
+    expect(actualsLockState(past, SETTINGS_DEFAULTS).locked).toBe(false);
   });
 });

@@ -110,6 +110,12 @@ describe("syncSharedTrips", () => {
     expect(out.find((e) => e.id === "paarth").trucks[0].driver).toBe("Suresh");
     expect(syncSharedTrips(o, "sweta", prev, prev)).toBe(o);
   });
+  it("the sender's name / phone carry over to the run's other events too (owner ask 2026-12-15)", () => {
+    const o = orders();
+    const prev = o[0].trucks;
+    const out = syncSharedTrips(o, "sweta", prev, [{ ...prev[0], senderName: "Sudhir", senderPhone: "9811122233" }]);
+    expect(out.find((e) => e.id === "paarth").trucks[0]).toMatchObject({ senderName: "Sudhir", senderPhone: "9811122233" });
+  });
   it("back to Loading: a partner only Dispatched comes back, one already at site stays", () => {
     const o = orders();
     o[1].trucks[0].trips[1].status = "dispatched";

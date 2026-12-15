@@ -8,6 +8,9 @@ import { tripsOf, tripFnOf, labelForLoadKey } from "./eventTrucks.js";
 import { loadPdfLibs, loadPdfLogosOnce } from "./deptBookPdf.js";
 import { LOGO_BOX } from "../studio/brand.js";
 
+// Who sends the truck (owner ask 2026-12-15) - the line under Vehicle / Driver / Phone on every truck challan. Blank = a line to fill by hand.
+export const truckSenderText = (truck, sep = "  |  ") => `Sender: ${String(truck?.senderName || "").trim() || "______"}${sep}Sender phone: ${String(truck?.senderPhone || "").trim() || "______"}`;
+
 /** Every line on one trip, across every department: [{ dept, name, qty, extra, unit }] (loads and spares of one key are one line). */
 export function challanLinesOfTrip(trip, inventory, trussInv) {
   const byKey = new Map();
@@ -97,6 +100,7 @@ export async function downloadTripChallanPdf({ eo, truck, tripId, truckNo, tripN
   y += 26;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text(`Vehicle: ${truck.vehicle || "______"}  |  Driver: ${truck.driver || "______"}  |  Phone: ${truck.phone || "______"}`, M, y); y += 16;
+  pdf.text(truckSenderText(truck), M, y); y += 16;
   if (goesTo) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${goesTo}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
   y += 10;
   pdf.setFontSize(9.5);

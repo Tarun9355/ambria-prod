@@ -67,7 +67,7 @@ import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeL
 import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches, tripLeft as tripLeftNow } from "../../lib/ims/eventTrucks";
 import { loadingStops, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
 import { eventsAtVenueOnDay, venueGroupName, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
-import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
+import { challanLinesOfTrip, challanToolsOfTrip, truckSenderText } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
 import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a site" search
@@ -153,12 +153,21 @@ function crewIcon(type) {
 
 // What a truck still needs before it is a real truck (Loading & dispatch): vehicle no. and driver. The phone is optional (owner ask
 // 2026-11-25) - but a number typed in must be all 10 digits, so a half-typed one is never saved as the driver's number.
+// Sender name / sender phone (who sends the truck - owner ask 2026-12-15) are optional too, the phone again all 10 digits if typed.
+// The truck's detail boxes, in order (Loading & dispatch: new-truck form and each truck card). Sender = who sends it (owner ask 2026-12-15).
+const TRUCK_DETAIL_FIELDS = [["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Driver phone", "phone"], ["Sender name", "senderName"], ["Sender phone", "senderPhone"]];
+const TRUCK_PHONE_KEYS = new Set(["phone", "senderPhone"]);
+const truckFieldProps = (k) => (TRUCK_PHONE_KEYS.has(k) ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" }
+  : { placeholder: k === "vehicle" ? "outside vehicle?" : k === "senderName" ? "optional · who sends it" : "" });
+
 const truckMissingOf = (t) => {
   const ph = String(t?.phone || "").replace(/\D/g, "").length;
+  const sph = String(t?.senderPhone || "").replace(/\D/g, "").length;
   return [
     !String(t?.vehicle || "").trim() && "Vehicle no.",
     !String(t?.driver || "").trim() && "Driver",
-    ph > 0 && ph !== 10 && "Phone",
+    ph > 0 && ph !== 10 && "Driver phone",
+    sph > 0 && sph !== 10 && "Sender phone",
   ].filter(Boolean);
 };
 
@@ -843,6 +852,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // edit. Deliberately separate from canManpower above: that one specific permission (events_manpower)
   // already gates crew-count edits and must keep doing so on its own, not be folded into this.
   const canEditPlanning = hasTabPerm(authUser, settings, "ims", "planning", "edit");
+  // The day-wise plan's day crew, reset and in-house / vendor split: editable by whoever can edit the shift counts beside them
+  // (Planning edit), not only "Manage Manpower" - the day box sat greyed out next to shift boxes the same person could change
+  // (owner ask 2026-12-15).
+  const canEditCrew = canManpower || canEditPlanning;
   // This user's allowed departments — an explicit grant (user.departments, set in Admin -> Users &
   // Roles) if present, else the same role-name inference this screen always used (e.g. "Dept Head
   // - Tenting" -> Tenting). null = unrestricted (sees every department), same as before this
@@ -1930,14 +1943,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const dayWise = mpDayWise;
   const showDay = (r, d) => Math.round(effDay(r, d));
   const dayOv = (r, d) => { const ov = mpDay[r.type]; return !!(ov && ov[d.date] != null && Number(ov[d.date]) !== Math.round(mpBaseDay(r, d))); };
-  const setMpDay = (type, date, val) => { if (!canManpower) return; writeDept(mpDayPatch(crew, type, date, val)); };
+  const setMpDay = (type, date, val) => { if (!canEditCrew) return; writeDept(mpDayPatch(crew, type, date, val)); };
   const setMpAllDays = (type, schedule, val) => { const m = { ...(mpDay[type] || {}) }; (schedule || []).forEach(d => { m[d.date] = val; }); saveDept({ mpDay: { ...mpDay, [type]: m } }); };
   const toggleWin = (type, date, winId, curIds) => { const next = curIds.includes(winId) ? curIds.filter(x => x !== winId) : [...curIds, winId]; saveDept({ mpWin: { ...mpWin, [type]: { ...(mpWin[type] || {}), [date]: next } } }); };
   // ↺ on a day: drop every hand edit for that crew type on that date — chosen shifts, per-shift
   // counts (and the defaults they were typed over), and the day's crew — so the day goes back to the
   // system plan (Deal Check's schedule plus the setup-shift rule).
   const dayHasEdits = (type, date) => [mpWin, mpWinCountRaw, mpDay].some(m => m[type] && m[type][date] != null);
-  const resetMpDay = (type, date) => { if (!canManpower) return; writeDept(resetMpDayPatch(crew, type, date)); };
+  const resetMpDay = (type, date) => { if (!canEditCrew) return; writeDept(resetMpDayPatch(crew, type, date)); };
   const setWinAllDays = (type, schedule, ids) => { const m = { ...(mpWin[type] || {}) }; (schedule || []).forEach(d => { m[d.date] = ids; }); saveDept({ mpWin: { ...mpWin, [type]: m } }); };
   // Set the crew for ONE shift on ONE day (per-shift split). Ensures that window is marked worked.
   // A cleared box (val "") drops the head's own count for that shift, so it falls back to the
@@ -3052,7 +3065,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const saveTruckDraft = (key) => {
     const d = truckDrafts.find(x => x.key === key);
     if (!d) return false;
-    const clean = { vehicle: String(d.vehicle || "").trim(), driver: String(d.driver || "").trim(), phone: String(d.phone || "").replace(/\D/g, "").slice(0, 10) };
+    const clean = { vehicle: String(d.vehicle || "").trim(), driver: String(d.driver || "").trim(), phone: String(d.phone || "").replace(/\D/g, "").slice(0, 10), senderName: String(d.senderName || "").trim(), senderPhone: String(d.senderPhone || "").replace(/\D/g, "").slice(0, 10) };
     if (truckMissingOf(clean).length) return false;
     // the same vehicle as a truck already on this event: one real vehicle is one truck, it makes another trip instead
     const dupIdx = eventTruckList.findIndex(t => String(t.vehicle || "").trim().toLowerCase() === clean.vehicle.toLowerCase());
@@ -3098,7 +3111,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     }
     if (!truckDrafts.every(d => saveTruckDraft(d.key))) return; // one couldn't be saved (same vehicle as a truck already here): it stays open, no new form
     const key = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    setTruckDrafts(list => [{ key, vehicle: "", driver: "", phone: "" }, ...list]);
+    setTruckDrafts(list => [{ key, vehicle: "", driver: "", phone: "", senderName: "", senderPhone: "" }, ...list]);
     setDraftFlash(key);
     setTimeout(() => {
       const el = draftRefs.current[key];
@@ -3727,6 +3740,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${page.eo?.clientName || "-"} &nbsp;·&nbsp; ${eventWhenFor(page) || "-"}</div>
         </div>
         <p>Vehicle: ${page.truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${page.truck.driver || "______"} &nbsp;|&nbsp; Phone: ${page.truck.phone || "______"}</p>
+        <p>${truckSenderText(page.truck, " &nbsp;|&nbsp; ")}</p>
         ${challanGoesTo(page, pages)}
         <h4>Inventory on this trip — every department</h4>
         <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${rows || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
@@ -3808,6 +3822,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
+        pdf.text(truckSenderText(page.truck), M, y); y += 16;
         const fi = tripFnOf(page.trip);
         const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
         if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
@@ -4845,7 +4860,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const splitKey = `${r.type}|${d.date}|${id}`; const sp = effSplit(r, d, id); return (
                       <span key={id} className="inline-flex items-center gap-1 rounded-md bg-gray-50 ring-1 ring-gray-200 pl-1.5 pr-0.5 py-0.5">
                         <span className="text-[12.5px] text-gray-500 whitespace-nowrap">{lbl}</span>
-                        <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900" />
+                        <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed" />
                         <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: !o[splitKey] }))}
                           title={sp.vendor > 0 ? `${sp.inHouse} in-house · ${sp.vendor} vendor${sp.vendorName ? ` (${sp.vendorName})` : ""} — click to edit` : "Split this shift's crew between in-house staff and a vendor"}
                           className={"text-[10.5px] font-semibold rounded px-1 py-0 leading-none whitespace-nowrap " + (splitOpen[splitKey] ? "bg-indigo-600 text-white" : sp.vendor > 0 ? "bg-indigo-100 text-indigo-700" : "text-gray-300 hover:text-indigo-500")}>
@@ -4855,7 +4870,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       </span>
                     ); })}
                     <button onClick={() => addDihari(r, d.date, ids)} className="text-[12.5px] font-semibold text-blue-600 hover:bg-blue-50 rounded-md px-1.5 py-0.5" title="Add another dihari (shift) this day">+ dihari</button>
-                    {dayHasEdits(r.type, d.date) && <button onClick={() => resetMpDay(r.type, d.date)} disabled={!canManpower || lock.locked} className="text-[12.5px] font-semibold text-amber-600 hover:bg-amber-50 rounded-md px-1.5 py-0.5 disabled:opacity-50" title={lock.locked ? "Actuals are locked for this event" : "Undo this day's hand edits (shifts, per-shift crew, day crew) and go back to the system plan"}>↺ reset</button>}
+                    {dayHasEdits(r.type, d.date) && <button onClick={() => resetMpDay(r.type, d.date)} disabled={!canEditCrew || lock.locked} className="text-[12.5px] font-semibold text-amber-600 hover:bg-amber-50 rounded-md px-1.5 py-0.5 disabled:opacity-50" title={lock.locked ? "Actuals are locked for this event" : "Undo this day's hand edits (shifts, per-shift crew, day crew) and go back to the system plan"}>↺ reset</button>}
                     {/* In-house/vendor split editor — only the vendor count is ever stored (effSplit's own
                         comment, lib/ims/deptCrew.js); in-house is always (shift total − vendor), so editing
                         the "In-house" box here just computes and stores the complementary vendor number. */}
@@ -4872,19 +4887,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             In-house
-                            <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canManpower || lock.locked}
+                            <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: Math.max(0, sp.total - (Number(e.target.value) || 0)), vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             Vendor
-                            <input type="number" min="0" max={sp.total} value={sp.vendor} disabled={!canManpower || lock.locked}
+                            <input type="number" min="0" max={sp.total} value={sp.vendor} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: e.target.value, vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           {sp.vendor > 0 && (
                             <>
-                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name" value={sp.vendorName} disabled={!canManpower || lock.locked}
+                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name" value={sp.vendorName} disabled={!canEditCrew || lock.locked}
                                 onChange={e => {
                                   const name = e.target.value;
                                   // A name matching an Ops vendor carries its id along; typing anything
@@ -4916,9 +4931,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 <span className="ml-auto shrink-0 flex items-center gap-1.5 text-[13px] text-gray-500">
                   {shareHint && <span className="text-[12px] text-gray-400" title="This day's exact fractional crew share, before rounding for display — the total is summed from this, not from the rounded number.">{shareHint} share ·</span>}
                   {editable
-                    ? <input type="number" min="0" value={showDay(r, d)} onChange={e => setMpDay(r.type, d.date, e.target.value)} disabled={!canManpower || lock.locked}
-                        title={lock.locked ? "Actuals are locked for this event" : canManpower ? "Crew this day" : "Requires \"Manage Manpower\""}
-                        className={"w-12 rounded-md ring-1 px-1 py-0.5 text-[14px] font-semibold text-center text-gray-900 " + (ov ? "ring-amber-400 bg-amber-50" : "ring-gray-200 bg-white") + ((canManpower && !lock.locked) ? "" : " opacity-50 cursor-not-allowed")} />
+                    ? <input type="number" min="0" value={showDay(r, d)} onChange={e => setMpDay(r.type, d.date, e.target.value)} disabled={!canEditCrew || lock.locked}
+                        title={lock.locked ? "Actuals are locked for this event" : canEditCrew ? "Crew this day" : "Requires Planning edit access"}
+                        className={"w-12 rounded-md ring-1 px-1 py-0.5 text-[14px] font-semibold text-center text-gray-900 " + (ov ? "ring-amber-400 bg-amber-50" : "ring-gray-200 bg-white") + ((canEditCrew && !lock.locked) ? "" : " opacity-50 cursor-not-allowed")} />
                     : <b className="text-[14px] text-gray-900">{d.count}</b>}
                   {winOverridden
                     ? <span className="whitespace-nowrap" title="Per-shift crew counts differ this day, so the total is the sum of each shift's own count, not crew × shifts.">= <b className="text-gray-800">{Math.round(dayDihariReal)}</b> dihari</span>
@@ -5626,7 +5641,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span aria-hidden="true">🧾</span>Guest challan
                         </button>
                       )}
-                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} authUser={authUser} />}
+                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} eventOrders={eventOrders} settings={settings} authUser={authUser} />}
                       <button onClick={() => { setPickDay(null); setPickMonth({ y: _now.getFullYear(), m: _now.getMonth() }); }}
                         className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Today</button>
                       <button onClick={prev} title="Previous month" aria-label="Previous month"
@@ -8268,16 +8283,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </div>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {[["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Phone", "phone"]].map(([l, k]) => {
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      {TRUCK_DETAIL_FIELDS.map(([l, k]) => {
                         const m = miss.includes(l);
                         return (
-                          <div key={k} className={k === "phone" ? "col-span-2 sm:col-span-1" : ""}>
+                          <div key={k} className={k === "senderPhone" ? "col-span-2 sm:col-span-1" : ""}>
                             <label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (m ? "text-red-600" : "text-gray-400")}>{l}{m && " *"}</label>
                             <input value={truckDraft[k] || ""}
-                              onChange={e => { const v = k === "phone" ? phone10(e.target.value) : e.target.value; setTruckDraftField(dk, { [k]: v }); }}
+                              onChange={e => { const v = TRUCK_PHONE_KEYS.has(k) ? phone10(e.target.value) : e.target.value; setTruckDraftField(dk, { [k]: v }); }}
                               onKeyDown={e => { if (e.key === "Enter") saveTruckDraft(dk); if (e.key === "Escape") dropDraft(dk); }}
-                              {...(k === "phone" ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" } : { placeholder: k === "vehicle" ? "outside vehicle?" : "" })}
+                              {...truckFieldProps(k)}
                               className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (m ? "ring-red-300" : "ring-gray-200")} />
                           </div>
                         );
@@ -8402,12 +8417,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       )}
                       {/* Two to a row on a phone, phone number full width under them — three
                           full-width fields stacked made each truck a screen tall before its items. */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {[["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Phone", "phone"]].map(([l, k]) => {
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                        {TRUCK_DETAIL_FIELDS.map(([l, k]) => {
                           // a required field still empty (or a phone short of 10 digits) is ringed red, with a * on its label
-                          const miss = truckMissing(t).includes(l === "Phone" ? "Phone" : l);
+                          const miss = truckMissing(t).includes(l);
                           return (
-                          <div key={k} className={k === "phone" ? "col-span-2 sm:col-span-1" : ""}><label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-400")}>{l}{miss && " *"}</label><TruckTextBox value={t[k] || ""} clean={k === "phone" ? phone10 : undefined} onCommit={v => setTruck(t.id, { [k]: v })} {...(k === "phone" ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" } : { placeholder: k === "vehicle" ? "outside vehicle?" : "" })} className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (miss ? "ring-red-300 bg-red-50/40" : "ring-gray-200")} /></div>
+                          <div key={k} className={k === "senderPhone" ? "col-span-2 sm:col-span-1" : ""}><label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-400")}>{l}{miss && " *"}</label><TruckTextBox value={t[k] || ""} clean={TRUCK_PHONE_KEYS.has(k) ? phone10 : undefined} onCommit={v => setTruck(t.id, { [k]: v })} {...truckFieldProps(k)} className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (miss ? "ring-red-300 bg-red-50/40" : "ring-gray-200")} /></div>
                           );
                         })}
                       </div>
@@ -9670,7 +9685,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       {ids.map((id, si) => { const wd = winDefs.find(w => w.id === id); const lbl = wd ? wd.label : `dihari ${si + 1}`; return (
                                         <span key={id} className="inline-flex items-center gap-1 ring-1 ring-gray-200 rounded-lg px-1.5 py-0.5 bg-white">
                                           <span className="text-gray-400">{lbl}</span>
-                                          <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 border border-gray-200 rounded px-1 py-0.5 text-center" />
+                                          <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 border border-gray-200 rounded px-1 py-0.5 text-center disabled:opacity-50 disabled:cursor-not-allowed" />
                                           {ids.length > 1 && <button onClick={() => removeDihari(r.type, d.date, id, ids)} className="text-red-300 hover:text-red-500" title="remove this dihari">×</button>}
                                         </span>
                                       ); })}

@@ -2775,10 +2775,16 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
               <h4 className="font-semibold text-gray-800">🔒 Actuals lock</h4>
               <p className="text-xs text-gray-500 mt-0.5">Hours after a booking's last scheduled day before Dept Ops and the Site tab's logged actuals (expenses, mandi spend, crew held) lock for editing. An admin can always reopen one for a correction.</p>
             </div>
-            <div className="shrink-0 flex items-center gap-1.5">
-              <input type="number" min="0" max="168" value={settings.actualsLockGraceHours ?? 12}
+            <div className="shrink-0 flex items-center gap-3">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 cursor-pointer" title="Off: past events stay editable (no auto-lock)">
+                <input type="checkbox" checked={settings.actualsAutoLock !== false}
+                  onChange={(e) => setSettings((s) => ({ ...s, actualsAutoLock: e.target.checked }))}
+                  className="w-4 h-4 accent-indigo-600" />
+                Auto-lock {settings.actualsAutoLock !== false ? "on" : "off"}
+              </label>
+              <input type="number" min="0" max="168" value={settings.actualsLockGraceHours ?? 12} disabled={settings.actualsAutoLock === false}
                 onChange={(e) => setSettings((s) => ({ ...s, actualsLockGraceHours: Math.max(0, parseFloat(e.target.value) || 0) }))}
-                className="w-20 border rounded-lg px-2 py-1.5 text-sm text-center font-semibold" />
+                className="w-20 border rounded-lg px-2 py-1.5 text-sm text-center font-semibold disabled:opacity-50" />
               <span className="text-xs text-gray-500">hours</span>
             </div>
           </div>

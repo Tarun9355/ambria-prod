@@ -44,7 +44,8 @@ import LooseFabricEditor from "../../../components/studio/LooseFabricEditor.jsx"
 import KitFabricPicker from "../../../components/studio/KitFabricPicker.jsx";
 import { kitDefaultColour } from "../../../lib/studio/kitFabric.js";
 import ColourSelect from "../../../components/studio/ColourSelect.jsx";
-import { isPastFunction, reducedItems } from "../../../lib/studio/pastFunctionLock.js";
+import { isPastFunction } from "../../../lib/studio/pastFunctionLock.js";
+import { lockBuildCtx, fromUserAction, BUILD_PAST_LOCK_NOTE } from "../../../lib/studio/buildPastLock.js";
 import { prefetchImages } from "../../../lib/studio/prefetchImages.js";
 import { makeS } from "../../../lib/studio/styles";
 import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
@@ -1373,7 +1374,29 @@ function LightboxPhoto({ src, alt, style }) {
   );
 }
 
-export default function StudioBuild({ ctx }) {
+export default function StudioBuild({ ctx: ctxIn }) {
+  // ── A FUNCTION THAT IS OVER: BUILD IS VIEW-ONLY ── (owner ask 2026-12-15, lib/studio/buildPastLock.js) On a booked deal, a
+  // function whose date has passed can no longer be changed here - every ctx function that writes the deal is swapped for a
+  // no-op, and the boxes are greyed (root, below). Deal Check → Manpower stays editable (it is not part of this view).
+  const pastLocked = (ctxIn.clientLedger || []).find((c) => c.id === ctxIn.activeClientId)?.status === "booked" && isPastFunction(ctxIn.activeFnMeta?.date);
+  const pastLockNoteRef = useRef(0);
+  const pastLockNote = () => {
+    const now = Date.now();
+    if (now - pastLockNoteRef.current < 1500) return; // one message, not one per render pass
+    pastLockNoteRef.current = now;
+    setTimeout(() => ctxIn.showMsg?.(BUILD_PAST_LOCK_NOTE, "red"), 0);
+  };
+  // the note only for something the user did - an effect tidying data on load is just quietly not applied
+  const ctx = pastLocked ? lockBuildCtx(ctxIn, () => { if (fromUserAction()) pastLockNote(); }) : ctxIn;
+  // typing / pasting / dropping into any box of this view (portaled menus and modals too - React events bubble through the tree)
+  const blockPastLockedInput = (e) => {
+    const t = e.target;
+    const tag = String(t?.tagName || "").toLowerCase();
+    if (!(tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable)) return;
+    if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape" || e.metaKey || e.ctrlKey && /^[ac]$/i.test(e.key))) return;
+    e.preventDefault();
+    pastLockNote();
+  };
   const {
     // theme / chrome
     S, isDark, accent, border, textS: textSRaw, textP, cardBg, fmt, cat, carpetReuseHere,
@@ -1452,41 +1475,11 @@ export default function StudioBuild({ ctx }) {
     favPhotos, saveFavPhotos,
     trussStockShort, trussShortAlternatives,
   } = ctx;
-  // ── A FUNCTION THAT IS OVER: ADD, NEVER TAKE AWAY ── (owner ask 2026-11-17)
-  // On a booked deal, a function whose date has passed (lib/studio/pastFunctionLock.js) takes new items but no removal,
-  // lower qty, kit part taken out, or zone switched off - what went to the event is a fact by then. Every element write in
-  // this view goes through setZoneElements below, so each of those paths is covered by one check.
-  const pastLocked = (clientLedger || []).find((c) => c.id === activeClientId)?.status === "booked" && isPastFunction(activeFnMeta?.date);
-  const pastLockNoteRef = useRef(0);
-  const pastLockNote = (what) => {
-    const now = Date.now();
-    if (now - pastLockNoteRef.current < 1500) return; // one message, not one per render pass
-    pastLockNoteRef.current = now;
-    setTimeout(() => showMsg?.(`This function is over — items can be added, not removed or reduced${what ? ` (${what})` : ""}`, "red"), 0);
-  };
-  const setZoneElements = (upd) => {
-    if (!pastLocked) { setZoneElementsRaw(upd); return; }
-    setZoneElementsRaw((prev) => {
-      const next = typeof upd === "function" ? upd(prev) : upd;
-      const cut = reducedItems(prev, next, imsInventory);
-      if (cut.length) { pastLockNote(`${cut[0].name} ${cut[0].from} → ${cut[0].to}`); return prev; }
-      return next;
-    });
-  };
-  const zoneHasItems = (k) => Array.isArray(zoneElements?.[k]) && zoneElements[k].some((e) => (Number(e?.qty) || 0) > 0);
-  const toggleEl = (k) => {
-    if (pastLocked && enabledEls?.[k] && zoneHasItems(k)) { pastLockNote("a zone with items can't be switched off"); return; }
-    toggleElRaw(k);
-  };
-  const setEnabledEls = (upd) => {
-    if (!pastLocked) { setEnabledElsRaw(upd); return; }
-    setEnabledElsRaw((prev) => {
-      const next = typeof upd === "function" ? upd(prev) : upd;
-      const off = Object.keys(prev || {}).find((k) => prev[k] && !next?.[k] && zoneHasItems(k));
-      if (off) { pastLockNote("a zone with items can't be switched off"); return prev; }
-      return next;
-    });
-  };
+  // (2026-12-15) the 2026-11-17 "add, never take away" rule for a function that is over is replaced by the full view-only lock at
+  // the top of this component: the ctx setters below are already no-ops then.
+  const setZoneElements = setZoneElementsRaw;
+  const toggleEl = toggleElRaw;
+  const setEnabledEls = setEnabledElsRaw;
   // Migration 059: the live rate lists ABOVE stay live-only wherever this file renders a picker's
   // CHOICES (a deleted material must never be newly pickable) — these merged "…Priced" versions are
   // for a PRICE/LABEL LOOKUP only, so a floor/zone already pointed at a since-deleted carpet/print/
@@ -3232,7 +3225,10 @@ export default function StudioBuild({ ctx }) {
   // Wider than S.main's 1200px cap, which left ~350px of dead gutter either side on a desktop
   // monitor and pushed the filter rail far off the left edge. Matches the Browse page.
   return (
-  <div className={leftRailOpen?"bd-view":"bd-view bd-folded"} style={{...S.main,maxWidth:1800}}>
+  <div className={leftRailOpen?"bd-view":"bd-view bd-folded"} style={{...S.main,maxWidth:1800}}
+    data-past-locked={pastLocked ? "" : undefined}
+    onKeyDownCapture={pastLocked ? blockPastLockedInput : undefined} onPasteCapture={pastLocked ? blockPastLockedInput : undefined}
+    onDropCapture={pastLocked ? blockPastLockedInput : undefined} onCutCapture={pastLocked ? blockPastLockedInput : undefined}>
     <style>{filterCSS + `
 /* ═══════════ THE PANEL SHELL ═══════════
    Browse's ground and column, brought across so the two steps are one product. Every rule here is
@@ -3700,7 +3696,15 @@ undefined
   /* the spine still appears, it just does not grow into place */
   .el-row:hover::before{transform:scaleY(1)}
 }
-` + `@media (prefers-reduced-motion: reduce){.sb-pill,.sb-head,.sb-search,.sb-rcard{transition:none}.sb-pill:hover,.sb-pill:active,.sb-rcard:hover{transform:none}}`}</style>
+` + `@media (prefers-reduced-motion: reduce){.sb-pill,.sb-head,.sb-search,.sb-rcard{transition:none}.sb-pill:hover,.sb-pill:active,.sb-rcard:hover{transform:none}}`
+/* a function that is over (buildPastLock): every box greyed and not clickable - the view stays readable */
++ `.bd-view[data-past-locked] input,.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}`}</style>
+    {pastLocked && (
+      <div role="status" style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:"4px 0 14px",padding:"10px 14px",borderRadius:12,background:isDark?"rgba(245,158,11,0.12)":"#FFF7E6",border:`1px solid ${isDark?"rgba(245,158,11,0.35)":"#F5C77E"}`,color:isDark?"#FCD38D":"#7A4B00",fontSize:13.5,lineHeight:1.45}}>
+        <span aria-hidden="true" style={{fontSize:16}}>🔒</span>
+        <span><b>{activeFnMeta?.label || activeFnMeta?.type || "This function"}{activeFnMeta?.date ? ` (${activeFnMeta.date})` : ""} is over</b> — Build is view-only now. Crew can still be changed in Deal Check → Manpower.</span>
+      </div>
+    )}
     {/* The page's own ground — see .bd-wash. Never receives a click. */}
     <div className="bd-wash" aria-hidden="true">
       <span className="bd-wash-a"/><span className="bd-wash-b"/><span className="bd-wash-c"/>
