@@ -78,6 +78,8 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
   // since every caller renders its own independent instance.
   const [hoverImg, setHoverImg] = useState(null); // { idx, top, bottom, left }
   const [addSearch, setAddSearch] = useState("");
+  // Two taps (review 2026-12-15): one stray tap on "reset to default" wiped every kit edit with no undo.
+  const [confirmReset, setConfirmReset] = useState(false);
   if (!item) return null;
   // A component is either {itemId, qty} (a physical inventory item) or {patternId, qty} (a flower-
   // recipe add-on, qty in the recipe's own unit — priced separately via getElPriceFromInventory,
@@ -236,14 +238,23 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
         style={{ width: 42, padding: "2px 6px", borderRadius: 6, border: `1px solid ${border}`, background: cardBg, color: textP, fontSize: 11, textAlign: "center" }} />
     </span>
   );
-  const resetKit = () => onChange(undefined);
+  const resetKit = () => { setConfirmReset(false); onChange(undefined); };
+  // Real buttons, big enough to tap on a tablet (they were 15x21px spans, with the remove x a few px from +).
+  const kitStepBtn = { width: 28, height: 28, display: "inline-flex", alignItems: "center", justifyContent: "center", border: `1px solid ${border}`, borderRadius: 6, background: cardBg, color: textS, fontSize: 15, lineHeight: 1, cursor: "pointer", padding: 0, userSelect: "none", touchAction: "manipulation" };
+  const kitRemoveBtn = { ...kitStepBtn, color: "#EF4444", marginLeft: 6, border: "1px solid rgba(239,68,68,0.35)" };
   return (
     <div style={{ marginTop: 5, marginBottom: 4, marginLeft: 10, padding: "6px 8px", borderRadius: 7, borderLeft: "2px solid rgba(99,102,241,0.45)", background: isDark ? "rgba(99,102,241,0.06)" : "rgba(99,102,241,0.05)", border: `1px solid rgba(99,102,241,0.25)` }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
         <span style={{ fontSize: 11.5, fontWeight: 700, color: indigo, letterSpacing: 0.3, display: "inline-flex", alignItems: "center", gap: 6 }}><IconBox size={12}/>Kit — includes:{isEdited && (pickedKit
           ? <span style={{ marginLeft: 5 }}>· {pickedKit.label}</span>
           : <span style={{ color: "#F59E0B", marginLeft: 5 }}>· edited</span>)}</span>
-        {isEdited && <span onClick={resetKit} style={{ fontSize: 11, color: textS, cursor: "pointer", textDecoration: "underline" }}>reset to default</span>}
+        {isEdited && (confirmReset
+          ? <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: textS }}>
+              Undo all kit edits?
+              <button type="button" onClick={resetKit} style={{ fontSize: 11, fontWeight: 700, color: "#fff", background: "#EF4444", border: "none", borderRadius: 6, padding: "5px 10px", cursor: "pointer" }}>Reset</button>
+              <button type="button" onClick={() => setConfirmReset(false)} style={{ fontSize: 11, color: textS, background: "transparent", border: `1px solid ${border}`, borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}>Keep</button>
+            </span>
+          : <button type="button" onClick={() => setConfirmReset(true)} style={{ fontSize: 11, color: textS, cursor: "pointer", textDecoration: "underline", background: "none", border: "none", padding: "6px 4px" }}>reset to default</button>)}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         {/* Column header. No qty column: each stepper sits with its item, and its tooltip says
@@ -282,9 +293,9 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
                 <span style={{ color: pat ? textP : "#EF4444", fontWeight: 600, flex: "1 1 auto", minWidth: 104, whiteSpace: "normal", overflowWrap: "break-word" }}>{pat ? pat.name : `⚠ ${c.patternId} (recipe missing)`}</span>
                 {patDeleted && <span title={catalogueDeletedTitle({ self: true, kind: "recipe", name: pat.name, deletedAt: pat.catalogueDeletedAt, parts: [] })} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, fontWeight: 700, whiteSpace: "nowrap", background: "rgba(239,68,68,0.15)", color: "#EF4444" }}>⚠ deleted</span>}
                 <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }} title="per kit">
-                  <span onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, patQty - 1) } : x))} style={{ cursor: "pointer", color: textS, fontSize: 14, padding: "0 4px", userSelect: "none" }}>−</span>
+                  <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, patQty - 1) } : x))} aria-label={"One less per kit"} style={kitStepBtn}>−</button>
                   <span style={{ color: textP, minWidth: 20, textAlign: "center" }}>{round2(patQty)}{studioUnitLabel(pat?.unit)}</span>
-                  <span onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: patQty + 1 } : x))} style={{ cursor: "pointer", color: textS, fontSize: 14, padding: "0 4px", userSelect: "none" }}>+</span>
+                  <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: patQty + 1 } : x))} aria-label={"One more per kit"} style={kitStepBtn}>+</button>
                 </div>
                 {sizeControls(c, ci, pat)}
                 {pat && ratioControls(c, ci, recipeModeDefault(pat, pat?.sub))}
@@ -298,7 +309,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
                   </span>
                 )}
                 {(() => { const rr = recipeRateFor(pat, pat?.sub, c); return <span style={{ color: textS, whiteSpace: "nowrap", opacity: 0.85, textAlign: "right" }} title="recipe Studio rate (all-in)"><b style={{ color: "#EC4899" }}>🌸 ₹{Math.round(rr * patQty * scale).toLocaleString("en-IN")}</b></span>; })()}
-                <span onClick={() => setComps(comps.filter((_, i) => i !== ci))} style={{ color: "#EF4444", cursor: "pointer", fontSize: 14, padding: "0 2px" }} title="Remove component">×</span>
+                <button type="button" onClick={() => setComps(comps.filter((_, i) => i !== ci))} aria-label="Remove component" title="Remove component" style={kitRemoveBtn}>×</button>
               </div>
             );
           }
@@ -384,9 +395,9 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
                   {cFloral && ratioControls(c, ci, cFloral.modeDefault)}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }} title="per kit">
-                  <span onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, qtyEach - 1) } : x))} style={{ cursor: "pointer", color: textS, fontSize: 14, padding: "0 4px", userSelect: "none" }}>−</span>
+                  <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, qtyEach - 1) } : x))} aria-label={"One less per kit"} style={kitStepBtn}>−</button>
                   <span style={{ color: textP, minWidth: 20, textAlign: "center" }}>×{round2(qtyEach)}</span>
-                  <span onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: qtyEach + 1 } : x))} style={{ cursor: "pointer", color: textS, fontSize: 14, padding: "0 4px", userSelect: "none" }}>+</span>
+                  <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: qtyEach + 1 } : x))} aria-label={"One more per kit"} style={kitStepBtn}>+</button>
                 </div>
                 </div>
                 {qtyMultiplier > 1 && (
@@ -398,7 +409,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
                   </span>
                 )}
                 {cItem ? (() => { const marked = Math.round(cRate * scale); return <span style={{ color: textS, whiteSpace: "nowrap", opacity: 0.85, textAlign: "right" }} title="client price (rental + margin, all-in)"><b style={{ color: indigo }}>₹{Math.round(marked * qtyEach).toLocaleString("en-IN")}</b></span>; })() : <span/>}
-                <span onClick={() => setComps(comps.filter((_, i) => i !== ci))} style={{ color: "#EF4444", cursor: "pointer", fontSize: 14, padding: "0 2px" }} title="Remove component">×</span>
+                <button type="button" onClick={() => setComps(comps.filter((_, i) => i !== ci))} aria-label="Remove component" title="Remove component" style={kitRemoveBtn}>×</button>
               </div>
               {/* The part's named designs, in order - the 1st is the one priced and held. Tapping them reopens the picker. */}
               {cItem && onCheckChoices && partChoices(c).length >= 2 && (

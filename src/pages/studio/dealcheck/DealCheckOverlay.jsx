@@ -6,6 +6,7 @@
 // production / buying / transport) are placeholders pending later slices.
 // ═══════════════════════════════════════════════════════════════
 import { useState, useEffect, useRef } from "react";
+import NumField from "../../../components/ui/NumField.jsx";
 import { dealAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { floralPlanByFn, buildArtFlowerPlan } from "../../../lib/studio/floralCost";
 import { trussPieceLines } from "../../../lib/studio/trussLines";
@@ -283,7 +284,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Settings → Zones' own drag-ordered priority (Object.keys(zoneMeta), same list Build sorts by)
     zoneKeys, zoneLabelsD,
     // misc
-    showMsg, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses, amendRequests,
+    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses, amendRequests,
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
@@ -4010,9 +4011,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                                       {carpetOpts.map(x=><option key={x.id} value={x.id}>{x.name} ({imsField.qtyOwned(x)} sqft)</option>)}
                                                       {!carpetOpts.some(x=>x.id===s.imsId) && it2 && <option value={s.imsId}>{it2.name}</option>}
                                                     </select>
-                                                    <input type="number" min="0" value={sqft} onChange={e=>updLine(si,{sqft:Math.max(0,parseInt(e.target.value)||0)})} style={{width:56,fontSize:13,padding:"3px 4px",borderRadius:5,border:`1px solid ${over?"#EF4444":border}`,background:"transparent",color:over?"#EF4444":"#1A1A2E",textAlign:"center"}}/>
+                                                    <NumField value={sqft} min={0} onCommit={(n)=>updLine(si,{sqft:n})} style={{width:56,fontSize:13,padding:"3px 4px",borderRadius:5,border:`1px solid ${over?"#EF4444":border}`,background:"transparent",color:over?"#EF4444":"#1A1A2E",textAlign:"center"}}/>
                                                     <span style={{color:over?"#EF4444":"#10B981",fontSize:11,whiteSpace:"nowrap"}}>{owned} sqft avail</span>
-                                                    <span onClick={()=>removeLine(si)} style={{color:"#EF4444",cursor:"pointer",fontSize:14,padding:"0 2px"}}>×</span>
+                                                    <button type="button" aria-label="Remove line" onClick={()=>removeLine(si)} style={{width:30,height:30,display:"inline-flex",alignItems:"center",justifyContent:"center",border:"1px solid rgba(239,68,68,0.35)",borderRadius:7,background:"#fff",color:"#EF4444",fontSize:15,lineHeight:1,cursor:"pointer",padding:0,marginLeft:6,flexShrink:0,touchAction:"manipulation"}}>×</button>
                                                   </div>
                                                 );
                                               })}
@@ -4407,12 +4408,12 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                                         {subItems.map(x=><option key={x.id} value={x.id}>{x.name} ({imsField.qtyOwned(x)})</option>)}
                                                         {!subItems.some(x=>x.id===s.imsId) && it2 && <option value={s.imsId}>{it2.name}</option>}
                                                       </select>
-                                                      <input type="number" min="0" max={avail2||undefined} value={q} onChange={e=>{
-                                                        const raw = Math.max(0,parseInt(e.target.value)||0);
+                                                      <NumField value={q} min={0} allowDecimal={false} onCommit={(n)=>{
+                                                        const raw = Math.round(n);
                                                         upd({qty: avail2>0 ? Math.min(raw, avail2) : raw});
                                                       }} style={{width:46,fontSize:13,padding:"3px 4px",borderRadius:5,border:`1px solid ${over?"#EF4444":border}`,background:"transparent",color:over?"#EF4444":"#1A1A2E",textAlign:"center"}}/>
                                                       <span style={{color:over?"#EF4444":"#10B981",fontSize:11,whiteSpace:"nowrap"}}>{avail2} avail</span>
-                                                      {split.length>1 && <span onClick={()=>setSplit(split.filter((_,i)=>i!==si))} style={{color:"#EF4444",cursor:"pointer",fontSize:14,padding:"0 2px"}}>×</span>}
+                                                      {split.length>1 && <button type="button" aria-label="Remove line" onClick={()=>setSplit(split.filter((_,i)=>i!==si))} style={{width:30,height:30,display:"inline-flex",alignItems:"center",justifyContent:"center",border:"1px solid rgba(239,68,68,0.35)",borderRadius:7,background:"#fff",color:"#EF4444",fontSize:15,lineHeight:1,cursor:"pointer",padding:0,marginLeft:6,flexShrink:0,touchAction:"manipulation"}}>×</button>}
                                                     </div>
                                                   );
                                                 })}
@@ -4499,7 +4500,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                               <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:5}}>
                                                 <span style={{fontSize:12,fontWeight:700,color:"#4338CA",letterSpacing:0.3}}>📦 Kit — blocks these together:{isEdited && (()=>{ const pk = matchKit(comps, item, dcInventoryCache); return pk ? <span style={{marginLeft:5}}>· {pk.label}</span> : <span style={{color:"#F59E0B",marginLeft:5}}>· edited</span>; })()}</span>
                                                 {shortPartCount > 0 && <span style={{fontSize:11,fontWeight:700,color:"#EF4444",whiteSpace:"nowrap"}}>⚠ {shortPartCount} part{shortPartCount === 1 ? "" : "s"} short on this date</span>}
-                                                {isEdited && <span onClick={resetKit} style={{fontSize:11,color:IV.ink,cursor:"pointer",textDecoration:"underline"}}>reset to default</span>}
+                                                {/* Asks first (review 2026-12-15): one stray tap used to wipe every kit edit with no undo. */}
+                                                {isEdited && <button type="button" onClick={()=>askConfirm("Undo all edits to this kit and go back to its default parts?", resetKit, { yesLabel: "Reset kit" })} style={{fontSize:11,color:IV.ink,cursor:"pointer",textDecoration:"underline",background:"none",border:"none",padding:"6px 4px"}}>reset to default</button>}
                                               </div>
                                               <div style={{display:"flex",flexDirection:"column",gap:4}}>
                                                 {/* ── RESOLVED COMPONENTS FIRST, BROKEN ONES LAST ──
@@ -4534,11 +4536,11 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                                       {(() => { const cp = cItem ? imsField.photos(cItem)[0] : null; return cp ? <HoverZoom src={thumbUrl(cp, 320)}><img loading="lazy" decoding="async" src={thumbUrl(cp, 48)} alt="" style={{width:22,height:22,borderRadius:4,objectFit:"cover",flexShrink:0}} /></HoverZoom> : <span style={{width:22,height:22,borderRadius:4,background:"rgba(26, 26, 46,0.06)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,flexShrink:0}}>🌸</span>; })()}
                                                       <span style={{color:cItem?(short?"#EF4444":"#1A1A2E"):"#EF4444",fontWeight:600,flex:1,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{cItem?cItem.name:`⚠ ${c.itemId} not in IMS`}</span>
                                                       <div style={{display:"flex",alignItems:"center",gap:2}} title="per kit">
-                                                        <span onClick={()=>setComps(comps.map((x,i)=>i===ci?{...x,qty:Math.max(1,qtyEach-1)}:x))} style={{cursor:"pointer",color:IV.ink,fontSize:15.5,padding:"0 4px",userSelect:"none"}}>−</span>
+                                                        <button type="button" aria-label="One less per kit" onClick={()=>setComps(comps.map((x,i)=>i===ci?{...x,qty:Math.max(1,qtyEach-1)}:x))} style={{width:30,height:30,display:"inline-flex",alignItems:"center",justifyContent:"center",border:"1px solid rgba(0,0,0,0.14)",borderRadius:7,background:"#fff",color:IV.ink,fontSize:15.5,lineHeight:1,cursor:"pointer",padding:0,userSelect:"none",touchAction:"manipulation"}}>−</button>
                                                         <span style={{color:IV.ink,minWidth:20,textAlign:"center"}}>×{qtyEach}</span>
-                                                        <span onClick={()=>setComps(comps.map((x,i)=>i===ci?{...x,qty:qtyEach+1}:x))} style={{cursor:"pointer",color:IV.ink,fontSize:15.5,padding:"0 4px",userSelect:"none"}}>+</span>
+                                                        <button type="button" aria-label="One more per kit" onClick={()=>setComps(comps.map((x,i)=>i===ci?{...x,qty:qtyEach+1}:x))} style={{width:30,height:30,display:"inline-flex",alignItems:"center",justifyContent:"center",border:"1px solid rgba(0,0,0,0.14)",borderRadius:7,background:"#fff",color:IV.ink,fontSize:15.5,lineHeight:1,cursor:"pointer",padding:0,userSelect:"none",touchAction:"manipulation"}}>+</button>
                                                       </div>
-                                                      <span onClick={()=>setComps(comps.filter((_,i)=>i!==ci))} style={{color:"#EF4444",cursor:"pointer",fontSize:15.5,padding:"0 2px",flexShrink:0}} title="Remove component">×</span>
+                                                      <button type="button" aria-label="Remove component" onClick={()=>setComps(comps.filter((_,i)=>i!==ci))} style={{width:30,height:30,display:"inline-flex",alignItems:"center",justifyContent:"center",border:"1px solid rgba(239,68,68,0.35)",borderRadius:7,background:"#fff",color:"#EF4444",fontSize:15,lineHeight:1,cursor:"pointer",padding:0,marginLeft:6,flexShrink:0,touchAction:"manipulation"}} title="Remove component">×</button>
                                                     </div>
                                                     {/* ── THE ARITHMETIC GOES ON ITS OWN LINE ──
                                                         Thumb, name, stepper, "× 8 kits = 8", "₹200 × 8 = ₹1,600" and
@@ -4698,8 +4700,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                         </div>
                                         <div style={{display:"flex",alignItems:"center",gap:6,fontSize:12,lineHeight:1.5,color:IV.ink2,flexWrap:"wrap"}}>
                                           <span>Qty:</span>
-                                          <input type="number" min="1" max={_avail || undefined} value={mi.qty} onChange={e=>{
-                                            const raw = Math.max(1, Number(e.target.value)||1);
+                                          <NumField value={mi.qty} min={1} allowDecimal={false} onCommit={(n)=>{
+                                            const raw = Math.max(1, Math.round(n));
                                             const v = _avail > 0 ? Math.min(raw, _avail) : raw;
                                             if (raw > v) showMsg && showMsg(`Only ${_avail} available — capped at ${_avail}`, "orange");
                                             setDcManualItems(prev => prev.map(x => x.manualId === mi.manualId ? {...x, qty: v} : x));
@@ -5592,7 +5594,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                     <span style={{fontSize:12,color:INK_3}}>×</span>
                                     <input type="number" min="0" step="0.1" value={form.areaD} onChange={e => setDcPrintForm(f => ({ ...f, areaD: e.target.value }))}
                                       placeholder="D ft" style={{width:56,padding:"5px 6px",borderRadius:8,border:`1px solid ${TILE_BORDER}`,fontSize:12,textAlign:"center"}} />
-                                    <input type="number" min="1" step="1" value={form.qty} onChange={e => setDcPrintForm(f => ({ ...f, qty: Math.max(1, Math.round(Number(e.target.value) || 1)) }))}
+                                    <NumField value={form.qty} min={1} allowDecimal={false} onCommit={(n) => setDcPrintForm(f => ({ ...f, qty: Math.max(1, Math.round(n)) }))}
                                       title="Qty" style={{width:48,padding:"5px 6px",borderRadius:8,border:`1px solid ${TILE_BORDER}`,fontSize:12,textAlign:"center"}} />
                                     {cost > 0 && <span style={{fontSize:12.5,fontWeight:700,color:INK,...NUM}}>₹{Math.round(cost).toLocaleString("en-IN")}</span>}
                                     <button onClick={doAdd} disabled={!canAdd}
@@ -6193,8 +6195,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                       ceiling now matches the presets/manual field (60%, the same
                                       hard cap this already enforced further down). */}
                                   <input type="range" min={0} max={60} value={desiredPct} onChange={e=>setDcDesiredMargin(Number(e.target.value))} style={{flex:1,accentColor:rev}} />
-                                  <input type="number" min={-100} max={200} step={1} value={desiredPct}
-                                    onChange={e=>{ const v = Number(e.target.value); if (Number.isFinite(v)) setDcDesiredMargin(Math.max(-100, Math.min(200, Math.round(v)))); }}
+                                  <NumField value={desiredPct} min={-100} allowDecimal={false}
+                                    onCommit={(v)=>setDcDesiredMargin(Math.max(-100, Math.min(200, Math.round(v))))}
                                     style={{width:60,fontSize:15,fontWeight:750,color:rev,textAlign:"right",padding:"4px 6px",borderRadius:8,border:`1px solid ${TILE_BORDER}`,background:TILE_BG,...NUM}}/>
                                   <span style={{fontSize:19,fontWeight:750,color:rev,letterSpacing:-0.5,...NUM}}>%</span>
                                 </div>

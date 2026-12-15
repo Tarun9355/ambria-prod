@@ -234,8 +234,9 @@ describe("the Deal Check draft autosave: cold-client guard, and stamping only fr
     // dcVisRef.current.full, not the bare dcFullPageOpen state var — this effect's own deps (below)
     // don't include dcFullPageOpen, so a closure read of it can go stale across a headless->full
     // transition (regression review, 2026-11-16, round 2).
-    expect(body).toMatch(/const stampPatch = dcVisRef\.current\.full \? \{ dcDraftSavedAt: nowStamp, dcDraftSavedBy: me \} : \{\};/);
-    expect(body).toMatch(/if \(dcVisRef\.current\.full\) dcSaveBaselineRef\.current = \{ savedAt: nowStamp, savedBy: me \};/);
+    // ...and (review 2026-12-15) only once a person has edited: just opening Deal Check no longer stamps "last saved by".
+    expect(body).toMatch(/const stampPatch = dcVisRef\.current\.full && dcUserEditRef\.current \? \{ dcDraftSavedAt: nowStamp, dcDraftSavedBy: me \} : \{\};/);
+    expect(body).toMatch(/if \(stampPatch\.dcDraftSavedAt\) dcSaveBaselineRef\.current = \{ savedAt: nowStamp, savedBy: me \};/);
     expect(body).not.toMatch(/dcFullPageOpen \? \{ dcDraftSavedAt/);
     expect(body).not.toMatch(/if \(dcFullPageOpen\) dcSaveBaselineRef/);
     // the write itself still always includes dcDraft/dcCards/etc — only the stamp is conditional

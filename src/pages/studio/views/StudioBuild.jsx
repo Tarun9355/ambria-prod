@@ -1393,6 +1393,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
     const t = e.target;
     const tag = String(t?.tagName || "").toLowerCase();
     if (!(tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable)) return;
+    // search / filter boxes change nothing in the deal - a past function's photos can still be browsed (review 2026-12-15)
+    if (t.closest?.(".sb-search,[data-view-input]")) return;
     if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape" || e.metaKey || e.ctrlKey && /^[ac]$/i.test(e.key))) return;
     e.preventDefault();
     pastLockNote();
@@ -3698,7 +3700,7 @@ undefined
 }
 ` + `@media (prefers-reduced-motion: reduce){.sb-pill,.sb-head,.sb-search,.sb-rcard{transition:none}.sb-pill:hover,.sb-pill:active,.sb-rcard:hover{transform:none}}`
 /* a function that is over (buildPastLock): every box greyed and not clickable - the view stays readable */
-+ `.bd-view[data-past-locked] input,.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}`}</style>
++ `.bd-view[data-past-locked] input:not(.sb-search):not([data-view-input]),.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}`}</style>
     {pastLocked && (
       <div role="status" style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:"4px 0 14px",padding:"10px 14px",borderRadius:12,background:isDark?"rgba(245,158,11,0.12)":"#FFF7E6",border:`1px solid ${isDark?"rgba(245,158,11,0.35)":"#F5C77E"}`,color:isDark?"#FCD38D":"#7A4B00",fontSize:13.5,lineHeight:1.45}}>
         <span aria-hidden="true" style={{fontSize:16}}>🔒</span>
@@ -3837,7 +3839,7 @@ undefined
               <button onClick={()=>setVideoAttachOpen(false)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:13,cursor:"pointer"}}>✕</button>
             </div>
             <div style={{padding:"10px 18px"}}>
-              <SmoothInput value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
+              <SmoothInput data-view-input="" value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
                 style={{width:"100%",padding:"8px 10px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#1A1A2E":"#fff",color:textP,fontSize:12}}/>
             </div>
             <div style={{padding:"0 18px 16px",overflowY:"auto",flex:1}}>
@@ -4289,7 +4291,7 @@ undefined
           </div>
           {fabricPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
-            <SmoothInput autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
+            <SmoothInput data-view-input="" autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
             <div style={{maxHeight:220,overflowY:"auto"}}>
               {matched.map(v=>optRow(v))}

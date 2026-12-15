@@ -29,7 +29,7 @@ export default function NumField({ value, onCommit, min = 0, allowDecimal = true
   const pauseTimer = useRef(null);
   const pausePending = useRef(null);
   const live = useRef({});
-  live.current = { onCommit, value, min };
+  live.current = { onCommit, value, min, text, commitOn };
   const asText = (v) => (v === null || v === undefined ? "" : String(v));
   // apply the waiting text now; sync: re-render first, so the box can then show what the deal really holds
   const applyPaused = (sync) => {
@@ -45,7 +45,16 @@ export default function NumField({ value, onCommit, min = 0, allowDecimal = true
     if (refused) setText(asText(live.current.value)); // refused (e.g. more than is in stock): back to what the deal holds
     return true;
   };
-  useEffect(() => () => { applyPaused(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => {
+    applyPaused(false);
+    // commitOn="blur": the box can go away while it still has focus - on an iPad, tapping another step does not blur it -
+    // and the number typed was dropped (review 2026-12-15). Apply it as leaving the box would.
+    const { commitOn: mode, text: t, value: v, min: lo, onCommit: commit } = live.current;
+    if (mode === "blur" && editingRef.current && !Number.isNaN(parseFloat(t))) {
+      const n = Math.max(lo, parseFloat(t));
+      if (n !== Number(v)) commit(n);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const re = allowDecimal ? /^-?\d*\.?\d*$/ : /^-?\d*$/;
   return (
     <input

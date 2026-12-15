@@ -385,20 +385,30 @@ export default function DCTrussTab({ ctx }) {
                               if (!ctx.canEditDesign) { showMsg("View only — your access to Design Studio doesn't include editing", "red"); return; }
                               // Submit amend: replace this client's hard entry with new totals; audit log added.
                               try {
-                                let next = { ...trussAlloc };
+                                // Review 2026-12-15: this used to change the entry inside React state in place, write the date's
+                                // WHOLE events list from this tab's copy (wiping other clients' entries added since it loaded) and
+                                // say "submitted" even when the write failed. Now: read the date's row fresh, replace only this
+                                // client's entry with an amended copy, and report a failed write.
                                 const d = dcAmendDiff.date;
-                                const entry = (next[d]?.events || []).find(ev => ev.clientId === dcAmendDiff.clientId);
-                                if (entry) {
-                                  entry.totalPillarsUsed = dcAmendDiff.after.totalPillarsUsed;
-                                  entry.totalBeamsUsed   = dcAmendDiff.after.totalBeamsUsed;
-                                  entry.trusses          = dcAmendDiff.after.trusses;
-                                  entry.amendedAt        = Date.now();
-                                  entry.amendedBy        = currentSalesperson;
-                                  entry.amendReason      = dcAmendDiff.reason || "";
-                                }
-                                setTrussAlloc(next);
-                                // Write the amended date row to the shared truss_allocations TABLE (off the blob).
-                                try { const e = next[d] || {}; const { date: _d, events: _e, ...pool } = e; await supabase.from("truss_allocations").upsert({ date: d, events: e.events || [], pool }, { onConflict: "date" }); } catch {}
+                                const amend = (ev) => ({ ...ev,
+                                  totalPillarsUsed: dcAmendDiff.after.totalPillarsUsed,
+                                  totalBeamsUsed: dcAmendDiff.after.totalBeamsUsed,
+                                  trusses: dcAmendDiff.after.trusses,
+                                  amendedAt: Date.now(),
+                                  amendedBy: currentSalesperson,
+                                  amendReason: dcAmendDiff.reason || "",
+                                });
+                                const { data: fresh, error: readErr } = await supabase.from("truss_allocations").select("*").eq("date", d).maybeSingle();
+                                if (readErr) throw readErr;
+                                const local = trussAlloc[d] || {};
+                                const { date: _d, events: localEvents, ...localPool } = local;
+                                const baseEvents = Array.isArray(fresh?.events) ? fresh.events : (localEvents || []);
+                                if (!baseEvents.some((ev) => ev.clientId === dcAmendDiff.clientId)) throw new Error("this deal's truss entry for " + d + " was not found - reload Deal Check");
+                                const events = baseEvents.map((ev) => (ev.clientId === dcAmendDiff.clientId ? amend(ev) : ev));
+                                const pool = fresh && fresh.pool && typeof fresh.pool === "object" ? fresh.pool : localPool;
+                                const { error: writeErr } = await supabase.from("truss_allocations").upsert({ date: d, events, pool }, { onConflict: "date" });
+                                if (writeErr) throw writeErr;
+                                setTrussAlloc((prev) => ({ ...prev, [d]: { ...(prev[d] || {}), ...pool, events } }));
                                 showMsg("Amend submitted — IMS will recompute pool", "green");
                                 setDcAmendDiff(null);
                               } catch (e) {

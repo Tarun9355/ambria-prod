@@ -144,6 +144,8 @@ import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 import { supabase, fetchAll, fetchPaged, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
 import { mergeTrucks } from "../../lib/eoWriteSync";
 import { writeWithRetry } from "../../lib/writeRetry";
+import { isPastFunction } from "../../lib/studio/pastFunctionLock";
+import { BUILD_PAST_LOCK_NOTE } from "../../lib/studio/buildPastLock";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
 import { guestRepeatLineCost, flaggedUnitRate } from "../../lib/studio/repeatPricing.js";
 import {
@@ -2589,6 +2591,14 @@ export default function StudioApp() {
   const [zdEditZone, setZdEditZone] = useState("stage");
 
   // ═══ Active function meta (derived from activeFnIdx) ═══
+  // A booked deal's function whose date has passed: view-only (owner ask 2026-12-15, lib/studio/buildPastLock.js). Build swaps
+  // its writers for no-ops; the other screens that write a function's build (Summary's cost sheet, Browse's load-a-look and
+  // copy-into-this-session) check here (review 2026-12-15).
+  const pastLockedFn = (fnIdx) => {
+    if (clientLedger.find((c) => c.id === activeClientId)?.status !== "booked") return false;
+    const date = fnIdx === 0 ? clientDate : extraFunctions[fnIdx - 1]?.date;
+    return isPastFunction(date);
+  };
   const activeFnMeta = useMemo(() => {
     if (activeFnIdx === 0) {
       return { type: fn || "", date: clientDate || "", venue: venue || "", shift: clientShift || "", pax: clientPax || "" };
@@ -2946,7 +2956,16 @@ export default function StudioApp() {
   // calls doSave is never registered until Deal Check has generated cards.
   // setToast is a setState function and therefore stable, so [] is correct — nothing this closes
   // over can go stale.
-  const showMsg = useCallback((msg, color) => { setToast({ msg, color }); setTimeout(() => setToast(null), 2000); }, []);
+  // One timer for the toast on screen (review 2026-12-15): each toast used to start its own 2s timer, so an earlier toast's
+  // timer cut the next one short. A long or red message stays long enough to be read.
+  const toastTimerRef = useRef(null);
+  const showMsg = useCallback((msg, color) => {
+    setToast({ msg, color });
+    clearTimeout(toastTimerRef.current);
+    const len = String(msg || "").length;
+    const ms = Math.min(8000, Math.max(color === "red" ? 4000 : 2000, len * 45));
+    toastTimerRef.current = setTimeout(() => setToast(null), ms);
+  }, []);
   // "Copy a build from an existing client" (CopyBuildModal.jsx) — the modal resolves the picked
   // functions' builds and metadata itself, since it already has clientLedger with every client's
   // sessions loaded (the mount effect bulk-fetches studio_sessions once and attaches `.sessions` to
@@ -2961,7 +2980,17 @@ export default function StudioApp() {
   // the SAME function, just with a different deal's decor dropped in. `newItems` (a different
   // type, or any extra same-type pick beyond the one slot): unchanged, appended as brand-new
   // functions exactly like before.
-  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems } = {}) => {
+  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems, confirmed = false } = {}) => {
+    // Loading into THIS function replaces everything built on it - zones, items, photos, notes. Ask first when there is
+    // something to lose (review 2026-12-15: it replaced a full build with no confirm and no undo).
+    // the open function is a booked deal's function that is over: it keeps its build (any new functions still copy)
+    if (intoCurrent?.build && pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); intoCurrent = null; }
+    if (intoCurrent?.build && !confirmed && fnSnapHasDataPure({ zoneElements, enabledEls, elSelectedPhoto })) {
+      // eslint-disable-next-line no-use-before-define -- called on a click, after askConfirm (below) exists
+      askConfirm("Replace this function's current build? Every zone, item, photo and note on it is swapped for the copied one.",
+        () => copyBuildsFromClient({ intoCurrent, newItems: rawNewItems, confirmed: true }), { yesLabel: "Replace build" });
+      return;
+    }
     // a truss FOC ("already at THAT venue") never travels to another client's event (lib/studio/foc.js)
     if (intoCurrent?.build) restoreBuildState(buildWithoutTrussFoc(intoCurrent.build));
     const newItems = Array.isArray(rawNewItems) ? rawNewItems.map((it) => (it && it.build ? { ...it, build: buildWithoutTrussFoc(it.build) } : it)) : rawNewItems;
@@ -2979,7 +3008,7 @@ export default function StudioApp() {
     if (intoCurrent?.build) parts.push("loaded into this session");
     if (items.length) parts.push(`copied ${items.length} as new function${items.length === 1 ? "" : "s"} — switch to ${items.length === 1 ? "it" : "them"} from Browse or Event Info`);
     if (parts.length) showMsg(parts.join(" · "), "green");
-  }, [extraFunctions, showMsg]);
+  }, [extraFunctions, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
   // In-app confirm, so destructive actions ask in the app's own voice instead of a browser alert()
   // (which is unstyled, blocks the whole tab, and on some browsers offers "don't show again").
   // Deliberately does NOT auto-dismiss — an unanswered question must wait for an answer.
@@ -4607,10 +4636,17 @@ export default function StudioApp() {
         // Only ever set true from the pagehide/beforeunload handlers below — the page is actually
         // unloading right now, so this write has to survive teardown instead of just being correct.
         if (opts.keepalive) {
-          keepaliveRpc("merge_client_ledger_rows", { p_rows: rows });
+          if (!(await keepaliveRpc("merge_client_ledger_rows", { p_rows: rows }))) throw new Error("the connection dropped");
         } else {
-          const { error } = await supabase.rpc("merge_client_ledger_rows", { p_rows: rows });
-          if (error) throw error;
+          // Retried like the build's own rows (review 2026-12-15): this row is the only copy of the client's details and the
+          // whole Deal Check draft, and it used to get one try and a 2-second toast. The merge RPC re-applies the same rows,
+          // so a repeat is harmless; a newer save of the same client supersedes a still-retrying older one.
+          const res = await writeWithRetry(
+            () => supabase.rpc("merge_client_ledger_rows", { p_rows: rows }),
+            { target: `client_ledger:${rows.map((r) => r.id).sort().join(",")}`, label: "Client / Deal Check save", retryable: false },
+          );
+          if (res.superseded) return true;
+          if (!res.ok) throw res.error || new Error("save failed");
         }
       }
       // Returns whether the write actually landed. Added for the session delete in Browse, which has
@@ -4618,7 +4654,16 @@ export default function StudioApp() {
       // rather than throwing — so a caller awaiting it could not previously tell success from a
       // silently-failed save. Every existing caller ignores the return value and is unaffected.
       return true;
-    } catch (e) { showMsg?.("Client save failed: " + (e?.message || e), "red"); return false; }
+    } catch (e) {
+      // Not saved: put these clients back to "changed", so the next save of the ledger sends them again instead of
+      // skipping them as already saved (unless a newer save has moved them on meanwhile).
+      for (const c of changed) {
+        if (clientJsonRef.current?.[c.id] !== nextJson[c.id]) continue;
+        if (prevJson[c.id] === undefined) delete clientJsonRef.current[c.id]; else clientJsonRef.current[c.id] = prevJson[c.id];
+      }
+      showMsg?.("Client save failed: " + (e?.message || e), "red");
+      return false;
+    }
   }, [showMsg]);
   // client_ledger_light (migration 034) leaves dcDraft/dcCards/dcZoneState/dcKitEdits/
   // dcReservedInventory out of the boot-time fetch — this is the one place that fetches them back in,
@@ -10009,6 +10054,8 @@ export default function StudioApp() {
   }, [loadEvent, ytVideoTags, allVideos, activeFnIdx, setClientPalette, setExtraFunctions]);
 
   const pickAndLoadFromVideo = useCallback((videoId, targetStep) => {
+    // Loading a look replaces the open function's build - not on a booked deal's function that is over (review 2026-12-15).
+    if (pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return; }
     const tag = ytVideoTags[videoId] || {};
     const vid = allVideos.find(v => v.id === videoId);
     const fnArr = Array.isArray(tag.fn) ? tag.fn : (tag.fn ? [tag.fn] : []);
@@ -10561,8 +10608,13 @@ export default function StudioApp() {
           // a newer (this) save happened — its retry isn't superseded by anything, since only a
           // writeWithRetry call bumps the generation — and could resend its own older snapshot right
           // over this keepalive save once it wakes up.
-          writeWithRetry(async () => { await keepaliveUpsert("studio_sessions", rowsForSnapshot); return {}; }, {
+          writeWithRetry(async () => ((await keepaliveUpsert("studio_sessions", rowsForSnapshot)) ? {} : { error: new Error("not saved") }), {
             target: `studio_sessions:${snapshot.id}`, attempts: 1, report: false,
+          }).then((res) => {
+            // The tab-hide save did not land (offline, or refused): keep the edit marked unsaved, so the 15s save and the
+            // leave-page warning still cover it (review 2026-12-15 - it used to count as saved either way).
+            // eslint-disable-next-line no-use-before-define -- runs long after render; both are declared further down this component
+            if (!res.ok && !res.superseded) { unsavedEditRef.current = true; setHasUnsavedChanges(true); }
           });
         } else {
           (async () => {
@@ -14546,6 +14598,8 @@ export default function StudioApp() {
   // than a different row being edited. Same quantity bookkeeping as Build's own stepper (baseQty follows the
   // zone's Scale), and the same floor Build keeps: not below the units already assigned a paint colour.
   const applyCostSheetQty = useCallback((fnIdx, zoneKey, elIdx, qty, key) => {
+    // A booked deal's function that is over is view-only here too, as in Build (review 2026-12-15).
+    if (pastLockedFn(fnIdx)) return { ok: false, msg: BUILD_PAST_LOCK_NOTE };
     const isActive = fnIdx === activeFnIdx;
     const els = isActive ? zoneElements : fnBuilds[fnIdx]?.zoneElements;
     const zc = isActive ? zoneConfig : fnBuilds[fnIdx]?.zoneConfig;
@@ -14726,13 +14780,19 @@ export default function StudioApp() {
   // landed while I was editing" apart from "my own last write echoing back" without needing to
   // diff the whole dcCards/dcZoneState blob.
   const dcSaveBaselineRef = useRef(null);
+  // whether a person (not Studio's own restore / generate) changed Deal Check since its last stamped save
+  const dcUserEditRef = useRef(false);
   const dcConflictWarnedAtRef = useRef(0);
   useEffect(() => {
     if (!dcRun) { dcRestoredRef.current = null; dcSaveBaselineRef.current = null; return; }
     const cli = clientLedger.find(c => c.id === activeClientId);
     if (!cli) return;
     if (dcRestoredRef.current === activeClientId) return; // already restored this open — keep live edits
+    // Wait for the client's heavy fields (dcKitEdits / dcCards / ... are not in the boot-time light copy): restoring before
+    // they land marked this open as restored with nothing in it, and the next autosave wrote that back (review 2026-12-15).
+    if (!cli._heavyFetched) return;
     dcRestoredRef.current = activeClientId;
+    dcUserEditRef.current = false;
     markSystemWrite();
     dcSaveBaselineRef.current = { savedAt: cli.dcDraftSavedAt || 0, savedBy: cli.dcDraftSavedBy || null };
     const saved = cli.dcCards;
@@ -15548,6 +15608,19 @@ export default function StudioApp() {
       setDcArtFlowerAlloc({});
       setDcArtFlowerAllocSrc({});
       setDcFloralColorPrefs({});
+      // These carried over from the previous client too (review 2026-12-15): the restore only overwrites them when the new
+      // client has a saved value, so client B showed client A's kit parts, carpet picks, manpower overrides and quote margin -
+      // and the autosave wrote them into B's row. Set straight to B's own saved values (or the defaults) - not left to the
+      // restore effect, which can run before this reset when B's heavy fields were already loaded.
+      const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+      setDcKitEdits(isObj(clientRec?.dcKitEdits) ? clientRec.dcKitEdits : {});
+      setDcCarpetPick(isObj(clientRec?.dcCarpetPick) ? clientRec.dcCarpetPick : {});
+      setDcCarpetSplit(isObj(clientRec?.dcCarpetSplit) ? clientRec.dcCarpetSplit : {});
+      setDcMpOverrides(clientRec?.dcMpOverrides && typeof clientRec.dcMpOverrides === "object" ? clientRec.dcMpOverrides : {});
+      setDcMpWinCount(clientRec?.dcMpWinCount && typeof clientRec.dcMpWinCount === "object" ? clientRec.dcMpWinCount : {});
+      setDcMpIncludeMinusOne(typeof clientRec?.dcMpIncludeMinusOne === "boolean" ? clientRec.dcMpIncludeMinusOne : false);
+      setDcMpIncludeDismantle(typeof clientRec?.dcMpIncludeDismantle === "boolean" ? clientRec.dcMpIncludeDismantle : true);
+      setDcDesiredMargin(null);
       // dcCustomItems (Build's Production/Buying items) is NOT blanked here (owner report 2026-11-27: "buying and production
       // items gayab ho jare hai apply changes krne pe"). Unlike the Deal Check-only state above, it is part of the BUILD: every
       // load (loadClientSession, from the session rows) and Start New already set it for the client on screen. This reset runs
@@ -15904,7 +15977,9 @@ export default function StudioApp() {
           // Warn once per newly-detected remote save, not on every 2.5s retick while it's unresolved.
           if (dcConflictWarnedAtRef.current !== remoteSavedAt) {
             dcConflictWarnedAtRef.current = remoteSavedAt;
-            showMsg?.(`⚠ ${remoteSavedBy} saved changes to this deal while you were editing — your changes were NOT auto-saved to avoid overwriting theirs. Reload Deal Check to see the latest before continuing.`, "red");
+            // The banner stays until dismissed (review 2026-12-15): a 2-second toast was gone before it could be read, and every
+            // edit after it went unsaved with nothing left on screen.
+            setSaveError({ label: "Deal Check", error: `${remoteSavedBy} saved changes to this deal while you were editing — your changes were NOT auto-saved, so theirs are not overwritten. Reload Deal Check to see the latest before continuing.` });
           }
         } else {
           const nowStamp = Date.now();
@@ -15923,25 +15998,32 @@ export default function StudioApp() {
           // across a headless→full transition (regression review, 2026-11-16: a pending 2.5s timer,
           // the pagehide handler, or a swap handler's setTimeout(0) flush can all fire this exact
           // closure before the dep-driven effect rebuilds it). dcVisRef is a live, render-synced ref.
-          const stampPatch = dcVisRef.current.full ? { dcDraftSavedAt: nowStamp, dcDraftSavedBy: me } : {};
+          // ...and only once a person has actually changed something (review 2026-12-15): just opening Deal Check restores and
+          // regenerates its state, which used to stamp "last saved by <whoever opened it> · just now" on a deal nobody edited.
+          const stampPatch = dcVisRef.current.full && dcUserEditRef.current ? { dcDraftSavedAt: nowStamp, dcDraftSavedBy: me } : {};
+          if (stampPatch.dcDraftSavedAt) dcUserEditRef.current = false;
           const result = saveClientLedger(cur.map(c => c.id === activeClientId ? { ...c,
             dcCards: dcs.dcCards, dcZoneState: dcs.dcZoneState, dcKitEdits: dcs.dcKitEdits, dcCarpetPick: dcs.dcCarpetPick, dcCarpetSplit: dcs.dcCarpetSplit,
             dcMpOverrides: dcs.dcMpOverrides, dcMpWinCount: dcs.dcMpWinCount,
             dcMpIncludeMinusOne: dcs.dcMpIncludeMinusOne, dcMpIncludeDismantle: dcs.dcMpIncludeDismantle,
             dcDraft: snapshot, ...stampPatch } : c), undefined, { keepalive: !!saveOpts.keepalive });
-          if (dcVisRef.current.full) dcSaveBaselineRef.current = { savedAt: nowStamp, savedBy: me };
+          if (stampPatch.dcDraftSavedAt) dcSaveBaselineRef.current = { savedAt: nowStamp, savedBy: me };
           return result;
         }
       }
     };
     flushDcAutosaveRef.current = doSave;
     dcAutosavePendingRef.current = true;
+    // A change Studio did not make itself (a restore / generate marks its own writes) is a person's edit.
+    if (Date.now() - systemWriteAtRef.current >= SYSTEM_WRITE_QUIET_MS) dcUserEditRef.current = true;
     const t = setTimeout(doSave, 2500);
     // Same reasoning as Build's own autosave (see its pagehide/beforeunload handlers): a real tab
     // close/refresh can tear the page down before a normal request finishes, so the draft this
     // Deal Check tab is mid-editing needs the same keepalive escape hatch, not just this effect's
     // unmount cleanup below (which only covers navigating away WITHIN the app).
-    const onHideOrUnload = () => doSave({ keepalive: true });
+    // Only when something is waiting to be saved (review 2026-12-15): saving on every tab switch re-stamped "last saved by",
+    // which made a colleague with the same Deal Check open see a conflict and stop saving - from a mere tab switch.
+    const onHideOrUnload = () => { if (dcAutosavePendingRef.current) doSave({ keepalive: true }); };
     const onVisChange = () => { if (document.visibilityState === "hidden") onHideOrUnload(); };
     document.addEventListener("visibilitychange", onVisChange);
     window.addEventListener("pagehide", onHideOrUnload);

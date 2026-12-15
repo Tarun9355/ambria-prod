@@ -36,7 +36,9 @@ describe("Build is view-only once a function is over", () => {
     expect(s).toContain('const pastLocked = (ctxIn.clientLedger || []).find((c) => c.id === ctxIn.activeClientId)?.status === "booked" && isPastFunction(ctxIn.activeFnMeta?.date);');
     expect(s).toContain("const ctx = pastLocked ? lockBuildCtx(ctxIn, () => { if (fromUserAction()) pastLockNote(); }) : ctxIn;");
     expect(s).toContain("onKeyDownCapture={pastLocked ? blockPastLockedInput : undefined}");
-    expect(s).toContain(".bd-view[data-past-locked] input,.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}");
+    // search / filter boxes stay usable - they change nothing in the deal (review 2026-12-15)
+    expect(s).toContain(".bd-view[data-past-locked] input:not(.sb-search):not([data-view-input]),.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}");
+    expect(s).toContain('if (t.closest?.(".sb-search,[data-view-input]")) return;');
     expect(s).toContain("is over</b> — Build is view-only now. Crew can still be changed in Deal Check → Manpower.");
     expect(s).not.toContain("reducedItems(prev, next"); // the old add-only rule is gone
     expect(s).not.toContain("TEMP-TEST");
