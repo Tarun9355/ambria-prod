@@ -4539,7 +4539,7 @@ undefined
       // duplicate master (the save path's isNewMaster branch) while the REAL master — still the one
       // every other zone/deal references by this exact id — never received the correction at all.
       // Fetching by id here first turns a cache miss into a bridge instead of a false "new photo".
-      const findMasterFor = (p) => (p?.isLibrary && p.eventId) ? libItems.find(i => i.id === p.eventId) : null;
+      const findMasterFor = (p) => (p?.isLibrary && p.eventId) ? (libById.get(p.eventId) || null) : null; // the id map, not a scan of the library per tile
       const masterForSel = findMasterFor(elSelectedPhoto[k]);
       const masterVerified = !!masterForSel?._verified;
       // Generalised so the hover-only per-tile pencil (any photo, not just the one currently selected

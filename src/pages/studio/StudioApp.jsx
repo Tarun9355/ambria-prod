@@ -3790,7 +3790,8 @@ export default function StudioApp() {
       // Deal Check boot loaders — same "nothing here reads another's result" reasoning as the batch
       // above, kept as its own separate Promise.all only so pricingReady's ordering above is untouched.
       await Promise.all([
-        (async () => { try { const rows = await fetchAll("amend_requests"); if (Array.isArray(rows) && !cancelled) setAmendRequests(rows.map((r) => ({ ...(r.data || {}), id: r.id, status: r.status ?? r.data?.status }))); } catch { /* ignore */ } })(),
+        // amend_requests is no longer read here: every request ever made (~20,000 rows, 20 sequential pages) only for the
+        // open deal's late charges. It is read per deal now - see the effect by the amend_requests realtime subscription.
         // Knowledge set — learned photo→IMS visual identity (fail-safe: table may not exist yet).
         (async () => { try { const rows = await fetchAll("dc_photo_knowledge"); if (Array.isArray(rows) && !cancelled) { const m = {}; for (const r of rows) { if (r?.id && r.data?.imsId) m[r.id] = r.data; } setPhotoKnowledge(m); } } catch { /* table missing → knowledge disabled, AI still works */ } })(),
         (async () => { try { const v = await kvGet(FLORAL_HARDPROP_MAP_SK); if (v != null) { const m = parse(v); if (m && typeof m === "object" && !Array.isArray(m) && !cancelled) setFloralHardPropMap(m); } } catch {} })(),
@@ -4113,6 +4114,37 @@ export default function StudioApp() {
     });
     return () => { try { supabase.removeChannel(ch); } catch { /* ignore */ } };
   }, []);
+  // ── The open deal's amend requests only ── Studio reads them for one thing: the late charges of the open deal's event order
+  // (Deal Check P&L, lib/ims/lateChanges, matched on eventOrderId). Boot used to page through the whole table (review 2026-12-15:
+  // ~20,000 rows, still downloading while Deal Check opened). Every order of this client, cancelled ones too, as Deal Check's
+  // eoForAvail can be either. Realtime below still adds / updates rows as IMS decides them.
+  const amendEoKey = useMemo(() => {
+    const name = String(clientName || "").trim();
+    return (eventOrders || []).filter((e) => e && e.id && ((activeClientId && e.clientId === activeClientId) || (!e.clientId && name && (e.clientName || "") === name)))
+      .map((e) => e.id).sort().join(",");
+  }, [eventOrders, activeClientId, clientName]);
+  useEffect(() => {
+    if (!amendEoKey) { setAmendRequests([]); return undefined; }
+    let cancelled = false;
+    const ids = amendEoKey.split(",");
+    (async () => {
+      try {
+        const rows = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from("amend_requests").select("*").in("data->>eventOrderId", ids).order("id").range(from, from + 999);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        if (cancelled) return;
+        const fetched = rows.map((r) => ({ ...(r.data || {}), id: r.id, status: r.status ?? r.data?.status }));
+        const got = new Set(fetched.map((r) => r.id));
+        // keep one submitted / pushed by realtime for these orders while the read was out
+        setAmendRequests((prev) => [...fetched, ...prev.filter((r) => r && !got.has(r.id) && ids.includes(r.eventOrderId))]);
+      } catch (e) { console.warn("[amend_requests] read failed:", e?.message || e); }
+    })();
+    return () => { cancelled = true; };
+  }, [amendEoKey]);
   // ── Realtime: amend requests are now a TABLE — reflect IMS approve/reject decisions live. ──
   useEffect(() => {
     const ch = subscribeTable("amend_requests", (payload) => {
@@ -4565,6 +4597,7 @@ export default function StudioApp() {
   // deleted ones for the life of the page is enough: a tombstoned id is dropped from the upsert,
   // from the baseline and from state, whoever sends it and however stale their copy is.
   const deletedClientIdsRef = useRef(new Set());
+  const clientObjJsonRef = useRef(new WeakMap()); // client object -> its JSON, see saveClientLedger
   const saveClientLedger = useCallback(async (nl, deletedIds, opts = {}) => {
     const dels = Array.isArray(deletedIds) ? deletedIds.filter(Boolean) : [];
     dels.forEach((id) => deletedClientIdsRef.current.add(id));
@@ -4585,11 +4618,18 @@ export default function StudioApp() {
     // writers that don't touch sessions (e.g. Deal Check's own draft autosave racing a Commission-tab
     // override edit) tied on the old check, and whichever echo happened to arrive second silently
     // overwrote the other's field a moment after it was saved.
+    // A client object that was serialised before is the same JSON now - the ledger is never written in place (the one
+    // place that edited a client object directly, the build autosave, works on a copy) - so only new objects are
+    // serialised. It used to JSON.stringify every client (~200, some with long session histories) on every save, about
+    // 0.75s per "+" in Build (review 2026-12-15).
+    const jsonOf = clientObjJsonRef.current;
     const list2 = list.map((c) => {
-      const j = JSON.stringify(c);
+      let j = jsonOf.get(c);
+      if (j === undefined) { j = JSON.stringify(c); jsonOf.set(c, j); }
       if (prevJson[c.id] === j) { nextJson[c.id] = j; return c; }
       const stamped = { ...c, lastSavedAt: Date.now() };
       nextJson[c.id] = JSON.stringify(stamped);
+      jsonOf.set(stamped, nextJson[c.id]);
       changed.push(stamped);
       return stamped;
     });
@@ -7039,12 +7079,17 @@ export default function StudioApp() {
     return decorCost + truckTotal + gensetCost;
   }, [ytVideoTags, libItems, rcItems, getElPrice, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, genset62, structRates, venueParents]);
 
-  const fullCostMap = useMemo(() => {
-    const m = {};
-    events.forEach(ev => { m[ev.id] = calcFullEventCost(ev); });
-    return m;
-  }, [events, calcFullEventCost]);
-  const getFullCost = useCallback((ev) => fullCostMap[ev.id] ?? calcFullEventCost(ev), [fullCostMap, calcFullEventCost]);
+  // Worked out when a video's cost is asked for, then kept until its inputs change. This used to price every library video
+  // (~650) up front each time calcFullEventCost changed - and it changes with the build, so one "+" in Build spent about
+  // a second here for Browse cards nobody was looking at (review 2026-12-15).
+  const fullCostCache = useMemo(() => new Map(), [events, calcFullEventCost]); // eslint-disable-line react-hooks/exhaustive-deps
+  const getFullCost = useCallback((ev) => {
+    if (!ev) return 0;
+    if (fullCostCache.has(ev.id)) return fullCostCache.get(ev.id);
+    const v = calcFullEventCost(ev);
+    if (ev.id != null) fullCostCache.set(ev.id, v);
+    return v;
+  }, [fullCostCache, calcFullEventCost]);
 
   const isPremiaPlatinum = useCallback((ev) => {
     if (!ev) return false;
@@ -10468,6 +10513,9 @@ export default function StudioApp() {
     // Every other field on `client` still updates normally below — only identity is held back.
     const pendingUnconfirmedIdentity = wasActiveClient && loadedClientIdentityRef.current.name
       && (clientName.trim() !== loadedClientIdentityRef.current.name || clientPhone.trim() !== loadedClientIdentityRef.current.phone);
+    // Everything below writes onto `client`, so it works on a copy, never the object in React state: saveClientLedger tells
+    // a changed client by its object (review 2026-12-15 perf), and writing onto the state object hid the change from it.
+    { const i = updated.indexOf(client); const copy = { ...client }; if (i >= 0) updated[i] = copy; client = copy; }
     if (!pendingUnconfirmedIdentity) {
       client.name = clientName.trim();
       client.phone = clientPhone.trim();
