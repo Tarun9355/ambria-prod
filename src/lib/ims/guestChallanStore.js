@@ -48,6 +48,12 @@ export function guestChallanErrorText(e) {
   return m || "try again";
 }
 
+/** History filters (owner ask 2026-12-15): the challan date (exact day) and the guest's name (any part, any case). Blank = no filter. */
+export function filterGuestChallans(list, { date = "", guest = "" } = {}) {
+  const g = String(guest || "").trim().toLowerCase();
+  return (list || []).filter((r) => (!date || String(r?.challan_date || "").slice(0, 10) === date) && (!g || String(r?.guest || "").toLowerCase().includes(g)));
+}
+
 export async function fetchGuestChallans(now = Date.now()) {
   const { data, error } = await supabase.from(GUEST_CHALLAN_TABLE).select("*")
     .gte("created_at", guestChallanCutoff(now)).order("created_at", { ascending: false }).limit(500);

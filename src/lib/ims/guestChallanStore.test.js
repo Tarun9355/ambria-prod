@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
 vi.mock("../supabase.js", () => ({ supabase: {} }));
-const { guestChallanErrorText, guestChallanRecord, guestChallanFromRecord, recentGuestChallans, guestChallanCutoff, GUEST_CHALLAN_KEEP_DAYS } = await import("./guestChallanStore.js");
+const { filterGuestChallans, guestChallanErrorText, guestChallanRecord, guestChallanFromRecord, recentGuestChallans, guestChallanCutoff, GUEST_CHALLAN_KEEP_DAYS } = await import("./guestChallanStore.js");
 
 // Owner ask 2026-12-15: a History button in the guest challan - every challan made is kept, and deleted after 30 days.
 describe("guest challan history", () => {
@@ -35,6 +35,22 @@ describe("guest challan history", () => {
       { id: "b", created_at: "2026-12-15T09:00:00.000Z" },
     ];
     expect(recentGuestChallans(list, now).map((r) => r.id)).toEqual(["b", "a"]);
+  });
+  it("History filters: the challan date and the guest name (owner ask 2026-12-15)", () => {
+    const list = [
+      { id: "a", guest: "Rohan Mehta", challan_date: "2026-12-15" },
+      { id: "b", guest: "Simran Kaur", challan_date: "2026-12-15" },
+      { id: "c", guest: "Rohan Gupta", challan_date: "2026-12-10" },
+    ];
+    const ids = (f) => filterGuestChallans(list, f).map((r) => r.id);
+    expect(ids({})).toEqual(["a", "b", "c"]);
+    expect(ids({ date: "2026-12-15" })).toEqual(["a", "b"]);
+    expect(ids({ guest: " rohan " })).toEqual(["a", "c"]);
+    expect(ids({ date: "2026-12-15", guest: "ROHAN" })).toEqual(["a"]);
+    expect(ids({ date: "2026-12-01" })).toEqual([]);
+    const f = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
+    expect(f).toContain("filterGuestChallans(list, { date: fDate, guest: fGuest })");
+    expect(f).not.toContain("Search guest, phone, venue, vehicle");
   });
   it("a missing table (migration 083 not run) reads plainly", () => {
     expect(guestChallanErrorText({ code: "PGRST205", message: "Could not find the table 'public.guest_challans' in the schema cache" })).toBe("History is not switched on yet (database migration 083 still to run)");

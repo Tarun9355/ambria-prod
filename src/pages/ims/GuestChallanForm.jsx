@@ -5,7 +5,7 @@ import { thumbUrl } from "../../lib/studio/thumb.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { venueWithParent } from "../../lib/ims/fixedVenues.js";
 import { subscribeTable, supabase } from "../../lib/supabase.js";
-import { fetchGuestChallans, saveGuestChallan, guestChallanRecord, guestChallanFromRecord, recentGuestChallans, guestChallanErrorText, GUEST_CHALLAN_KEEP_DAYS, GUEST_CHALLAN_TABLE } from "../../lib/ims/guestChallanStore.js";
+import { fetchGuestChallans, saveGuestChallan, guestChallanRecord, guestChallanFromRecord, recentGuestChallans, filterGuestChallans, guestChallanErrorText, GUEST_CHALLAN_KEEP_DAYS, GUEST_CHALLAN_TABLE } from "../../lib/ims/guestChallanStore.js";
 import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from "../../lib/ims/guestChallanPdf.js";
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
@@ -106,19 +106,28 @@ const fmtDay = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN",
 
 // The History list: every challan made in the last 30 days, newest first - make its PDF again, or open it in the form.
 function GuestChallanHistory({ list, state, err, pdfBusyId, onPdf, onOpen }) {
-  const [q, setQ] = useState("");
-  const t = q.trim().toLowerCase();
-  const rows = t ? list.filter((r) => [r.guest, r.phone, r.venue, r.driver, r.vehicle, r.created_by].some((v) => String(v || "").toLowerCase().includes(t))) : list;
+  // filters on top: the challan date and the guest name (owner ask 2026-12-15)
+  const [fDate, setFDate] = useState("");
+  const [fGuest, setFGuest] = useState("");
+  const filtered = !!(fDate || fGuest.trim());
+  const rows = filterGuestChallans(list, { date: fDate, guest: fGuest });
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-3 flex-wrap">
-        <input className={field + " sm:max-w-xs"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search guest, phone, venue, vehicle" aria-label="Search history" />
-        <p className="text-xs text-gray-500">Kept for {GUEST_CHALLAN_KEEP_DAYS} days, then deleted automatically.</p>
+      <div className="flex items-end gap-3 flex-wrap">
+        <label className="block w-full sm:w-48">
+          <span className="block text-xs font-semibold text-gray-600 mb-1">Date</span>
+          <input className={field + " tabular-nums"} type="date" value={fDate} onChange={(e) => setFDate(e.target.value)} />
+        </label>
+        <label className="block w-full sm:w-72">
+          <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name</span>
+          <input className={field} value={fGuest} onChange={(e) => setFGuest(e.target.value)} placeholder="Type a name" />
+        </label>
+        {filtered && <button type="button" onClick={() => { setFDate(""); setFGuest(""); }} className="px-3 h-10 rounded-full text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">Clear filters</button>}
       </div>
       {err && <p className="text-sm font-medium text-red-600" role="alert">{err}</p>}
       {state === "loading" ? <p className="text-sm text-gray-500 py-8 text-center">Loading…</p>
         : state === "error" ? null
-        : !rows.length ? <p className="text-sm text-gray-500 py-8 text-center">{list.length ? "No challan matches that search." : "No challans yet. Each one you download shows here."}</p>
+        : !rows.length ? <p className="text-sm text-gray-500 py-8 text-center">{list.length ? "No challan for that date / name." : "No challans yet. Each one you download shows here."}</p>
         : (
           <div className="rounded-xl ring-1 ring-gray-200 overflow-hidden">
             <div className="hidden md:grid grid-cols-[7rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_6.5rem_minmax(0,0.9fr)_9.5rem] gap-3 px-3 py-2 bg-gray-50 text-[11px] font-semibold text-gray-500">
@@ -142,6 +151,7 @@ function GuestChallanHistory({ list, state, err, pdfBusyId, onPdf, onOpen }) {
             </ul>
           </div>
         )}
+      {state === "ok" && <p className="text-xs text-gray-400">Kept for {GUEST_CHALLAN_KEEP_DAYS} days, then deleted automatically.</p>}
     </div>
   );
 }
