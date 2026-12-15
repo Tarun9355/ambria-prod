@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { fnSnapHasData } from "../../lib/studio/sessionData";
 import { CLIENT_SHIFTS_DD } from "../../lib/studio/taxonomy";
+import { isPastFunction, localToday } from "../../lib/studio/pastFunctionLock";
 
 // "Copy a build from an existing client" — lets a salesperson search for any other deal, pick one
 // or more of ITS functions (each one individually, not the whole deal), and drop that function's
@@ -76,7 +77,7 @@ export default function CopyBuildModal({
   // falls back to the normal "new function" path and needs its own date/venue.
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
-  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && venueFilled(picks[i]) && picks[i].shift));
+  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift));
 
   const doCopy = () => {
     if (!session || !allFilled) return;
@@ -185,8 +186,9 @@ export default function CopyBuildModal({
                       </div>
                     ) : checked && (
                       <div style={{ padding: "0 11px 10px", display: "flex", gap: 8 }}>
-                        <input type="date" value={picks[idx].date} onChange={(e) => setPickField(idx, "date", e.target.value)}
-                          style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].date ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
+                        <input type="date" min={localToday()} value={picks[idx].date} onChange={(e) => setPickField(idx, "date", e.target.value)}
+                          title={isPastFunction(picks[idx].date) ? "Past dates can't be picked" : undefined}
+                          style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].date && !isPastFunction(picks[idx].date) ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
                         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
                           <select value={picks[idx].venue} onChange={(e) => setPickField(idx, "venue", e.target.value)}
                             style={{ width: "100%", padding: "6px 8px", borderRadius: 7, border: `1px solid ${venueFilled(picks[idx]) ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }}>
