@@ -40,10 +40,10 @@ export function buildDealFabricPlan({ fns: fnsIn, trussInv, libItems, paletteCat
           if (photoUrl) { const li = (libItems || []).find(l => l.url === photoUrl); if (li?.dims?.drapeDensity) density = li.dims.drapeDensity; }
           // A zone can carry more than one truss row — each row's own allocation (or auto-fill).
           [zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {
-            // FOC truss - its fabric is already up at the venue; only a platform's own masking (calcZoneFabric gives just that) is sent
+            // FOC truss - its fabric is already up at the venue; only a platform's own Liza (calcZoneFabric gives just that) is sent
             const trussFoc = isTrussFoc(row);
             const fab = calcZoneFabric(row, trussInv, row.drapeDensity || density);
-            if (trussFoc && !(fab.platMaskPieces > 0)) return;
+            if (trussFoc && !(fab.platLizaKg > 0)) return;
             // Owner ask (2026-10-15): the Fabric dept needs to know WHICH tier a requirement is
             // for, not just a colour+qty total — row.useNewFabric (the salesperson's own Build
             // toggle) says so directly, so every row/colour here is tagged old vs new instead of

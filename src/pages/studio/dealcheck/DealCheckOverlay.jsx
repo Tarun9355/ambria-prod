@@ -117,7 +117,7 @@ import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitU
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
 import { itemDaySlot } from "../../../lib/ims/shiftWindows";
-import { calcZoneFabric, platformMaskingPieces, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart, looseFabricQty } from "../../../lib/studio/pricing";
+import { calcZoneFabric, platformLizaKg, resolveFabricAllocation, fabricAnchorsForRow, anchorsForPalette, anchorsForPaletteByMaterial, resolveTrussConfig, zoneTrussStandingDiscountDetail, trussDiscountedCosts, repeatCatFor, freshFnForManpower , dcFabricMultOf, trussInvForMaterial, platformStandingDiscount, scaleTrussPreview, fabricRentalRate, fabricNewPart, looseFabricQty } from "../../../lib/studio/pricing";
 import { resolveBeamSegment, resolvePillarHeight } from "../../../lib/ims/trussEngine";
 import { platformAvgRatePerSqft } from "../../../lib/ims/platformEngine";
 import { platformRisersOf, riserDemandOfParts, PLATFORM_SUPPORT_NAME, PLATFORM_RISER_SUB, LEGACY_PLATFORM_SUPPORT_SUB } from "../../../lib/ims/platformRisers";
@@ -1291,13 +1291,13 @@ export default function DealCheckOverlay({ ctx }) {
                   [zc[zk], ...(zc[zk].extraTrussRows || [])].forEach((row, ri) => {
                     if (isTrussFoc(row)) {
                       // FOC - left at the venue: no cost, no Tenting pull-list, no custom ceiling block. The platform's own
-                      // masking is still billed (calcZoneFabricCost gives only that for a FOC truss), as the guest price does.
+                      // Liza is still billed (calcZoneFabricCost gives only that for a FOC truss), as the guest price does.
                       if (ri === 0) {
                         const platFab = calcZoneFabricCost(row, tInv, anchors, row.drapeDensity || density, row.dcFabricMult) * repeatFabMult;
-                        const platPcs = platformMaskingPieces(row);
-                        if (platFab > 0 && platPcs > 0) {
+                        const platKg = platformLizaKg(row);
+                        if (platFab > 0 && platKg > 0) {
                           truss += platFab; byFn[fi].truss += platFab; addD("Fabric", "fabric", platFab);
-                          if (deptInv["Fabric"]) deptInv["Fabric"].push({ name: `Wall Masking (${row.useNewFabric ? "New" : "Old"})`, photo: "", qty: platPcs, unit: Math.round(platFab / platPcs), total: Math.round(platFab), sub: `pc · ${zk} · platform`, fnIdx: fi });
+                          if (deptInv["Fabric"]) deptInv["Fabric"].push({ name: `Liza (${row.useNewFabric ? "New" : "Old"})`, photo: "", qty: platKg, unit: Math.round(platFab / platKg), total: Math.round(platFab), sub: `kg · ${zk} · platform`, fnIdx: fi });
                         }
                       }
                       return;

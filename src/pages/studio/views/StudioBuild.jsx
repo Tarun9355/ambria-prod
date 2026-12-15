@@ -25,7 +25,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformMaskingPieces, fabricRentalRate } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -267,11 +267,11 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // Old stock first, then New (owner ask 2026-12-09): this truss row's part past its colour's Old stock on the date bills at the New
   // rate (StudioApp's fabricOverflow -> structRates.fabricNewShare, keyed "<zone>|<row>": row 0 = the zone's own truss).
   const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;
-  // the platform's own masking (pricing.js platformMaskingPieces) is shown with its price on the platform row, so it is left out of
+  // the platform's own Liza (pricing.js platformLizaKg) is shown with its price on the platform row, so it is left out of
   // this truss card's figures (still billed with the zone's fabric)
   const fabricAll = fabricInv ? calcZoneFabricCost({ ...zc, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   // What each drape preset would pull, in the units Deal Check allocates (RC-82, the preset tooltips).
-  const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric(zc, fabricInv, density) : null);
+  const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric({ ...zc, plMaskOff: true }, fabricInv, density) : null);
   const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${roundKg(f.lizaKg)} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
   const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {}, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   const wallPanelCost = Math.max(0, fabricAll - fabricCost);
@@ -1165,23 +1165,24 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                         {[...(Number(zc.plHft)===1?[1]:[]),1.5,2,2.5,3].map(v=><option key={v} value={v}>{v}ft</option>)}
                       </select>
                     </>}
-                    {/* Platform masking (owner ask 2026-12-13): on by default - Wall Masking pieces on the front + both sides of every
-                        platform in the zone (0.078 / rft raised, a third for 4 inch; pricing.js platformMaskingPieces), billed and held
-                        with the zone's fabric. Pressing it switches it off for this zone (zc.plMaskOff), pressing again back on. */}
+                    {/* Platform Liza (owner ask 2026-12-13, Liza kg since 2026-12-15): on by default - Liza on the front + both sides
+                        of every platform in the zone (0.078 kg / rft raised, a third for 4 inch; pricing.js platformLizaKg), billed and
+                        held with the zone's fabric. Pressing it switches it off for this zone (zc.plMaskOff, the old field name), again
+                        back on. */}
                     {zc.plH && (()=>{
                       const off = zc.plMaskOff === true;
-                      const pcs = platformMaskingPieces({ ...zc, plMaskOff: false });
-                      if (!off && !(pcs > 0)) return null;
-                      // guest price: Wall Masking piece rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the
-                      // zone's fabric bill adds for it (calcStructCost)
+                      const kg = platformLizaKg({ ...zc, plMaskOff: false });
+                      if (!off && !(kg > 0)) return null;
+                      // guest price: Liza kg rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the zone's
+                      // fabric bill adds for it (calcStructCost)
                       const mInv = structRates?.trussInv;
-                      const price = mInv ? Math.round(pcs * fabricRentalRate(mInv.rates || {}, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
+                      const price = mInv ? Math.round(kg * fabricRentalRate(mInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
                       return (
                         <button type="button" aria-pressed={!off} onClick={()=>sZ({plMaskOff: off ? undefined : true})}
-                          title={off ? "Platform masking is off — click to add it" : "Platform masking — click to remove"}
+                          title={off ? "Platform Liza is off — click to add it" : "Liza on the platform's front and sides — click to remove"}
                           style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
                             border:`1px solid ${off ? border : accent}`,background:off?"transparent":`${accent}22`,color:off?textS:textP,textDecoration:off?"line-through":"none"}}>
-                          {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}{!off && showCosts && price != null ? ` · ${fmt(price)}` : ""}
+                          {"🧣 Liza"}{off ? "" : ` ${roundKg(kg)} kg`}{!off && showCosts && price != null ? ` · ${fmt(price)}` : ""}
                         </button>
                       );
                     })()}

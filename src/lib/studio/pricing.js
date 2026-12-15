@@ -930,40 +930,40 @@ export function platformStandingDiscount(sqftNeeded, rate, venueTruss) {
 //     Density comes from selected photo's library tag (libItem.dims.drapeDensity = "minimum|moderate|dense")
 // Curtains: count = pillarCount × curtainsPerPillar (default 4)
 // Returns: {maskingPieces, lizaKg, lizaModel, curtainPieces, physL, physW, pillarCount, density}
-// ── PLATFORM MASKING ── (owner ask 2026-12-13) every platform is masked in fabric by default: Wall Masking pieces on its three
-// open sides - the front (Width) and both sides (Depth); the back stands against the stage. 0.078 piece per running foot for a
-// raised platform (1ft-3ft: one 13 ft piece covers it, whatever the exact height) and a third of that (0.026) for 4 inch, whose
-// piece is cut in three strips. Each platform rounded up on its own, × its Qty. FOC platforms and ones with no size count nothing.
-// Read by calcZoneFabric for the zone's own row (row 0 carries plH / floorDims / extraPlatformRows), so it is billed, held, coloured
-// from the Fabric Palette, loaded and shown everywhere Wall Masking already is.
-export const PLATFORM_MASK_PER_RFT = 0.078;
-export const platformMaskingRft = (row) => {
+// ── PLATFORM LIZA ── (owner ask 2026-12-13, corrected 2026-12-15) every platform is dressed in Liza by default on its three
+// open sides - the front (Width) and both sides (Depth); the back stands against the stage. 0.078 kg of Liza per running foot for
+// a raised platform (1ft-3ft, whatever the exact height) and a third of that (0.026 kg) for 4 inch. × the platform's Qty, kg to
+// 2 decimals like the rest of the Liza. FOC platforms and ones with no size count nothing. (It was Wall Masking pieces at first;
+// the owner corrected it: the platform takes Liza, and 0.078 / 0.026 are kg.) Read by calcZoneFabric for the zone's own row
+// (row 0 carries plH / floorDims / extraPlatformRows), so it is billed, held, coloured from the Fabric Palette, loaded and shown
+// everywhere the truss's Liza already is. zc.plMaskOff (the old field name, kept for saved deals) switches it off for the zone.
+export const PLATFORM_LIZA_KG_PER_RFT = 0.078;
+export const platformFabricRft = (row) => {
   const fd = row?.floorDims || {};
   const L = Number(fd.L) || 0, W = Number(fd.W) || 0;
   return L > 0 && W > 0 ? W + 2 * L : 0;
 };
-export const platformMaskingOfRow = (row) => {
+export const platformLizaKgOfRow = (row) => {
   if (!row?.plH || isPlatformFoc(row)) return 0;
-  const rft = platformMaskingRft(row);
+  const rft = platformFabricRft(row);
   if (!(rft > 0)) return 0;
-  const perRft = row.plH === "4in" ? PLATFORM_MASK_PER_RFT / 3 : PLATFORM_MASK_PER_RFT;
+  const perRft = row.plH === "4in" ? PLATFORM_LIZA_KG_PER_RFT / 3 : PLATFORM_LIZA_KG_PER_RFT;
   const qty = Math.max(1, Math.round(Number(row.plQty) || 1));
-  // a hair under, so 0.078 x 50 rft = 3.9000000000000004 is 4 pieces, not 5
-  return Math.ceil(rft * perRft - 1e-9) * qty;
+  return Math.round(rft * perRft * qty * 100) / 100;
 };
-export const platformMaskingPieces = (zc) => {
+export const platformLizaKg = (zc) => {
   if (!zc || zc.plMaskOff === true) return 0;
   const rows = [{ plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(Array.isArray(zc.extraPlatformRows) ? zc.extraPlatformRows : [])];
-  return rows.reduce((s, row) => s + platformMaskingOfRow(row), 0);
+  return Math.round(rows.reduce((s, row) => s + platformLizaKgOfRow(row), 0) * 100) / 100;
 };
 
 export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   const preview = calcZoneTrussPreview(zc, trussInv);
-  // the platform's own masking (above) - never scaled by trussQty or switched off by the truss's "No fabric"
-  const platMask = platformMaskingPieces(zc);
+  // the platform's own Liza (above) - never scaled by trussQty or switched off by the truss's "No fabric" / Liza icon
+  const platLiza = platformLizaKg(zc);
   if (!preview || !preview.topology) {
-    // no truss (or a FOC one): only the platform's masking, if any
-    return { maskingPieces: platMask, platMaskPieces: platMask, lizaKg: 0, lizaModel: "none", curtainPieces: 0, physL: 0, physW: 0, pillarCount: 0, density: drapeDensity||"moderate" };
+    // no truss (or a FOC one): only the platform's Liza, if any
+    return { maskingPieces: 0, lizaKg: platLiza, platLizaKg: platLiza, lizaWrapKg: 0, lizaCeilingKg: 0, lizaModel: "none", curtainPieces: 0, physL: 0, physW: 0, pillarCount: 0, density: drapeDensity||"moderate" };
   }
   const topo = preview.topology;
   const mkWalls = zc.mkWalls || {};
@@ -1084,8 +1084,7 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
   // default on): every reader — guest price, Deal Check's allocation, the truck count — follows.
   const lz = zc.fabLiza === false ? 0 : 1, ct = zc.fabCurtain === false ? 0 : 1;
   return {
-    maskingPieces: (maskingPieces + extMaskingPieces) * qty * fab + platMask,
-    platMaskPieces: platMask, // the platform's share of maskingPieces (platformMaskingPieces)
+    maskingPieces: (maskingPieces + extMaskingPieces) * qty * fab,
     maskL,             // §23 Phase 2.9e — outer footprint used for masking RFT
     maskW,
     // the running feet of the walls actually masked in fabric, for ONE truss (Deal Check's "RFT ÷ 13" note) - before
@@ -1093,7 +1092,8 @@ export const calcZoneFabric = (zc, trussInv, drapeDensity) => {
     maskRft: Math.round(rft * 100) / 100,
     maskExtPieces: extMaskingPieces * fab, // the front extension's own wall pieces, per truss (added on top of maskRft ÷ 13)
     maskQty: qty,                          // × this many trusses
-    lizaKg: Math.round(lizaKg * qty * fab * lz * 100) / 100,            // total (wrap + ceiling)
+    lizaKg: Math.round((lizaKg * qty * fab * lz + platLiza) * 100) / 100, // total (wrap + ceiling + the platform's)
+    platLizaKg: platLiza,                                                  // the platform's share of lizaKg (platformLizaKg)
     lizaWrapKg: Math.round(lizaWrapKg * qty * fab * lz * 100) / 100,    // wrap component (always present for any truss)
     lizaCeilingKg: Math.round(lizaCeilingKg * qty * fab * lz * 100) / 100, // ceiling component (Full Box only, else 0)
     lizaModel: fab && lz ? lizaModel : "none", // "none" | "wrap" | "wrap+ceiling"
@@ -1521,7 +1521,7 @@ export const fabricNewPart = (newShare, kind, totalQty) => {
 };
 export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mults, newShare) => {
   if (!zCfg || !trussInv) return 0;
-  // FOC truss - its drape, masking and loose fabric are already up at the venue; a platform's own masking is still billed
+  // FOC truss - its drape, masking and loose fabric are already up at the venue; a platform's own Liza is still billed
   // (calcZoneFabric gives only that for a FOC truss)
   const trussFoc = isTrussFoc(zCfg);
   const fab = calcZoneFabric(zCfg, trussInv, density || "moderate");

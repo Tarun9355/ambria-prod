@@ -117,7 +117,7 @@ import { RC_D, RC_CATS_DEFAULT } from "../../lib/studio/constants";
 import {
   resolveTrussConfig, findZoneForArea, findAreaForZone, makeZoneId,
   defaultZoneFromArea, resolveMandiFlower, calcZoneTrussPreview,
-  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, platformMaskingPieces, fabricRentalRate, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
+  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, platformLizaKg, fabricRentalRate, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
   buildTopology, trussRowCost, repeatCatFor, repeatCatsOn, REPEAT_CAT_LABELS,
   freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice,
 } from "../../lib/studio/pricing";
@@ -389,7 +389,7 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
       // showed the correct number right next to it.
       useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric, elLooseFabric: zc.elLooseFabric,
       trussFoc: zc.trussFoc, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
-      // the zone's platforms: their own Wall Masking is billed with this row's fabric (pricing.js platformMaskingPieces) - row 0 only
+      // the zone's platforms: their own Liza is billed with this row's fabric (pricing.js platformLizaKg) - row 0 only
       plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows, plMaskOff: zc.plMaskOff },
     ...(zc.extraTrussRows || []),
   ];
@@ -14575,16 +14575,16 @@ export default function StudioApp() {
         if (_lizaKg > 0) _fabParts.push(`${roundKg(_lizaKg)}kg Liza`);
         if (_curtainPc > 0) _fabParts.push(`${_curtainPc} curtains`);
         if (_maskPc > 0) _fabParts.push(`${_maskPc} masking pc`);
-        // the platform's own masking (owner ask 2026-12-13) on its own line, so the sheet shows it - out of the Drape Fabric figure
-        const _platPc = platformMaskingPieces(zc);
-        const _platCost = _platPc > 0 && _fabTrussInv ? Math.min(zl.fabric, Math.round(_platPc * fabricRentalRate(_fabRates, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
+        // the platform's own Liza (owner ask 2026-12-13) on its own line, so the sheet shows it - out of the Drape Fabric figure
+        const _platKg = platformLizaKg(zc);
+        const _platCost = _platKg > 0 && _fabTrussInv ? Math.min(zl.fabric, Math.round(_platKg * fabricRentalRate(_fabRates, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
         if (zl.fabric - _platCost > 0) structItems.push({
           // Just the cost on the sheet (owner ask): no kg / pieces / per-kg rate in the line — the
           // quantities behind it stay in Build and Deal Check.
           name: "Drape Fabric",
           total: zl.fabric - _platCost,
         });
-        if (_platCost > 0) structItems.push({ name: "Platform Masking", qty: _platPc, unit: "pc", total: _platCost });
+        if (_platCost > 0) structItems.push({ name: "Platform Liza", qty: roundKg(_platKg), unit: "kg", total: _platCost });
       }
       if (zl.masking > 0) {
         // Back/Left/Right can each carry their OWN material now (zc.mkWallMat) instead of sharing
