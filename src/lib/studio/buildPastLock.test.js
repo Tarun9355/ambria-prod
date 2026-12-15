@@ -46,3 +46,16 @@ describe("Build is view-only once a function is over", () => {
     expect(app).toContain("<DealCheckOverlay ctx=");
   });
 });
+
+describe("Deal Check cannot change a past function's build either (review 2026-12-15)", () => {
+  const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+  it("both Deal Check mounts get the guarded build writers", () => {
+    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}) }} />");
+    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}), dcHeadless: true }} />");
+    for (const k of ["setZoneElements", "setZoneConfig", "setCustomGensets", "setGenset62"]) expect(app).toContain(`${k}: activeLockedWriter(${k}),`);
+    expect(app).toContain("if (next[k] === prev?.[k] || !pastLockedFn(Number(k))) continue;");
+  });
+  it("a stock gate fix is refused on a past function", () => {
+    expect(app).toContain("if (pastLockedFn(fnIdx ?? activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, \"red\"); return; }");
+  });
+});

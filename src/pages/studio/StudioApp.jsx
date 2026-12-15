@@ -15368,6 +15368,8 @@ export default function StudioApp() {
   // openOosPicker - a closure kept from the click would load the old function's date and venue (review 2026-12-03).
   const runGateFix = useCallback((fnIdx, kind, run, swap) => {
     if (switchingRef.current) { showMsg("Still switching functions — try again in a moment", "red"); return; }
+    // a stock gate's fix (qty, swap, truss size) writes that function's build: refused on a booked deal's past function (buildPastLock)
+    if (pastLockedFn(fnIdx ?? activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return; }
     if (fnIdx == null || fnIdx === activeFnIdx) { if (swap) openOosPicker(swap); else run(); setGateRecheck(kind); }
     else { setGateFixPending({ fnIdx, kind, run, swap }); switchActiveFn(fnIdx); }
   }, [activeFnIdx, switchActiveFn, showMsg, openOosPicker]);
@@ -17767,6 +17769,37 @@ export default function StudioApp() {
   // calls, on top of the same base `ctx` everything else already reads.
   const libCtx = { ...ctx, canEditLib: canLibraryEdit, canDelLib: canLibraryDel, saveLib: librarySaveLib, saveManualVideos: librarySaveManualVideos, saveYtTags: librarySaveYtTags, saveHiddenVideos: librarySaveHiddenVideos, savePaletteData: librarySavePaletteData, runBulkTag: libraryRunBulkTag, runTagSelected: libraryRunTagSelected, runBulkTagVideos: libraryRunBulkTagVideos, runBulkTagVideoVenues: libraryRunBulkTagVideoVenues, importCloudinaryFolder: libraryImportCloudinaryFolder };
   const settingsCtx = { ...ctx, canEditSettings: canSettingsEdit, saveZD: settingsSaveZD, saveTax: settingsSaveTax, addTagWithAreaZoneSync: settingsAddTagWithAreaZoneSync, addZoneWithAreaSync: settingsAddZoneWithAreaSync, saveFilterPriority: settingsSaveFilterPriority, saveClientLedger: settingsSaveClientLedger };
+  // Deal Check writes a function's build too: card swaps, carpet picks, prints, gensets, truss sizes. A booked deal's past
+  // function is view-only in Build (lib/studio/buildPastLock.js), so Deal Check gets the same writers with that function
+  // refused (review 2026-12-15: a swap there changed a finished event's build). Manpower and Deal Check's own draft are not
+  // build writes and stay open. setFnBuilds keeps any locked function's snapshot as it was and lets the rest through.
+  const dcPastNoteAtRef = useRef(0);
+  const notePastLockedFromDc = () => setTimeout(() => {
+    if (!dcVisRef.current.full) return; // the unseen run never toasts
+    const now = Date.now();
+    if (now - dcPastNoteAtRef.current < 3000) return;
+    dcPastNoteAtRef.current = now;
+    showMsg(BUILD_PAST_LOCK_NOTE, "red");
+  }, 0);
+  const activeLockedWriter = (setter) => (v) => { if (pastLockedFn(activeFnIdx)) { notePastLockedFromDc(); return; } setter(v); };
+  const dcBuildWriters = {
+    setZoneElements: activeLockedWriter(setZoneElements),
+    setZoneConfig: activeLockedWriter(setZoneConfig),
+    setCustomGensets: activeLockedWriter(setCustomGensets),
+    setGenset62: activeLockedWriter(setGenset62),
+    setFnBuilds: (upd) => setFnBuilds((prev) => {
+      const next = typeof upd === "function" ? upd(prev) : upd;
+      if (next === prev || !next) return next;
+      let out = next;
+      for (const k of new Set([...Object.keys(prev || {}), ...Object.keys(next)])) {
+        if (next[k] === prev?.[k] || !pastLockedFn(Number(k))) continue;
+        if (out === next) out = { ...next };
+        if (prev && k in prev) out[k] = prev[k]; else delete out[k];
+      }
+      if (out !== next) notePastLockedFromDc();
+      return out;
+    }),
+  };
 
   // ═══════════════════════════════════════════════════════════════
   // RENDER — header chrome + mode/step routing skeleton.
@@ -18455,7 +18488,7 @@ export default function StudioApp() {
               {[0, 1].map(i => <div key={i} style={{ border: "1px solid rgba(26,26,46,0.08)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}><Sk w={160} h={16} /><Sk h={64} r={12} /><SkTiles n={3} min={240} ratio="5 / 1" caption={false} label="" /></div>)}
             </div>
           </div>}>
-          <DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />
+          <DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}) }} />
         </Suspense>
       )}
       {/* The unseen run (dcHeadless). translate makes this box the containing block for the overlay's
@@ -18465,7 +18498,7 @@ export default function StudioApp() {
         <div aria-hidden="true" className="fixed top-0 -left-[20000px] w-[1400px] h-[900px] overflow-hidden translate-x-0 invisible pointer-events-none">
           <Suspense fallback={null}>
             {/* dcHeadless reaches only this instance, never the visible overlay. */}
-            <DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />
+            <DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}), dcHeadless: true }} />
           </Suspense>
         </div>
       )}
