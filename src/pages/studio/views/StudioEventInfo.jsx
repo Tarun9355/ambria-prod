@@ -1148,6 +1148,10 @@ export default function StudioEventInfo({ ctx }) {
   .ei-two{gap:16px}
 }
 @media (max-width: 640px){
+  /* On a phone the Studio / IMS and Manage switches sit across the top of the 170px band, and the 220px logo centred
+     in it touched them (review 2026-12-15). A smaller logo, set lower, clears them. */
+  .ei-view{--ei-iw:170px}
+  .ei-brand-inner{margin-top:44px}
   .ei-shell{padding:16px 15px 32px}
   .ei-two{grid-template-columns:1fr;gap:14px}
 }

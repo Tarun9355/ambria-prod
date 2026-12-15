@@ -3516,7 +3516,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   /* Once it overlays, the panel is no longer competing for width, so it takes its own share of the
      viewport rather than a share of a layout it has left. min() keeps it on screen on a phone. */
   :root{--sb-pw:min(340px, 86vw)}
-  .bd-layout{flex-direction:column;gap:16px !important;margin-left:0 !important}
+  /* stretch, not the inline flex-start: in a column, flex-start sizes the zone column to its content, which ran it
+     ~540px wide on a 390px phone and scrolled the whole page sideways (review 2026-12-15) */
+  .bd-layout{flex-direction:column;align-items:stretch !important;gap:16px !important;margin-left:0 !important}
+  .bd-layout > *{max-width:100%}
   .bd-head{margin-left:0 !important}
   .bd-rail-r{width:100% !important;position:static !important;max-height:none !important}
   .bd-scrim{display:block;position:fixed;inset:0;z-index:38;
@@ -3527,6 +3530,12 @@ export default function StudioBuild({ ctx: ctxIn }) {
   /* The zone header carries a name, a count, Details, Update master and six controls. It has to be
      allowed to wrap here or the controls run off the card. */
   .zone-head{flex-wrap:wrap;row-gap:8px}
+  /* ...and so do its two halves: the controls row alone (Update master, grid, search, kit, cart, Scale, Fresh and
+     the on/off switch) is ~500px, and the card clips it, so on a phone the switch was off the card (review 2026-12-15) */
+  .zone-head > *{flex-wrap:wrap;row-gap:8px;min-width:0;max-width:100%}
+  /* the name half keeps at least 160px before the controls give way to their own line (its inline flex:1 1 0% let it
+     shrink to nothing, with the controls drawn over the zone name) */
+  .zone-head > :first-child{flex:1 1 160px !important}
 }
 /* ── PHONE ──
    One reference at a time in the strip. Everything else has already scaled itself by now. */
@@ -4482,6 +4491,7 @@ undefined
     {/* ═══ FLORAL RATIO CONTROL — art/real split is a design control, show it even when costs are hidden ═══ */}
     {/* Not covered by the isFnSwitching veil below either — see the Fabric Palette comment above for why. */}
     {<div style={{borderRadius:10,padding:"13px 18px",marginBottom:14,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.02)":"#F9F9F9",display:"flex",alignItems:"center",gap:12,
+      flexWrap:"wrap",rowGap:10, /* the presets drop to a second line on a phone instead of running off it */
       opacity:ctx.isFnSwitching?0.45:undefined,pointerEvents:ctx.isFnSwitching?"none":undefined,transition:"opacity .15s ease"}}>
       <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
         <span style={{display:"flex",color:accent}}><IconFlower size={16}/></span>
