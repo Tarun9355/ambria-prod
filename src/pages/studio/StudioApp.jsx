@@ -1697,6 +1697,16 @@ export default function StudioApp() {
   // only the UI's sense of "where was I" was lost. See ledgerLoadErrorBanner / retryLedgerLoad below.
   const [ledgerLoadError, setLedgerLoadError] = useState(false);
   const [activeClientId, setActiveClientId] = useState(null);
+  // The furthest step this client has been on in this tab. The stepper lets you jump forward to a step you have already
+  // been on (review 2026-12-15: back on Browse, Build and Summary weren't clickable - only "Continue build" got you there).
+  // A step never reached still goes through its Continue button, which runs that step's checks.
+  const [stepsSeen, setStepsSeen] = useState({ clientId: null, max: 0 });
+  useEffect(() => {
+    setStepsSeen((prev) => (prev.clientId === activeClientId
+      ? (step > prev.max ? { clientId: activeClientId, max: step } : prev)
+      : { clientId: activeClientId, max: step }));
+  }, [step, activeClientId]);
+  const maxStepSeen = stepsSeen.clientId === activeClientId ? Math.max(stepsSeen.max, step) : step;
   const [clientSearch, setClientSearch] = useState("");
   // The identity (name/phone) an ACTIVE client last loaded with, or was confirmed-renamed to.
   // Guards Event Info's Guest Name/Phone fields from silently autosaving over the active deal:
@@ -18233,7 +18243,9 @@ export default function StudioApp() {
               live: it is gold behind you and grey ahead, so the bar shows progress along its whole
               length rather than only at the chip you are standing on. */}
           {mode === "studio" && <div style={{ display: "flex", alignItems: "center", gap: 0 }}>{["Event Info", "Browse", "Build", "Summary"].map((l, i) => {
-            const done = i < step, active = i === step, reachable = i <= step;
+            // back to any step; forward only to one this client has already been on, and never straight out of Event Info
+            // (its Continue checks the required fields and the duplicate-deal guard)
+            const done = i < step, active = i === step, reachable = i <= step || (step > 0 && i <= maxStepSeen);
             // The step's ordinal, as its own token. A four-stop flow that only marks "you are here"
             // makes you count the chips to work out how far along you are; the number says it, and
             // the tick then modifies it from "ahead of you" to "done".
@@ -18252,7 +18264,7 @@ export default function StudioApp() {
                     // Ring plus a wide soft gold cast, rather than a brighter fill. A fill competes
                     // with the gold numeral inside it; a glow sits behind both and lifts the pair.
                     boxShadow: active ? `0 0 0 1px ${accent}3D, 0 8px 26px -8px ${accent}66` : "none",
-                    color: active ? "#fff" : done ? "rgba(255,255,255,0.66)" : "rgba(255,255,255,0.30)",
+                    color: active ? "#fff" : reachable ? "rgba(255,255,255,0.66)" : "rgba(255,255,255,0.30)",
                     transition: "background .16s ease, color .16s ease, box-shadow .18s ease" }}>
                   {/* A rounded square, not a circle. Two digits in a circle have to shrink to clear
                       the curve at the corners of their own bounding box; a squircle gives the
