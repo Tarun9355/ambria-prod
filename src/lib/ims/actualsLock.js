@@ -74,9 +74,12 @@ export function actualsLockState(eo, settings, now = Date.now()) {
   const ov = eo?.actualsLock || null;
   const reopenUntil = ov?.reopenUntil ?? null;
   const reopened = reopenUntil != null && now < reopenUntil;
-  const locked = at != null && now >= at && !reopened;
+  // settings.actualsAutoLock === false switches the auto-lock off everywhere (only an explicit false - a settings object
+  // without the key still locks, so callers that pass partial settings keep today's behaviour).
+  const autoOff = settings?.actualsAutoLock === false;
+  const locked = !autoOff && at != null && now >= at && !reopened;
   return {
-    locked, autoLockAt: at, graceHours,
+    locked, autoOff, autoLockAt: at, graceHours,
     reopened, reopenUntil,
     reopenedAt: ov?.reopenedAt || null, reopenedBy: ov?.reopenedBy || null, reason: ov?.reason || null,
   };

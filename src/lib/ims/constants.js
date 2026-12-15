@@ -197,6 +197,9 @@ export const SETTINGS_DEFAULTS = {
   // (Dept Ops expenses/mandi/crew, the Site tab's receiving + crew) lock for editing — see
   // lib/ims/actualsLock.js. Admin → Settings → Site Supervisors.
   actualsLockGraceHours: 12,
+  // Master switch for that auto-lock. OFF for now (owner ask 2026-12-15: "abhi ke liye lock mat kro, edit krne do") -
+  // past events stay editable until an admin turns it back on (Admin → Settings → Site Supervisors).
+  actualsAutoLock: false,
   datePricing: {
     categories: {
       heavy_saya: { label: "👑 King's", multiplier: 1.4, color: "red" },
