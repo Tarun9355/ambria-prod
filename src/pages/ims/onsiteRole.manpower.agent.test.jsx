@@ -106,7 +106,7 @@ const find = (els, type, pred) => els.find((x) => x.type === type && pred(x));
 const qtyInput = (els) => find(els, "input", (x) => cls(x).includes("w-16 rounded-lg px-2 py-1.5"));
 const flowRate = (els) => find(els, "input", (x) => cls(x).includes("w-24 rounded-lg ring-1"));
 const labRate = (els) => find(els, "input", (x) => cls(x).includes("w-20 rounded-lg px-2 py-1.5"));
-const dayInput = (els) => find(els, "input", (x) => /Manage Manpower|Crew this day|locked/.test(String(x.props.title || "")));
+const dayInput = (els) => find(els, "input", (x) => /Planning edit access|Crew this day|locked/.test(String(x.props.title || "")));
 const osPeople = (els) => find(els, "input", (x) => cls(x).includes("w-12 bg-transparent"));
 const addCrew = (els) => find(els, "button", (x) => cls(x).includes("border-dashed"));
 const shiftInput = (els) => find(els, "input", (x) => cls(x).includes("w-11 rounded bg-white ring-1"));
@@ -219,13 +219,13 @@ describe("1b. everyone else is unchanged", () => {
 
 // ───────────────────────── 4. gating ─────────────────────────
 describe("4. gating of the Manpower plan panel for the role", () => {
-  it("default role (Planning edit on by default, no events_manpower): count + rate inputs live, the day-wise box disabled with a 'Manage Manpower' hint", () => {
+  it("default role (Planning edit on by default, no events_manpower): count + rate inputs live, and the day-wise box too (owner ask 2026-12-15)", () => {
     const { els, html } = mount(props(store0([crewEvent()])), { ...FSEL, [F.modal]: "mp" });
     expect(qtyInput(els).props.disabled).toBeFalsy();
     expect(flowRate(els).props.disabled).toBeFalsy();
     expect(labRate(els).props.disabled).toBeFalsy();
-    expect(dayInput(els).props.disabled).toBe(true);
-    expect(html).toContain("Requires &quot;Manage Manpower&quot;");
+    expect(dayInput(els).props.disabled).toBeFalsy();
+    expect(html).not.toContain("Requires &quot;Manage Manpower&quot;");
   });
   it("with events_manpower the day-wise box is enabled", () => {
     const { els } = mount(props(store0([crewEvent()]), { authUser: withManpower }), { ...FSEL, [F.modal]: "mp" });
@@ -276,24 +276,28 @@ describe("4. gating of the Manpower plan panel for the role", () => {
     expect(shiftInput(els)).toBeTruthy();
     expect(shiftInput(els).props.disabled).toBe(true);
   });
-  it("the per-shift box needs Planning edit (saveDept), NOT events_manpower - unlike the day box beside it (inconsistent gating, documented)", () => {
+  it("Planning edit alone (no events_manpower) edits both the per-shift box and the day box beside it (owner ask 2026-12-15)", () => {
     const st = store0([crewEvent()]);
     const { els } = mount(props(st), { ...FSEL, [F.modal]: "mp" }); // no events_manpower, Planning edit on
-    expect(dayInput(els).props.disabled).toBe(true);
+    expect(dayInput(els).props.disabled).toBeFalsy();
     shiftInput(els).props.onChange(e("2"));
     expect(st.calls).toBe(1);
     expect(st.events[0].deptOps.Floral.mpWinCount.Labours[FUT].w1).toBe(2);
     expect(st.events[0].deptOps.Floral.changes.mp.by).toBe("Raja");
+    dayInput(els).props.onChange(e("7"));
+    expect(st.calls).toBe(2);
+    expect(st.events[0].deptOps.Floral.mpDay.Labours[FUT]).toBe("7");
   });
   it("contrast: the ACTUALS fieldset is disabled for that same view-only role (so the missing guard on the Manpower fieldset is an omission, not a pattern)", () => {
     const { html } = mount(props(store0([crewEvent()]), { settings: { ...dihariSettings, ...noEditSettings } }), { ...FSEL, [F.modal]: "actuals" });
     const i = html.indexOf('text-[15px] font-semibold text-gray-900">Actuals<');
     expect(html.slice(i, i + 4000)).toMatch(/<fieldset disabled="" class="contents">/);
   });
-  it("source: saveDept needs Planning edit, setMpDay / resetMpDay need events_manpower and call writeDept directly", () => {
+  it("source: saveDept needs Planning edit, setMpDay / resetMpDay need Planning edit OR events_manpower and call writeDept directly", () => {
     expect(SRC).toMatch(/const saveDept = \(patch\) => \{ if \(!canEditPlanning\) return; writeDept\(patch\); \};/);
-    expect(SRC).toMatch(/const setMpDay = \(type, date, val\) => \{ if \(!canManpower\) return; writeDept\(mpDayPatch/);
-    expect(SRC).toMatch(/const resetMpDay = \(type, date\) => \{ if \(!canManpower\) return; writeDept\(resetMpDayPatch/);
+    expect(SRC).toMatch(/const setMpDay = \(type, date, val\) => \{ if \(!canEditCrew\) return; writeDept\(mpDayPatch/);
+    expect(SRC).toMatch(/const resetMpDay = \(type, date\) => \{ if \(!canEditCrew\) return; writeDept\(resetMpDayPatch/);
+    expect(SRC).toMatch(/const canEditCrew = canManpower \|\| canEditPlanning;/);
     expect(SRC).toMatch(/const canManpower = hasIMSPerm\(authUser, "events_manpower"\);/);
     expect(SRC).toMatch(/const canEditPlanning = hasTabPerm\(authUser, settings, "ims", "planning", "edit"\);/);
   });

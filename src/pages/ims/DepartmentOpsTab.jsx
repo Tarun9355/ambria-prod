@@ -841,6 +841,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // edit. Deliberately separate from canManpower above: that one specific permission (events_manpower)
   // already gates crew-count edits and must keep doing so on its own, not be folded into this.
   const canEditPlanning = hasTabPerm(authUser, settings, "ims", "planning", "edit");
+  // The day-wise plan's day crew, reset and in-house / vendor split: editable by whoever can edit the shift counts beside them
+  // (Planning edit), not only "Manage Manpower" - the day box sat greyed out next to shift boxes the same person could change
+  // (owner ask 2026-12-15).
+  const canEditCrew = canManpower || canEditPlanning;
   // This user's allowed departments — an explicit grant (user.departments, set in Admin -> Users &
   // Roles) if present, else the same role-name inference this screen always used (e.g. "Dept Head
   // - Tenting" -> Tenting). null = unrestricted (sees every department), same as before this
@@ -1925,14 +1929,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const dayWise = mpDayWise;
   const showDay = (r, d) => Math.round(effDay(r, d));
   const dayOv = (r, d) => { const ov = mpDay[r.type]; return !!(ov && ov[d.date] != null && Number(ov[d.date]) !== Math.round(mpBaseDay(r, d))); };
-  const setMpDay = (type, date, val) => { if (!canManpower) return; writeDept(mpDayPatch(crew, type, date, val)); };
+  const setMpDay = (type, date, val) => { if (!canEditCrew) return; writeDept(mpDayPatch(crew, type, date, val)); };
   const setMpAllDays = (type, schedule, val) => { const m = { ...(mpDay[type] || {}) }; (schedule || []).forEach(d => { m[d.date] = val; }); saveDept({ mpDay: { ...mpDay, [type]: m } }); };
   const toggleWin = (type, date, winId, curIds) => { const next = curIds.includes(winId) ? curIds.filter(x => x !== winId) : [...curIds, winId]; saveDept({ mpWin: { ...mpWin, [type]: { ...(mpWin[type] || {}), [date]: next } } }); };
   // ↺ on a day: drop every hand edit for that crew type on that date — chosen shifts, per-shift
   // counts (and the defaults they were typed over), and the day's crew — so the day goes back to the
   // system plan (Deal Check's schedule plus the setup-shift rule).
   const dayHasEdits = (type, date) => [mpWin, mpWinCountRaw, mpDay].some(m => m[type] && m[type][date] != null);
-  const resetMpDay = (type, date) => { if (!canManpower) return; writeDept(resetMpDayPatch(crew, type, date)); };
+  const resetMpDay = (type, date) => { if (!canEditCrew) return; writeDept(resetMpDayPatch(crew, type, date)); };
   const setWinAllDays = (type, schedule, ids) => { const m = { ...(mpWin[type] || {}) }; (schedule || []).forEach(d => { m[d.date] = ids; }); saveDept({ mpWin: { ...mpWin, [type]: m } }); };
   // Set the crew for ONE shift on ONE day (per-shift split). Ensures that window is marked worked.
   // A cleared box (val "") drops the head's own count for that shift, so it falls back to the
@@ -4842,7 +4846,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       </span>
                     ); })}
                     <button onClick={() => addDihari(r, d.date, ids)} className="text-[12.5px] font-semibold text-blue-600 hover:bg-blue-50 rounded-md px-1.5 py-0.5" title="Add another dihari (shift) this day">+ dihari</button>
-                    {dayHasEdits(r.type, d.date) && <button onClick={() => resetMpDay(r.type, d.date)} disabled={!canManpower || lock.locked} className="text-[12.5px] font-semibold text-amber-600 hover:bg-amber-50 rounded-md px-1.5 py-0.5 disabled:opacity-50" title={lock.locked ? "Actuals are locked for this event" : "Undo this day's hand edits (shifts, per-shift crew, day crew) and go back to the system plan"}>↺ reset</button>}
+                    {dayHasEdits(r.type, d.date) && <button onClick={() => resetMpDay(r.type, d.date)} disabled={!canEditCrew || lock.locked} className="text-[12.5px] font-semibold text-amber-600 hover:bg-amber-50 rounded-md px-1.5 py-0.5 disabled:opacity-50" title={lock.locked ? "Actuals are locked for this event" : "Undo this day's hand edits (shifts, per-shift crew, day crew) and go back to the system plan"}>↺ reset</button>}
                     {/* In-house/vendor split editor — only the vendor count is ever stored (effSplit's own
                         comment, lib/ims/deptCrew.js); in-house is always (shift total − vendor), so editing
                         the "In-house" box here just computes and stores the complementary vendor number. */}
@@ -4859,19 +4863,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             In-house
-                            <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canManpower || lock.locked}
+                            <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: Math.max(0, sp.total - (Number(e.target.value) || 0)), vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             Vendor
-                            <input type="number" min="0" max={sp.total} value={sp.vendor} disabled={!canManpower || lock.locked}
+                            <input type="number" min="0" max={sp.total} value={sp.vendor} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: e.target.value, vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           {sp.vendor > 0 && (
                             <>
-                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name" value={sp.vendorName} disabled={!canManpower || lock.locked}
+                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name" value={sp.vendorName} disabled={!canEditCrew || lock.locked}
                                 onChange={e => {
                                   const name = e.target.value;
                                   // A name matching an Ops vendor carries its id along; typing anything
@@ -4903,9 +4907,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 <span className="ml-auto shrink-0 flex items-center gap-1.5 text-[13px] text-gray-500">
                   {shareHint && <span className="text-[12px] text-gray-400" title="This day's exact fractional crew share, before rounding for display — the total is summed from this, not from the rounded number.">{shareHint} share ·</span>}
                   {editable
-                    ? <input type="number" min="0" value={showDay(r, d)} onChange={e => setMpDay(r.type, d.date, e.target.value)} disabled={!canManpower || lock.locked}
-                        title={lock.locked ? "Actuals are locked for this event" : canManpower ? "Crew this day" : "Requires \"Manage Manpower\""}
-                        className={"w-12 rounded-md ring-1 px-1 py-0.5 text-[14px] font-semibold text-center text-gray-900 " + (ov ? "ring-amber-400 bg-amber-50" : "ring-gray-200 bg-white") + ((canManpower && !lock.locked) ? "" : " opacity-50 cursor-not-allowed")} />
+                    ? <input type="number" min="0" value={showDay(r, d)} onChange={e => setMpDay(r.type, d.date, e.target.value)} disabled={!canEditCrew || lock.locked}
+                        title={lock.locked ? "Actuals are locked for this event" : canEditCrew ? "Crew this day" : "Requires Planning edit access"}
+                        className={"w-12 rounded-md ring-1 px-1 py-0.5 text-[14px] font-semibold text-center text-gray-900 " + (ov ? "ring-amber-400 bg-amber-50" : "ring-gray-200 bg-white") + ((canEditCrew && !lock.locked) ? "" : " opacity-50 cursor-not-allowed")} />
                     : <b className="text-[14px] text-gray-900">{d.count}</b>}
                   {winOverridden
                     ? <span className="whitespace-nowrap" title="Per-shift crew counts differ this day, so the total is the sum of each shift's own count, not crew × shifts.">= <b className="text-gray-800">{Math.round(dayDihariReal)}</b> dihari</span>
