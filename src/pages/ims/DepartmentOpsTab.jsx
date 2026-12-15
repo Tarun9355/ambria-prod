@@ -775,6 +775,8 @@ function deriveMandiView(deptData, fpIn, mappingKeys = null) {
 // new type on every render, which remounts it and takes the caret with it — the very bug this is
 // meant to fix.
 const TRUCK_FIELD_SAVE_MS = 600;
+// Truck length in ft: digits only, capped at 2 (fleet trucks/trailers run well under 100ft).
+const truckSizeFt = (v) => String(v ?? "").replace(/\D/g, "").slice(0, 2);
 // `clean` (optional) is applied to every keystroke, so what cannot be in the field never appears in
 // it — the phone box takes phone10 and a letter simply does not type.
 function TruckTextBox({ value, onCommit, clean, ...rest }) {
@@ -1145,7 +1147,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [routeDraft, setRouteDraft] = useState({}); // dismantle routing draft per item: {qty, type, toEventId}
   const [osMp, setOsMp] = useState({}); // on-site crew rows expanded to the per-day / per-shift editor
   const [showFleet, setShowFleet] = useState(false); // toggle the own-fleet manager
-  const [newVeh, setNewVeh] = useState({ vehicle: "", driver: "", phone: "" }); // new fleet entry
+  const [newVeh, setNewVeh] = useState({ vehicle: "", driver: "", phone: "", size: "" }); // new fleet entry
+  const [editFleetId, setEditFleetId] = useState(null); // fleet vehicle id being edited, or null
+  const [editVeh, setEditVeh] = useState({ vehicle: "", driver: "", phone: "", size: "" }); // its draft edits
   const mandiCatalogue = useMemo(() => (Array.isArray(settings?.mandiCatalogue) ? settings.mandiCatalogue : []), [settings]);
   // "100% inventory" Mapping flowers never appear in Floral's Actuals (deriveMandiView's isMappingRow). Other Mapping flowers follow
   // the real / artificial split since 2026-12-06 (guldavari hanging at 30% real: its real share is bought), so they stay listed.
@@ -3858,11 +3862,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   }, [settings, sel]);
   const saveFleet = (next) => { if (!canEditPlanning) return; setSettings && setSettings(s => ({ ...s, fleet: next })); };
   const pickFleet = (f) => saveDept({ dispatch: { vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "" } });
-  const addFleet = () => { const v = (newVeh.vehicle || "").trim(); if (!v) return; saveFleet([...fleet, { id: "veh_" + Date.now(), vehicle: v, driver: (newVeh.driver || "").trim(), phone: (newVeh.phone || "").trim() }]); setNewVeh({ vehicle: "", driver: "", phone: "" }); };
+  const addFleet = () => { const v = (newVeh.vehicle || "").trim(); if (!v) return; saveFleet([...fleet, { id: "veh_" + Date.now(), vehicle: v, driver: (newVeh.driver || "").trim(), phone: (newVeh.phone || "").trim(), size: (newVeh.size || "").trim() }]); setNewVeh({ vehicle: "", driver: "", phone: "", size: "" }); };
   const delFleet = async (id) => {
     const f = fleet.find(x => x.id === id);
     if (!(await askDelete(`Remove ${f?.vehicle || "this vehicle"}?`, "It will be taken off this event's fleet."))) return;
     saveFleet(fleet.filter(x => x.id !== id));
+  };
+  const startEditFleet = (f) => { setEditFleetId(f.id); setEditVeh({ vehicle: f.vehicle || "", driver: f.driver || "", phone: f.phone || "", size: f.size || "" }); };
+  const cancelEditFleet = () => setEditFleetId(null);
+  const saveEditFleet = () => {
+    const v = (editVeh.vehicle || "").trim();
+    if (!v) return;
+    saveFleet(fleet.map(x => x.id === editFleetId ? { ...x, vehicle: v, driver: (editVeh.driver || "").trim(), phone: (editVeh.phone || "").trim(), size: (editVeh.size || "").trim() } : x));
+    setEditFleetId(null);
   };
 
   // Actual spend logged by the head → exact P&L (mandi list + on-site expenses). Manpower is
@@ -8154,12 +8166,29 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   </div>
                   {fleet.length > 0 && (
                     <div className="rounded-lg bg-white ring-1 ring-gray-200 divide-y divide-gray-100">
-                      {fleet.map(f => (
+                      {fleet.map(f => editFleetId === f.id ? (
+                        <div key={f.id} className="px-3 py-2.5 space-y-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_0.7fr] gap-2">
+                            <input autoFocus value={editVeh.vehicle} onChange={e => setEditVeh(v => ({ ...v, vehicle: e.target.value }))} placeholder="Vehicle no." className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
+                            <input value={editVeh.driver} onChange={e => setEditVeh(v => ({ ...v, driver: e.target.value }))} placeholder="Driver name" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
+                            <input value={editVeh.phone} onChange={e => setEditVeh(v => ({ ...v, phone: phone10(e.target.value) }))} inputMode="numeric" maxLength={10} placeholder="Phone (10 digits)" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
+                            <input value={editVeh.size} onChange={e => setEditVeh(v => ({ ...v, size: truckSizeFt(e.target.value) }))} inputMode="numeric" maxLength={2} placeholder="Size (ft)" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <button onClick={cancelEditFleet} className="h-8 px-3 rounded-lg bg-white ring-1 ring-gray-200 hover:bg-gray-50 text-xs font-semibold text-gray-700 transition-colors">Cancel</button>
+                            <button onClick={saveEditFleet} disabled={!editVeh.vehicle.trim()} className="h-8 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:hover:bg-blue-600 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors">Save</button>
+                          </div>
+                        </div>
+                      ) : (
                         <div key={f.id} className="flex items-center gap-3 px-3 py-2">
                           <div className="min-w-0 flex-1">
                             <div className="text-xs font-semibold text-gray-800 truncate">{f.vehicle}</div>
-                            <div className="text-[11px] text-gray-500 truncate">{f.driver || "—"}{f.phone ? ` · ${f.phone}` : ""}</div>
+                            <div className="text-[11px] text-gray-500 truncate">{f.driver || "—"}{f.phone ? ` · ${f.phone}` : ""}{f.size ? ` · ${f.size} ft` : ""}</div>
                           </div>
+                          <button onClick={() => startEditFleet(f)} aria-label={`Edit ${f.vehicle}`} title="Edit"
+                            className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-blue-600 hover:bg-blue-50 transition-colors">
+                            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M11 2.5 L13.5 5 L5 13.5 L2 14 L2.5 11 Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" strokeLinecap="round" /></svg>
+                          </button>
                           <button onClick={() => delFleet(f.id)} aria-label={`Remove ${f.vehicle}`} title="Remove"
                             className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-gray-300 hover:text-red-600 hover:bg-red-50 transition-colors">
                             <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M3.5 3.5 L10.5 10.5 M10.5 3.5 L3.5 10.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></svg>
@@ -8168,10 +8197,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       ))}
                     </div>
                   )}
-                  <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_auto] gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1fr_0.7fr_auto] gap-2">
                     <input value={newVeh.vehicle} onChange={e => setNewVeh(v => ({ ...v, vehicle: e.target.value }))} placeholder="Vehicle no." className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
                     <input value={newVeh.driver} onChange={e => setNewVeh(v => ({ ...v, driver: e.target.value }))} placeholder="Driver name" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
                     <input value={newVeh.phone} onChange={e => setNewVeh(v => ({ ...v, phone: phone10(e.target.value) }))} inputMode="numeric" maxLength={10} placeholder="Phone (10 digits)" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
+                    <input value={newVeh.size} onChange={e => setNewVeh(v => ({ ...v, size: truckSizeFt(e.target.value) }))} inputMode="numeric" maxLength={2} placeholder="Size (ft)" className="h-9 rounded-lg bg-white ring-1 ring-gray-200 px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-400" />
                     <button onClick={addFleet} className="h-9 bg-gray-900 hover:bg-black text-white px-3 rounded-lg text-xs font-semibold transition-colors">Add vehicle</button>
                   </div>
                 </div>
