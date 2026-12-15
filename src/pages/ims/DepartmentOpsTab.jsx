@@ -4836,7 +4836,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const splitKey = `${r.type}|${d.date}|${id}`; const sp = effSplit(r, d, id); return (
                       <span key={id} className="inline-flex items-center gap-1 rounded-md bg-gray-50 ring-1 ring-gray-200 pl-1.5 pr-0.5 py-0.5">
                         <span className="text-[12.5px] text-gray-500 whitespace-nowrap">{lbl}</span>
-                        <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900" />
+                        <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed" />
                         <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: !o[splitKey] }))}
                           title={sp.vendor > 0 ? `${sp.inHouse} in-house · ${sp.vendor} vendor${sp.vendorName ? ` (${sp.vendorName})` : ""} — click to edit` : "Split this shift's crew between in-house staff and a vendor"}
                           className={"text-[10.5px] font-semibold rounded px-1 py-0 leading-none whitespace-nowrap " + (splitOpen[splitKey] ? "bg-indigo-600 text-white" : sp.vendor > 0 ? "bg-indigo-100 text-indigo-700" : "text-gray-300 hover:text-indigo-500")}>
@@ -9643,7 +9643,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                       {ids.map((id, si) => { const wd = winDefs.find(w => w.id === id); const lbl = wd ? wd.label : `dihari ${si + 1}`; return (
                                         <span key={id} className="inline-flex items-center gap-1 ring-1 ring-gray-200 rounded-lg px-1.5 py-0.5 bg-white">
                                           <span className="text-gray-400">{lbl}</span>
-                                          <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 border border-gray-200 rounded px-1 py-0.5 text-center" />
+                                          <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 border border-gray-200 rounded px-1 py-0.5 text-center disabled:opacity-50 disabled:cursor-not-allowed" />
                                           {ids.length > 1 && <button onClick={() => removeDihari(r.type, d.date, id, ids)} className="text-red-300 hover:text-red-500" title="remove this dihari">×</button>}
                                         </span>
                                       ); })}
