@@ -5629,7 +5629,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span aria-hidden="true">🧾</span>Guest challan
                         </button>
                       )}
-                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} authUser={authUser} />}
+                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} eventOrders={eventOrders} settings={settings} authUser={authUser} />}
                       <button onClick={() => { setPickDay(null); setPickMonth({ y: _now.getFullYear(), m: _now.getMonth() }); }}
                         className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Today</button>
                       <button onClick={prev} title="Previous month" aria-label="Previous month"

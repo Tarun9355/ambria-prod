@@ -3,6 +3,7 @@ import { Modal } from "../../components/ui";
 import { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
+import { venueWithParent } from "../../lib/ims/fixedVenues.js";
 import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from "../../lib/ims/guestChallanPdf.js";
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
@@ -24,7 +25,20 @@ export function matchItemNames(names, q, max = 8) {
   return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length || a.localeCompare(b)).slice(0, max);
 }
 
-function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
+// The venues offered in the Venue box (owner ask 2026-12-15: type, a list drops down, pick from it): every venue a booking uses,
+// named with its property in front ("Manaktala › Alstonia", as Planning shows it), plus each property on its own (settings.venueParents).
+export function guestChallanVenues(eventOrders, settings) {
+  const out = new Set();
+  const add = (v) => { const n = venueWithParent(settings, v); if (n) out.add(n); };
+  (eventOrders || []).forEach((eo) => { add(eo?.venue); (Array.isArray(eo?.functionsDetail) ? eo.functionsDetail : []).forEach((f) => add(f?.venue)); });
+  let p = settings?.venueParents || {};
+  if (typeof p === "string") { try { p = JSON.parse(p); } catch { p = {}; } }
+  Object.entries(p || {}).forEach(([hall, prop]) => { add(hall); const n = String(prop || "").trim(); if (n) out.add(n); });
+  return [...out].sort((a, b) => a.localeCompare(b));
+}
+
+// placeholder: the item boxes say "Type to search items"; the Venue box reuses this with its own. No photoOf = no thumbnails.
+function ItemNameInput({ value, onChange, names, photoOf, className, label, placeholder = "Type to search items", invalid = false }) {
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [zoom, setZoom] = useState(null); // the name whose photo is hovered - shown big beside the list
@@ -41,14 +55,14 @@ function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
   return (
     <div className="relative min-w-0">
       <input className={className} value={value} onChange={(e) => { onChange(e.target.value); setOpen(true); setHi(0); }} onKeyDown={onKey}
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} placeholder="Type to search items" aria-label={label} autoComplete="off"
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} placeholder={placeholder} aria-label={label} autoComplete="off" aria-invalid={invalid || undefined}
         role="combobox" aria-expanded={list.length > 0} aria-autocomplete="list" />
       {list.length > 0 && (
         <ul role="listbox" className="absolute left-0 right-0 top-full mt-1 z-20 max-h-64 overflow-y-auto rounded-lg bg-white shadow-lg ring-1 ring-gray-200 py-1">
           {list.map((n, k) => (
             <li key={n} role="option" aria-selected={k === hi} onMouseDown={(e) => { e.preventDefault(); pick(n); }} onMouseEnter={() => setHi(k)}
               className={"flex items-center gap-2.5 px-2 py-1.5 text-sm cursor-pointer " + (k === hi ? "bg-blue-50 text-blue-900" : "text-gray-800")}>
-              {photoOf?.(n)
+              {!photoOf ? null : photoOf(n)
                 ? <img src={thumbUrl(photoOf(n), 40)} alt="" loading="lazy" onMouseEnter={() => setZoom(n)} onMouseLeave={() => setZoom(null)}
                     className="cursor-zoom-in w-10 h-10 rounded-md object-cover bg-gray-100 ring-1 ring-gray-200 shrink-0" />
                 : <span aria-hidden="true" className="w-10 h-10 rounded-md bg-gray-100 ring-1 ring-gray-200 shrink-0 flex items-center justify-center text-gray-300 text-base">▢</span>}
@@ -70,12 +84,13 @@ function ItemNameInput({ value, onChange, names, photoOf, className, label }) {
 
 const cell = "w-full h-9 rounded-md ring-1 ring-gray-200 bg-white px-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
-export default function GuestChallanForm({ open, onClose, inventory = [], authUser = null }) {
+export default function GuestChallanForm({ open, onClose, inventory = [], eventOrders = [], settings = null, authUser = null }) {
   const [guest, setGuest] = useState("");
   const [phone, setPhone] = useState("");
   const [date, setDate] = useState(localToday());
   const [venue, setVenue] = useState("");
   const [driver, setDriver] = useState("");
+  const [driverPhone, setDriverPhone] = useState("");
   const [vehicle, setVehicle] = useState("");
   const [senderPhone, setSenderPhone] = useState("");
   const [rows, setRows] = useState(() => [blankRow(), blankRow(), blankRow()]);
@@ -87,25 +102,26 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const names = useMemo(() => [...new Set((inventory || []).map((i) => String(i?.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [inventory]);
   // each name's photo (the first item of that name that has one) - shown beside it in the search list
   const photos = useMemo(() => { const m = new Map(); (inventory || []).forEach((i) => { const n = String(i?.name || "").trim(); const p = itemPhotoOf(i); if (n && p && !m.has(n)) m.set(n, p); }); return m; }, [inventory]);
+  const venues = useMemo(() => guestChallanVenues(eventOrders, settings), [eventOrders, settings]);
   const photoOf = (n) => photos.get(n) || "";
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
-  const problem = guestChallanProblem({ guest, phone, date, venue, rows, driver, vehicle, senderPhone });
+  const problem = guestChallanProblem({ guest, phone, date, venue, rows, driver, driverPhone, vehicle, senderPhone });
   // guest name, phone (10 digits) and date are mandatory - each shows red once Download was pressed with it missing
-  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, venue: tried && !venue.trim(), driver: tried && !driver.trim(), vehicle: tried && !vehicle.trim(), senderPhone: tried && senderPhone.length !== 10 };
+  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, venue: tried && !venue.trim(), driver: tried && !driver.trim(), driverPhone: tried && driverPhone.length !== 10, vehicle: tried && !vehicle.trim(), senderPhone: tried && senderPhone.length !== 10 };
   const req = <span className="text-red-600" aria-hidden="true"> *</span>;
   const ring = (b) => (b ? " ring-red-400 bg-red-50/40" : "");
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
   const removeRow = (id) => setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : [blankRow()]));
-  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setVenue(""); setDriver(""); setVehicle(""); setSenderPhone(""); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
+  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setVenue(""); setDriver(""); setDriverPhone(""); setVehicle(""); setSenderPhone(""); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
   const close = () => { if (!busy) onClose?.(); };
 
   const download = async () => {
     setTried(true);
     if (problem || busy) return;
     setBusy(true); setErr("");
-    try { await downloadGuestChallanPdf({ guest, phone, date, venue, driver, vehicle, senderPhone, rows, userName: authUser?.name || "" }); }
+    try { await downloadGuestChallanPdf({ guest, phone, date, venue, driver, driverPhone, vehicle, senderPhone, rows, userName: authUser?.name || "" }); }
     catch (e) { setErr(e?.message || "Could not make the PDF - try again"); }
     finally { setBusy(false); }
   };
@@ -128,16 +144,20 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
           </label>
           <label className="block">
             <span className="block text-xs font-semibold text-gray-600 mb-1">Venue{req}</span>
-            <input className={field + ring(bad.venue)} required aria-required="true" aria-invalid={bad.venue || undefined} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Manaktala › Alstonia" />
+            <ItemNameInput className={field + ring(bad.venue)} names={venues} value={venue} onChange={setVenue} label="Venue" placeholder="Type to search venues" invalid={bad.venue} />
           </label>
         </div>
 
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Truck</div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <label className="block">
               <span className="block text-xs font-semibold text-gray-600 mb-1">Driver name{req}</span>
               <input className={field + ring(bad.driver)} required aria-required="true" aria-invalid={bad.driver || undefined} value={driver} onChange={(e) => setDriver(e.target.value)} placeholder="e.g. Ramesh" />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Driver phone{req}</span>
+              <input className={field + " tabular-nums" + ring(bad.driverPhone)} required aria-required="true" aria-invalid={bad.driverPhone || undefined} type="tel" inputMode="numeric" maxLength={10} value={driverPhone} onChange={(e) => setDriverPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="98xxxxxxxx" />
             </label>
             <label className="block">
               <span className="block text-xs font-semibold text-gray-600 mb-1">Vehicle no.{req}</span>

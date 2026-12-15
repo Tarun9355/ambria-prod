@@ -18,7 +18,7 @@ export function guestChallanLines(rows) {
 export const guestChallanTotal = (rows) => guestChallanLines(rows).reduce((s, r) => s + r.amount, 0);
 
 /** What is still missing before the challan can be made ("" when ready). */
-export function guestChallanProblem({ guest, phone, date, venue, rows, driver, vehicle, senderPhone }) {
+export function guestChallanProblem({ guest, phone, date, venue, rows, driver, driverPhone, vehicle, senderPhone }) {
   if (!String(guest || "").trim()) return "Enter the guest's name";
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length !== 10) return "Enter a 10-digit phone number";
@@ -27,6 +27,7 @@ export function guestChallanProblem({ guest, phone, date, venue, rows, driver, v
   if (venue !== undefined && !String(venue || "").trim()) return "Enter the venue";
   // truck details: required (owner ask 2026-12-15). Left undefined by an older caller = not asked for.
   if (driver !== undefined && !String(driver || "").trim()) return "Enter the driver's name";
+  if (driverPhone !== undefined && String(driverPhone || "").replace(/\D/g, "").length !== 10) return "Enter the driver's 10-digit phone";
   if (vehicle !== undefined && !String(vehicle || "").trim()) return "Enter the vehicle no.";
   if (senderPhone !== undefined && String(senderPhone || "").replace(/\D/g, "").length !== 10) return "Enter the sender's 10-digit phone";
   const lines = guestChallanLines(rows);
@@ -40,7 +41,7 @@ export function guestChallanProblem({ guest, phone, date, venue, rows, driver, v
 export const rs = (n) => "Rs. " + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const dateText = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "-");
 
-export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", driver = "", vehicle = "", senderPhone = "", rows, userName = "" }) {
+export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", driver = "", driverPhone = "", vehicle = "", senderPhone = "", rows, userName = "" }) {
   const lines = guestChallanLines(rows);
   const [{ jsPDF }] = await loadPdfLibs();
   const pdf = new jsPDF({ unit: "pt", format: "a4" });
@@ -82,8 +83,9 @@ export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", 
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   const t = (v, blank) => String(v || "").trim() || blank;
   pdf.text(`Driver: ${t(driver, "______________")}`, M, y);
-  pdf.text(`Vehicle no.: ${t(vehicle, "____________")}`, M + 180, y);
-  pdf.text(`Sender phone: ${t(senderPhone, "____________")}`, M + 340, y);
+  pdf.text(`Driver phone: ${t(driverPhone, "____________")}`, M + 260, y); y += 16;
+  pdf.text(`Vehicle no.: ${t(vehicle, "____________")}`, M, y);
+  pdf.text(`Sender phone: ${t(senderPhone, "____________")}`, M + 260, y);
   y += 30; room(40);
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text("Given by: _______________      Received by (guest): _______________", M, y); y += 20;
