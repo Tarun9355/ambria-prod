@@ -6,29 +6,45 @@
 // The two apps share a join key for free: both independently store the same raw LMS entry number
 // — Ambria IMS as client_ledger.lmsLeadId (carried onto event_orders as `lmsLeadId`), Ambria Ops
 // as events.contract_no — so no new column or form field was needed on either side. Callers should
-// pass `opsContractNoFor(eo)` (lib/studio/lmsRelink.js), not a bare `eo.lmsLeadId`: for a deal
-// linked via an LMS VENUE contract (in-house venues only), Ambria Ops' own join is decor-only, so
-// opsContractNoFor swaps in the auto-resolved sibling decor contract instead when one's been found
-// — falling back to lmsLeadId unchanged for every already-decor-linked deal (the majority).
+// use `fetchOpsExpensesFor(opsContractNosFor(eo), dept)` (lib/studio/lmsRelink.js), not a bare
+// `eo.lmsLeadId` with the singular `fetchOpsExpenses`: for a deal linked via an LMS VENUE contract
+// (in-house venues only), the deal's own lmsLeadId AND its auto-resolved sibling decor contract can
+// each independently carry real expenses in Ambria Ops — querying only one silently drops the
+// other's rows (confirmed live, 2026-12-15). A plain decor-linked deal (the majority) only ever has
+// the one target either way.
+//
+// contract_no is NOT globally unique on Ops' side: each LMS department (Venue/Catering/Decor/
+// Entertainment) numbers its own contracts independently, so the bare digits can collide across
+// departments and match an unrelated guest's contract. Every call MUST carry the LMS department the
+// number actually belongs to (opsContractNosFor's `lmsDept`) — the ops-expenses function used to
+// hardcode `lms_department=Decor` for every call, which silently queried a venue contract's number
+// as if it were a decor one (same bug class as the collision above, just guaranteed instead of
+// occasional for every venue-linked deal) and never found the real venue-event expenses it existed
+// to surface (regression review, 2026-12-15).
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const OPS_EXPENSES_FN_URL = `${SUPABASE_URL}/functions/v1/ops-expenses`;
 
 // Real expenses logged in Ambria Ops for one booked deal, optionally scoped to one department.
-// contractNo is the deal's own LMS entry number (event_orders' own `lmsLeadId` field) — a deal
-// never synced from an LMS lead has none, and this simply returns []. Returns
-// [{department, amount, date, loggedBy, category, remarks, ...}], or [] on any failure — this is
-// a nice-to-have alongside the manual expense rows, not a blocking dependency, so it never throws.
+// contractNo is an LMS entry number (event_orders'/client_ledger's `lmsLeadId`, or the auto-
+// resolved decor sibling) — a deal never synced from an LMS lead has none, and this simply returns
+// []. lmsDept ("Venue"|"Catering"|"Decor"|"Entertainment") says which of Ops' own 4 independently-
+// numbered LMS sequences contractNo came from — required to disambiguate a number that collides
+// across sequences; defaults to "Decor" server-side when omitted, matching every caller's contract
+// before this file grew lmsDept-awareness. Returns [{department, amount, date, loggedBy, category,
+// remarks, ...}], or [] on any failure — this is a nice-to-have alongside the manual expense rows,
+// not a blocking dependency, so it never throws.
 // `label` no longer exists (breaking change on the Ops side) — it's now `category` (resolved
 // sub-type name) and `remarks` (raw free-text, null if none typed), unmerged. The endpoint also
-// passes through the full expense/expense-allocation record (ids, vendor, approval/payment trail,
-// receipt paths, etc.) — only category/remarks are consumed here so far.
-export async function fetchOpsExpenses(contractNo, department) {
+// passes through the full expense/expense-allocation record (allocationId, expenseId, vendor,
+// approval/payment trail, receipt paths, etc.) — only category/remarks are consumed here so far.
+export async function fetchOpsExpenses(contractNo, lmsDept, department) {
   if (!contractNo) return [];
   try {
     const url = new URL(OPS_EXPENSES_FN_URL);
     url.searchParams.set("contract_no", String(contractNo));
+    if (lmsDept) url.searchParams.set("lms_department", lmsDept);
     if (department) url.searchParams.set("department", department);
     const r = await fetch(url.toString(), { headers: { Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY } });
     if (!r.ok) return [];
@@ -37,4 +53,30 @@ export async function fetchOpsExpenses(contractNo, department) {
   } catch {
     return [];
   }
+}
+
+// Same thing, but for every Ops contract TARGET this deal might have expenses under (see
+// lib/studio/lmsRelink.js's opsContractNosFor) — a venue-linked deal's own lmsLeadId (queried under
+// its real LMS department, Venue) AND its auto-resolved decor sibling (always Decor), merged.
+// Ambria Ops' join turned out not to be decor-only: a venue booking's own event can carry real
+// expenses directly, with no guarantee a given cost doesn't ALSO (or instead) land on the sibling
+// decor contract — querying only one silently drops the other's rows. `contractTargets` is an array
+// of `{no, lmsDept}` (opsContractNosFor's own shape) — a bare string is no longer enough to query
+// safely, since contract_no collides across Ops' own LMS departments without one.
+// Deduped on `allocationId` (the actual unique key Ops' endpoint returns — NOT `expenseId`: one
+// expense split across several allocations legitimately produces one row per split, and deduping by
+// expenseId would under-count real money); a row with neither is kept as-is.
+export async function fetchOpsExpensesFor(contractTargets, department) {
+  const targets = (Array.isArray(contractTargets) ? contractTargets : [contractTargets])
+    .filter((t) => t && t.no);
+  if (!targets.length) return [];
+  const lists = await Promise.all(targets.map((t) => fetchOpsExpenses(t.no, t.lmsDept, department)));
+  const seen = new Set();
+  const out = [];
+  for (const row of lists.flat()) {
+    const key = row?.allocationId != null ? `alloc:${row.allocationId}` : null;
+    if (key) { if (seen.has(key)) continue; seen.add(key); }
+    out.push(row);
+  }
+  return out;
 }

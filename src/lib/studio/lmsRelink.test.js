@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   digits10, planLmsRelinks, planEventOrderLmsSync, RELINK_CIRCUIT_BREAKER,
-  planVenueOpsLinks, planEventOrderOpsLink, opsContractNoFor, OPS_LINK_CIRCUIT_BREAKER,
+  planVenueOpsLinks, planEventOrderOpsLink, opsContractNoFor, opsContractNosFor, OPS_LINK_CIRCUIT_BREAKER,
 } from "./lmsRelink.js";
 
 const contract = (entryNo, contactNo, dates, extra = {}) => ({
@@ -367,6 +367,31 @@ describe("opsContractNoFor", () => {
   it("an empty record returns null", () => {
     expect(opsContractNoFor({})).toBeNull();
     expect(opsContractNoFor(null)).toBeNull();
+  });
+});
+
+describe("opsContractNosFor", () => {
+  it("a decor record (no ops link ever applies) returns just lmsLeadId, tagged Decor", () => {
+    expect(opsContractNosFor({ lmsLeadId: "00477" })).toEqual([{ no: "00477", lmsDept: "Decor" }]);
+  });
+  it("a venue record with a current (anchored) ops link returns BOTH its own lmsLeadId (tagged Venue) and the resolved decor sibling (tagged Decor) — Ambria Ops' join isn't decor-only, an expense can land on either, and contract_no collides across Ops' own LMS departments so each needs its own tag (2026-12-15)", () => {
+    expect(opsContractNosFor({ lmsLeadId: "00741", lmsDept: "venue", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" }))
+      .toEqual([{ no: "00741", lmsDept: "Venue" }, { no: "00477", lmsDept: "Decor" }]);
+  });
+  it("a venue record whose ops link was resolved for a DIFFERENT (stale) lmsLeadId returns just lmsLeadId, tagged Venue", () => {
+    expect(opsContractNosFor({ lmsLeadId: "00999", lmsDept: "venue", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00741" }))
+      .toEqual([{ no: "00999", lmsDept: "Venue" }]);
+  });
+  it("a venue record with no ops link at all returns just lmsLeadId, tagged Venue", () => {
+    expect(opsContractNosFor({ lmsLeadId: "00741", lmsDept: "venue" })).toEqual([{ no: "00741", lmsDept: "Venue" }]);
+  });
+  it("an empty record returns []", () => {
+    expect(opsContractNosFor({})).toEqual([]);
+    expect(opsContractNosFor(null)).toEqual([]);
+  });
+  it("the same digits under two different LMS departments are kept as two separate targets, not collapsed by dedup (contract_no alone is not unique across Ops' own LMS departments)", () => {
+    expect(opsContractNosFor({ lmsLeadId: "00477", lmsDept: "venue", lmsOpsContractEntryNo: "00477", lmsOpsLinkedFrom: "00477" }))
+      .toEqual([{ no: "00477", lmsDept: "Venue" }, { no: "00477", lmsDept: "Decor" }]);
   });
 });
 

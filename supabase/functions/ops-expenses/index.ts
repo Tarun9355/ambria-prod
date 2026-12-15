@@ -8,10 +8,15 @@
 // number — Ambria IMS as client_ledger.lmsLeadId, Ambria Ops as events.contract_no — so no new
 // column or form field was needed on either side.
 //
-// Always passes lms_department=Decor: every one of Ambria IMS's 7 department buckets
-// (Furniture/Floral/Structure/Tenting/Transport/Lighting/Fabric) is a Decor sub-type in Ops'
-// own LMS contract-type bucketing (Venue/Catering/Decor/Entertainment), which is what Ops needs
-// to disambiguate contract_no (not unique across THEIR departments).
+// contract_no is NOT globally unique on Ops' side either: each LMS department (Venue/Catering/
+// Decor/Entertainment) numbers its own contracts independently, so the SAME bare number can mean
+// two unrelated real-world deals depending which sequence it came from. Ops' own endpoint needs
+// `lms_department` to disambiguate the events lookup, and we now pass through whatever the caller
+// gives us (one of Ops' own 4 names), defaulting to "Decor" only when the caller doesn't know —
+// this used to be hardcoded to "Decor" always, which silently queried a VENUE-dept lmsLeadId as if
+// it were a decor contract number of the same digits, matching an unrelated guest's decor contract
+// when one happened to collide, and never finding the real venue-event expenses it was meant to
+// surface (regression review, 2026-12-15 — see lib/studio/lmsRelink.js's opsContractNosFor).
 //
 // Deploy:
 //   supabase functions deploy ops-expenses
@@ -35,12 +40,19 @@ Deno.serve(async (req) => {
 
   const reqUrl = new URL(req.url);
   const contractNo = reqUrl.searchParams.get("contract_no");
+  const lmsDepartmentRaw = reqUrl.searchParams.get("lms_department"); // which LMS numbering sequence this contract_no came from
+  // Ops' own vocabulary is Venue/Catering/Decor/Entertainment, but Ambria IMS only ever links a deal
+  // via a venue or a decor contract (see lib/studio/lmsRelink.js) — whitelisted rather than passed
+  // through raw: the anon key this function's caller runs under is public in the SPA bundle, so an
+  // unexpected value here would otherwise let anyone holding it probe Catering/Entertainment events
+  // too, not just the two this join actually needs (regression review, 2026-12-15).
+  const lmsDepartment = lmsDepartmentRaw === "Venue" || lmsDepartmentRaw === "Decor" ? lmsDepartmentRaw : "Decor";
   const department = reqUrl.searchParams.get("department"); // one of Ambria's 7 dept names, optional
   if (!contractNo) return json({ error: "contract_no is required" }, 400);
 
   const upstream = new URL(baseUrl);
   upstream.searchParams.set("contract_no", contractNo);
-  upstream.searchParams.set("lms_department", "Decor");
+  upstream.searchParams.set("lms_department", lmsDepartment);
   if (department) upstream.searchParams.set("department", department);
 
   try {
