@@ -177,7 +177,7 @@ import { logPhotoCorrection, fetchPhotoCorrections } from "../../lib/studio/phot
 import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CATS, MATCH, assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher.js";
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
-import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
+import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, meetingNumberFor, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
@@ -10035,17 +10035,12 @@ export default function StudioApp() {
 
   // ── Active client + meeting number ──
   const activeClient = useMemo(() => clientLedger.find(c => c.id === activeClientId), [clientLedger, activeClientId]);
-  // Pinned at the session count this client had when the CURRENT visit began, captured once per
-  // activeClientId change — not recomputed live off activeClient.sessions.length. Now that each visit
-  // gets its own preserved session entry (see sessionBoundaryRef), that count grows mid-visit as soon
-  // as this build's own first autosave lands; without pinning, the label would tick from "Meeting #2"
-  // to "Meeting #3" partway through the second meeting instead of staying put until the next Load.
-  const [meetingBaseline, setMeetingBaseline] = useState(0);
-  useEffect(() => {
-    setMeetingBaseline(activeClient?.sessions?.length || 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeClientId]);
-  const meetingNumber = meetingBaseline + 1;
+  // One meeting per day with this client (meetingNumberFor). It was the saved-session count + 1, pinned when the client
+  // became active - so every Load (each starts its own history entry, see sessionBoundaryRef) and every refresh after a
+  // save counted as another meeting on the same day. Counting days cannot tick mid-visit: today's first save adds today
+  // and drops the "+1 for today" in the same step, so it is worked out live (which also catches sessions that land after
+  // the client was opened).
+  const meetingNumber = useMemo(() => meetingNumberFor(activeClient?.sessions), [activeClient?.sessions]);
 
   // ── Element toggle — VERBATIM ──
   const toggleEl = k => { setEnabledEls(p => ({ ...p, [k]: !p[k] })); setActiveZones([]); };

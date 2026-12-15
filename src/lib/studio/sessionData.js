@@ -977,3 +977,20 @@ export function fnsEmptiedVsBooked(existingFns, newFns) {
   });
   return out;
 }
+
+/**
+ * "Meeting #N" for a deal: one meeting per calendar day (local time) that has a saved session, plus one for today when
+ * nothing has been saved today yet (review 2026-12-15). It used to be the number of saved sessions + 1, so every Load
+ * (which starts a fresh history entry on purpose) and every refresh after a save moved it up by one on the same day.
+ * A session without a savedAt counts as its own meeting, as it did before.
+ */
+export function meetingNumberFor(sessions, now = Date.now()) {
+  const dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
+  const days = new Set();
+  let undated = 0;
+  for (const s of Array.isArray(sessions) ? sessions : []) {
+    const t = Number(s?.savedAt);
+    if (t > 0) days.add(dayOf(t)); else if (s) undated += 1;
+  }
+  return days.size + undated + (days.has(dayOf(now)) ? 0 : 1);
+}
