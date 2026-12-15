@@ -10557,6 +10557,7 @@ export default function StudioApp() {
       && (clientName.trim() !== loadedClientIdentityRef.current.name || clientPhone.trim() !== loadedClientIdentityRef.current.phone);
     // Everything below writes onto `client`, so it works on a copy, never the object in React state: saveClientLedger tells
     // a changed client by its object (review 2026-12-15 perf), and writing onto the state object hid the change from it.
+    const clientInState = wasActiveClient ? client : null; // the object as it stands, before this save's copy
     { const i = updated.indexOf(client); const copy = { ...client }; if (i >= 0) updated[i] = copy; client = copy; }
     if (!pendingUnconfirmedIdentity) {
       client.name = clientName.trim();
@@ -10602,7 +10603,12 @@ export default function StudioApp() {
     // boundary is pending, a save whose content still matches what was just loaded is a no-op — wait
     // for a save that actually differs before spending the boundary on a new entry.
     const loadEchoNoop = sessionBoundaryRef.current && snapshotContentEqual(snapshot, prevSessions[0] || null);
-    if (keepDraft || loadEchoNoop || emptyOverBuilt) {
+    // A background autosave holding exactly the build the newest session already holds - totals included - writes nothing
+    // either (review 2026-12-15). It used to rewrite that session (same rows, new savedAt) and with it the client row, from
+    // timers and syncs that had nothing new to save: several times a minute on a booked deal with Deal Check open.
+    // Content only, so whoever saved it, the boundary of a fresh Load stays pending for the next real change.
+    const sameAsNewest = !!opts.auto && !loadEchoNoop && snapshotContentEqual(snapshot, prevSessions[0] || null);
+    if (keepDraft || loadEchoNoop || emptyOverBuilt || sameAsNewest) {
       client.sessions = prevSessions;
     } else {
       // Collapse consecutive auto-drafts into the same slot — UNLESS a Load just opened a new visit
@@ -10768,6 +10774,19 @@ export default function StudioApp() {
     // discovered only on refresh when the whole deal had silently vanished. The cap had no functional
     // purpose here (saveClientLedger's own upsert only ever sends the dirty subset, not this array), so
     // there was nothing to bound by removing it.
+    // A save that changed nothing on the client - no new session (a held-back / load-echo autosave), same details - keeps the
+    // object in state as it was, last-contact time and all (review 2026-12-15). It used to stamp lastContactAt = now on every
+    // run, so each such autosave (several a minute on a booked deal with Deal Check syncing) sent the whole client row for no change.
+    if (clientInState && clientInState.lastContactAt != null) {
+      const keys = new Set([...Object.keys(clientInState), ...Object.keys(client)]);
+      const unchanged = [...keys].every((k) => k === "lastContactAt" || client[k] === clientInState[k]
+        || (k === "functions" && sameContent(client.functions, clientInState.functions)));
+      if (unchanged) {
+        const i = updated.indexOf(client);
+        if (i >= 0) updated[i] = clientInState;
+        client = clientInState;
+      }
+    }
     const finalLedger = updated;
     // saveClientLedger is async (a real Supabase upsert) but every existing caller here is
     // fire-and-forget — timers and unmount handlers that can't await anyway. Handing back the
@@ -17171,6 +17190,7 @@ export default function StudioApp() {
         // Match one element spec → its card. The AI vision call dominates wall-clock, so these run in
         // parallel below (bounded) instead of one-at-a-time — the main "Generate is slow" fix.
         let zoneAborted = false;
+        let zoneCardsChanged = false; // see resolvedAt below
         const runSpec = async (spec) => {
           if (zoneAborted) return;
           // Hide inventory locked to OTHER fixed venues; surface THIS venue's standing items first.
@@ -17235,7 +17255,7 @@ export default function StudioApp() {
             .sort((a, b) => availableAtVenue(fvCfg, venueName, b) - availableAtVenue(fvCfg, venueName, a))
             .slice(0, 12)
             .map(x => ({ imsId: x.id, name: x.name }));
-          newCards[fnIdx][spec.cardKey] = {
+          const card = {
             imsId: primary?.imsId || null,
             imsName: primary?.name || null,
             alternatives,
@@ -17246,6 +17266,14 @@ export default function StudioApp() {
             zoneKey,
             resolvedAt: Date.now(),
           };
+          // A card that came out exactly as it was keeps its old resolvedAt (review 2026-12-15). Deal Check regenerates two or
+          // three times on every open of a booked deal, and a fresh stamp on every unchanged card made each run look like a
+          // change - the whole ~70KB client row went out again each time. Nothing reads the time but isZoneDirty, which treats
+          // every zone as dirty anyway (no lastEditedAt is ever written).
+          const prevCard = newCards[fnIdx][spec.cardKey];
+          if (prevCard && prevCard.resolvedAt && sameContentExcept(prevCard, card, "resolvedAt")) card.resolvedAt = prevCard.resolvedAt;
+          else zoneCardsChanged = true;
+          newCards[fnIdx][spec.cardKey] = card;
           if (primary?.imsId) {
             cardsResolved += 1;
             const pItem = inventory.find(i => i.id === primary.imsId);
@@ -17272,7 +17300,9 @@ export default function StudioApp() {
           while (_si < specsToRun.length && !zoneAborted) { await runSpec(specsToRun[_si++]); }
         }));
         if (zoneAborted) { setDcGenerating(false); setDcGenStatus("Cancelled"); setDcAbortRef(null); return { ok: false, error: "aborted" }; }
-        newZoneState[fnIdx][zoneKey] = { ...(newZoneState[fnIdx][zoneKey] || {}), lastResolvedAt: Date.now() };
+        // Same for the zone: none of its cards changed, its lastResolvedAt stays.
+        const prevZoneState = newZoneState[fnIdx][zoneKey];
+        newZoneState[fnIdx][zoneKey] = (!zoneCardsChanged && prevZoneState?.lastResolvedAt) ? prevZoneState : { ...(prevZoneState || {}), lastResolvedAt: Date.now() };
       }
     }
     // Functional update, re-checked against the LATEST dcCards — not a plain overwrite of the
