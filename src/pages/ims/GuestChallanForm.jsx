@@ -7,7 +7,7 @@ import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from 
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
 // date on top, then the challan rows: Item name | Qty | Rental price (each). Makes a PDF; nothing is saved to the database.
-// Venue on top (optional) and a Truck section (driver name, vehicle no., sender's phone) added 2026-12-15 - the truck details are
+// Venue on top (mandatory, owner ask 2026-12-15) and a Truck section (driver name, vehicle no., sender's phone) added 2026-12-15 - the truck details are
 // mandatory and sit above the items: they are filled first (owner ask 2026-12-15).
 const blankRow = () => ({ id: Math.random().toString(36).slice(2), name: "", qty: "", price: "" });
 const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
@@ -90,9 +90,9 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const photoOf = (n) => photos.get(n) || "";
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
-  const problem = guestChallanProblem({ guest, phone, date, rows, driver, vehicle, senderPhone });
+  const problem = guestChallanProblem({ guest, phone, date, venue, rows, driver, vehicle, senderPhone });
   // guest name, phone (10 digits) and date are mandatory - each shows red once Download was pressed with it missing
-  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, driver: tried && !driver.trim(), vehicle: tried && !vehicle.trim(), senderPhone: tried && senderPhone.length !== 10 };
+  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, venue: tried && !venue.trim(), driver: tried && !driver.trim(), vehicle: tried && !vehicle.trim(), senderPhone: tried && senderPhone.length !== 10 };
   const req = <span className="text-red-600" aria-hidden="true"> *</span>;
   const ring = (b) => (b ? " ring-red-400 bg-red-50/40" : "");
 
@@ -127,8 +127,8 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
             <input className={field + " tabular-nums" + ring(bad.date)} required aria-required="true" aria-invalid={bad.date || undefined} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </label>
           <label className="block">
-            <span className="block text-xs font-semibold text-gray-600 mb-1">Venue</span>
-            <input className={field} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Manaktala › Alstonia" />
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Venue{req}</span>
+            <input className={field + ring(bad.venue)} required aria-required="true" aria-invalid={bad.venue || undefined} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Manaktala › Alstonia" />
           </label>
         </div>
 

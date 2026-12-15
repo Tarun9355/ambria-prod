@@ -31,9 +31,10 @@ describe("guest rental challan", () => {
     expect(guestChallanProblem({ ...ok, rows: [{ name: "", qty: "3", price: "" }] })).toBe("Every line needs an item name");
     expect(guestChallanProblem({ ...ok, rows: [{ name: "Chair", qty: "", price: "50" }] })).toBe("Every line needs a qty");
   });
-  it("venue optional; truck (driver, vehicle no., sender phone) required and filled before the items (owner ask 2026-12-15)", () => {
-    const ok = { guest: "Rohan", phone: "9876543210", date: "2026-12-05", rows, driver: "Ramesh", vehicle: "DL01AB1234", senderPhone: "9811122233" };
+  it("venue required; truck (driver, vehicle no., sender phone) required and filled before the items (owner ask 2026-12-15)", () => {
+    const ok = { guest: "Rohan", phone: "9876543210", date: "2026-12-05", venue: "Manaktala", rows, driver: "Ramesh", vehicle: "DL01AB1234", senderPhone: "9811122233" };
     expect(guestChallanProblem(ok)).toBe("");
+    expect(guestChallanProblem({ ...ok, venue: " " })).toBe("Enter the venue");
     expect(guestChallanProblem({ ...ok, driver: " " })).toBe("Enter the driver's name");
     expect(guestChallanProblem({ ...ok, vehicle: "" })).toBe("Enter the vehicle no.");
     expect(guestChallanProblem({ ...ok, senderPhone: "" })).toBe("Enter the sender's 10-digit phone");
@@ -41,7 +42,7 @@ describe("guest rental challan", () => {
     // the truck is asked before the items
     expect(guestChallanProblem({ ...ok, driver: "", rows: [] })).toBe("Enter the driver's name");
     const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
-    ["Venue</span>", ">Truck</div>", "Driver name{req}</span>", "Vehicle no.{req}</span>", "Sender phone{req}</span>"].forEach((t) => expect(form).toContain(t));
+    ["Venue{req}</span>", ">Truck</div>", "Driver name{req}</span>", "Vehicle no.{req}</span>", "Sender phone{req}</span>"].forEach((t) => expect(form).toContain(t));
     expect(form.indexOf(">Truck</div>")).toBeLessThan(form.indexOf(">Challan</div>"));
     expect(form).toContain("downloadGuestChallanPdf({ guest, phone, date, venue, driver, vehicle, senderPhone, rows");
   });
