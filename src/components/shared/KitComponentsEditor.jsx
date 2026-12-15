@@ -208,7 +208,8 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
   // row in the kit agrees about that, so the columns stay aligned.
   const rowGrid = {
     display: "grid",
-    gridTemplateColumns: `22px minmax(0,1fr) ${qtyMultiplier > 1 ? "92px " : ""}86px 16px`,
+    // last column = the remove x button (28px since it became a real tap-size button; at 16px it hung out of the panel)
+    gridTemplateColumns: `22px minmax(0,1fr) ${qtyMultiplier > 1 ? "92px " : ""}86px 28px`,
     alignItems: "center", gap: 6, fontSize: 12,
   };
   // ── Category-appropriate controls, shared by both row types ──
@@ -241,7 +242,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, imsInve
   const resetKit = () => { setConfirmReset(false); onChange(undefined); };
   // Real buttons, big enough to tap on a tablet (they were 15x21px spans, with the remove x a few px from +).
   const kitStepBtn = { width: 28, height: 28, display: "inline-flex", alignItems: "center", justifyContent: "center", border: `1px solid ${border}`, borderRadius: 6, background: cardBg, color: textS, fontSize: 15, lineHeight: 1, cursor: "pointer", padding: 0, userSelect: "none", touchAction: "manipulation" };
-  const kitRemoveBtn = { ...kitStepBtn, color: "#EF4444", marginLeft: 6, border: "1px solid rgba(239,68,68,0.35)" };
+  const kitRemoveBtn = { ...kitStepBtn, color: "#EF4444", border: "1px solid rgba(239,68,68,0.35)" };
   return (
     <div style={{ marginTop: 5, marginBottom: 4, marginLeft: 10, padding: "6px 8px", borderRadius: 7, borderLeft: "2px solid rgba(99,102,241,0.45)", background: isDark ? "rgba(99,102,241,0.06)" : "rgba(99,102,241,0.05)", border: `1px solid rgba(99,102,241,0.25)` }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
