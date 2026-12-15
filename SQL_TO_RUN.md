@@ -244,7 +244,7 @@ Run the whole file in the SQL Editor: `supabase/migrations/082_admin_force_logou
 Then deploy the updated edge function: `supabase functions deploy user-admin`.
 Until both are done, a password reset changes the password but does NOT log the user out elsewhere.
 
-## Guest challan History (migration 083) — ⬜ pending
+## Guest challan History (migration 083) — ✅ run 2026-12-15 (verified: table live, cron job guest-challans-30d at 45 20 * * *)
 Owner ask 2026-12-15. IMS → Planning → 🧾 Guest challan gets a **History** tab: every challan whose PDF is made is saved to a
 new `guest_challans` table (everyone sees the same list, can make the PDF again or open it in the form). Rows older than 30 days
 are deleted every night at 02:15 IST by a pg_cron job (`guest-challans-30d`); the app only lists the last 30 days anyway.
