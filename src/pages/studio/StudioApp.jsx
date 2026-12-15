@@ -1239,9 +1239,12 @@ function clientToRow(c) {
   // table unconditionally.
   // Everything else about the client still belongs here — this strips one key, it does not change
   // what a client is.
+  // _heavyFetched is this tab's own "Deal Check fields fetched" mark (ensureClientHeavyFieldsLoaded), never data: saved into
+  // the row it came back on every reload, so the heavy fields were never fetched and Deal Check opened without its saved cards
+  // and draft (review 2026-12-15). rowToClient drops copies already saved.
   // eslint-disable-next-line no-unused-vars
-  const { sessions: _droppedSessions, ...withoutSessions } = (c && typeof c === "object") ? c : {};
-  const data = Array.isArray(c?.sessions) ? withoutSessions : c;
+  const { sessions: _droppedSessions, _heavyFetched: _droppedHeavyMark, ...withoutSessions } = (c && typeof c === "object") ? c : {};
+  const data = withoutSessions;
   return {
     id: c.id, name: c.name || "", phone: c.phone ?? null, email: c.email ?? null,
     status: c.status || "ongoing", budget: Number(c.budget) || 0, created_by: c.createdBy ?? null,
@@ -4120,8 +4123,11 @@ export default function StudioApp() {
   // eoForAvail can be either. Realtime below still adds / updates rows as IMS decides them.
   const amendEoKey = useMemo(() => {
     const name = String(clientName || "").trim();
-    return (eventOrders || []).filter((e) => e && e.id && ((activeClientId && e.clientId === activeClientId) || (!e.clientId && name && (e.clientName || "") === name)))
-      .map((e) => e.id).sort().join(",");
+    const list = (eventOrders || []).filter((e) => e && e.id);
+    const ids = new Set(list.filter((e) => (activeClientId && e.clientId === activeClientId) || (!e.clientId && name && (e.clientName || "") === name)).map((e) => e.id));
+    // eventOrderFor falls back to every order with the client's name when none carries this client's id - so must this.
+    if (name && !list.some((e) => activeClientId && e.clientId === activeClientId)) list.forEach((e) => { if ((e.clientName || "") === name) ids.add(e.id); });
+    return [...ids].sort().join(",");
   }, [eventOrders, activeClientId, clientName]);
   useEffect(() => {
     if (!amendEoKey) { setAmendRequests([]); return undefined; }
@@ -4227,7 +4233,8 @@ export default function StudioApp() {
           // It also makes the staleness check say what it should: both sides now hold the SAME
           // sessions array, so that term cancels and the comparison comes down to lastSavedAt — the
           // only thing this row still governs.
-          const keepSessions = (mine, incoming) => ({ ...incoming, sessions: mine.sessions || [] });
+          // ...and this tab's own heavy-fields mark, which the row never carries (see clientToRow).
+          const keepSessions = (mine, incoming) => ({ ...incoming, sessions: mine.sessions || [], ...(mine._heavyFetched ? { _heavyFetched: true } : {}) });
           setClientLedger((prev) => {
             const i = prev.findIndex((x) => x.id === c.id);
             // Baseline tracks whatever ends up in state. Seeded from `c` for a client this tab has
@@ -4598,6 +4605,11 @@ export default function StudioApp() {
   // from the baseline and from state, whoever sends it and however stale their copy is.
   const deletedClientIdsRef = useRef(new Set());
   const clientObjJsonRef = useRef(new WeakMap()); // client object -> its JSON, see saveClientLedger
+  // Keys a save sent that only some saves send (status, discount, reservation, removed LMS functions), per client, until a save
+  // carrying them has landed - see saveClientLedger. { status, discount, reserved, removedLmsFns, token }
+  const ledgerCarryRef = useRef(new Map());
+  const ledgerSaveSeqRef = useRef(0);
+  const ledgerLatestSaveRef = useRef(new Map()); // write target -> the newest save's result promise
   const saveClientLedger = useCallback(async (nl, deletedIds, opts = {}) => {
     const dels = Array.isArray(deletedIds) ? deletedIds.filter(Boolean) : [];
     dels.forEach((id) => deletedClientIdsRef.current.add(id));
@@ -4658,26 +4670,40 @@ export default function StudioApp() {
         // re-sent its stale copy of the flag, stamped with that tab's own name/time.
         // The flag lives in guestDiscount now; the old applyDiscountToClient key is never sent from here at all
         // (see clientDiscountOn) - tabs still running the pre-fix code kept writing that one back.
+        // A key only some saves send stays in every later save of that client until one carrying it has landed (review
+        // 2026-12-15). Saves are retried, and a newer save of the same client supersedes a still-retrying older one - so a
+        // booking whose first try failed could be superseded by an autosave that left status out, and IMS got the deal as sold
+        // while client_ledger stayed "ongoing". The same went for the discount flag and the reservation baseline.
+        const carry = ledgerCarryRef.current;
+        const token = ++ledgerSaveSeqRef.current;
         const rows = changed.map((c) => {
           const row = clientToRow(c);
+          const pend = carry.get(c.id) || {};
+          const send = {
+            discount: !!opts.discount || !!pend.discount,
+            reserved: !!opts.reserved || !!pend.reserved,
+            removedLmsFns: !!opts.removedLmsFns || !!pend.removedLmsFns,
+            // Status goes out only when THIS tab changed it since its baseline - a tab that missed a booking used to put
+            // "booked" back to "ongoing" on its next autosave (see keepRowStatus, migration 084).
+            status: statusChangedSinceBase(c, prevJson[c.id]) || !!pend.status,
+          };
+          if (send.discount || send.reserved || send.removedLmsFns || send.status) carry.set(c.id, { ...send, token });
           if (row.data && typeof row.data === "object") {
             // eslint-disable-next-line no-unused-vars
             const { applyDiscountToClient: _a, applyDiscountBy: _b, applyDiscountAt: _t, ...rest } = row.data;
-            if (!opts.discount) { delete rest.guestDiscount; delete rest.guestDiscountBy; delete rest.guestDiscountAt; }
+            if (!send.discount) { delete rest.guestDiscount; delete rest.guestDiscountBy; delete rest.guestDiscountAt; }
             // The same for the sold-deal reservation baseline: only the reconcile (and a function's removal, which reindexes it) writes
             // it - every other save (autosave, a second tab) carried its own stale copy back over the newer one (owner report 2026-11-15).
-            if (!opts.reserved) { delete rest.dcReservedInventory; delete rest.dcReservedUnits; }
+            if (!send.reserved) { delete rest.dcReservedInventory; delete rest.dcReservedUnits; }
             // Same reasoning as guestDiscount/dcReservedInventory above: only recordRemovedLmsFunction's
             // own write sends this (after unioning with the server's current list, so it's never a
             // stale snapshot) - every other save (autosave, a second tab) still holds an older copy and
             // must not be allowed to overwrite a removal recorded elsewhere since it last loaded.
-            if (!opts.removedLmsFns) delete rest.removedLmsFns;
+            if (!send.removedLmsFns) delete rest.removedLmsFns;
             row.data = rest;
           }
           const out = { ...row, updated_at: new Date().toISOString() };
-          // Status goes out only when THIS tab changed it since its baseline - a tab that missed a booking used to put
-          // "booked" back to "ongoing" on its next autosave (see keepRowStatus, migration 084).
-          return statusChangedSinceBase(c, prevJson[c.id]) ? out : keepRowStatus(out);
+          return send.status ? out : keepRowStatus(out);
         });
         // merge_client_ledger_rows (migration 034), not a plain upsert — a plain upsert REPLACES the
         // `data` jsonb column outright. That was always safe when every client's full data was loaded
@@ -4694,11 +4720,27 @@ export default function StudioApp() {
           // Retried like the build's own rows (review 2026-12-15): this row is the only copy of the client's details and the
           // whole Deal Check draft, and it used to get one try and a 2-second toast. The merge RPC re-applies the same rows,
           // so a repeat is harmless; a newer save of the same client supersedes a still-retrying older one.
-          const res = await writeWithRetry(
-            () => supabase.rpc("merge_client_ledger_rows", { p_rows: rows }),
-            { target: `client_ledger:${rows.map((r) => r.id).sort().join(",")}`, label: "Client / Deal Check save", retryable: false },
-          );
-          if (res.superseded) return true;
+          // A superseded save reports what the save that superseded it did (which carries everything this one did, see carry
+          // above) - it used to report success at once, so a booking went on to IMS even when the newer save then failed.
+          const target = `client_ledger:${rows.map((r) => r.id).sort().join(",")}`;
+          const latest = ledgerLatestSaveRef.current;
+          const mine = {};
+          mine.p = (async () => {
+            const r = await writeWithRetry(
+              () => supabase.rpc("merge_client_ledger_rows", { p_rows: rows }),
+              { target, label: "Client / Deal Check save", retryable: false },
+            );
+            if (r.ok) {
+              for (const row of rows) { const e = carry.get(row.id); if (e && e.token === token) carry.delete(row.id); }
+              return r;
+            }
+            if (!r.superseded) return r;
+            const newer = latest.get(target);
+            return newer && newer !== mine.p ? newer : { ok: true };
+          })();
+          latest.set(target, mine.p);
+          const res = await mine.p;
+          if (latest.get(target) === mine.p) latest.delete(target);
           if (!res.ok) throw res.error || new Error("save failed");
         }
       }
@@ -14840,6 +14882,7 @@ export default function StudioApp() {
   const dcSaveBaselineRef = useRef(null);
   // whether a person (not Studio's own restore / generate) changed Deal Check since its last stamped save
   const dcUserEditRef = useRef(false);
+  const dcPrevDataRef = useRef(null); // the Deal Check data the autosave effect last saw - see where dcUserEditRef is set
   const dcConflictWarnedAtRef = useRef(0);
   useEffect(() => {
     if (!dcRun) { dcRestoredRef.current = null; dcSaveBaselineRef.current = null; return; }
@@ -16093,7 +16136,16 @@ export default function StudioApp() {
     flushDcAutosaveRef.current = doSave;
     dcAutosavePendingRef.current = true;
     // A change Studio did not make itself (a restore / generate marks its own writes) is a person's edit.
-    if (Date.now() - systemWriteAtRef.current >= SYSTEM_WRITE_QUIET_MS) dcUserEditRef.current = true;
+    // ...and only a change to Deal Check's own data (review 2026-12-15): the effect also re-runs when authUser comes back as a
+    // new object (session refresh) or dcRun/dcGenerating flip, and that alone used to stamp "last saved by <me> · just now"
+    // from a Deal Check sitting open untouched - so a colleague on the same deal saw a conflict and stopped saving.
+    const dcData = [dcResolved, dcCards, dcZoneState, dcPhotoOverrides, dcSkipped, dcManualItems, dcDedupOverrides, dcProductionAccepted,
+      dcArtFlowerAlloc, dcArtFlowerAllocSrc, dcFloralColorPrefs, dcCustomItems, dcKitEdits, dcCarpetPick, dcCarpetSplit, dcMpOverrides,
+      dcMpWinCount, dcMpIncludeMinusOne, dcMpIncludeDismantle];
+    const prevDcData = dcPrevDataRef.current;
+    dcPrevDataRef.current = dcData;
+    const dcDataChanged = !prevDcData || dcData.some((v, i) => v !== prevDcData[i]);
+    if (dcDataChanged && Date.now() - systemWriteAtRef.current >= SYSTEM_WRITE_QUIET_MS) dcUserEditRef.current = true;
     const t = setTimeout(doSave, 2500);
     // Same reasoning as Build's own autosave (see its pagehide/beforeunload handlers): a real tab
     // close/refresh can tear the page down before a normal request finishes, so the draft this

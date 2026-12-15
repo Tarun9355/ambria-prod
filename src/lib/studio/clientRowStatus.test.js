@@ -36,3 +36,13 @@ describe("keepRowStatus", () => {
     expect(out.keep_status).toBe(true);
   });
 });
+
+import { rowToClient } from "./clientRow";
+describe("rowToClient drops a saved _heavyFetched mark (review 2026-12-15)", () => {
+  it("a row that carries the old in-memory mark loads without it, so Deal Check fetches its saved fields", () => {
+    const c = rowToClient({ id: "c1", status: "booked", data: { id: "c1", name: "A", status: "booked", _heavyFetched: true } });
+    expect(c._heavyFetched).toBeUndefined();
+    expect(c.name).toBe("A");
+    expect(c.status).toBe("booked");
+  });
+});

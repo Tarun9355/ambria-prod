@@ -7,6 +7,9 @@ export function rowToClient(row) {
   if (!row) return null;
   const d = (row.data && typeof row.data === "object" && !Array.isArray(row.data) && Object.keys(row.data).length) ? row.data : null;
   const base = d ? { ...d, id: row.id } : { id: row.id, name: row.name, phone: row.phone, email: row.email, budget: row.budget };
+  // A tab's in-memory "Deal Check fields fetched" mark that older code saved into the row (review 2026-12-15): kept, it made every
+  // reload skip fetching the heavy fields, so Deal Check opened without its saved cards and draft.
+  delete base._heavyFetched;
   // sessions defaults to [] because the blob no longer carries them (see clientToRow) — they are
   // filled in from studio_sessions by the loader. Without this a freshly-read client would have
   // `sessions: undefined` between the two steps, and every `c.sessions.length` in the app would
