@@ -67,7 +67,7 @@ import { stampDeptChanges, eventChanges, agoText, ONSITE_SECTIONS, dedupeChangeL
 import { tripsOf, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup, stampDispatches, tripLeft as tripLeftNow } from "../../lib/ims/eventTrucks";
 import { loadingStops, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop } from "../../lib/ims/loadingStops";
 import { eventsAtVenueOnDay, venueGroupName, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
-import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
+import { challanLinesOfTrip, challanToolsOfTrip, truckSenderText } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
 import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a site" search
@@ -153,12 +153,21 @@ function crewIcon(type) {
 
 // What a truck still needs before it is a real truck (Loading & dispatch): vehicle no. and driver. The phone is optional (owner ask
 // 2026-11-25) - but a number typed in must be all 10 digits, so a half-typed one is never saved as the driver's number.
+// Sender name / sender phone (who sends the truck - owner ask 2026-12-15) are optional too, the phone again all 10 digits if typed.
+// The truck's detail boxes, in order (Loading & dispatch: new-truck form and each truck card). Sender = who sends it (owner ask 2026-12-15).
+const TRUCK_DETAIL_FIELDS = [["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Driver phone", "phone"], ["Sender name", "senderName"], ["Sender phone", "senderPhone"]];
+const TRUCK_PHONE_KEYS = new Set(["phone", "senderPhone"]);
+const truckFieldProps = (k) => (TRUCK_PHONE_KEYS.has(k) ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" }
+  : { placeholder: k === "vehicle" ? "outside vehicle?" : k === "senderName" ? "optional · who sends it" : "" });
+
 const truckMissingOf = (t) => {
   const ph = String(t?.phone || "").replace(/\D/g, "").length;
+  const sph = String(t?.senderPhone || "").replace(/\D/g, "").length;
   return [
     !String(t?.vehicle || "").trim() && "Vehicle no.",
     !String(t?.driver || "").trim() && "Driver",
-    ph > 0 && ph !== 10 && "Phone",
+    ph > 0 && ph !== 10 && "Driver phone",
+    sph > 0 && sph !== 10 && "Sender phone",
   ].filter(Boolean);
 };
 
@@ -3055,7 +3064,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const saveTruckDraft = (key) => {
     const d = truckDrafts.find(x => x.key === key);
     if (!d) return false;
-    const clean = { vehicle: String(d.vehicle || "").trim(), driver: String(d.driver || "").trim(), phone: String(d.phone || "").replace(/\D/g, "").slice(0, 10) };
+    const clean = { vehicle: String(d.vehicle || "").trim(), driver: String(d.driver || "").trim(), phone: String(d.phone || "").replace(/\D/g, "").slice(0, 10), senderName: String(d.senderName || "").trim(), senderPhone: String(d.senderPhone || "").replace(/\D/g, "").slice(0, 10) };
     if (truckMissingOf(clean).length) return false;
     // the same vehicle as a truck already on this event: one real vehicle is one truck, it makes another trip instead
     const dupIdx = eventTruckList.findIndex(t => String(t.vehicle || "").trim().toLowerCase() === clean.vehicle.toLowerCase());
@@ -3101,7 +3110,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     }
     if (!truckDrafts.every(d => saveTruckDraft(d.key))) return; // one couldn't be saved (same vehicle as a truck already here): it stays open, no new form
     const key = "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    setTruckDrafts(list => [{ key, vehicle: "", driver: "", phone: "" }, ...list]);
+    setTruckDrafts(list => [{ key, vehicle: "", driver: "", phone: "", senderName: "", senderPhone: "" }, ...list]);
     setDraftFlash(key);
     setTimeout(() => {
       const el = draftRefs.current[key];
@@ -3730,6 +3739,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${page.eo?.clientName || "-"} &nbsp;·&nbsp; ${eventWhenFor(page) || "-"}</div>
         </div>
         <p>Vehicle: ${page.truck.vehicle || "______"} &nbsp;|&nbsp; Driver: ${page.truck.driver || "______"} &nbsp;|&nbsp; Phone: ${page.truck.phone || "______"}</p>
+        <p>${truckSenderText(page.truck, " &nbsp;|&nbsp; ")}</p>
         ${challanGoesTo(page, pages)}
         <h4>Inventory on this trip — every department</h4>
         <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${rows || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
@@ -3811,6 +3821,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
+        pdf.text(truckSenderText(page.truck), M, y); y += 16;
         const fi = tripFnOf(page.trip);
         const fns = Array.isArray(page.eo?.functionsDetail) ? page.eo.functionsDetail : [];
         if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
@@ -8271,16 +8282,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </div>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {[["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Phone", "phone"]].map(([l, k]) => {
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      {TRUCK_DETAIL_FIELDS.map(([l, k]) => {
                         const m = miss.includes(l);
                         return (
-                          <div key={k} className={k === "phone" ? "col-span-2 sm:col-span-1" : ""}>
+                          <div key={k} className={k === "senderPhone" ? "col-span-2 sm:col-span-1" : ""}>
                             <label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (m ? "text-red-600" : "text-gray-400")}>{l}{m && " *"}</label>
                             <input value={truckDraft[k] || ""}
-                              onChange={e => { const v = k === "phone" ? phone10(e.target.value) : e.target.value; setTruckDraftField(dk, { [k]: v }); }}
+                              onChange={e => { const v = TRUCK_PHONE_KEYS.has(k) ? phone10(e.target.value) : e.target.value; setTruckDraftField(dk, { [k]: v }); }}
                               onKeyDown={e => { if (e.key === "Enter") saveTruckDraft(dk); if (e.key === "Escape") dropDraft(dk); }}
-                              {...(k === "phone" ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" } : { placeholder: k === "vehicle" ? "outside vehicle?" : "" })}
+                              {...truckFieldProps(k)}
                               className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (m ? "ring-red-300" : "ring-gray-200")} />
                           </div>
                         );
@@ -8405,12 +8416,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       )}
                       {/* Two to a row on a phone, phone number full width under them — three
                           full-width fields stacked made each truck a screen tall before its items. */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {[["Vehicle no.", "vehicle"], ["Driver", "driver"], ["Phone", "phone"]].map(([l, k]) => {
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                        {TRUCK_DETAIL_FIELDS.map(([l, k]) => {
                           // a required field still empty (or a phone short of 10 digits) is ringed red, with a * on its label
-                          const miss = truckMissing(t).includes(l === "Phone" ? "Phone" : l);
+                          const miss = truckMissing(t).includes(l);
                           return (
-                          <div key={k} className={k === "phone" ? "col-span-2 sm:col-span-1" : ""}><label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-400")}>{l}{miss && " *"}</label><TruckTextBox value={t[k] || ""} clean={k === "phone" ? phone10 : undefined} onCommit={v => setTruck(t.id, { [k]: v })} {...(k === "phone" ? { inputMode: "numeric", maxLength: 10, placeholder: "optional · 10 digits" } : { placeholder: k === "vehicle" ? "outside vehicle?" : "" })} className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (miss ? "ring-red-300 bg-red-50/40" : "ring-gray-200")} /></div>
+                          <div key={k} className={k === "senderPhone" ? "col-span-2 sm:col-span-1" : ""}><label className={"block text-[10px] font-semibold uppercase tracking-[0.06em] " + (miss ? "text-red-600" : "text-gray-400")}>{l}{miss && " *"}</label><TruckTextBox value={t[k] || ""} clean={TRUCK_PHONE_KEYS.has(k) ? phone10 : undefined} onCommit={v => setTruck(t.id, { [k]: v })} {...truckFieldProps(k)} className={"mt-1 w-full h-9 rounded-lg bg-white ring-1 px-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 " + (miss ? "ring-red-300 bg-red-50/40" : "ring-gray-200")} /></div>
                           );
                         })}
                       </div>

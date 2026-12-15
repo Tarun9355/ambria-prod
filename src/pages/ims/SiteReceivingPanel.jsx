@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { truckManifest, incomingTransfersFor, hasUnmigratedLegacyTrucks, tripsOf, trucksForFn, tripFnOf, fnLabelOf, truckOrderOf, sameDayTripGroup } from "../../lib/ims/eventTrucks";
 import { loadPdfLibs, loadPdfLogosOnce, isStaleChunk, reloadForUpdate } from "../../lib/ims/deptBookPdf";
-import { challanLinesOfTrip, challanToolsOfTrip } from "../../lib/ims/challanPdf";
+import { challanLinesOfTrip, challanToolsOfTrip, truckSenderText } from "../../lib/ims/challanPdf";
 import { LOGO_BOX } from "../../lib/studio/brand.js";
 import { FLAG_REASONS, receivingOf, setItemReceiptPatch, clearItemReceiptPatch, setTransferReceiptPatch } from "../../lib/ims/receiving";
 import { mergeNeedByItem, mergeTruckLinesByItem, mergedReceipt, receiptSplit } from "../../lib/ims/receivingMerge";
@@ -507,6 +507,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
           <div style="font-size:16px;font-weight:700;color:#1e1b4b;">${esc(page.eo?.clientName || "-")} &nbsp;·&nbsp; ${esc(eventWhen)}</div>
         </div>
         <p>Vehicle: ${esc(page.truck.vehicle || "______")} &nbsp;|&nbsp; Driver: ${esc(page.truck.driver || "______")} &nbsp;|&nbsp; Phone: ${esc(page.truck.phone || "______")}</p>
+        <p>${esc(truckSenderText(page.truck, " | "))}</p>
         ${toLabel ? `<p><b>Goes to: ${esc(toLabel)}</b></p>` : ""}
         <h4>Inventory on this trip — every department</h4>
         <table><tr><th>Item</th><th>Dept</th><th>Qty</th></tr>${body || '<tr><td colspan="3" style="text-align:center;color:#999">No items assigned to this trip</td></tr>'}</table>
@@ -581,6 +582,7 @@ export default function SiteReceivingPanel({ sel, setEventOrders, inventory, eve
         y += 26;
         pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
         pdf.text(`Vehicle: ${page.truck.vehicle || "______"}  |  Driver: ${page.truck.driver || "______"}  |  Phone: ${page.truck.phone || "______"}`, M, y); y += 16;
+        pdf.text(truckSenderText(page.truck), M, y); y += 16;
         if (fi != null && fns[fi]) { pdf.setFont("helvetica", "bold"); pdf.text(`Goes to: ${fnLabelOf(fns[fi], fi)}`, M, y); pdf.setFont("helvetica", "normal"); y += 16; }
         else if (pages.length > 1) { pdf.setFont("helvetica", "bold"); pdf.text("Goes to: All functions", M, y); pdf.setFont("helvetica", "normal"); y += 16; }
         y += 10;
