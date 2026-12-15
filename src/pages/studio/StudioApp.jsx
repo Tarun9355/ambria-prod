@@ -175,7 +175,7 @@ import { logPhotoCorrection, fetchPhotoCorrections } from "../../lib/studio/phot
 import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CATS, MATCH, assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher.js";
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
-import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, carryForwardFnBuilds, fnsEmptiedVsBooked } from "../../lib/studio/sessionData.js";
+import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
@@ -1413,6 +1413,18 @@ async function fetchKitEdits(clientId) {
   const { data, error } = await supabase.from("client_ledger").select("k:data->dcKitEdits").eq("id", clientId).maybeSingle();
   if (error) throw error;
   return data && data.k && typeof data.k === "object" ? data.k : {};
+}
+
+// This client's removed-function tombstones, read FRESH from its own row (recordRemovedLmsFunction,
+// below) — the server may already hold an entry this tab's in-memory copy doesn't (another tab
+// removed a different function since this tab last loaded), so the write unions the two rather than
+// trusting memory alone. THROWS on a read error — the caller catches it and falls back to
+// memory-only; returns undefined only for a missing clientId, and [] when the row has no tombstones.
+async function fetchRemovedLmsFns(clientId) {
+  if (!clientId) return undefined;
+  const { data, error } = await supabase.from("client_ledger").select("t:data->removedLmsFns").eq("id", clientId).maybeSingle();
+  if (error) throw error;
+  return data && Array.isArray(data.t) ? data.t : [];
 }
 
 async function fetchReservedInventory(clientId) {
@@ -4157,10 +4169,20 @@ export default function StudioApp() {
             // The discount flag is written only by its checkbox (see saveClientLedger), so the row always holds its
             // current value - take it from the row even when the rest of this tab's copy wins on staleness.
             const pick = ledgerStamp(merged) < ledgerStamp(mine) ? mine : merged;
-            const winner = pick === mine
+            const base = pick === mine
               ? { ...mine, guestDiscount: c.guestDiscount, guestDiscountBy: c.guestDiscountBy, guestDiscountAt: c.guestDiscountAt,
                   applyDiscountToClient: c.applyDiscountToClient, applyDiscountBy: c.applyDiscountBy, applyDiscountAt: c.applyDiscountAt }
               : pick;
+            // Same reasoning as the discount flag above, but unioned rather than taken from the row
+            // outright — removedLmsFns is append-only (no un-tombstone UI yet, see sessionData.js),
+            // so neither side's echo can ever know about a removal the OTHER side just recorded. Only
+            // set the key when the union is non-empty: unionRemovedFns(undefined, undefined) is `[]`,
+            // which differs in JSON from `undefined` — setting it unconditionally would give every
+            // client with no tombstones yet a spurious state change on its very first echo, breaking
+            // the "identical echo returns the same reference, nothing re-renders" check right below
+            // (regression review, Medium finding M4).
+            const unionedRemoved = unionRemovedFns(mine.removedLmsFns, c.removedLmsFns);
+            const winner = unionedRemoved.length ? { ...base, removedLmsFns: unionedRemoved } : base;
             seed(winner);
             if (JSON.stringify(mine) === JSON.stringify(winner)) return prev;
             return prev.map((x) => (x.id === c.id ? winner : x));
@@ -4566,6 +4588,11 @@ export default function StudioApp() {
             // The same for the sold-deal reservation baseline: only the reconcile (and a function's removal, which reindexes it) writes
             // it - every other save (autosave, a second tab) carried its own stale copy back over the newer one (owner report 2026-11-15).
             if (!opts.reserved) { delete rest.dcReservedInventory; delete rest.dcReservedUnits; }
+            // Same reasoning as guestDiscount/dcReservedInventory above: only recordRemovedLmsFunction's
+            // own write sends this (after unioning with the server's current list, so it's never a
+            // stale snapshot) - every other save (autosave, a second tab) still holds an older copy and
+            // must not be allowed to overwrite a removal recorded elsewhere since it last loaded.
+            if (!opts.removedLmsFns) delete rest.removedLmsFns;
             row.data = rest;
           }
           return { ...row, updated_at: new Date().toISOString() };
@@ -10960,6 +10987,70 @@ export default function StudioApp() {
       });
     })();
   }, [ensureClientHeavyFieldsLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ── A FUNCTION A HUMAN DELIBERATELY REMOVED STAYS REMOVED ON THE NEXT LMS LOAD ──
+  // LMS's own contract record doesn't know Studio just removed a function — the owner's next
+  // "Load ->" of the same LMS lead used to silently re-add it, undoing the removal (owner report
+  // 2026-12-13, client KAMAL/9811292273: removed "Wedding 15 Dec", it came back on the very next
+  // load). `tombstone` is this function's identity AS STUDIO HELD IT at the moment of removal —
+  // {type,date,shift,venue,venueOther}, the same shape mergeLmsFunctions' identityOfLms/Pass 1T
+  // already matches against (see sessionData.js). Called right after reindexEventOrderForRemoval,
+  // from removeFunction (StudioEventInfo.jsx) — same view-only gating as every sibling removal path
+  // above: the local removal itself isn't gated (a known, separate, pre-existing gap), but nothing
+  // here persists for a view-only session.
+  const recordRemovedLmsFunction = useCallback((tombstone) => {
+    if (!canDesignEditRef.current) return;
+    const id = activeClientIdRef.current;
+    if (!id || !tombstone?.type || !tombstone?.date) return;
+    const cur = clientLedgerRef.current || [];
+    const c = cur.find((x) => x.id === id);
+    if (!c) return;
+    const stamp = Date.now();
+    const mine = addRemovedFn(c.removedLmsFns, tombstone, stamp);
+    // Local only, no server write yet — memory updates immediately (same guarantee as before: a
+    // "Load ->" clicked right after Remove already sees this tombstone), via a direct ref+state
+    // assignment rather than saveClientLedger, which would also fire a write straight away.
+    const optimistic = cur.map((x) => (x.id === id ? { ...x, removedLmsFns: mine } : x));
+    clientLedgerRef.current = optimistic; setClientLedger(optimistic);
+    // READ the server's current list, union, THEN write once — regression review, Medium finding M3:
+    // writing this tab's own snapshot straight away, before any read, could silently clobber a
+    // tombstone a second tab had JUST recorded a moment earlier (merge_client_ledger_rows
+    // shallow-merges removedLmsFns as a whole array, replacing it rather than merging into it), and
+    // the old write-then-read order usually saw its OWN write as "current" by the time the read
+    // landed, so the correction never fired. Reading first narrows that window; it can't close it
+    // completely without a dedicated atomic RPC (not built — no migration asked for here).
+    (async () => {
+      let serverFns;
+      try {
+        serverFns = await fetchRemovedLmsFns(id);
+      } catch (e) {
+        // Second-round regression review, Critical/Medium finding: a failed read used to abort this
+        // whole async block (the outer try/catch covered the save too), silently dropping the
+        // tombstone instead of ever reaching the server. Fall back to this tab's own knowledge and
+        // still write — losing the OTHER tab's concurrent update (what the read was for) is a much
+        // smaller risk than losing this one's entirely.
+        console.error("recordRemovedLmsFunction: server re-read failed, writing local tombstone only", e?.message || e);
+        serverFns = undefined;
+      }
+      const cur2 = clientLedgerRef.current || [];
+      // Also fold in whatever this client's row holds RIGHT NOW (not just `mine`/the server read taken
+      // when this call started) — a second overlapping removal on the same client (another tombstone
+      // recorded while this read was still in flight) updates clientLedgerRef optimistically the same
+      // way this call did, and without this, whichever of the two async writes lands LAST would carry
+      // only its own stale `mine` snapshot and silently drop the other one's tombstone from the server
+      // (second-round regression review, Plausible finding P1).
+      const live = cur2.find((x) => x.id === id)?.removedLmsFns;
+      const unioned = unionRemovedFns(unionRemovedFns(serverFns === undefined ? c.removedLmsFns : serverFns, live), mine);
+      // Force this id through the dirty check even if it reads as "unchanged": the optimistic update
+      // above (line ~11012) already put `mine` into clientLedgerRef without touching clientJsonRef's
+      // baseline, so if ANY other save (reindexDealCheckStateForRemoval, the 0ms autosave right after
+      // removeFunction, a realtime echo) ran before this one and happened to capture the row, its own
+      // dirty-check snapshot already baselined `mine` — and when the server has no prior tombstones,
+      // unioned deep-equals mine, so this save would read as a no-op and never actually reach the
+      // server (second-round regression review, Critical finding: the fix didn't survive a reload).
+      if (clientJsonRef.current) delete clientJsonRef.current[id];
+      saveClientLedger(cur2.map((x) => (x.id === id ? { ...x, removedLmsFns: unioned } : x)), null, { removedLmsFns: true });
+    })();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // ── EVENT ORDER deptOps CARPET/FABRIC CHOICES, REINDEXED ON REMOVAL ──
   // Two more fnIdx-keyed maps with the identical reindex gap, this time living entirely outside
   // Studio's own client-ledger state: IMS Dept Ops' carpet and fabric-item decision pickers
@@ -11952,13 +12043,18 @@ export default function StudioApp() {
         const snap = buildsMap[idx];
         buildStamps[idx] = { fnType: snap?.fnType || "", fnDate: snap?.fnDate || "" };
       });
-      const merge = mergeLmsFunctions(restored, opts.lmsFunctions, { occupiedBuildIdxs, buildStamps, landingFnIdx: landingIdx });
+      const merge = mergeLmsFunctions(restored, opts.lmsFunctions, { occupiedBuildIdxs, buildStamps, landingFnIdx: landingIdx, removedFns: opts.removedLmsFns });
       // Logged BEFORE the early-return below — the incident this closes (Vipin Sohlet, 2026-11-25)
       // is exactly the case where LMS reported a duplicate and nothing else was left to append, so
       // `merge.toAppend` is empty and the early return would otherwise skip this warning entirely,
       // leaving the drop invisible (regression review).
       if (merge.droppedDuplicates?.length) {
         console.warn(`[loadClientSession] LMS merge: dropped ${merge.droppedDuplicates.length} LMS function(s) that duplicated another LMS row already accounted for — no new function was appended for them.`, merge.droppedDuplicates);
+      }
+      // Same spirit, same reasoning (KAMAL incident, 2026-12-13, see sessionData.js's Pass 1T) —
+      // logged before the early return too, since a fully-tombstoned load also leaves toAppend empty.
+      if (merge.skippedRemoved?.length) {
+        console.info(`[loadClientSession] LMS merge: ${merge.skippedRemoved.length} LMS function(s) not re-added — removed in Studio earlier.`, merge.skippedRemoved);
       }
       if (merge.blocked || !merge.toAppend.length) return merge;
       setExtraFunctions([...restoredExtras, ...merge.toAppend]);
@@ -12519,6 +12615,13 @@ export default function StudioApp() {
     // Tells the page that started this hidden run (IMS's "Sync planning" button) how it is going.
     // `shard` says which slice of the run this frame is (IMS's button runs several side by side).
     const shardOf = (() => { const m = /[?&]shard=(\d+)&of=(\d+)/.exec(window.location.hash); return m && Number(m[2]) > 1 ? { i: Number(m[1]), n: Number(m[2]) } : null; })();
+    // `max` (?max=N) caps how many stale deals ONE hidden run takes before reporting back and quitting,
+    // leaving the rest for a FRESH hidden run to pick up — AutoPlanningSync's background sweep passes
+    // this (the manual "Sync planning" button never does, and still runs everything in one go). A single
+    // uncapped run accumulating dozens of deals' worth of Deal Check state in one hidden Studio instance
+    // was the other half of the periodic-sweep Out-of-Memory risk, alongside the per-save cascade fixed
+    // in 9f8699a4 — this bounds how much ANY one hidden instance ever holds before it's torn down.
+    const maxBatch = (() => { const m = /[?&]max=(\d+)/.exec(window.location.hash); const n = m && Number(m[1]); return Number.isFinite(n) && n > 0 ? n : null; })();
     // `tag` (?tag=…) echoes back which run asked - IMS's automatic sync (AutoPlanningSync) and its Sync button can run at once
     const runTag = (/[?&]tag=([^&]+)/.exec(window.location.hash) || [])[1] || "";
     // `at`: ms since this hidden frame began loading - the page that started the run logs every message ("[planning-sync]"), so
@@ -12547,9 +12650,11 @@ export default function StudioApp() {
         const c = (clientLedgerRef.current || []).find(x => x.id === eo.clientId || (eo.clientName && (x.name || "").trim() === (eo.clientName || "").trim()));
         return !c || c.status !== "booked" || !findLatestBuild(c.sessions, 0);
       }).map(eo => eo.id);
-      const queue = (clientLedgerRef.current || []).filter(c => stale(c) && findLatestBuild(c.sessions, 0))
+      const queueFull = (clientLedgerRef.current || []).filter(c => stale(c) && findLatestBuild(c.sessions, 0))
         .sort((a, b) => { const ua = planningUpcoming(eoOf(a)), ub = planningUpcoming(eoOf(b)); if (ua !== ub) return ua ? -1 : 1; const da = lastDateOf(a), db = lastDateOf(b); return ua ? da.localeCompare(db) : db.localeCompare(da); })
         .map(c => c.id);
+      const queue = maxBatch ? queueFull.slice(0, maxBatch) : queueFull;
+      const more = queueFull.length > queue.length; // the rest is left for a fresh hidden run (AutoPlanningSync schedules it)
       if (!queue.length) { tell("done", { done: 0, total: 0, skipped }); return; }
       tell("ready", { total: queue.length });
       setSweepInfo({ done, total: queue.length, name: "" });
@@ -12587,7 +12692,7 @@ export default function StudioApp() {
         tell("progress", { done, total: queue.length, timing: tm });
         for (let w = 0; w < 10 && activeClientIdRef.current; w++) await sleep(300); // closed deal settles
       }
-      tell("done", { done, total: queue.length, skipped, timing });
+      tell("done", { done, total: queue.length, skipped, timing, more });
     } catch { tell("done", { done, total: 0, error: true }); /* best effort — the auto-sync on open still covers each deal */ }
     finally { sw.id = null; setSweepInfo(null); }
   };
@@ -12668,43 +12773,6 @@ export default function StudioApp() {
       }
       return { venue: "Others", custom: trimmed };
     };
-    const fns = Array.isArray(lead.functions) && lead.functions.length > 0
-      ? lead.functions
-      : [{ fnDate: lead.fnDate, fnLabel: lead.fnLabel, fnType: lead.fnType, venueLabel: lead.venueLabel, locationLabel: lead.locationLabel, shift: lead.shift }];
-    const f1 = fns[0] || {};
-    const f1Venue = resolveVenue(f1.venueLabel || lead.address, f1.locationLabel);
-    setClientDate(f1.fnDate || "");
-    setFn(f1.fnLabel || "");
-    setVenue(f1Venue.venue);
-    setClientVenueOther(f1Venue.custom);
-    setClientShift(f1.shift || "");
-    // LMS holds these for most leads; they used to be blanked at the top of this function and never
-    // filled, so the salesperson retyped what the lead already knew.
-    setClientBrideGroom([lead.brideName, lead.groomName].filter(Boolean).join(" & "));
-    setClientPax(Number(f1.pax) > 0 ? String(f1.pax) : "");
-    const extras = fns.slice(1).map(f => {
-      const v = resolveVenue(f.venueLabel || lead.address, f.locationLabel);
-      return {
-        type: f.fnLabel || "",
-        date: f.fnDate || "",
-        venue: v.venue,
-        venueOther: v.custom,
-        shift: f.shift || "",
-        pax: Number(f.pax) > 0 ? String(f.pax) : "",
-        palette: "Custom",
-      };
-    });
-    setExtraFunctions(extras);
-    // The full function list LMS currently reports for this contract, fn1 included — reusing f1/
-    // f1Venue/extras' own already-resolved values rather than a second resolveVenue pass, so this
-    // can never disagree with what was just set above. Handed to loadClientSession below so it can
-    // ADD any function LMS has that an existing client's restored session doesn't yet (owner report
-    // 2026-11-04, lead #00342 "Kamal": LMS had 3 functions, the client's last saved session only
-    // knew 2, and loading silently kept the stale 2 — see mergeLmsFunctions, lib/studio/sessionData.js).
-    const allLmsFns = [
-      { type: f1.fnLabel || "", date: f1.fnDate || "", venue: f1Venue.venue, venueOther: f1Venue.custom, shift: f1.shift || "", pax: Number(f1.pax) > 0 ? String(f1.pax) : "" },
-      ...extras,
-    ];
     const phoneKey = (lead.phone || "").replace(/\D/g, "");
     const phoneMatches = phoneKey
       ? clientLedger.filter(c => (c.phone || "").replace(/\D/g, "") === phoneKey)
@@ -12744,6 +12812,64 @@ export default function StudioApp() {
       || (bookedMatches.length === 1 ? bookedMatches[0] : null)
       || (bookedMatches.length === 0 && openMatches.length === 1 ? openMatches[0] : null);
     const existing = phoneMatch || null;
+
+    const fns = Array.isArray(lead.functions) && lead.functions.length > 0
+      ? lead.functions
+      : [{ fnDate: lead.fnDate, fnLabel: lead.fnLabel, fnType: lead.fnType, venueLabel: lead.venueLabel, locationLabel: lead.locationLabel, shift: lead.shift }];
+    const f1Raw = fns[0] || {};
+    const f1Venue = resolveVenue(f1Raw.venueLabel || lead.address, f1Raw.locationLabel);
+    const extrasRaw = fns.slice(1).map(f => {
+      const v = resolveVenue(f.venueLabel || lead.address, f.locationLabel);
+      return {
+        type: f.fnLabel || "",
+        date: f.fnDate || "",
+        venue: v.venue,
+        venueOther: v.custom,
+        shift: f.shift || "",
+        pax: Number(f.pax) > 0 ? String(f.pax) : "",
+        palette: "Custom",
+      };
+    });
+    // The full function list LMS currently reports for this contract, fn1 included — reusing f1Raw/
+    // f1Venue/extrasRaw's own already-resolved values rather than a second resolveVenue pass, so this
+    // can never disagree with what gets set below. Handed to loadClientSession below (unfiltered —
+    // see removedLmsFns passed alongside it) so it can ADD any function LMS has that an existing
+    // client's restored session doesn't yet (owner report 2026-11-04, lead #00342 "Kamal": LMS had 3
+    // functions, the client's last saved session only knew 2, and loading silently kept the stale 2
+    // — see mergeLmsFunctions, lib/studio/sessionData.js).
+    const allLmsFns = [
+      { type: f1Raw.fnLabel || "", date: f1Raw.fnDate || "", venue: f1Venue.venue, venueOther: f1Venue.custom, shift: f1Raw.shift || "", pax: Number(f1Raw.pax) > 0 ? String(f1Raw.pax) : "" },
+      ...extrasRaw,
+    ];
+    // A client with NO saved session at all never reaches loadClientSession/mergeLmsFunctions'
+    // Pass 1T below (findLatestBuild returns null for it) — the function list set further down IS
+    // this raw LMS list with nothing to protect it, so a removed function has to be filtered out
+    // HERE instead, or it comes back by this second route (owner report 2026-12-13, client
+    // KAMAL/9811292273 — "Finding B" in the regression review for this fix; partitionRemovedLms,
+    // sessionData.js, uses the exact same matching rules as Pass 1T so the two can never disagree).
+    // Harmless to always compute even when a session WILL be found below — that path's own
+    // loadClientSession call overwrites extraFunctions with its own (also tombstone-aware) result
+    // before anything renders, so this is never visibly wrong, just briefly redundant.
+    // Never drop every function (the "don't leave a deal with zero functions" rule Event Info's own
+    // removal guard already enforces) — fall back to the raw, unfiltered list in that case.
+    const removalCheck = partitionRemovedLms(allLmsFns, existing?.removedLmsFns);
+    const removalFallback = removalCheck.skipped.length && !removalCheck.kept.length; // every function would've been tombstoned
+    const effectiveLmsFns = removalFallback ? allLmsFns : removalCheck.kept;
+    // The fallback means nothing was actually left un-re-added (every tombstoned row is back, via
+    // allLmsFns) — so the toast below must not say otherwise (regression review, Medium finding M2).
+    const effectiveSkipped = removalFallback ? [] : removalCheck.skipped;
+    const [f1, ...extras] = effectiveLmsFns;
+    setClientDate(f1?.date || "");
+    setFn(f1?.type || "");
+    setVenue(f1?.venue || "");
+    setClientVenueOther(f1?.venueOther || "");
+    setClientShift(f1?.shift || "");
+    // LMS holds these for most leads; they used to be blanked at the top of this function and never
+    // filled, so the salesperson retyped what the lead already knew.
+    setClientBrideGroom([lead.brideName, lead.groomName].filter(Boolean).join(" & "));
+    setClientPax(f1?.pax || "");
+    setExtraFunctions(extras);
+
     let client;
     if (existing) {
       // Re-loading the exact LEAD this client was already auto-relinked FROM: keep the corrected
@@ -12822,8 +12948,13 @@ export default function StudioApp() {
     // No session to restore: the client on screen has no Production/Buying items yet - never the previous client's
     // (Deal Check's reconcile no longer blanks them, see runDealCheckGenerate).
     if (!latestSession) setDcCustomItems([]);
+    // Shared by every branch below — the same note whenever a tombstoned function was kept out,
+    // whichever route (mergeLmsFunctions' Pass 1T, or this file's own pre-filter above) caught it.
+    const skippedNote = (skippedList) => skippedList?.length
+      ? ` · not re-added (removed in Studio earlier): ${skippedList.map(f => f.type || "a function").join(", ")}`
+      : "";
     if (latestSession) {
-      const merge = loadClientSession(client, latestSession, 2, { landingFnIdx: resumable.fnIdx, lmsFunctions: allLmsFns });
+      const merge = loadClientSession(client, latestSession, 2, { landingFnIdx: resumable.fnIdx, lmsFunctions: allLmsFns, removedLmsFns: client.removedLmsFns });
       // Folded into this ONE toast, not a second showMsg call — a second call would just overwrite
       // the first before anyone reads it.
       let extra = "";
@@ -12839,15 +12970,16 @@ export default function StudioApp() {
         extra += ` · couldn't check for new LMS functions while viewing a function Studio doesn't have saved`;
         tone = "red";
       }
+      extra += skippedNote(merge?.skippedRemoved);
       showMsg((existing?.status === "booked"
         ? `Loaded LMS lead #${lead.entryNo} — opened the existing BOOKED deal for this phone (₹${Math.round(latestSession.total || 0).toLocaleString("en-IN")} estimate)`
         : `Loaded LMS lead #${lead.entryNo} + restored last session`) + extra, tone);
     } else if (existing) {
       // Matched an existing client (booked or open) that has no saved session to restore —
       // an edge case (e.g. a legacy record), not the normal booked-with-a-real-estimate path above.
-      showMsg(`Loaded LMS lead #${lead.entryNo} — matched existing ${existing.status} client, no saved estimate to restore`, "green");
+      showMsg(`Loaded LMS lead #${lead.entryNo} — matched existing ${existing.status} client, no saved estimate to restore` + skippedNote(effectiveSkipped), "green");
     } else {
-      showMsg(`Loaded LMS lead #${lead.entryNo} (${lead.dept === "venue" ? "Venue" : "Decor"})`, "green");
+      showMsg(`Loaded LMS lead #${lead.entryNo} (${lead.dept === "venue" ? "Venue" : "Decor"})` + skippedNote(effectiveSkipped), "green");
     }
   }, [clientLedger, saveClientLedger, authUser, allInhouseVenues, allOutdoorDB, loadClientSession, customProperties, customInhouse, ledgerReady, ledgerLoadError]);
 
@@ -17416,7 +17548,7 @@ export default function StudioApp() {
     deleteSessionRows: designDeleteSessionRows,
     showClientForm, setShowClientForm, clientLedger, setClientLedger, saveClientLedger: designSaveClientLedger, activeClientId, setActiveClientId, clientSearch, setClientSearch, hideDiscountFromClient, guestPriceMultiplier, dateCategoryMultiplierFor, activeCrossFnReuseQty, activeRepeatBacked, activeSiblingFnInvUse, activeSiblingFnSubcatOpportunity,
     snapshotBuildState, restoreBuildState, switchActiveFn, fnSnapHasData, fnSnapHasBuild,
-    pendingFnTotalsRemapRef, reindexDealCheckStateForRemoval, reindexEventOrderForRemoval,
+    pendingFnTotalsRemapRef, reindexDealCheckStateForRemoval, reindexEventOrderForRemoval, recordRemovedLmsFunction,
     lastFnRemoval, setLastFnRemoval, autoSaveBuild,
     sessionHistoryExpanded, setSessionHistoryExpanded,
     // LMS

@@ -53,6 +53,11 @@ Deno.serve(async (req) => {
       if (prof.auth_id) {
         const { error } = await svc.auth.admin.updateUserById(prof.auth_id, { password });
         if (error) return json({ error: error.message }, 400);
+        // Force-logout everywhere (owner ask 2026-12-13): updateUserById only changes the password,
+        // it does not revoke sessions already open elsewhere — see migration 080 for why this has to
+        // go through a SECURITY DEFINER function rather than a documented admin API call.
+        const { error: logoutErr } = await svc.rpc("admin_force_logout_user", { target_auth_id: prof.auth_id });
+        if (logoutErr) console.error("admin_force_logout_user failed:", logoutErr.message);
       } else {
         const { data: made, error } = await svc.auth.admin.createUser({
           email: usernameToEmail(prof.username), password, email_confirm: true,

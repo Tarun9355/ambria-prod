@@ -6,15 +6,25 @@ import { latestPlanningInputStamp, planningNeedsSync } from "../../lib/studio/pl
 import { takeSettingsLock } from "../../lib/ims/settingsLock.js";
 
 // ── THE WHOLE "SYNC PLANNING" SWEEP, BY ITSELF (owner ask 2026-11-11) ──
-// Every few minutes one open IMS screen - the first to take the lock - runs the same sweep "Sync planning · N events" runs (3
-// hidden Studios side by side, #/studio?sweep=1&shard=i&of=3), so stale deals catch up without anyone pressing it. The button
-// stays for doing it at once. The lock is a settings row ({ by, at }): a screen runs only when nobody took it in the last
-// LOCK_MS, and checks after writing that the lock is still its own - forty open screens make one sweep, not forty. A visible tab
-// only (a background tab's frames are slowed to a crawl). Can't write the lock (no access): it simply never auto-runs.
+// Every few minutes one open IMS screen - the first to take the lock - runs the same sweep "Sync planning · N events" runs,
+// so stale deals catch up without anyone pressing it. The button stays for doing it at once (it still runs 3 hidden Studios
+// side by side, uncapped - a person pressing it is watching and waiting, and it's rare). The lock is a settings row ({ by,
+// at }): a screen runs only when nobody took it in the last LOCK_MS, and checks after writing that the lock is still its
+// own - forty open screens make one sweep, not forty. A visible tab only (a background tab's frames are slowed to a crawl).
+// Can't write the lock (no access): it simply never auto-runs.
+//
+// ONE hidden Studio at a time, capped to SWEEP_PASS_CAP deals, repeated with a FRESH iframe for however many passes it
+// takes to clear the backlog (OOM stopgap, 2026-12-14): a large stale count used to mean 3 simultaneous hidden Studio
+// instances each accumulating an unbounded number of deals' worth of Deal Check state before any of them were torn down -
+// alongside the per-save cascade fixed in 9f8699a4, this was the other open path to the same Out-of-Memory crash, and it
+// fires on its own 5-minute timer regardless of what anyone is doing (reported again 2026-12-14, "came out of nowhere" on
+// the Inventory tab - this component runs in the background no matter which IMS tab is open, see IMS.jsx's render). Each
+// pass gets its own iframe (a new `tag`, so a stray late "done" from a torn-down pass can't be mistaken for the new one's),
+// so whatever one Studio instance piles up in memory is released between passes rather than across the whole backlog.
 const SWEEP_LOCK_KEY = "planningSweepLock";
 const LOCK_MS = 20 * 60 * 1000;
 const SWEEP_CHECK_MS = 5 * 60 * 1000;
-const SWEEP_SHARDS = 3;
+const SWEEP_PASS_CAP = 10;
 const SWEEP_CAP_MS = 15 * 60 * 1000;
 const myTab = `tab-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 // The button's own memory (PlanningSyncButton): when a sweep last finished, and the deals it found it cannot sync (no saved build,
@@ -40,11 +50,18 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   const [queue, setQueue] = useState([]);
   const [current, setCurrent] = useState(null); // { id, tag }
   const [note, setNote] = useState("");
+  // { tag, skippedIds, count } while a background sweep (one pass, or a chain of them) is running —
+  // declared up here, not down by its own effects, so the per-save effects below (which run earlier in
+  // source order but not necessarily earlier at runtime) can read sweepRef too (OOM stopgap: the two
+  // paths never run their own hidden Studio at the same time — see the two effects right below).
+  const [sweep, setSweep] = useState(null);
   const pendingRef = useRef([]);
   const timerRef = useRef(null);
   const ordersRef = useRef(eventOrders); ordersRef.current = eventOrders;
   const patternsRef = useRef(flowerPatterns); patternsRef.current = flowerPatterns;
   const currentRef = useRef(null); currentRef.current = current;
+  const queueRef = useRef(queue); queueRef.current = queue;
+  const sweepRef = useRef(null); sweepRef.current = sweep;
 
   // Changes arriving together (one save writes several rows) settle into one look-up.
   useEffect(() => onPlanningInputChange((change) => {
@@ -63,13 +80,16 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   }), []);
   useEffect(() => () => clearTimeout(timerRef.current), []);
 
-  // One deal at a time.
+  // One deal at a time — and not while the background sweep has its own hidden Studio open (OOM
+  // stopgap: never more than one hidden Studio instance at once). Re-checked when the sweep ends too
+  // (its own `sweep` state is in this effect's deps for exactly that), so a save made mid-sweep still
+  // gets its own quick sync right after, instead of waiting for the next 5-minute sweep check.
   useEffect(() => {
-    if (current || !queue.length) return;
+    if (current || !queue.length || sweepRef.current) return;
     const [id, ...rest] = queue;
     setQueue(rest);
     setCurrent({ id, tag: `auto-${id}-${Date.now()}` });
-  }, [current, queue]);
+  }, [current, queue, sweep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The hidden Studio says "done" (or goes quiet past the timeout): next deal.
   useEffect(() => {
@@ -84,48 +104,75 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
     return () => { window.removeEventListener("message", onMsg); clearTimeout(t); };
   }, [current]);
 
-  // ── The whole sweep, every few minutes, by one screen ──
-  const [sweep, setSweep] = useState(null); // { tag, done: {shard: bool}, count } while running
-  const sweepRef = useRef(null); sweepRef.current = sweep;
+  // ── The whole sweep, every few minutes, by one screen — one hidden Studio at a time, capped passes ──
+  // Decides whether a NEW series should start (nothing else already running, including the per-save
+  // path above). `startedAt` is stamped once, when the SERIES starts, and carried unchanged through
+  // every pass — it's what keeps the series as a whole inside SWEEP_CAP_MS/LOCK_MS (second-round
+  // regression review, Confirmed finding #1: without a series-wide clock, a chain of passes that each
+  // legitimately find `more: true` — a backlog that outlasts one pass, or a deal that's stale for a
+  // reason a sweep run can never actually fix, e.g. its OWN build changed rather than any shared input,
+  // so it comes right back to the head of the queue every pass — had no limit at all, could run for
+  // hours, and could outlive the lock, letting a second tab start its OWN series over the same deals).
   useEffect(() => {
     let alive = true;
     const check = async () => {
-      if (!alive || sweepRef.current || document.visibilityState !== "visible") return;
+      if (!alive || sweepRef.current || currentRef.current || queueRef.current.length || document.visibilityState !== "visible") return;
       try {
         const latest = await latestPlanningInputStamp();
         const sweptAt = readSwept(), skipped = readSkipped();
         const stale = (ordersRef.current || []).filter((eo) => planningNeedsSync(eo, latest, sweptAt) && skipped[eo.id] !== (eo.deptSyncedAt || 0)).length;
         if (!stale || !alive || sweepRef.current) return;
         if (!(await takeSweepLock())) return;
-        if (alive) setSweep({ tag: `autosweep-${Date.now()}`, done: {}, count: stale });
+        // Re-check right before committing to a sweep — latestPlanningInputStamp and takeSweepLock both
+        // await (the lock alone sleeps 1.5s to let a same-moment write from another tab land first), long
+        // enough for a per-save sync to have started in the meantime (second-round regression review,
+        // Confirmed finding #2: without this, both hidden Studios could end up mounted at once).
+        if (alive && !currentRef.current && !queueRef.current.length) setSweep({ tag: `autosweep-${Date.now()}`, skippedIds: [], count: stale, startedAt: Date.now() });
       } catch { /* the button still works */ }
     };
     const first = setTimeout(check, 20000); // let the page settle first
     const t = setInterval(check, SWEEP_CHECK_MS);
     return () => { alive = false; clearTimeout(first); clearInterval(t); };
   }, []);
+  // One pass's hidden Studio reports "done" (or goes quiet past its own watchdog below): if it says
+  // there's more left (it only took SWEEP_PASS_CAP deals) AND the series still has time left AND the
+  // per-save path hasn't queued up meanwhile, start the NEXT pass with a fresh tag — a fresh iframe, so
+  // whatever the finished pass's Studio instance accumulated is released rather than carried into the
+  // next one. Giving way to a per-save sync between passes (rather than only at a pass's own start,
+  // which already does this) keeps a long series from holding off someone's own just-saved edit for its
+  // entire length. Ending a series early this way does NOT write SWEPT_KEY — only a pass that reports
+  // nothing left over (`!d.more`) does, so check() simply tries again later for whatever remains.
   useEffect(() => {
     if (!sweep) return undefined;
     const onMsg = (e) => {
       const d = e.data;
       if (e.origin !== window.location.origin || !d || d.type !== "ambria-planning-sweep" || d.tag !== sweep.tag || d.phase !== "done") return;
-      setSweep((s) => {
-        if (!s || s.tag !== sweep.tag) return s;
-        const done = { ...s.done, [Number(d.shard) || 0]: true };
-        const skippedIds = [...(s.skippedIds || []), ...(Array.isArray(d.skipped) ? d.skipped : [])];
-        if (Object.keys(done).length < SWEEP_SHARDS) return { ...s, done, skippedIds };
-        // all slices finished: remember it as the button does (PlanningSyncButton.finish)
-        try {
-          localStorage.setItem(SWEPT_KEY, String(Date.now()));
-          const next = {};
-          skippedIds.forEach((id) => { const eo = (ordersRef.current || []).find((x) => x.id === id); if (eo) next[id] = eo.deptSyncedAt || 0; });
-          localStorage.setItem(SKIPPED_KEY, JSON.stringify(next));
-        } catch { /* private mode */ }
-        return null;
-      });
+      const skippedIds = [...(sweep.skippedIds || []), ...(Array.isArray(d.skipped) ? d.skipped : [])];
+      // An error'd pass (StudioApp's own catch-all) carries no `more` either way — treat it the same as
+      // "give way", not as "finished": a network blip on one pass of a many-pass series must not hide
+      // the rest from check() behind a SWEPT_KEY write it never earned (second-round regression review,
+      // Plausible finding #3).
+      if (d.error) { setSweep(null); return; }
+      const timeLeft = sweep.startedAt + SWEEP_CAP_MS - Date.now();
+      if (d.more && timeLeft > 0 && !currentRef.current && !queueRef.current.length) {
+        setSweep({ tag: `autosweep-${Date.now()}`, skippedIds, count: sweep.count, startedAt: sweep.startedAt });
+        return;
+      }
+      if (d.more) { setSweep(null); return; } // out of time, or giving way to a per-save sync — try again later, nothing is "swept"
+      try {
+        localStorage.setItem(SWEPT_KEY, String(Date.now()));
+        const next = {};
+        skippedIds.forEach((id) => { const eo = (ordersRef.current || []).find((x) => x.id === id); if (eo) next[id] = eo.deptSyncedAt || 0; });
+        localStorage.setItem(SKIPPED_KEY, JSON.stringify(next));
+      } catch { /* private mode */ }
+      setSweep(null);
     };
     window.addEventListener("message", onMsg);
-    const cap = setTimeout(() => setSweep(null), SWEEP_CAP_MS);
+    // Per-pass watchdog, but bounded by what's left of the SERIES' own budget (not a fresh SWEEP_CAP_MS
+    // every pass) — a pass that never reports back ends the whole series here (no `more` to go on, same
+    // as before), and a series already past its own budget ends on its very next pass almost at once
+    // rather than getting a brand new 15 minutes (second-round regression review, Confirmed finding #1).
+    const cap = setTimeout(() => setSweep(null), Math.max(0, sweep.startedAt + SWEEP_CAP_MS - Date.now()));
     return () => { window.removeEventListener("message", onMsg); clearTimeout(cap); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sweep?.tag]);
@@ -134,11 +181,11 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   const left = queue.length + (current ? 1 : 0);
   return (
     <>
-      {sweep && Array.from({ length: SWEEP_SHARDS }, (_, i) => (
-        <iframe key={`${sweep.tag}-${i}`} title={`planning-auto-sweep-${i}`} aria-hidden="true" tabIndex={-1}
-          src={`${window.location.origin}${window.location.pathname}#/studio?sweep=1&shard=${i}&of=${SWEEP_SHARDS}&tag=${encodeURIComponent(sweep.tag)}`}
+      {sweep && (
+        <iframe key={sweep.tag} title="planning-auto-sweep" aria-hidden="true" tabIndex={-1}
+          src={`${window.location.origin}${window.location.pathname}#/studio?sweep=1&max=${SWEEP_PASS_CAP}&tag=${encodeURIComponent(sweep.tag)}`}
           className="fixed top-0 -left-[20000px] w-[1400px] h-[900px] opacity-0 pointer-events-none" />
-      ))}
+      )}
       {current && (
         <iframe key={current.tag} title="planning-auto-sync" aria-hidden="true" tabIndex={-1}
           src={`${window.location.origin}${window.location.pathname}#/studio?sweep=1&order=${encodeURIComponent(current.id)}&force=1&tag=${encodeURIComponent(current.tag)}`}

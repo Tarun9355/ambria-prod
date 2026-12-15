@@ -8,7 +8,7 @@ import { Modal } from "../../components/ui";
 import { supabase, fetchAll, fetchPaged, updateRow, deleteRow } from "../../lib/supabase";
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
 import { createLatestWriter, createEchoGuard, mergeTrucks } from "../../lib/eoWriteSync";
-import { rowToItem, itemToRow, diffInventory } from "../../lib/inventory/adapter";
+import { rowToItem, itemToRow, diffInventory, materialItemChange } from "../../lib/inventory/adapter";
 import { notePlanningInputChange } from "../../lib/planningInputBus";
 import AutoPlanningSync from "./AutoPlanningSync.jsx";
 import { computePatternSizeCost, effectiveMarkup, assembleMandiCatalogueFromRows, assembleFlowerPatternsFromRows } from "../../lib/ims/flowerHelpers";
@@ -2333,8 +2333,14 @@ export default function IMS() {
       const { error: e } = await retryingDelete("inventory", id);
       if (e) setError(`Delete failed: ${e.message}`);
     }
-    // the items saved here: the booked deals using them re-sync their planning (lib/planningInputBus, AutoPlanningSync)
-    notePlanningInputChange("inventory", [...upserts.map((r) => r?.id), ...deletes]);
+    // Only items with a MATERIAL change (price, cost, qty, breakage%, kit parts, etc.) need the booked
+    // deals using them to re-sync their planning (lib/planningInputBus, AutoPlanningSync) — a
+    // cosmetic-only edit (dims, photos, location, notes, truck-load qty) can't change what a deal owes
+    // or needs, so it's left out here (see adapter.js's materialItemChange for why).
+    const prevById = new Map(prev.map((i) => [i.id, i]));
+    const nextById = new Map(next.map((i) => [i.id, i]));
+    const materialIds = upserts.map((r) => r?.id).filter((id) => materialItemChange(prevById.get(id), nextById.get(id)));
+    notePlanningInputChange("inventory", [...materialIds, ...deletes]);
   }, [user]);
 
   // Faithful `setInventory(updater, deletedIds)` contract used by InventoryTab —

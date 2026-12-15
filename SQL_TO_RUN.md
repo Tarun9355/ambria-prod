@@ -234,3 +234,12 @@ migration makes the sell-time hold (apply_block_ops) agree. Until it runs, Studi
 sale is still refused at the hold step.
 Run the whole file in the SQL Editor: `supabase/migrations/081_next_day_rule_same_property.sql`.
 Check: `select public.venue_group_name('Aura'), public.venue_group_name('Poolside');` → `exotica | exotica`.
+
+## Admin "Reset Password" force-logout (migration 082) — ✅ run + deployed 2026-12-14
+Owner ask 2026-12-13. Resetting a user's password (Admin → Users → Reset Password) now also logs
+them out everywhere — previously the old session kept working on the old password until it expired
+on its own. Adds `admin_force_logout_user(target_auth_id uuid)`, a SECURITY DEFINER function the
+`user-admin` edge function calls right after the password update (service-role only).
+Run the whole file in the SQL Editor: `supabase/migrations/082_admin_force_logout_user.sql`.
+Then deploy the updated edge function: `supabase functions deploy user-admin`.
+Until both are done, a password reset changes the password but does NOT log the user out elsewhere.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { rowToItem, itemToRow, diffInventory } from "./adapter.js";
+import { rowToItem, itemToRow, diffInventory, materialItemChange } from "./adapter.js";
 
 describe("inventory item: 'No repeat discount' switch (noRepeatDiscount)", () => {
   it("is off unless switched on, and an on switch survives the round trip through the flags column", () => {
@@ -33,5 +33,36 @@ describe("inventory item: 'This item can be painted' switch (paintable)", () => 
     const { upserts } = diffInventory([before], [after]);
     expect(upserts).toHaveLength(1);
     expect(upserts[0].flags.paintable).toBe(false);
+  });
+});
+
+// Bug (2026-12-14): a dims/unit-only inventory edit was triggering the planning-wide re-sync for
+// every booked deal using the item (a hidden Studio instance per deal) — see IMS.jsx's
+// persistInventory. materialItemChange tells it which edits actually need that.
+describe("materialItemChange — only a real pricing/availability/build change counts as material", () => {
+  const base = { id: "A", name: "Chair", price: 100, qty: 5 };
+  it("a dims/unit-only change is cosmetic", () => {
+    expect(materialItemChange(base, { ...base, dims_LxWxH: { l: "35", w: "18", h: "18", unit: "Feet" } })).toBe(false);
+    expect(materialItemChange({ ...base, dims_LxWxH: { l: "35", w: "18", h: "18", unit: "Feet" } }, { ...base, dims_LxWxH: { l: "35", w: "18", h: "18", unit: "Inches" } })).toBe(false);
+  });
+  it("a photo, location or notes-only change is cosmetic", () => {
+    expect(materialItemChange(base, { ...base, img: "x.jpg", photoUrls: ["x.jpg"] })).toBe(false);
+    expect(materialItemChange(base, { ...base, loc: "Shelf 3" })).toBe(false);
+    expect(materialItemChange(base, { ...base, notes: "fragile" })).toBe(false);
+  });
+  it("clearing the dims-unit-mismatch / pending-approval / needs-pricing review flags is cosmetic (the reported crash scenario)", () => {
+    const flagged = { ...base, _dimUnitMismatch: true, _pendingApproval: true, _needsPricing: true };
+    const fixed = { ...base };
+    expect(materialItemChange(flagged, fixed)).toBe(false);
+  });
+  it("a price, qty, or kit-composition change is material", () => {
+    expect(materialItemChange(base, { ...base, price: 120 })).toBe(true);
+    expect(materialItemChange(base, { ...base, qty: 6 })).toBe(true);
+    expect(materialItemChange(base, { ...base, subItems: [{ itemId: "B", qty: 1 }] })).toBe(true);
+  });
+  it("a missing before or after is treated as material (fail safe)", () => {
+    expect(materialItemChange(null, base)).toBe(true);
+    expect(materialItemChange(base, null)).toBe(true);
+    expect(materialItemChange(undefined, undefined)).toBe(true);
   });
 });

@@ -200,7 +200,7 @@ export default function StudioEventInfo({ ctx }) {
     clientBrideGroom, setClientBrideGroom, clientShift, setClientShift, clientPax, setClientPax,
     clientVenueOther, setClientVenueOther, clientPalette, setClientPalette, clientFlowerPalette, setClientFlowerPalette, clientLayoutUrl, setClientLayoutUrl, fnBuilds, setFnBuilds, restoreBuildState,
     extraFunctions, setExtraFunctions, expandedFnIdx, setExpandedFnIdx,
-    activeFnIdx, setActiveFnIdx, switchActiveFn, pendingFnTotalsRemapRef, reindexDealCheckStateForRemoval, reindexEventOrderForRemoval,
+    activeFnIdx, setActiveFnIdx, switchActiveFn, pendingFnTotalsRemapRef, reindexDealCheckStateForRemoval, reindexEventOrderForRemoval, recordRemovedLmsFunction,
     setLastFnRemoval, autoSaveBuild,
     clientLedger, saveClientLedger, activeClientId, setActiveClientId, setClientSearch, ledgerReady, ledgerLoadError, houseAgencyFeePct, clientsLite,
     activeClient, loadClientSession, loadClientSessionGuarded, resumeSavedSession, startNewDeal, askConfirm,
@@ -528,6 +528,17 @@ export default function StudioEventInfo({ ctx }) {
     // guard). idx===0 removes the top-level client fields (promoted from extraFunctions[0] below,
     // not an array splice) — its OWN identity is whatever those fields hold right now.
     const removedIdentity = idx === 0 ? { type: fn, date: clientDate, venue } : (extraFunctions[idx - 1] || null);
+    // Same moment, same "capture before any setter runs" reasoning, but shift/venueOther too — the
+    // full identity mergeLmsFunctions' Pass 1T matches tombstones against (see recordRemovedLmsFunction,
+    // StudioApp.jsx), not just the narrower {type,date,venue} reindexEventOrderForRemoval needs.
+    const removedExtra = extraFunctions[idx - 1] || null;
+    const removedTombstone = idx === 0
+      ? { type: fn, date: clientDate, shift: clientShift, venue, venueOther: clientVenueOther }
+      // An explicit minimal shape, not the whole extraFunctions[idx-1] object — that one also carries
+      // pax/palette/flowerPalette/layoutUrl, none of which matchRemovedTombstones (sessionData.js)
+      // reads, and storing them would just be unused weight in the tombstone (regression review,
+      // minor finding m1).
+      : removedExtra && { type: removedExtra.type, date: removedExtra.date, shift: removedExtra.shift, venue: removedExtra.venue, venueOther: removedExtra.venueOther };
     // Was the function being removed the one currently LIVE in Build (zoneConfig/zoneElements/etc,
     // as opposed to sitting frozen in fnBuilds)? If so, that live canvas is about to be relabelled
     // under whatever function ends up at the new activeFnIdx — a different function's real saved
@@ -586,6 +597,10 @@ export default function StudioEventInfo({ ctx }) {
     // (persistDeptSnapshot/persistBuildLayoutSnapshot) can never remove a deleted function on its
     // own, and why this has to be its own explicit, identity-checked write.
     reindexEventOrderForRemoval(idx, removedIdentity);
+    // LMS's own contract record doesn't know this just happened — without this, the next "Load →"
+    // of the same LMS lead silently re-adds the function just removed (owner report 2026-12-13,
+    // client KAMAL/9811292273). See recordRemovedLmsFunction's own comment, StudioApp.jsx.
+    recordRemovedLmsFunction(removedTombstone);
     // And once more for DealCheckOverlay's own local kitHandEditsRef, which lives in a different
     // component and isn't reachable from here directly — see lastFnRemoval's own comment.
     setLastFnRemoval({ idx });

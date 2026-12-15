@@ -17,7 +17,9 @@ const num = (v) => Number(v) || 0;
 // admin unchecked it in IMS. `false` survives this list's own filter below (false !== "" / null /
 // undefined), same as the other booleans already here.
 // altKits / kitName: an item's extra kits and its default kit's name (lib/studio/kitVariants.js).
-const FLAG_EXTRAS = ["source", "usageChargePct", "tier", "kitBase", "oosCostPct", "canBeMade", "noRepeatDiscount", "paintable", "altKits", "kitName", "kitFabric", "kgPerPiece"];
+// truckLoadQty: "Qty per Truck Load" (IMS Inventory edit screen) — captured for later, not yet
+// read by any truck-loading math (owner ask 2026-12-14: save it now, wire it up separately).
+const FLAG_EXTRAS = ["source", "usageChargePct", "tier", "kitBase", "oosCostPct", "canBeMade", "noRepeatDiscount", "paintable", "altKits", "kitName", "kitFabric", "kgPerPiece", "truckLoadQty"];
 
 // DB row (snake_case) → component item (camelCase superset).
 export function rowToItem(row) {
@@ -101,6 +103,21 @@ export function itemToRow(item, updatedBy = null) {
     flags,
     updated_by: updatedBy,
   };
+}
+
+// Fields whose own change can never affect what a deal owes or needs (price, availability, build
+// math) — editing only these shouldn't trigger the planning-wide re-sync in IMS.jsx's
+// persistInventory (every booked deal using the item re-syncing via a hidden Studio instance, see
+// lib/ims/affectedOrders.js / pages/ims/AutoPlanningSync.jsx). Bug found 2026-12-14: fixing a
+// Feet->Inches dims typo on one chair re-synced every deal using that chair and crashed the tab.
+// _dimUnitMismatch/_pendingApproval/_needsPricing: InventoryTab's own review flags, cleared by
+// saveEdit whenever dims/price are filled in — read nowhere outside InventoryTab's UI, so clearing
+// one (e.g. fixing a flagged Feet/Inches mismatch) is itself cosmetic, same as the field it's about.
+const COSMETIC_ITEM_FIELDS = ["dims_LxWxH", "printable_LxW", "size", "truckLoadQty", "notes", "img", "photoUrls", "loc", "location", "_dimUnitMismatch", "_pendingApproval", "_needsPricing"];
+export function materialItemChange(before, after) {
+  if (!before || !after) return true;
+  const strip = (it) => { const c = { ...it }; COSMETIC_ITEM_FIELDS.forEach((k) => delete c[k]); return c; };
+  return JSON.stringify(strip(before)) !== JSON.stringify(strip(after));
 }
 
 // Diff two item arrays into the row-level Supabase ops needed to reconcile them.
