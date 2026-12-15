@@ -54,6 +54,8 @@ describe("guest challan history", () => {
     const dl = f.slice(f.indexOf("const download = async"), f.indexOf("const pdfAgain"));
     expect(dl.indexOf("downloadGuestChallanPdf")).toBeLessThan(dl.indexOf("saveGuestChallan"));
     expect(dl).toContain("PDF made, but not saved to History");
+    // each row shows its picked item's photo beside the name (owner ask 2026-12-15)
+    expect(f).toContain("<RowPhoto src={photoOf(String(r.name || \"\").trim())} name={r.name} />");
     const ui = readFileSync(new URL("../../components/ui/index.jsx", import.meta.url), "utf8");
     expect(ui).toContain('wide === "xl" ? "w-full max-w-6xl"');
   });

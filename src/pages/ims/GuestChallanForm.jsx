@@ -84,6 +84,21 @@ function ItemNameInput({ value, onChange, names, photoOf, className, label, plac
   );
 }
 
+// A challan row's item photo: a small square (an empty one keeps the rows lined up when the name has no photo / no match yet);
+// hovering it shows the same photo big.
+function RowPhoto({ src, name }) {
+  if (!src) return <span aria-hidden="true" className="w-9 h-9 rounded-md bg-gray-50 ring-1 ring-gray-200 shrink-0" />;
+  return (
+    <span className="group relative shrink-0">
+      <img src={thumbUrl(src, 72)} alt={name || ""} loading="lazy" className="w-9 h-9 rounded-md object-cover bg-gray-100 ring-1 ring-gray-200 cursor-zoom-in" />
+      <span className="pointer-events-none hidden group-hover:block absolute left-full top-1/2 -translate-y-1/2 ml-2 z-30 w-56 rounded-xl bg-white p-1.5 shadow-xl ring-1 ring-gray-200">
+        <img src={thumbUrl(src, 256)} alt="" className="w-full aspect-square rounded-lg object-cover bg-gray-100" />
+        <span className="block px-1 pt-1.5 pb-0.5 text-xs font-semibold text-gray-800 truncate">{name}</span>
+      </span>
+    </span>
+  );
+}
+
 const cell = "w-full h-9 rounded-md ring-1 ring-gray-200 bg-white px-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
 const fmtWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? "-" : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
@@ -279,7 +294,13 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
                 return (
                   <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
                     <span className="text-xs text-gray-400 tabular-nums">{i + 1}</span>
-                    <ItemNameInput className={cell} names={names} photoOf={photoOf} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
+                    {/* the picked item's photo beside its name (owner ask 2026-12-15); hover = the same photo, big */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <RowPhoto src={photoOf(String(r.name || "").trim())} name={r.name} />
+                      <div className="flex-1 min-w-0">
+                        <ItemNameInput className={cell} names={names} photoOf={photoOf} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
+                      </div>
+                    </div>
                     <button type="button" onClick={() => removeRow(r.id)} title="Remove this line" aria-label={`Remove line ${i + 1}`}
                       className="sm:order-last w-9 h-9 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">×</button>
                     <div className="col-span-3 sm:col-span-1 grid grid-cols-3 sm:contents gap-2 pl-10 sm:pl-0">
