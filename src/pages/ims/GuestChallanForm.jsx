@@ -7,6 +7,7 @@ import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from 
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
 // date on top, then the challan rows: Item name | Qty | Rental price (each). Makes a PDF; nothing is saved to the database.
+// Venue on top and a Truck section below (driver name, vehicle no., sender's phone) added 2026-12-15 - all optional.
 const blankRow = () => ({ id: Math.random().toString(36).slice(2), name: "", qty: "", price: "" });
 const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const field = "w-full h-10 rounded-lg ring-1 ring-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
@@ -72,6 +73,10 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const [guest, setGuest] = useState("");
   const [phone, setPhone] = useState("");
   const [date, setDate] = useState(localToday());
+  const [venue, setVenue] = useState("");
+  const [driver, setDriver] = useState("");
+  const [vehicle, setVehicle] = useState("");
+  const [senderPhone, setSenderPhone] = useState("");
   const [rows, setRows] = useState(() => [blankRow(), blankRow(), blankRow()]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -84,22 +89,22 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const photoOf = (n) => photos.get(n) || "";
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
-  const problem = guestChallanProblem({ guest, phone, date, rows });
+  const problem = guestChallanProblem({ guest, phone, date, rows, senderPhone });
   // guest name, phone (10 digits) and date are mandatory - each shows red once Download was pressed with it missing
-  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date };
+  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, senderPhone: tried && senderPhone.length > 0 && senderPhone.length !== 10 };
   const req = <span className="text-red-600" aria-hidden="true"> *</span>;
   const ring = (b) => (b ? " ring-red-400 bg-red-50/40" : "");
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
   const removeRow = (id) => setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : [blankRow()]));
-  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
+  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setVenue(""); setDriver(""); setVehicle(""); setSenderPhone(""); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
   const close = () => { if (!busy) onClose?.(); };
 
   const download = async () => {
     setTried(true);
     if (problem || busy) return;
     setBusy(true); setErr("");
-    try { await downloadGuestChallanPdf({ guest, phone, date, rows, userName: authUser?.name || "" }); }
+    try { await downloadGuestChallanPdf({ guest, phone, date, venue, driver, vehicle, senderPhone, rows, userName: authUser?.name || "" }); }
     catch (e) { setErr(e?.message || "Could not make the PDF - try again"); }
     finally { setBusy(false); }
   };
@@ -107,7 +112,7 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   return (
     <Modal open={open} onClose={close} title="🧾 Guest rental challan" wide>
       <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block">
             <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name{req}</span>
             <input className={field + ring(bad.guest)} required aria-required="true" aria-invalid={bad.guest || undefined} value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="e.g. Rohan Mehta" autoFocus />
@@ -119,6 +124,10 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
           <label className="block">
             <span className="block text-xs font-semibold text-gray-600 mb-1">Date{req}</span>
             <input className={field + " tabular-nums" + ring(bad.date)} required aria-required="true" aria-invalid={bad.date || undefined} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label className="block">
+            <span className="block text-xs font-semibold text-gray-600 mb-1">Venue</span>
+            <input className={field} value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="e.g. Manaktala › Alstonia" />
           </label>
         </div>
 
@@ -151,6 +160,24 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
                 className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">+ Add item</button>
               <div className="text-sm text-gray-600 tabular-nums">Total <span className="ml-1 text-base font-bold text-gray-900">{inr(total)}</span></div>
             </div>
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Truck</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Driver name</span>
+              <input className={field} value={driver} onChange={(e) => setDriver(e.target.value)} placeholder="e.g. Ramesh" />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Vehicle no.</span>
+              <input className={field + " uppercase placeholder:normal-case"} value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} placeholder="e.g. DL 01 AB 1234" autoComplete="off" />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Sender phone</span>
+              <input className={field + " tabular-nums" + ring(bad.senderPhone)} aria-invalid={bad.senderPhone || undefined} type="tel" inputMode="numeric" maxLength={10} value={senderPhone} onChange={(e) => setSenderPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="Who is sending it" />
+            </label>
           </div>
         </div>
 

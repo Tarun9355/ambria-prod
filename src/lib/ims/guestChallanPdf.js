@@ -18,11 +18,13 @@ export function guestChallanLines(rows) {
 export const guestChallanTotal = (rows) => guestChallanLines(rows).reduce((s, r) => s + r.amount, 0);
 
 /** What is still missing before the challan can be made ("" when ready). */
-export function guestChallanProblem({ guest, phone, date, rows }) {
+export function guestChallanProblem({ guest, phone, date, rows, senderPhone = "" }) {
   if (!String(guest || "").trim()) return "Enter the guest's name";
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length !== 10) return "Enter a 10-digit phone number";
   if (!date) return "Pick the date";
+  const sender = String(senderPhone || "").replace(/\D/g, "");
+  if (sender && sender.length !== 10) return "Sender phone needs 10 digits (or leave it blank)";
   const lines = guestChallanLines(rows);
   if (!lines.length) return "Add at least one item";
   if (lines.some((l) => !l.name)) return "Every line needs an item name";
@@ -34,7 +36,7 @@ export function guestChallanProblem({ guest, phone, date, rows }) {
 export const rs = (n) => "Rs. " + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const dateText = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "-");
 
-export async function downloadGuestChallanPdf({ guest, phone, date, rows, userName = "" }) {
+export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", driver = "", vehicle = "", senderPhone = "", rows, userName = "" }) {
   const lines = guestChallanLines(rows);
   const [{ jsPDF }] = await loadPdfLibs();
   const pdf = new jsPDF({ unit: "pt", format: "a4" });
@@ -64,11 +66,20 @@ export async function downloadGuestChallanPdf({ guest, phone, date, rows, userNa
   pdf.text(`Guest: ${String(guest || "").trim() || "-"}  |  ${dateText(date)}`, M + 8, y + 5);
   y += 26;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
-  pdf.text(`Phone: ${String(phone || "").trim() || "______"}`, M, y); y += 26;
+  pdf.text(`Phone: ${String(phone || "").trim() || "______"}`, M, y);
+  pdf.text(`Venue: ${String(venue || "").trim() || "______________"}`, M + 200, y); y += 26;
   pdf.setFontSize(9.5);
   row([["#", cx.sn], ["Item", cx.name], ["Qty", cx.qty, "right"], ["Rental price", cx.price, "right"], ["Amount", cx.amt, "right"]], { bold: true, fill: [243, 244, 246] });
   lines.forEach((l, i) => row([[i + 1, cx.sn], [l.name, cx.name], [l.qty, cx.qty, "right"], [rs(l.price), cx.price, "right"], [rs(l.amount), cx.amt, "right"]]));
   row([["Total", cx.name], [lines.reduce((s, l) => s + l.qty, 0), cx.qty, "right"], ["", cx.price], [rs(lines.reduce((s, l) => s + l.amount, 0)), cx.amt, "right"]], { bold: true, fill: [249, 250, 251] });
+  // Truck (2026-12-15): driver, vehicle no. and the sender's phone - a blank line to fill by hand when not typed
+  y += 18; room(40);
+  pdf.setFont("helvetica", "bold"); pdf.setFontSize(10.5); pdf.text("Truck", M, y); y += 16;
+  pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
+  const t = (v, blank) => String(v || "").trim() || blank;
+  pdf.text(`Driver: ${t(driver, "______________")}`, M, y);
+  pdf.text(`Vehicle no.: ${t(vehicle, "____________")}`, M + 180, y);
+  pdf.text(`Sender phone: ${t(senderPhone, "____________")}`, M + 340, y);
   y += 30; room(40);
   pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text("Given by: _______________      Received by (guest): _______________", M, y); y += 20;

@@ -31,6 +31,15 @@ describe("guest rental challan", () => {
     expect(guestChallanProblem({ ...ok, rows: [{ name: "", qty: "3", price: "" }] })).toBe("Every line needs an item name");
     expect(guestChallanProblem({ ...ok, rows: [{ name: "Chair", qty: "", price: "50" }] })).toBe("Every line needs a qty");
   });
+  it("venue + truck (driver, vehicle no., sender phone) are optional; a part-typed sender phone is flagged (owner ask 2026-12-15)", () => {
+    const ok = { guest: "Rohan", phone: "9876543210", date: "2026-12-05", rows };
+    expect(guestChallanProblem({ ...ok, senderPhone: "" })).toBe("");
+    expect(guestChallanProblem({ ...ok, senderPhone: "9876543210" })).toBe("");
+    expect(guestChallanProblem({ ...ok, senderPhone: "98765" })).toBe("Sender phone needs 10 digits (or leave it blank)");
+    const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
+    ["Venue</span>", ">Truck</div>", "Driver name</span>", "Vehicle no.</span>", "Sender phone</span>"].forEach((t) => expect(form).toContain(t));
+    expect(form).toContain("downloadGuestChallanPdf({ guest, phone, date, venue, driver, vehicle, senderPhone, rows");
+  });
   it("the button sits in the event picker header and opens the form", () => {
     const s = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     const head = s.slice(s.indexOf("Pick an event to plan</div>"), s.indexOf('title="Previous month"'));
