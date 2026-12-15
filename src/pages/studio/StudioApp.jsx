@@ -74,7 +74,7 @@ import { riserDemandOfZone, platformRisersOf, zoneNeedsRisers } from "../../lib/
 import { structureFloorDemandOfZone, structureFloorAllIdsOf } from "../../lib/ims/structureFloor.js";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
-import { rowToClient } from "../../lib/studio/clientRow";
+import { rowToClient, statusChangedSinceBase, keepRowStatus } from "../../lib/studio/clientRow";
 import { DELETED_CATALOGUE_TABLE, EMPTY_DELETED_CATALOGUE, assembleDeletedCatalogue, withDeletedRates, withDeletedInventory, deletedKitParts } from "../../lib/studio/deletedCatalogue";
 
 // ═══ HEADER TYPE + CHIP SCALE ═══
@@ -4674,7 +4674,10 @@ export default function StudioApp() {
             if (!opts.removedLmsFns) delete rest.removedLmsFns;
             row.data = rest;
           }
-          return { ...row, updated_at: new Date().toISOString() };
+          const out = { ...row, updated_at: new Date().toISOString() };
+          // Status goes out only when THIS tab changed it since its baseline - a tab that missed a booking used to put
+          // "booked" back to "ongoing" on its next autosave (see keepRowStatus, migration 084).
+          return statusChangedSinceBase(c, prevJson[c.id]) ? out : keepRowStatus(out);
         });
         // merge_client_ledger_rows (migration 034), not a plain upsert — a plain upsert REPLACES the
         // `data` jsonb column outright. That was always safe when every client's full data was loaded
