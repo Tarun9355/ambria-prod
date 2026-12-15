@@ -177,7 +177,7 @@ import { logPhotoCorrection, fetchPhotoCorrections } from "../../lib/studio/phot
 import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CATS, MATCH, assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher.js";
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
-import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, meetingNumberFor, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
+import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, meetingNumberFor, sameContent, sameContentExcept, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
@@ -16017,13 +16017,19 @@ export default function StudioApp() {
         customItems: dcs.dcCustomItems,
         cachedAt: new Date().toISOString()
       };
+      const cur = clientLedgerRef.current || [];
+      const curClient = cur.find(c => c.id === activeClientId);
+      // A draft whose content is what this client already holds keeps its old cachedAt (review 2026-12-15). A fresh stamp on
+      // every run made the draft always look changed, so a background Deal Check sent the whole ~70KB row again ~2s after
+      // every booked-deal edit with nothing in it but the new time. Unchanged, saveClientLedger's own check now skips it.
+      // Compared by content: the copy held here has often come back through the database (realtime echo), key order and all.
+      const prevDraft = curClient?.dcDraft;
+      if (prevDraft?.cachedAt && sameContentExcept(prevDraft, snapshot, "cachedAt")) snapshot.cachedAt = prevDraft.cachedAt;
       // In-session cache only (no network write — the old whole-blob reliableSave hammered the
       // settings table). The DURABLE copy is the per-client client_ledger row below.
       setDcCache(prev => ({ ...prev, [activeClientId]: snapshot }));
       // Durable auto-save → client_ledger ROW (per-client, clobber-safe). dcDraft (full snapshot for
       // openDealCheck) + the top-level fields loadClientSession restores. One write, after edits settle.
-      const cur = clientLedgerRef.current || [];
-      const curClient = cur.find(c => c.id === activeClientId);
       if (curClient) {
         // Two salespeople in Deal Check for the same client at once used to be pure last-write-wins:
         // dcCards/dcZoneState are live "current state", not a history list, so unlike the session-array
@@ -16066,12 +16072,17 @@ export default function StudioApp() {
           // ...and only once a person has actually changed something (review 2026-12-15): just opening Deal Check restores and
           // regenerates its state, which used to stamp "last saved by <whoever opened it> · just now" on a deal nobody edited.
           const stampPatch = dcVisRef.current.full && dcUserEditRef.current ? { dcDraftSavedAt: nowStamp, dcDraftSavedBy: me } : {};
-          if (stampPatch.dcDraftSavedAt) dcUserEditRef.current = false;
-          const result = saveClientLedger(cur.map(c => c.id === activeClientId ? { ...c,
+          const dcPatch = {
             dcCards: dcs.dcCards, dcZoneState: dcs.dcZoneState, dcKitEdits: dcs.dcKitEdits, dcCarpetPick: dcs.dcCarpetPick, dcCarpetSplit: dcs.dcCarpetSplit,
             dcMpOverrides: dcs.dcMpOverrides, dcMpWinCount: dcs.dcMpWinCount,
             dcMpIncludeMinusOne: dcs.dcMpIncludeMinusOne, dcMpIncludeDismantle: dcs.dcMpIncludeDismantle,
-            dcDraft: snapshot, ...stampPatch } : c), undefined, { keepalive: !!saveOpts.keepalive });
+            dcDraft: snapshot, ...stampPatch };
+          // Nothing in it differs from what this client already holds: no write (review 2026-12-15). saveClientLedger's own
+          // check compares JSON text, and a copy that came back through the database has a different key order, so it used to
+          // send the same ~70KB row again after every booked-deal edit. A save that stamps "last saved by" always goes.
+          if (!stampPatch.dcDraftSavedAt && Object.keys(dcPatch).every((k) => sameContent(curClient[k], dcPatch[k]))) return Promise.resolve(true);
+          if (stampPatch.dcDraftSavedAt) dcUserEditRef.current = false;
+          const result = saveClientLedger(cur.map(c => c.id === activeClientId ? { ...c, ...dcPatch } : c), undefined, { keepalive: !!saveOpts.keepalive });
           if (stampPatch.dcDraftSavedAt) dcSaveBaselineRef.current = { savedAt: nowStamp, savedBy: me };
           return result;
         }

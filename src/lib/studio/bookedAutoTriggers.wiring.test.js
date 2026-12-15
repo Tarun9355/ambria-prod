@@ -240,7 +240,10 @@ describe("the Deal Check draft autosave: cold-client guard, and stamping only fr
     expect(body).not.toMatch(/dcFullPageOpen \? \{ dcDraftSavedAt/);
     expect(body).not.toMatch(/if \(dcFullPageOpen\) dcSaveBaselineRef/);
     // the write itself still always includes dcDraft/dcCards/etc — only the stamp is conditional
-    expect(body).toMatch(/\.\.\.stampPatch \} : c\), undefined, \{ keepalive: !!saveOpts\.keepalive \}\);/);
+    expect(body).toMatch(/dcDraft: snapshot, \.\.\.stampPatch \};/);
+    expect(body).toMatch(/\{ \.\.\.c, \.\.\.dcPatch \} : c\), undefined, \{ keepalive: !!saveOpts\.keepalive \}\);/);
+    // (review 2026-12-15) a write that changes nothing is skipped - never one that stamps "last saved by"
+    expect(body).toMatch(/if \(!stampPatch\.dcDraftSavedAt && Object\.keys\(dcPatch\)\.every\(\(k\) => sameContent\(curClient\[k\], dcPatch\[k\]\)\)\) return Promise\.resolve\(true\);/);
   });
 });
 

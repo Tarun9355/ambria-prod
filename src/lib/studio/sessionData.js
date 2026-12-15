@@ -994,3 +994,25 @@ export function meetingNumberFor(sessions, now = Date.now()) {
   }
   return days.size + undated + (days.has(dayOf(now)) ? 0 : 1);
 }
+
+/**
+ * Same content (review 2026-12-15) - Deal Check's background save uses it to skip a write that would change nothing. Key order
+ * is ignored (a copy that came back through the database has Postgres's jsonb key order, not the app's) and a key holding
+ * undefined counts as missing (JSON drops it, so a saved copy never has it).
+ */
+export function sameContent(a, b) {
+  const enc = (v) => {
+    if (Array.isArray(v)) return "[" + v.map((x) => (x === undefined ? "null" : enc(x))).join(",") + "]";
+    if (v && typeof v === "object") {
+      const keys = Object.keys(v).filter((k) => v[k] !== undefined && typeof v[k] !== "function").sort();
+      return "{" + keys.map((k) => JSON.stringify(k) + ":" + enc(v[k])).join(",") + "}";
+    }
+    return JSON.stringify(v) ?? "null";
+  };
+  return a === b || enc(a) === enc(b);
+}
+/** sameContent, ignoring one top-level key (a Deal Check draft's cachedAt). */
+export function sameContentExcept(a, b, ignoreKey) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  return sameContent({ ...a, [ignoreKey]: undefined }, { ...b, [ignoreKey]: undefined });
+}
