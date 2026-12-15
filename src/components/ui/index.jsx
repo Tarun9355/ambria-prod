@@ -99,7 +99,12 @@ export function Modal({ open, onClose, title, children, wide = false }) {
       <div className={"ui-pop-in bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] " + (wide === "xl" ? "w-full max-w-6xl" : wide ? "w-full max-w-4xl" : "w-full max-w-lg")}>
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h3 className="text-lg font-bold text-gray-900">{title}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+          {/* close: a proper round button - a 36px target with a hover / press state and a keyboard focus ring, and a drawn X instead
+              of the "×" text glyph that sat small and grey in the corner (owner ask 2026-12-15) */}
+          <button type="button" onClick={onClose} aria-label="Close" title="Close"
+            className="-mr-2 shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-gray-100 text-gray-600 hover:text-gray-900 hover:bg-gray-200 active:bg-gray-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
         <div className="overflow-y-auto p-6 flex-1">{children}</div>
       </div>
