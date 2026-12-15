@@ -18,13 +18,15 @@ export function guestChallanLines(rows) {
 export const guestChallanTotal = (rows) => guestChallanLines(rows).reduce((s, r) => s + r.amount, 0);
 
 /** What is still missing before the challan can be made ("" when ready). */
-export function guestChallanProblem({ guest, phone, date, rows, senderPhone = "" }) {
+export function guestChallanProblem({ guest, phone, date, rows, driver, vehicle, senderPhone }) {
   if (!String(guest || "").trim()) return "Enter the guest's name";
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length !== 10) return "Enter a 10-digit phone number";
   if (!date) return "Pick the date";
-  const sender = String(senderPhone || "").replace(/\D/g, "");
-  if (sender && sender.length !== 10) return "Sender phone needs 10 digits (or leave it blank)";
+  // truck details: required (owner ask 2026-12-15). Left undefined by an older caller = not asked for.
+  if (driver !== undefined && !String(driver || "").trim()) return "Enter the driver's name";
+  if (vehicle !== undefined && !String(vehicle || "").trim()) return "Enter the vehicle no.";
+  if (senderPhone !== undefined && String(senderPhone || "").replace(/\D/g, "").length !== 10) return "Enter the sender's 10-digit phone";
   const lines = guestChallanLines(rows);
   if (!lines.length) return "Add at least one item";
   if (lines.some((l) => !l.name)) return "Every line needs an item name";

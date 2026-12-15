@@ -7,7 +7,8 @@ import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from 
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
 // date on top, then the challan rows: Item name | Qty | Rental price (each). Makes a PDF; nothing is saved to the database.
-// Venue on top and a Truck section below (driver name, vehicle no., sender's phone) added 2026-12-15 - all optional.
+// Venue on top (optional) and a Truck section (driver name, vehicle no., sender's phone) added 2026-12-15 - the truck details are
+// mandatory and sit above the items: they are filled first (owner ask 2026-12-15).
 const blankRow = () => ({ id: Math.random().toString(36).slice(2), name: "", qty: "", price: "" });
 const inr = (n) => "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const field = "w-full h-10 rounded-lg ring-1 ring-gray-200 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
@@ -89,9 +90,9 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
   const photoOf = (n) => photos.get(n) || "";
   const lines = guestChallanLines(rows);
   const total = lines.reduce((s, l) => s + l.amount, 0);
-  const problem = guestChallanProblem({ guest, phone, date, rows, senderPhone });
+  const problem = guestChallanProblem({ guest, phone, date, rows, driver, vehicle, senderPhone });
   // guest name, phone (10 digits) and date are mandatory - each shows red once Download was pressed with it missing
-  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, senderPhone: tried && senderPhone.length > 0 && senderPhone.length !== 10 };
+  const bad = { guest: tried && !guest.trim(), phone: tried && phone.length !== 10, date: tried && !date, driver: tried && !driver.trim(), vehicle: tried && !vehicle.trim(), senderPhone: tried && senderPhone.length !== 10 };
   const req = <span className="text-red-600" aria-hidden="true"> *</span>;
   const ring = (b) => (b ? " ring-red-400 bg-red-50/40" : "");
 
@@ -132,6 +133,24 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
         </div>
 
         <div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Truck</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Driver name{req}</span>
+              <input className={field + ring(bad.driver)} required aria-required="true" aria-invalid={bad.driver || undefined} value={driver} onChange={(e) => setDriver(e.target.value)} placeholder="e.g. Ramesh" />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Vehicle no.{req}</span>
+              <input className={field + " uppercase placeholder:normal-case" + ring(bad.vehicle)} required aria-required="true" aria-invalid={bad.vehicle || undefined} value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} placeholder="e.g. DL 01 AB 1234" autoComplete="off" />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-semibold text-gray-600 mb-1">Sender phone{req}</span>
+              <input className={field + " tabular-nums" + ring(bad.senderPhone)} required aria-required="true" aria-invalid={bad.senderPhone || undefined} type="tel" inputMode="numeric" maxLength={10} value={senderPhone} onChange={(e) => setSenderPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="Who is sending it" />
+            </label>
+          </div>
+        </div>
+
+        <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Challan</div>
           <div className="rounded-xl ring-1 ring-gray-200">
             <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 rounded-t-xl bg-gray-50 text-[11px] font-semibold text-gray-500">
@@ -160,24 +179,6 @@ export default function GuestChallanForm({ open, onClose, inventory = [], authUs
                 className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">+ Add item</button>
               <div className="text-sm text-gray-600 tabular-nums">Total <span className="ml-1 text-base font-bold text-gray-900">{inr(total)}</span></div>
             </div>
-          </div>
-        </div>
-
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Truck</div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <label className="block">
-              <span className="block text-xs font-semibold text-gray-600 mb-1">Driver name</span>
-              <input className={field} value={driver} onChange={(e) => setDriver(e.target.value)} placeholder="e.g. Ramesh" />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-semibold text-gray-600 mb-1">Vehicle no.</span>
-              <input className={field + " uppercase placeholder:normal-case"} value={vehicle} onChange={(e) => setVehicle(e.target.value.toUpperCase())} placeholder="e.g. DL 01 AB 1234" autoComplete="off" />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-semibold text-gray-600 mb-1">Sender phone</span>
-              <input className={field + " tabular-nums" + ring(bad.senderPhone)} aria-invalid={bad.senderPhone || undefined} type="tel" inputMode="numeric" maxLength={10} value={senderPhone} onChange={(e) => setSenderPhone(e.target.value.replace(/\D/g, "").slice(0, 10))} placeholder="Who is sending it" />
-            </label>
           </div>
         </div>
 

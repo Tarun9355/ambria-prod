@@ -31,13 +31,18 @@ describe("guest rental challan", () => {
     expect(guestChallanProblem({ ...ok, rows: [{ name: "", qty: "3", price: "" }] })).toBe("Every line needs an item name");
     expect(guestChallanProblem({ ...ok, rows: [{ name: "Chair", qty: "", price: "50" }] })).toBe("Every line needs a qty");
   });
-  it("venue + truck (driver, vehicle no., sender phone) are optional; a part-typed sender phone is flagged (owner ask 2026-12-15)", () => {
-    const ok = { guest: "Rohan", phone: "9876543210", date: "2026-12-05", rows };
-    expect(guestChallanProblem({ ...ok, senderPhone: "" })).toBe("");
-    expect(guestChallanProblem({ ...ok, senderPhone: "9876543210" })).toBe("");
-    expect(guestChallanProblem({ ...ok, senderPhone: "98765" })).toBe("Sender phone needs 10 digits (or leave it blank)");
+  it("venue optional; truck (driver, vehicle no., sender phone) required and filled before the items (owner ask 2026-12-15)", () => {
+    const ok = { guest: "Rohan", phone: "9876543210", date: "2026-12-05", rows, driver: "Ramesh", vehicle: "DL01AB1234", senderPhone: "9811122233" };
+    expect(guestChallanProblem(ok)).toBe("");
+    expect(guestChallanProblem({ ...ok, driver: " " })).toBe("Enter the driver's name");
+    expect(guestChallanProblem({ ...ok, vehicle: "" })).toBe("Enter the vehicle no.");
+    expect(guestChallanProblem({ ...ok, senderPhone: "" })).toBe("Enter the sender's 10-digit phone");
+    expect(guestChallanProblem({ ...ok, senderPhone: "98765" })).toBe("Enter the sender's 10-digit phone");
+    // the truck is asked before the items
+    expect(guestChallanProblem({ ...ok, driver: "", rows: [] })).toBe("Enter the driver's name");
     const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
-    ["Venue</span>", ">Truck</div>", "Driver name</span>", "Vehicle no.</span>", "Sender phone</span>"].forEach((t) => expect(form).toContain(t));
+    ["Venue</span>", ">Truck</div>", "Driver name{req}</span>", "Vehicle no.{req}</span>", "Sender phone{req}</span>"].forEach((t) => expect(form).toContain(t));
+    expect(form.indexOf(">Truck</div>")).toBeLessThan(form.indexOf(">Challan</div>"));
     expect(form).toContain("downloadGuestChallanPdf({ guest, phone, date, venue, driver, vehicle, senderPhone, rows");
   });
   it("the button sits in the event picker header and opens the form", () => {
