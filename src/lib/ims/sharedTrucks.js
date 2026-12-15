@@ -11,6 +11,11 @@ import { normVenue } from "./fixedVenues.js";
 import { tripsOf, stampDispatches, tripServesFn } from "./eventTrucks.js";
 import { isLiveEventOrder } from "./helpers.js";
 
+// A truck's own details, shared with its copy on the other events of the run: vehicle, driver, driver phone and the sender (who
+// sends it - owner ask 2026-12-15). Missing = "".
+const TRUCK_DETAIL_KEYS = ["vehicle", "driver", "phone", "senderName", "senderPhone"];
+const truckDetailsOf = (t) => Object.fromEntries(TRUCK_DETAIL_KEYS.map((k) => [k, t?.[k] || ""]));
+
 const dayOf = (d) => String(d || "").slice(0, 10);
 const statusOf = (tr) => tr?.status || "loading";
 
@@ -130,7 +135,7 @@ export function joinSharedTruck(eventOrders, { fromId, truckId, tripId, toId, fn
     nextTo = toTrucks.map((t) => (t.id === same.id ? { ...rest, trips: nextTrips } : t));
   } else {
     outTruckId = ids.truckId || "trk_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    nextTo = [{ id: outTruckId, vehicle: srcTruck.vehicle || "", driver: srcTruck.driver || "", phone: srcTruck.phone || "", trips: [freshTrip] }, ...toTrucks];
+    nextTo = [{ id: outTruckId, ...truckDetailsOf(srcTruck), trips: [freshTrip] }, ...toTrucks];
   }
   const nextFrom = srcTrip.shareId ? null : (from.trucks || []).map((t) => {
     if (t.id !== truckId) return t;
@@ -163,13 +168,13 @@ export function syncSharedTrips(eventOrders, selfId, prevTrucks, nextTrucks, who
   const statusBy = new Map(), detailsBy = new Map();
   (nextTrucks || []).forEach((t) => {
     const pt = prevTruck.get(t.id);
-    const detailsChanged = pt && ["vehicle", "driver", "phone"].some((f) => String(pt[f] || "") !== String(t[f] || ""));
+    const detailsChanged = pt && TRUCK_DETAIL_KEYS.some((f) => String(pt[f] || "") !== String(t[f] || ""));
     tripsOf(t).forEach((tr) => {
       if (!tr.shareId) return;
       const before = prevTrip.get(tr.id);
       if (before && statusOf(before) !== statusOf(tr)) statusBy.set(tr.shareId, statusOf(tr));
       // a new vehicle / driver goes to the run still being loaded only - a run that left keeps what its challans say
-      if (detailsChanged && statusOf(tr) === "loading") detailsBy.set(tr.shareId, { vehicle: t.vehicle || "", driver: t.driver || "", phone: t.phone || "" });
+      if (detailsChanged && statusOf(tr) === "loading") detailsBy.set(tr.shareId, truckDetailsOf(t));
     });
   });
   if (!statusBy.size && !detailsBy.size) return eventOrders;
@@ -184,7 +189,7 @@ export function syncSharedTrips(eventOrders, selfId, prevTrucks, nextTrucks, who
       trips.forEach((tr, at) => {
         if (!tr.shareId) return;
         const det = statusOf(tr) === "loading" ? detailsBy.get(tr.shareId) : null;
-        if (det && ["vehicle", "driver", "phone"].some((f) => String(truck[f] || "") !== det[f])) { truck = { ...truck, ...det }; tChanged = true; }
+        if (det && TRUCK_DETAIL_KEYS.some((f) => String(truck[f] || "") !== det[f])) { truck = { ...truck, ...det }; tChanged = true; }
         if (!statusBy.has(tr.shareId)) return;
         const st = statusBy.get(tr.shareId);
         const cur = statusOf(tr);
