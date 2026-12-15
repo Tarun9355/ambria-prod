@@ -47,7 +47,7 @@ describe("guest rental challan", () => {
     const form = readFileSync(new URL("../../pages/ims/GuestChallanForm.jsx", import.meta.url), "utf8");
     ["Venue{req}</span>", ">Truck</div>", "Driver name{req}</span>", "Driver phone{req}</span>", "Vehicle no.{req}</span>", "Sender phone{req}</span>"].forEach((t) => expect(form).toContain(t));
     expect(form.indexOf(">Truck</div>")).toBeLessThan(form.indexOf(">Challan</div>"));
-    expect(form).toContain("downloadGuestChallanPdf({ guest, phone, date, venue, driver, driverPhone, vehicle, senderPhone, rows");
+    expect(form).toContain("const form = { guest, phone, date, venue, driver, driverPhone, vehicle, senderPhone, rows };");
   });
   it("Venue box: type and pick from the venues bookings use, with the property in front (owner ask 2026-12-15)", () => {
     const eos = [

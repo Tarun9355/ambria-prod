@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../../components/ui";
 import { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { venueWithParent } from "../../lib/ims/fixedVenues.js";
+import { subscribeTable, supabase } from "../../lib/supabase.js";
+import { fetchGuestChallans, saveGuestChallan, guestChallanRecord, guestChallanFromRecord, recentGuestChallans, guestChallanErrorText, GUEST_CHALLAN_KEEP_DAYS, GUEST_CHALLAN_TABLE } from "../../lib/ims/guestChallanStore.js";
 import { guestChallanLines, guestChallanProblem, downloadGuestChallanPdf } from "../../lib/ims/guestChallanPdf.js";
 
 // ── 🧾 GUEST RENTAL CHALLAN ── (owner ask 2026-12-03) Opened from Planning's "Pick an event to plan" header. Guest name, phone and
@@ -84,6 +86,51 @@ function ItemNameInput({ value, onChange, names, photoOf, className, label, plac
 
 const cell = "w-full h-9 rounded-md ring-1 ring-gray-200 bg-white px-2.5 text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500";
 
+const fmtWhen = (iso) => { const d = new Date(iso); return isNaN(d) ? "-" : d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }); };
+const fmtDay = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "-");
+
+// The History list: every challan made in the last 30 days, newest first - make its PDF again, or open it in the form.
+function GuestChallanHistory({ list, state, err, pdfBusyId, onPdf, onOpen }) {
+  const [q, setQ] = useState("");
+  const t = q.trim().toLowerCase();
+  const rows = t ? list.filter((r) => [r.guest, r.phone, r.venue, r.driver, r.vehicle, r.created_by].some((v) => String(v || "").toLowerCase().includes(t))) : list;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        <input className={field + " sm:max-w-xs"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search guest, phone, venue, vehicle" aria-label="Search history" />
+        <p className="text-xs text-gray-500">Kept for {GUEST_CHALLAN_KEEP_DAYS} days, then deleted automatically.</p>
+      </div>
+      {err && <p className="text-sm font-medium text-red-600" role="alert">{err}</p>}
+      {state === "loading" ? <p className="text-sm text-gray-500 py-8 text-center">Loading…</p>
+        : state === "error" ? null
+        : !rows.length ? <p className="text-sm text-gray-500 py-8 text-center">{list.length ? "No challan matches that search." : "No challans yet. Each one you download shows here."}</p>
+        : (
+          <div className="rounded-xl ring-1 ring-gray-200 overflow-hidden">
+            <div className="hidden md:grid grid-cols-[7rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_6.5rem_minmax(0,0.9fr)_9.5rem] gap-3 px-3 py-2 bg-gray-50 text-[11px] font-semibold text-gray-500">
+              <span>Date</span><span>Guest</span><span>Venue</span><span>Truck</span><span className="text-right">Total</span><span>Made by</span><span />
+            </div>
+            <ul className="divide-y divide-gray-100">
+              {rows.map((r) => (
+                <li key={r.id} className="grid grid-cols-1 md:grid-cols-[7rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_6.5rem_minmax(0,0.9fr)_9.5rem] gap-x-3 gap-y-1 items-center px-3 py-2.5 text-sm">
+                  <span className="tabular-nums text-gray-900 font-semibold">{fmtDay(r.challan_date)}</span>
+                  <span className="min-w-0"><span className="block truncate font-semibold text-gray-900">{r.guest || "-"}</span><span className="block text-xs text-gray-500 tabular-nums">{r.phone}</span></span>
+                  <span className="min-w-0 truncate text-gray-700">{r.venue || "-"}</span>
+                  <span className="min-w-0"><span className="block truncate text-gray-700">{r.vehicle || "-"}</span><span className="block truncate text-xs text-gray-500">{r.driver}</span></span>
+                  <span className="md:text-right tabular-nums font-semibold text-gray-900">{inr(r.total)}<span className="block text-xs font-normal text-gray-500">{(Array.isArray(r.lines) ? r.lines.length : 0)} item{(Array.isArray(r.lines) ? r.lines.length : 0) === 1 ? "" : "s"}</span></span>
+                  <span className="min-w-0"><span className="block truncate text-gray-700">{r.created_by || "-"}</span><span className="block text-xs text-gray-500">{fmtWhen(r.created_at)}</span></span>
+                  <span className="flex items-center gap-1.5 md:justify-end">
+                    <button type="button" onClick={() => onOpen(r)} className="px-3 h-8 rounded-full text-xs font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">Open</button>
+                    <button type="button" onClick={() => onPdf(r)} disabled={!!pdfBusyId} className="px-3 h-8 rounded-full text-xs font-semibold text-white bg-gray-900 hover:bg-gray-700 transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">{pdfBusyId === r.id ? "Making…" : "⬇ PDF"}</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+    </div>
+  );
+}
+
 export default function GuestChallanForm({ open, onClose, inventory = [], eventOrders = [], settings = null, authUser = null }) {
   const [guest, setGuest] = useState("");
   const [phone, setPhone] = useState("");
@@ -97,6 +144,29 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [tried, setTried] = useState(false);
+  // History (owner ask 2026-12-15): every challan made is saved (guest_challans, migration 083) and listed here for 30 days.
+  const [view, setView] = useState("new"); // "new" | "history"
+  const [history, setHistory] = useState([]);
+  const [histState, setHistState] = useState("loading"); // loading | ok | error
+  const [histErr, setHistErr] = useState("");
+  const [saveNote, setSaveNote] = useState("");
+  const [pdfBusyId, setPdfBusyId] = useState("");
+
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    fetchGuestChallans().then((rows) => { if (live) { setHistory(rows); setHistState("ok"); } })
+      .catch((e) => { if (live) { setHistState("error"); setHistErr(guestChallanErrorText(e)); } });
+    // a challan made on another screen shows here too; a deleted one (the nightly 30-day clean-up) drops out
+    const ch = subscribeTable(GUEST_CHALLAN_TABLE, ({ eventType, new: n, old: o }) => {
+      setHistory((list) => {
+        if (eventType === "DELETE") return list.filter((r) => r.id !== o?.id);
+        return n?.id ? [n, ...list.filter((r) => r.id !== n.id)] : list;
+      });
+    });
+    return () => { live = false; supabase.removeChannel(ch); };
+  }, [open]);
+  const shown = recentGuestChallans(history);
 
   // item names from inventory, offered as suggestions - any name can still be typed
   const names = useMemo(() => [...new Set((inventory || []).map((i) => String(i?.name || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [inventory]);
@@ -114,21 +184,48 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
 
   const setRow = (id, k, v) => setRows((rs) => rs.map((r) => (r.id === id ? { ...r, [k]: v } : r)));
   const removeRow = (id) => setRows((rs) => (rs.length > 1 ? rs.filter((r) => r.id !== id) : [blankRow()]));
-  const reset = () => { setGuest(""); setPhone(""); setDate(localToday()); setVenue(""); setDriver(""); setDriverPhone(""); setVehicle(""); setSenderPhone(""); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
+  const fill = (f) => { setGuest(f.guest); setPhone(f.phone); setDate(f.date || localToday()); setVenue(f.venue); setDriver(f.driver); setDriverPhone(f.driverPhone); setVehicle(f.vehicle); setSenderPhone(f.senderPhone); setRows(f.rows.length ? f.rows.map((r) => ({ ...blankRow(), ...r, qty: String(r.qty), price: String(r.price) })) : [blankRow()]); setErr(""); setTried(false); setSaveNote(""); };
+  const reset = () => { setSaveNote(""); setGuest(""); setPhone(""); setDate(localToday()); setVenue(""); setDriver(""); setDriverPhone(""); setVehicle(""); setSenderPhone(""); setRows([blankRow(), blankRow(), blankRow()]); setErr(""); setTried(false); };
   const close = () => { if (!busy) onClose?.(); };
 
   const download = async () => {
     setTried(true);
     if (problem || busy) return;
     setBusy(true); setErr("");
-    try { await downloadGuestChallanPdf({ guest, phone, date, venue, driver, driverPhone, vehicle, senderPhone, rows, userName: authUser?.name || "" }); }
-    catch (e) { setErr(e?.message || "Could not make the PDF - try again"); }
+    setSaveNote("");
+    const form = { guest, phone, date, venue, driver, driverPhone, vehicle, senderPhone, rows };
+    try { await downloadGuestChallanPdf({ ...form, userName: authUser?.name || "" }); }
+    catch (e) { setErr(e?.message || "Could not make the PDF - try again"); setBusy(false); return; }
+    // the PDF is made: keep it in History. A failed save never blocks the PDF - it just says so.
+    try {
+      const saved = await saveGuestChallan(guestChallanRecord(form, authUser?.name || ""));
+      if (saved?.id) setHistory((list) => [saved, ...list.filter((r) => r.id !== saved.id)]);
+      setSaveNote("saved");
+    } catch (e) { setSaveNote("PDF made, but not saved to History: " + guestChallanErrorText(e)); }
     finally { setBusy(false); }
+  };
+  const pdfAgain = async (r) => {
+    if (pdfBusyId) return;
+    setPdfBusyId(r.id);
+    try { await downloadGuestChallanPdf({ ...guestChallanFromRecord(r), userName: r.created_by || "" }); }
+    catch (e) { setHistErr(e?.message || "Could not make the PDF - try again"); }
+    finally { setPdfBusyId(""); }
   };
 
   return (
-    <Modal open={open} onClose={close} title="🧾 Guest rental challan" wide>
+    <Modal open={open} onClose={close} title="🧾 Guest rental challan" wide="xl">
       <div className="space-y-5">
+        <div className="flex items-center gap-2" role="tablist" aria-label="Guest challan">
+          {[["new", "🧾 New challan"], ["history", `🕘 History${histState === "ok" ? ` (${shown.length})` : ""}`]].map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+              className={"px-3.5 h-9 rounded-full text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 " + (view === k ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200")}>{label}</button>
+          ))}
+        </div>
+
+        {view === "history" ? (
+          <GuestChallanHistory list={shown} state={histState} err={histErr} pdfBusyId={pdfBusyId} onPdf={pdfAgain}
+            onOpen={(r) => { fill(guestChallanFromRecord(r)); setView("new"); }} />
+        ) : (<>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block">
             <span className="block text-xs font-semibold text-gray-600 mb-1">Guest name{req}</span>
@@ -204,6 +301,8 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
 
         {(tried && problem) && <p className="text-sm font-medium text-amber-700" role="alert">{problem}</p>}
         {err && <p className="text-sm font-medium text-red-600" role="alert">{err}</p>}
+        {saveNote === "saved" && <p className="text-sm font-medium text-emerald-700" role="status">✓ PDF made and saved to History</p>}
+        {saveNote && saveNote !== "saved" && <p className="text-sm font-medium text-amber-700" role="alert">{saveNote}</p>}
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <button type="button" onClick={reset} disabled={busy} className="px-3 h-9 rounded-full text-xs font-semibold text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-50">Clear form</button>
           <div className="flex items-center gap-2">
@@ -214,6 +313,7 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
             </button>
           </div>
         </div>
+        </>)}
       </div>
     </Modal>
   );

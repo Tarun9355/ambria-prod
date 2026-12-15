@@ -96,7 +96,7 @@ export function Modal({ open, onClose, title, children, wide = false }) {
   if (!open) return null;
   const box = (
     <div className="ui-overlay-in fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: "rgba(0,0,0,0.5)", backdropFilter: "blur(2px)" }}>
-      <div className={"ui-pop-in bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] " + (wide ? "w-full max-w-4xl" : "w-full max-w-lg")}>
+      <div className={"ui-pop-in bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] " + (wide === "xl" ? "w-full max-w-6xl" : wide ? "w-full max-w-4xl" : "w-full max-w-lg")}>
         <div className="flex items-center justify-between px-6 py-4 border-b">
           <h3 className="text-lg font-bold text-gray-900">{title}</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
