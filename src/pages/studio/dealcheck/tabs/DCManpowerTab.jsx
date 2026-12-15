@@ -66,6 +66,8 @@ const accentFor = (phase) => PHASE_ACCENT[phase] || PHASE_ACCENT.gap;
 // grey switch pills and the amber reset button without either needing a
 // colour of its own overridden.
 const MP_CSS = `
+/* the shift -/+ were 19x21px: a finger needs more on a tablet (QA 2026-12-15) */
+@media (pointer: coarse){.dcm-step{width:34px!important;min-height:34px}}
 .dcm-card{transition:box-shadow .16s ease,border-color .16s ease}
 .dcm-card:hover{box-shadow:0 2px 4px rgba(36,30,53,.06),0 14px 30px -10px rgba(36,30,53,.14)!important;border-color:#DED7CB!important}
 .dcm-hd{cursor:pointer;transition:background .14s ease}
@@ -1121,9 +1123,9 @@ The crew is recalculated from the build. This cannot be undone.`, confirmLabel: 
                                             <button onClick={canEditMp?(()=>toggleWindow(d.date, t, w.id, d.phase)):undefined} title={canEditMp?"Remove this shift":undefined} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11.5,padding:"3px 7px 3px 9px",cursor:canEditMp?"pointer":"default",border:"none",background:"transparent",color:INK,fontWeight:600}}>
                                               <span aria-hidden="true" style={{color:GOLD,fontSize:10}}>✓</span>{w.label}
                                             </button>
-                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, Math.max(0, wc-1))} title="One fewer this shift" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>−</button>}
+                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, Math.max(0, wc-1))} title="One fewer this shift" aria-label="One fewer this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>−</button>}
                                             <span title="Crew in this shift" style={{fontSize:11.5,minWidth:15,textAlign:"center",color:INK,fontWeight:700,...NUM}}>{wc}</span>
-                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, wc+1)} title="One more this shift" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderRight:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>+</button>}
+                                            {canEditMp && <button onClick={()=>setWinCount(d.date, t, w.id, wc+1)} title="One more this shift" aria-label="One more this shift" className="dcm-step" style={{fontSize:13,width:19,cursor:"pointer",border:"none",borderRight:"none",borderLeft:`1px solid ${HAIRLINE}`,background:"transparent",color:INK_3,fontWeight:600,lineHeight:1.6}}>+</button>}
                                           </span>
                                         );
                                       })}

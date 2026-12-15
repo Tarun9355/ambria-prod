@@ -485,8 +485,8 @@ export default function ManageSettings({ ctx }) {
             </div>;
           })()}
           {filtered.length===0?<div style={{padding:24,textAlign:"center",color:textS,fontSize:13}}>No clients found</div>
-          :<div style={{borderRadius:12,overflow:"hidden",border:`1px solid ${border}`}}>
-            <div style={{display:"grid",gridTemplateColumns:`${isAdmin?"34px ":""}1.7fr 1fr 0.8fr 1fr 0.85fr 0.6fr 1fr 0.75fr 0.75fr 1fr`,gap:0,padding:"10px 14px",background:isDark?"rgba(201,169,110,0.08)":"#FAF9F6",fontSize:10,fontWeight:600,color:textS,textTransform:"uppercase",letterSpacing:0.5}}>
+          :<div style={{borderRadius:12,overflowX:"auto",overflowY:"hidden",WebkitOverflowScrolling:"touch",border:`1px solid ${border}`}}>{/* scrolls sideways on a tablet instead of crushing ten columns into each other (QA 2026-12-15) */}
+            <div style={{display:"grid",gridTemplateColumns:`${isAdmin?"34px ":""}1.7fr 1fr 0.8fr 1fr 0.85fr 0.6fr 1fr 0.75fr 0.75fr 1fr`,minWidth:980,gap:0,padding:"10px 14px",background:isDark?"rgba(201,169,110,0.08)":"#FAF9F6",fontSize:10,fontWeight:600,color:textS,textTransform:"uppercase",letterSpacing:0.5}}>
               {isAdmin&&(()=>{
                 const visibleIds = filtered.map(c=>c.id);
                 const selCount = ctSel.filter(id=>visibleIds.includes(id)).length;
@@ -515,7 +515,7 @@ export default function ManageSettings({ ctx }) {
               const isEmpty = sessCount === 0;
               const touched = clientLastTouch(c);
               return <div key={c.id} style={{opacity:isEmpty?0.62:1}}>
-              <div onClick={()=>{setCtExpandedId(ctExpandedId===c.id?null:c.id);}} style={{display:"grid",gridTemplateColumns:`${isAdmin?"34px ":""}1.7fr 1fr 0.8fr 1fr 0.85fr 0.6fr 1fr 0.75fr 0.75fr 1fr`,gap:0,padding:"10px 14px",borderTop:`1px solid ${border}`,cursor:"pointer",background:ctSel.includes(c.id)?"rgba(225,29,72,0.07)":ctExpandedId===c.id?(isDark?"rgba(201,169,110,0.05)":"#FFFDF7"):"transparent",transition:"background 0.15s"}}>
+              <div onClick={()=>{setCtExpandedId(ctExpandedId===c.id?null:c.id);}} style={{display:"grid",gridTemplateColumns:`${isAdmin?"34px ":""}1.7fr 1fr 0.8fr 1fr 0.85fr 0.6fr 1fr 0.75fr 0.75fr 1fr`,minWidth:980,gap:0,padding:"10px 14px",borderTop:`1px solid ${border}`,cursor:"pointer",background:ctSel.includes(c.id)?"rgba(225,29,72,0.07)":ctExpandedId===c.id?(isDark?"rgba(201,169,110,0.05)":"#FFFDF7"):"transparent",transition:"background 0.15s"}}>
                 {/* stopPropagation, or ticking a row also expands it. */}
                 {isAdmin&&<div onClick={e=>e.stopPropagation()}>
                   <input type="checkbox" checked={ctSel.includes(c.id)}

@@ -15612,14 +15612,21 @@ export default function StudioApp() {
       // client has a saved value, so client B showed client A's kit parts, carpet picks, manpower overrides and quote margin -
       // and the autosave wrote them into B's row. Set straight to B's own saved values (or the defaults) - not left to the
       // restore effect, which can run before this reset when B's heavy fields were already loaded.
-      const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-      setDcKitEdits(isObj(clientRec?.dcKitEdits) ? clientRec.dcKitEdits : {});
-      setDcCarpetPick(isObj(clientRec?.dcCarpetPick) ? clientRec.dcCarpetPick : {});
-      setDcCarpetSplit(isObj(clientRec?.dcCarpetSplit) ? clientRec.dcCarpetSplit : {});
-      setDcMpOverrides(clientRec?.dcMpOverrides && typeof clientRec.dcMpOverrides === "object" ? clientRec.dcMpOverrides : {});
-      setDcMpWinCount(clientRec?.dcMpWinCount && typeof clientRec.dcMpWinCount === "object" ? clientRec.dcMpWinCount : {});
-      setDcMpIncludeMinusOne(typeof clientRec?.dcMpIncludeMinusOne === "boolean" ? clientRec.dcMpIncludeMinusOne : false);
-      setDcMpIncludeDismantle(typeof clientRec?.dcMpIncludeDismantle === "boolean" ? clientRec.dcMpIncludeDismantle : true);
+      // The client's own record: the heavy-merged copy, else the light copy in the ledger. With neither (ledger not loaded
+      // yet) these are left alone - defaulting them then wrote "-1 day setup: off" over a deal that had it on (test deal,
+      // 2026-12-15); the restore effect fills them once the row is there, and there is no previous client to carry over.
+      const rec = clientRec || clientLedgerRef.current.find((c) => c.id === activeClientId) || null;
+      if (rec) {
+        const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+        // dcKitEdits is a heavy field: only trust its absence once the heavy fields are in
+        if (isObj(rec.dcKitEdits) || rec._heavyFetched) setDcKitEdits(isObj(rec.dcKitEdits) ? rec.dcKitEdits : {});
+        setDcCarpetPick(isObj(rec.dcCarpetPick) ? rec.dcCarpetPick : {});
+        setDcCarpetSplit(isObj(rec.dcCarpetSplit) ? rec.dcCarpetSplit : {});
+        setDcMpOverrides(isObj(rec.dcMpOverrides) ? rec.dcMpOverrides : {});
+        setDcMpWinCount(isObj(rec.dcMpWinCount) ? rec.dcMpWinCount : {});
+        setDcMpIncludeMinusOne(typeof rec.dcMpIncludeMinusOne === "boolean" ? rec.dcMpIncludeMinusOne : false);
+        setDcMpIncludeDismantle(typeof rec.dcMpIncludeDismantle === "boolean" ? rec.dcMpIncludeDismantle : true);
+      }
       setDcDesiredMargin(null);
       // dcCustomItems (Build's Production/Buying items) is NOT blanked here (owner report 2026-11-27: "buying and production
       // items gayab ho jare hai apply changes krne pe"). Unlike the Deal Check-only state above, it is part of the BUILD: every

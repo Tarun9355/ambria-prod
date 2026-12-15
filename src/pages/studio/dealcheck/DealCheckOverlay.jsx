@@ -2927,6 +2927,20 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
 @media (max-width:760px){
   .dc-bottomtotal .dc-money{font-size:17px !important}
 }
+/* ── THE TAB STRIP ON A TABLET ── (QA 2026-12-15)
+   Between the 200px title column and the language / PDF / close group the strip was left ~300px on an iPad, so the eleven
+   tabs stacked one per row and the header took ~480px of a 1024px screen. Below 1100 the strip gets a full-width row of its
+   own under the title and scrolls sideways - with a thin VISIBLE scrollbar, so a tab past the edge reads as more to come
+   (the reason the desktop strip wraps instead of scrolling). */
+@media (max-width:1100px){
+  .dc-topbar{flex-wrap:wrap;row-gap:10px}
+  .dc-topbar > .dc-tabs{order:3;flex-basis:100% !important;flex-wrap:nowrap !important;overflow-x:auto;
+    scrollbar-width:thin;-webkit-overflow-scrolling:touch;padding-bottom:6px;scroll-snap-type:x proximity}
+  .dc-topbar > .dc-tabs > *{flex-shrink:0;scroll-snap-align:start}
+}
+/* The sidebar's "Margin 36% · ₹18,72,407 quote" was cut off at the 220px column: let it wrap. */
+.dc-bottomtotal{min-width:0;max-width:100%}
+.dc-bottomtotal .dc-money{overflow-wrap:anywhere}
 /* ═══ TYPOGRAPHY ═══
    FIGURES LINE UP. This is a costing screen — six zone rentals in a column, ten totals along the
    bottom — and proportional digits make a 1 narrower than a 7, so nothing stacks and the eye cannot
@@ -2966,7 +2980,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
             {/* gap 0 between the three zones: the title's column width already sets where the tabs
                 start, and a flex gap on top of it would push them past the content column's edge by
                 however much the gap was. The close keeps its own breathing room from its group's gap. */}
-            <div className="dc-glass" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:0,padding:"13px 20px",borderBottom:`1px solid ${border}`}}>
+            <div className="dc-glass dc-topbar" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:0,padding:"13px 20px",borderBottom:`1px solid ${border}`}}>
               {/* ── THE TITLE HOLDS A COLUMN, NOT JUST ITS OWN WIDTH ──
                   200px is the 220px sidebar below minus this header's own 20px of left padding, so the
                   title sits over the FUNCTIONS column and the tabs begin exactly where the main

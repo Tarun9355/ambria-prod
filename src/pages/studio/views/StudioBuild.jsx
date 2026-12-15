@@ -1686,7 +1686,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // A folded rail: a 38px strip on its own edge that brings the panel back. The label reads
   // vertically so the strip stays narrow.
   const railTab = (side, label, icon) => (
-    <div className="rail-tab" onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+    <div className={`rail-tab rail-tab-${side}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+      onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); e.currentTarget.click(); } }}
       style={{width:38,flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",cursor:"pointer",
         display:"flex",flexDirection:"column",alignItems:"center",gap:10,padding:"12px 0 14px",
         borderRadius:10,border:`1px solid ${border}`,background:cardBg}}>
@@ -3308,6 +3309,17 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* The estimate rail scales the same way, for the same reason. Inline width:258 is overridden here so
    there is one rule for it instead of a value repeated per breakpoint. */
 .bd-rail-r{width:clamp(178px, 15vw, 258px) !important}
+/* Below 1080 the estimate rail stacks under the build, out of sight while building (QA 2026-12-15, iPad portrait): a small
+   total pill stays at the bottom-left instead, and a tap jumps to the full estimate. Hidden where the rail is beside the build. */
+.bd-est-pill{display:none}
+@media (max-width:1080px){.bd-est-pill{display:inline-flex}.bd-view{padding-bottom:72px}}
+/* Portrait tablet: the closed Photo Filters tab took a whole row of its own (with ~170px of empty height) above the build.
+   It becomes a small chip over the bottom-left corner, above the estimate pill, and the build starts at the top. */
+@media (max-width:900px){
+  .rail-tab-left{position:fixed !important;left:16px;bottom:70px;top:auto !important;z-index:40;width:auto !important;min-height:40px;
+    flex-direction:row !important;gap:8px !important;padding:0 14px !important;border-radius:20px !important;box-shadow:0 8px 24px -8px rgba(26,26,46,0.35)}
+  .rail-tab-left > span{writing-mode:horizontal-tb !important;transform:none !important}
+}
 /* box-sizing explicitly: the width IS --sb-pw and the content is offset by --sb-pw, so the padding
    has to live inside that width. Left to content-box the horizontal padding makes the real panel
    wider than the offset and the curve sits on top of the first column of cards.
@@ -3550,6 +3562,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   .zone-row button,.sec-tile,.sb-pill{min-height:34px}
   .el-grid button{min-height:36px}
   input,select,textarea{font-size:16px}
+  /* Touch sizes the QA pass measured too small on an iPad (2026-12-15): qty steppers 26px wide, S / M / B 18px, the scale ↻
+     13px, an element's × about 10px, genset −/+ 20px. A finger needs ~36px, with the glyph centred in it. */
+  .el-grid button,.zone-head button,.bd-view .pt-card button{min-width:36px}
+  .bd-view span[title^="Remove"],.bd-view span[title*="Re-derive"]{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px}
 }
 /* ═══ ELEMENT CARD HOVER ═══
    Resting cards are flat outlines so the grid reads as one calm surface. Hover lifts exactly one
@@ -7404,6 +7420,15 @@ undefined
       ), document.body);
     })()}
       </div>{/* /right column */}
+      {PRICING_TILE&&pricingReady&&(
+        <button type="button" className="bd-est-pill" aria-label={`Live estimate ${fmt(shownTotal)} - show the full estimate`}
+          onClick={()=>{ setRightRailOpen(true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
+          style={{position:"fixed",left:16,bottom:16,zIndex:40,alignItems:"center",gap:8,minHeight:44,padding:"0 16px",borderRadius:22,border:`1px solid ${accent}66`,
+            background:isDark?"rgba(20,20,34,0.94)":"rgba(255,253,247,0.96)",color:textP,boxShadow:"0 8px 24px -8px rgba(26,26,46,0.35)",cursor:"pointer",
+            fontSize:13,fontWeight:700,fontVariantNumeric:"tabular-nums",backdropFilter:"blur(6px)",WebkitBackdropFilter:"blur(6px)",touchAction:"manipulation"}}>
+          <span style={{fontSize:9.5,letterSpacing:1,textTransform:"uppercase",color:textS,fontWeight:700}}>Estimate</span>{fmt(shownTotal)}
+        </button>
+      )}
       {PRICING_TILE&&(rightRailOpen
         ? <div className="bd-rail bd-rail-r" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
         : <div style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}

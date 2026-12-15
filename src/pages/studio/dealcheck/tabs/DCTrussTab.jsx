@@ -871,7 +871,7 @@ export default function DCTrussTab({ ctx }) {
                                             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                                               <AllocChips allocs={allocs} unitLabel={unitLabel} />
                                               {hasShort ? (
-                                                <span style={{...NUM,fontSize:12,color:"#B45309",whiteSpace:"nowrap",fontWeight:700}}>
+                                                <span style={{...NUM,fontSize:12,color:"#B45309",whiteSpace:"normal",overflowWrap:"anywhere",minWidth:0,fontWeight:700}}>
                                                   ⚠️ {shortQty}{unitLabel} beyond physical stock (this zone alone) · <span title={discounted?"Repeat-zone discount applied":undefined} style={{color:discounted?"#10B981":undefined}}>{fmtRs(totals.total)}</span> <span style={{color:INK_2,fontWeight:400}}>({newQty > 0 ? "Old stock first, the rest at the New rate" : `whole line billed at the same ${useNewFabric?"New":"Old"} rate`} — total to buy in 🛒 Buying)</span>
                                                 </span>
                                               ) : allocs.length > 0 ? (
