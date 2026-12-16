@@ -7041,8 +7041,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     loaded again, so say how many of them are already there when the date column holds fewer (137 to load). */}
                                 {invScoped && it.src && it.qty < it.rentalQty && (() => {
                                   const dl = (() => { try { return new Date(String(mpFns[invFn]?.date || "").slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); } catch { return ""; } })();
+                                  // A Platform piece row keeps qty / rentalQty in SQFT (the line above reads ×41 pc, ×55 pc): say pieces, not sqft
+                                  // ("448 already at the venue — 1312 to load" was 14 pc and 41 pc; owner report 2026-12-16)
+                                  const there = shownQty(it, it.rentalQty - it.qty), load = shownQty(it, it.qty);
                                   return <div className="text-blue-600 mt-0.5">{it.qty > 0
-                                    ? `${it.rentalQty - it.qty} already at the venue from the day before — ${it.qty} to load${dl ? " on " + dl : ""}`
+                                    ? `${there.n} already at the venue from the day before — ${load.n} to load${dl ? " on " + dl : ""}`
                                     : "Nothing new to load: these pieces are already at the venue (standing from the day before, or shared with the largest function that day)"}</div>;
                                 })()}
                                 {/* Total qty function by function - what is billed, added up, so "12 + 6 = 36" reads (owner ask 2026-12-03) */}
