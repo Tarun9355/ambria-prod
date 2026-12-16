@@ -2254,7 +2254,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         // when the real reason is simply that this function's share includes value fnRow's own
         // breakdown never covered (regression review, 2026-11-26).
         const pieceRow = it.pieceRow || kitPartsValue > 0;
-        return { ...it, src: it, qty: load, rentalQty: q, total, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty };
+        // a Mapping flower's artificial row (stockOnly) shows this function's share of its ₹, not the whole event's (lib/ims/deptLoadList byFn.infoTotal)
+        const infoTotal = it.stockOnly && fnRow && fnRow.infoTotal != null ? fnRow.infoTotal : it.infoTotal;
+        return { ...it, src: it, qty: load, rentalQty: q, total, infoTotal, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty };
       }).filter(Boolean)
     : invBase;
   const invWholeOnly = invScoped ? invBase.length - invShown.length : 0;

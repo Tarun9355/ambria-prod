@@ -43,6 +43,7 @@ export const truckKeyOf = (it) => it.platformPieceId ? "plat:" + it.platformPiec
 export function mappedStockRowsOf(liveFloral, sel, inventory) {
   const byItem = new Map();
   const reqByFnIdx = {};
+  const costByFnIdx = {};
   Object.entries(liveFloral?.floralDetail || {}).forEach(([fnKey, fd]) => (fd?.art?.mapped || []).forEach((m) => {
     if (!m.mappedItemId || !(m.pcs > 0)) return;
     const cur = byItem.get(m.mappedItemId) || { pcs: 0, pcsExact: 0, cost: 0, forNames: new Set() };
@@ -51,6 +52,8 @@ export function mappedStockRowsOf(liveFloral, sel, inventory) {
     byItem.set(m.mappedItemId, cur);
     const slot = reqByFnIdx[fnKey] || (reqByFnIdx[fnKey] = {});
     slot[m.mappedItemId] = (slot[m.mappedItemId] || 0) + m.pcs;
+    const cs = costByFnIdx[fnKey] || (costByFnIdx[fnKey] = {});
+    cs[m.mappedItemId] = (cs[m.mappedItemId] || 0) + (Number(m.cost) || 0);
   }));
   const fnsForReq = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map((f, i) => fnFromDetail(f, i)).filter(Boolean);
   const byDate = reqByDateFrom(fnsForReq, reqByFnIdx);
@@ -61,7 +64,16 @@ export function mappedStockRowsOf(liveFloral, sel, inventory) {
     const item = itemById(inventory, id);
     if (!item) return;
     const qty = peak[id] > 0 ? peak[id] : v.pcs; // a function with no date can't be bucketed — its own count stands
-    out.push({ id: "mapped:" + id, invId: id, name: item.name, photo: item.img || (Array.isArray(item.photoUrls) && item.photoUrls[0]) || "", qty, rentalQty: qty, unit: 0, total: 0, sub: item.subCat || item.subcategory || "", qtyUnit: "", stockOnly: true, mappedFor: [...v.forNames].filter(Boolean).join(", "),
+    // Each function's own pieces (owner report 2026-12-16: "function ki dates pe kyu ni dikhata ye swapped item ??? all mai dikha
+    // deta hai bas"). Keyed by the function's fnIdx like Deal Check's byFn, so Planning's date columns and a one-function view read
+    // them; with no byFn the row had a total only, blank dates, and vanished when one function was picked. total stays 0 (the ₹ is
+    // inside the artificial total); infoTotal is that function's share of it, for the one-function view.
+    const byFn = {};
+    Object.entries(reqByFnIdx).forEach(([k, slot]) => {
+      const n = Number(slot[id]) || 0;
+      if (n > 0) byFn[String(k)] = { qty: n, rentalQty: n, total: 0, infoTotal: Math.round(Number(costByFnIdx[k]?.[id]) || 0) };
+    });
+    out.push({ id: "mapped:" + id, invId: id, name: item.name, photo: item.img || (Array.isArray(item.photoUrls) && item.photoUrls[0]) || "", qty, rentalQty: qty, unit: 0, total: 0, sub: item.subCat || item.subcategory || "", qtyUnit: "", stockOnly: true, byFn: Object.keys(byFn).length ? byFn : null, mappedFor: [...v.forNames].filter(Boolean).join(", "),
       // shown on the row for reference but NOT in total/unit, so the blocked total never counts it — it is already inside Floral's artificial total
       infoRate: v.pcsExact > 0 ? Math.round((v.cost / v.pcsExact) * 100) / 100 : 0, infoTotal: Math.round(v.cost) });
   });
@@ -192,7 +204,16 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
       if (k < 0) { standalone.push(m); return; }
       const r = merged[k];
       const own = Number(r.rentalQty ?? r.qty) || 0;
-      merged = merged.map((x, j) => j !== k ? x : { ...r, qty: (Number(r.qty) || 0) + m.qty, rentalQty: own + m.qty, billQty: own, mappedFor: m.mappedFor, mappedPart: { qty: m.qty, infoRate: m.infoRate, infoTotal: m.infoTotal, mappedFor: m.mappedFor } });
+      // the mapped pieces join the line's own per-function record (qty only - the ₹ stays the line's own), so its dates carry them too
+      let byFn = r.byFn;
+      if (r.byFn && m.byFn) {
+        byFn = { ...r.byFn };
+        Object.entries(m.byFn).forEach(([key, f]) => {
+          const cur = byFn[key] || { qty: 0, rentalQty: 0, total: 0 };
+          byFn[key] = { ...cur, qty: (Number(cur.qty) || 0) + f.qty, rentalQty: (Number(cur.rentalQty ?? cur.qty) || 0) + f.qty };
+        });
+      }
+      merged = merged.map((x, j) => j !== k ? x : { ...r, byFn, qty: (Number(r.qty) || 0) + m.qty, rentalQty: own + m.qty, billQty: own, mappedFor: m.mappedFor, mappedPart: { qty: m.qty, infoRate: m.infoRate, infoTotal: m.infoTotal, mappedFor: m.mappedFor } });
     });
     if (!standalone.length) return merged;
     // Right under the "Artificial flowers / greens" rows; at the end when this event has no such row.
