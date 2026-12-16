@@ -19,7 +19,7 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpensesFor } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesFor, opsExpensesKey, peekOpsExpenses } from "../../lib/ims/opsExpenses";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
@@ -830,6 +830,8 @@ function TruckTextBox({ value, onCommit, clean, ...rest }) {
     />
   );
 }
+
+const NO_OPS_ROWS = []; // one stable empty list while a department's Ops rows are on their way
 
 export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null, prodRequests = [], functions = [], eventOrders, setEventOrders, inventory, setInventory, blocks, applyBlocksRpc = null, settings, setSettings, trussInv, setTrussInv, authUser, amendRequests, focusEventId, focusSearch, focusLeadEntry, onFocusHandled, onGoToCalendar, autoPdfFor, onAutoPdfDone, supervisors = [], rateCardCategories = [], rcItems = [], purchase = [] }) {
   const [guestChallanOpen, setGuestChallanOpen] = useState(false);
@@ -1880,7 +1882,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // manually-typed rows above — see lib/ims/opsExpenses.js for the join (both apps independently
   // store the same raw LMS entry number). Silently empty for a deal never synced from an LMS lead,
   // or while Ops hasn't deployed its own endpoint yet — this is a nice-to-have, never a blocker.
-  const [opsExpenses, setOpsExpenses] = useState([]);
+  // Each answer is stored WITH the deal + department it was fetched for, and only shown while that is still what is open: the
+  // last department's rows never stand in for this one's while its call is in flight (owner report 2026-12-16: "pehle 200 fir
+  // ekdum se 1400" - Transport's ₹200 showed on Lighting until Lighting's ₹1,400 came back). A department seen before shows its
+  // last answer at once (peekOpsExpenses) while it refreshes; one never seen shows "Checking Ops…" (opsLoading), not a figure.
+  const opsTargets = opsContractNosFor(sel);
+  const opsKey = (sel?.id || "") + "|" + opsExpensesKey(opsTargets, dept);
+  const [opsState, setOpsState] = useState({ key: "", rows: [] });
+  const opsExpenses = opsState.key === opsKey ? opsState.rows : (peekOpsExpenses(opsTargets, dept) || NO_OPS_ROWS);
+  const opsLoading = opsState.key !== opsKey && !peekOpsExpenses(opsTargets, dept) && opsTargets.length > 0 && dept !== PAINT;
   useEffect(() => {
     let cancelled = false;
     // For a venue-linked deal (in-house venues only), query BOTH the deal's own lmsLeadId and the
@@ -1889,8 +1899,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // the number alone was never enough (lib/studio/lmsRelink.js's opsContractNosFor, regression
     // review 2026-12-15). A decor-linked deal (the majority) only ever has the one target.
     const contractNos = opsContractNosFor(sel);
-    if (!contractNos.length || dept === PAINT) { setOpsExpenses([]); return; }
-    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsExpenses(rows); });
+    const key = (sel?.id || "") + "|" + opsExpensesKey(contractNos, dept);
+    if (!contractNos.length || dept === PAINT) { setOpsState({ key, rows: [] }); return; }
+    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
     return () => { cancelled = true; };
   }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
@@ -6256,8 +6267,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-500">Actual cost</div>
                       {/* Grey dash until something is logged. A ₹0 here would read as "spent
                           nothing", which is a different claim from "not recorded yet". */}
-                      <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (hasActuals ? "text-gray-900" : "text-gray-300")}>{hasActuals ? fmt(actualCost) : "—"}</div>
-                      <div className="mt-2 text-[11px] text-gray-500">{hasActuals ? "Actually spent" : "Not logged yet"}</div>
+                      <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (hasActuals && !opsLoading ? "text-gray-900" : "text-gray-300")}>{hasActuals && !opsLoading ? fmt(actualCost) : "—"}</div>
+                      <div className="mt-2 text-[11px] text-gray-500">{opsLoading ? "Checking Ops…" : hasActuals ? "Actually spent" : "Not logged yet"}</div>
                     </div>
                     {/* Net = income − discount − actual cost. The bottom line the first three cards
                         add up to, so it gets its own colour rather than sharing grey/amber with a
@@ -6269,8 +6280,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       return (
                         <div className={"rounded-xl shadow-[0_8px_20px_-10px_rgba(15,23,42,0.3)] px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] ring-1 " + (neg ? "bg-red-50 ring-red-200" : "bg-emerald-50 ring-emerald-200")}>
                           <div className={"text-[10px] font-semibold uppercase tracking-[0.06em] " + (neg ? "text-red-600" : "text-emerald-600")}>Net</div>
-                          <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (neg ? "text-red-900" : "text-emerald-900")}>{fmt(netAmount)}</div>
-                          <div className={"mt-2 text-[11px] " + (neg ? "text-red-700" : "text-emerald-700")}>Income − discount − cost</div>
+                          {/* while this department's Ops rows are still on their way the cost is not known yet: a dash, not a net that jumps */}
+                          <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (opsLoading ? "text-gray-300" : neg ? "text-red-900" : "text-emerald-900")}>{opsLoading ? "—" : fmt(netAmount)}</div>
+                          <div className={"mt-2 text-[11px] " + (neg ? "text-red-700" : "text-emerald-700")}>{opsLoading ? "Checking Ops…" : "Income − discount − cost"}</div>
                         </div>
                       );
                     })()}
@@ -6367,7 +6379,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
                 { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Changed since you last looked · {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)}</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
-                { k: "actuals", icon: "🧾", title: "Actuals", sub: hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals ? fmt(actualCost) : null },
+                { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
                 (() => {

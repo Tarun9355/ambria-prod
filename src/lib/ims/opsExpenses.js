@@ -66,6 +66,14 @@ export async function fetchOpsExpenses(contractNo, lmsDept, department) {
 // Deduped on `allocationId` (the actual unique key Ops' endpoint returns — NOT `expenseId`: one
 // expense split across several allocations legitimately produces one row per split, and deduping by
 // expenseId would under-count real money); a row with neither is kept as-is.
+// The last non-empty answer per (contract targets, department), kept for the session so going back to a department shows its
+// Ops rows at once while they refresh (owner report 2026-12-16: the Actuals figure jumped ₹200 -> ₹1,400 on switching
+// Transport -> Lighting). An empty answer is not kept: it may be a failed call (fetchOpsExpenses never throws).
+const opsCache = new Map();
+export const opsExpensesKey = (contractTargets, department) =>
+  JSON.stringify([(Array.isArray(contractTargets) ? contractTargets : [contractTargets]).filter((t) => t && t.no).map((t) => [String(t.no), t.lmsDept || ""]), department || ""]);
+export const peekOpsExpenses = (contractTargets, department) => opsCache.get(opsExpensesKey(contractTargets, department)) || null;
+
 export async function fetchOpsExpensesFor(contractTargets, department) {
   const targets = (Array.isArray(contractTargets) ? contractTargets : [contractTargets])
     .filter((t) => t && t.no);
@@ -78,5 +86,6 @@ export async function fetchOpsExpensesFor(contractTargets, department) {
     if (key) { if (seen.has(key)) continue; seen.add(key); }
     out.push(row);
   }
+  if (out.length) opsCache.set(opsExpensesKey(targets, department), out);
   return out;
 }
