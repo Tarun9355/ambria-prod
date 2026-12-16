@@ -122,3 +122,13 @@ export function lateChargesByDept({ sel, depts, amendRequests, inventory, hours 
   });
   return out;
 }
+
+// How much of one Inventory blocked line a late swap brought in (lateChangesOf's `swaps` entry for the line's name), and
+// that qty's share of the line's rental. A line is merged across functions, so a swap in ONE function covers only part
+// of it: Mannu Khurana 2026-12-16 - Cabinets Console 6 planned on 14 Dec + 10 swapped in on 15 Dec read "x16 replaced".
+// The line itself always stays in Planning's list (tagged REPLACED); only the late section shows this part.
+export function lateSwapShare(line, swap) {
+  const all = Number(line?.billQty ?? line?.rentalQty ?? line?.qty) || 0, total = Number(line?.total) || 0;
+  const q = Number(swap?.qty) > 0 && Number(swap.qty) < all ? Number(swap.qty) : all;
+  return { qty: q, of: all, part: q < all, total: all > 0 ? Math.round(total * q / all) : total };
+}

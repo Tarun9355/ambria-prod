@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lateChangesOf, lateChargesByDept } from "./lateChanges.js";
+import { lateChangesOf, lateChargesByDept, lateSwapShare } from "./lateChanges.js";
 
 // Owner ask 2026-11-27, revised 2026-11-28: Planning's "Changed in the 48 hours before the event" section AND
 // Deal Check's P&L tab (deptActual) read the SAME figure, via lateChangesOf / lateChargesByDept.
@@ -171,5 +171,24 @@ describe("a late swap remembers how many it brought in, and in which function", 
       log({ requestedAt: at("2026-11-26T10:00:00"), items: [{ name: "Ivory Couple Couch 07", change: "swapped", fromName: "Royal Couch 03", qty: 3 }] }),
     ] });
     expect(r.swaps.get("Ivory Couple Couch 07")).toMatchObject({ qty: 3, fn: "" });
+  });
+});
+
+describe("lateSwapShare - only the swapped-in part of a merged line", () => {
+  const line = { name: "Cabinets Console", qty: 16, rentalQty: 16, total: 22092 };
+  it("10 of 16 swapped in: x10, that share of the rental", () => {
+    expect(lateSwapShare(line, { qty: 10 })).toEqual({ qty: 10, of: 16, part: true, total: 13808 });
+  });
+  it("the whole line swapped in, more than the line, or no qty on the log: the whole line", () => {
+    expect(lateSwapShare(line, { qty: 16 })).toEqual({ qty: 16, of: 16, part: false, total: 22092 });
+    expect(lateSwapShare(line, { qty: 20 })).toMatchObject({ qty: 16, part: false });
+    expect(lateSwapShare(line, {})).toMatchObject({ qty: 16, part: false, total: 22092 });
+    expect(lateSwapShare(line, undefined)).toMatchObject({ qty: 16, part: false });
+  });
+  it("billQty wins over rentalQty and qty (a Mapping flower's line bills on its own qty)", () => {
+    expect(lateSwapShare({ qty: 300, rentalQty: 300, billQty: 38, total: 2844 }, { qty: 30 })).toEqual({ qty: 30, of: 38, part: true, total: 2245 });
+  });
+  it("an empty line never divides by zero", () => {
+    expect(lateSwapShare({ qty: 0, total: 0 }, { qty: 5 })).toEqual({ qty: 0, of: 0, part: false, total: 0 });
   });
 });

@@ -76,7 +76,7 @@ import { atVenueOfEvent, atVenueByRow } from "../../lib/ims/atVenue";
 import { makeFabricNeedCache } from "../../lib/ims/fabricNeed"; // fabric per colour, as the Fabric block reads it
 import { FABRIC_TYPES, eoDate, eoLastDate, colourKey, fabricStockIndex, eventFabricRows, upcomingEventShortfalls, isFabricDemandEvent, eventFabricBuyLines } from "../../lib/ims/fabricShortfall"; // shared with the fabric auto-purchase engine
 import { fabricPOStatusFor, fabricPOsOfEvent, fabricEffectiveStockIndex } from "../../lib/ims/fabricAutoPurchase"; // this event's own fabric POs - raised/billed/crediting/credited/cancelled, same engine Supply reads
-import { lateChangesOf } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
+import { lateChangesOf, lateSwapShare } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope"; // one function's share of a load line (a trip that goes to one function)
 import { truckKeyOf, mappedStockRowsOf, kitPartOfDeptOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks, standingPartsAtVenue } from "../../lib/ims/deptLoadList"; // what a department loads (shared with Site) // fixed / repeat / FOC: at the venue, not loaded // vehicle / driver fixed once a truck is loaded
 import { PLATFORM_PIECE_PREFIX, platformPieceCatalog, expandPlatformLoadList, platformLoadMode, platformPieceShares, platformPieceLabel, isPooledPlatformRow, platformPieceName } from "../../lib/ims/platformLoadRows"; // Platform loaded by piece size, not pooled sqft - real load keys, never a display-only split
@@ -2294,12 +2294,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // replace hua hai but inventory blocked mai dikh ni ra" - it only sat in the shut late section, and since the match is by
   // name, the 6 planned on 14 Dec went with the 10 swapped in on 15 Dec). The late section keeps it as a log, with only
   // the qty that switch brought in and that qty's share of the line's rental.
-  const lateSwapPart = (it) => {
-    const c = lateChanges.swaps.get(it?.name) || {};
-    const all = Number(it?.billQty ?? it?.rentalQty ?? it?.qty) || 0, total = Number(it?.total) || 0;
-    const q = Number(c.qty) > 0 && Number(c.qty) < all ? Number(c.qty) : all;
-    return { qty: q, of: all, part: q < all, total: all > 0 ? Math.round(total * q / all) : total };
-  };
+  // NEVER filter isLateSwap out of the list again - pages/ims/lateSwapInList.test.js guards it.
+  const lateSwapPart = (it) => lateSwapShare(it, lateChanges.swaps.get(it?.name)); // lib/ims/lateChanges
   // removed/cut/swapped-out lines' rental, added to the Inventory blocked TILE only (owner ask 2026-11-27: not the list's own head)
   const lateChargesTotal = lateChanges.charges.reduce((s, r) => s + (Number(r.total) || 0), 0);
   const lateSwapRows = invShown.filter(isLateSwap);
