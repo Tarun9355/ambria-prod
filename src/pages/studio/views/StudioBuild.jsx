@@ -151,6 +151,16 @@ const cloneTrussRow = (src = {}) => ({
 // its older looseFabric rows (which only this panel could edit) show here until first edited, then move into elLooseFabric.
 const elLooseRowsOf = (zc) => (Array.isArray(zc?.elLooseFabric) ? zc.elLooseFabric : (zc?.trT ? [] : (Array.isArray(zc?.looseFabric) ? zc.looseFabric : [])));
 const setElLoose = (zc, next) => ({ ...(zc || {}), elLooseFabric: next, ...(zc?.trT ? {} : { looseFabric: undefined }) });
+// The platform's own Liza (pricing.js platformLizaKg) inside the zone's fabric bill (calcStructCost's `fabric`): kg x the zone's Old / New
+// Liza rate x the IMS guest fabric multiplier (x the venue scale), never more than the bill itself. It is shown and totalled with the
+// Platform (owner ask 2026-12-16: "ye platform mai dikhaye na truss mai nhi"), so the Truss & Masking tile leaves it out.
+export const platformLizaGuestPrice = (zc, structRates, fabricTotal, scale = 1) => {
+  const kg = platformLizaKg(zc);
+  const rates = structRates?.trussInv?.rates;
+  if (!(kg > 0) || !rates) return 0;
+  const price = kg * fabricRentalRate(rates, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates) * (Number(scale) || 1);
+  return Math.min(Number(fabricTotal) || 0, Math.round(price));
+};
 
 // `nested` renders this same card as one of a zone's EXTRA truss structures: identical body, but
 // titled "Truss N", carrying a remove control and no Add button of its own. Reusing the component
@@ -905,16 +915,13 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
     {showCosts && (() => {
       const hasTruss = [zc, ...rows].some((r) => r && !r.trussFoc && r.trussQty !== 0 && (trussBaseArea(r).area || 0) > 0);
       const looseOn = looseFabricRows(zc).some((r) => (Number(r?.qty) || 0) > 0);
-      // st.fabric is the zone's whole fabric bill: the platform's own Liza (pricing.js platformLizaKg) is in it too, but the truss
-      // cards leave it out (it is priced on the Platform row). Named on its own here so it is not read as loose fabric (owner
-      // report 2026-12-15: "truss masking 0 tab bhi price kyu"). Same kg x rate x guest multiplier as the Platform pill.
-      const platKg = platformLizaKg(zc);
-      const platPrice = platKg > 0 && structRates?.trussInv
-        ? Math.min(st?.fabric || 0, Math.round(platKg * fabricRentalRate(structRates.trussInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
+      // st.fabric is the zone's whole fabric bill: the platform's own Liza (pricing.js platformLizaKg) is in it too. It is shown and
+      // totalled with the Platform (owner ask 2026-12-16), so it is taken out of what this tile line calls loose fabric
+      // (owner report 2026-12-15: "truss masking 0 tab bhi price kyu").
+      const platPrice = platformLizaGuestPrice(zc, structRates, st?.fabric, guestPriceMultiplier);
       const looseAmt = (st?.fabric || 0) - platPrice;
       const parts = [
         !hasTruss && looseOn && looseAmt > 0 ? { k: "loose", label: "Loose fabric", v: looseAmt, clear: { looseFabric: [], elLooseFabric: [] }, clearTip: "Remove the loose fabric rows (Elements panel's Loose fabric) from this zone" } : null,
-        platPrice > 0 ? { k: "platliza", label: `Platform Liza ${platKg} kg`, v: platPrice } : null, // always on (owner ask 2026-12-15), so no ✕
         (st?.pillars || 0) > 0 ? { k: "pillars", label: `Pillars ×${zc.pillarQty || 0}`, v: st.pillars, clear: { pillarQty: 0 } } : null,
         (st?.arches || 0) > 0 ? { k: "arches", label: "Arches", v: st.arches, clear: { archOn: false } } : null,
         (st?.glass || 0) > 0 ? { k: "glass", label: "Glass", v: st.glass, clear: { glassOn: false } } : null,
@@ -1918,8 +1925,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
     if (!showCosts) return 0;
     if (id === "elements") return calcElsCost(zoneElements[k], true, zoneConfig[k], {checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k}, aVenue);
     const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, zoneConfig[k], structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
-    if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric : 0;
-    if (id === "platform") return sc ? sc.platform + sc.carpet : 0;
+    // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
+    const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
+    if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
+    if (id === "platform") return sc ? sc.platform + sc.carpet + platLiza : 0;
     // calcStructCost's own print total (same figure zoneTotal() folds in below) plus the existing printed walls, each priced as its own
     // row in the Print list (those walls are ordinary elements, so zoneTotal already counts them once — this is only the tile's figure).
     const walls = printedWallsOf(k).reduce((a, w) => a + (getElPrice(w.el, zoneConfig[k], { checkAvailability: true, zoneKey: k, elIdx: w.idx }, aVenue)?.lineCost || 0), 0);
