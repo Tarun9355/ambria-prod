@@ -60,13 +60,15 @@ export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 
 
       // A swap out of `outName` into `inName`: the new item follows the ordinary plan (no charge of its own here),
       // the old one is billed like a removal (owner ask 2026-11-28) unless it comes back later in this function.
-      const swapOut = (outName, outQty, inName, fn) => {
-        out.swaps.set(inName, { fromName: outName || "", at, by }); // oldest-first processing + overwrite = the newest switch wins, same as before
+      // qty/fn: how many came in by that switch and in which function - a line merged across functions (6 already planned on
+      // 14 Dec + 10 swapped in on 15 Dec) says "10 replaced", not all 16 (owner report 2026-12-16, Mannu Khurana).
+      const swapOut = (outName, outQty, inName, fn, inQty) => {
+        out.swaps.set(inName, { fromName: outName || "", at, by, qty: inQty, fn: fn || "" }); // oldest-first processing + overwrite = the newest switch wins, same as before
         step(outName, fn, outQty, 0, { kind: "swapped", swappedFor: inName, at, by });
       };
 
       items.filter((it) => it.change === "swapped").forEach((it) => {
-        swapOut(it.fromName, num(it.from), it.name, it.fn);
+        swapOut(it.fromName, num(it.from), it.name, it.fn, num(it.to ?? it.qty));
         step(it.name, it.fn, 0, num(it.to ?? it.qty), null);
       });
 

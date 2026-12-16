@@ -155,3 +155,21 @@ describe("lateChargesByDept - per-department totals for Deal Check's P&L", () =>
     expect(byDept.Structure).toBeUndefined();
   });
 });
+
+// Owner report 2026-12-16 (Mannu Khurana): "Cabinets Console replace hua hai but inventory blocked mai dikh ni ra". The line
+// is merged across functions (6 planned on 14 Dec + 10 swapped in on 15 Dec); Planning keeps it in the list, tagged
+// REPLACED, and names how many came in by the switch - so the swap carries its own qty and function.
+describe("a late swap remembers how many it brought in, and in which function", () => {
+  it("qty and fn of the swapped-in item", () => {
+    const r = lateChangesOf({ sel, dept: "Furniture", inventory, amendRequests: [
+      log({ requestedAt: at("2026-11-26T10:00:00"), requestedBy: "Ajay", items: [{ name: "Ivory Couple Couch 07", change: "swapped", fromName: "Royal Couch 03", from: 2, to: 10, fn: "Wedding · 2026-11-28" }] }),
+    ] });
+    expect(r.swaps.get("Ivory Couple Couch 07")).toEqual({ fromName: "Royal Couch 03", at: at("2026-11-26T10:00:00"), by: "Ajay", qty: 10, fn: "Wedding · 2026-11-28" });
+  });
+  it("no `to` on the log: the line's qty", () => {
+    const r = lateChangesOf({ sel, dept: "Furniture", inventory, amendRequests: [
+      log({ requestedAt: at("2026-11-26T10:00:00"), items: [{ name: "Ivory Couple Couch 07", change: "swapped", fromName: "Royal Couch 03", qty: 3 }] }),
+    ] });
+    expect(r.swaps.get("Ivory Couple Couch 07")).toMatchObject({ qty: 3, fn: "" });
+  });
+});

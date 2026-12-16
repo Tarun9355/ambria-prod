@@ -2282,7 +2282,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const invShownTotal = invShown.reduce((s, x) => s + (Number(x.total) || 0), 0);
   // ── CHANGED IN THE 48 HOURS BEFORE THE EVENT ── (owner ask 2026-11-27, revised 2026-11-28) an item swapped in, or
   // removed / cut / swapped out, from 48 hours before the event's first day: listed in its own section under Inventory
-  // blocked, not in the list itself. A swapped-in item's rental stays in the Inventory blocked total (the tile and the
+  // blocked (a swapped-in item ALSO stays in the list itself, tagged REPLACED - see lateSwapPart). A swapped-in item's rental stays in the Inventory blocked total (the tile and the
   // head of the list); a removed, cut or swapped-OUT line still costs its own rental too (peak qty held minus what the
   // plan holds now - lib/ims/lateChanges, same figure Deal Check's P&L tab adds to that department's actual rental, so
   // the two can never disagree). Trucks, challans and the Site page load as before. Read from this department's change
@@ -2290,6 +2290,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const lateChanges = lateChangesOf({ sel, dept, amendRequests, inventory }); // lib/ims/lateChanges
   const isLateSwap = (it) => lateChanges.swaps.has(it?.name);
   const [lateOpen, setLateOpen] = useState(false); // the late-changes section is shut until tapped (owner ask 2026-11-27)
+  // A swapped-in line stays in the list itself too, tagged REPLACED (owner report 2026-12-16, Mannu Khurana: "Cabinets Console
+  // replace hua hai but inventory blocked mai dikh ni ra" - it only sat in the shut late section, and since the match is by
+  // name, the 6 planned on 14 Dec went with the 10 swapped in on 15 Dec). The late section keeps it as a log, with only
+  // the qty that switch brought in and that qty's share of the line's rental.
+  const lateSwapPart = (it) => {
+    const c = lateChanges.swaps.get(it?.name) || {};
+    const all = Number(it?.billQty ?? it?.rentalQty ?? it?.qty) || 0, total = Number(it?.total) || 0;
+    const q = Number(c.qty) > 0 && Number(c.qty) < all ? Number(c.qty) : all;
+    return { qty: q, of: all, part: q < all, total: all > 0 ? Math.round(total * q / all) : total };
+  };
   // removed/cut/swapped-out lines' rental, added to the Inventory blocked TILE only (owner ask 2026-11-27: not the list's own head)
   const lateChargesTotal = lateChanges.charges.reduce((s, r) => s + (Number(r.total) || 0), 0);
   const lateSwapRows = invShown.filter(isLateSwap);
@@ -6778,7 +6788,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     </div>
                   </div>}
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
-                  {invShown.filter(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it) && !isLateSwap(it))
+                  {invShown.filter(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it))
                     .map((it, i) => { const a = invAtVenueRow(it); return { it, i, last: (a.repeat || a.fixed > 0) ? 1 : a.foc ? 2 : 0 }; })
                     .sort((x, y) => x.last - y.last || x.i - y.i).map(x => x.it).map((it, rowIdx) => {
                     // ── TWO DIFFERENT QUANTITIES, ON PURPOSE ──
@@ -6843,6 +6853,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   : <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-bold">SHORT ×{it.shortQty}</span>)}
                                 {it.prodOrBuy && <span className={"text-[10px] px-1.5 py-0.5 rounded font-bold " + (it.prodOrBuy === "buying" ? "bg-orange-100 text-orange-700" : "bg-purple-100 text-purple-700")}>{it.prodOrBuy === "buying" ? "🛒 BUYING" : "🏭 PRODUCTION"}</span>}
                                 {it.isSwapped && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-bold">🔁 SWAPPED</span>}
+                                {!it.isSwapped && isLateSwap(it) && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-bold">🔁 REPLACED</span>}
                                 {/* a part of a kit inside a kit on the list (Vedi -> Mattress -> its cover): needed, just not itemised by Deal Check (lib/ims/deptLoadList) */}
                                 {it.blockedOnly && it.partOfKit && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold" title={`Part of ${it.partOfKit} (a kit inside a kit) - reserved and loaded with it; Deal Check lists the kit, not this part`}>PART OF {String(it.partOfKit).toUpperCase()}</span>}
                                 {/* a block Deal Check's list does not have is still listed (it is reserved, so it is loaded), with no tag (owner ask 2026-12-05: "mat dikhao aese") */}
@@ -6882,6 +6893,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <div className="truncate" title={it.sub || ""}>{it.sub || "—"}</div>
                                 {/* A part of a kit another department owns (Deal Check files it here by its own category): say which kit */}
                                 {it.fromKit && !(it.mergedCount > 1) && <div className="truncate text-gray-400" title={`Part of ${it.fromKit}`}>part of {it.fromKit}</div>}
+                                {/* swapped in within 48 h of the event (lateChangesOf): what it replaced, and how many of the line came in by that switch */}
+                                {isLateSwap(it) && (() => {
+                                  const c = lateChanges.swaps.get(it.name) || {}, p = lateSwapPart(it);
+                                  return (
+                                    <div className="break-words sm:truncate text-sky-700 tabular-nums" title={`Replaced ${c.fromName || "another item"}${c.fn ? " in " + c.fn : ""}${c.by ? " by " + c.by : ""}`}>
+                                      {"replaced"}{c.fromName ? <> <span className="line-through">{c.fromName}</span></> : null}{p.part ? <> · {p.qty} {"of"} {p.of}</> : null}{c.fn ? <> · {c.fn}</> : null}
+                                    </div>
+                                  );
+                                })()}
                                 {/* the same item from several places is one line (mergeFabricChoiceRows): say how much of it came inside a kit */}
                                 {it.mergedCount > 1 && (it.kitShares || []).map((ks, ki) => (
                                   <div key={ki} className="truncate text-gray-400 tabular-nums" title={`${ks.qty} of this line are part of ${ks.kit}`}>incl. {ks.qty} as part of {ks.kit}</div>
@@ -7033,7 +7053,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         saved={shortAlloc[key]} canEdit={canEditPlanning}
                                         onSave={(next) => saveDept({ shortAlloc: { ...shortAlloc, [key]: next } })} />;
                                     })())}
-                                {it.isSwapped && <div className="text-sky-600 mt-0.5">swapped in for {it.swappedFrom}</div>}
+                                {/* a late swap's own line above already names what it replaced (and how many, in which function) */}
+                                {it.isSwapped && !isLateSwap(it) && <div className="text-sky-600 mt-0.5">swapped in for {it.swappedFrom}</div>}
                                 {(choiceView.get(it.id)?.notes || []).map((n, ni) => <div key={ni} className={(n.tone === "wait" ? "text-amber-600" : "text-emerald-700") + " mt-0.5"}>{n.tone === "wait" ? "" : "✓ "}{n.text}</div>)}
                                 {/* sales' ranked preference (already spelled out by a "not decided yet" note above, so not twice), or red when none was selected */}
                                 {(prefView.get(it.id)?.notes || []).filter(n => n.tone !== "pref" || !(choiceView.get(it.id)?.notes || []).some(c => c.tone === "wait")).map((n, ni) => <div key={"p" + ni} className={(n.tone === "missing" ? "text-red-600 font-semibold" : "text-gray-500") + " mt-0.5"}>{n.tone === "missing" ? "● " : ""}{n.text}</div>)}
@@ -7342,21 +7363,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <span aria-hidden="true">🔁</span> {"Changed in the 48 hours before the event"}
                       <span className="text-[10.5px] font-semibold px-1.5 rounded-full bg-amber-100 text-amber-800 tabular-nums">{lateSwapRows.length + lateChanges.charges.length}</span>
                     </span>
-                    {(lateSwapRows.length > 0 || lateChargesTotal > 0) && <span className="shrink-0 text-[11px] font-semibold text-amber-900 tabular-nums">{fmt(lateSwapRows.reduce((s, x) => s + (Number(x.total) || 0), 0) + lateChargesTotal)} <span className="font-normal text-amber-700">{"in the Inventory blocked tile"}</span></span>}
+                    {(lateSwapRows.length > 0 || lateChargesTotal > 0) && <span className="shrink-0 text-[11px] font-semibold text-amber-900 tabular-nums">{fmt(lateSwapRows.reduce((s, x) => s + lateSwapPart(x).total, 0) + lateChargesTotal)} <span className="font-normal text-amber-700">{"in the Inventory blocked tile"}</span></span>}
                   </button>
                   {lateOpen && <div className="divide-y divide-amber-100 bg-white">
-                    {lateSwapRows.map(it => { const c = lateChanges.swaps.get(it.name) || {}; return (
+                    {lateSwapRows.map(it => { const c = lateChanges.swaps.get(it.name) || {}, p = lateSwapPart(it); return (
                       <div key={"late:" + it.id} className="px-3 py-2 flex items-center gap-2.5">
                         {it.photo ? <img src={thumbUrl(it.photo, 32)} loading="lazy" alt="" className="w-8 h-8 rounded-lg object-cover shrink-0" /> : <span className="w-8 h-8 rounded-lg bg-gray-50 shrink-0" />}
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-medium text-gray-900 truncate">{choiceViewAll.get(it.id)?.name || it.name}</div>
                           <div className="text-[10.5px] text-gray-500 truncate">
-                            <span className="font-semibold text-sky-700">{"Replaced"}</span>{c.fromName ? <> · <span className="line-through">{c.fromName}</span></> : null}
+                            <span className="font-semibold text-sky-700">{"Replaced"}</span>{c.fromName ? <> · <span className="line-through">{c.fromName}</span></> : null}{c.fn ? <> · {c.fn}</> : null}
                             {c.at ? <> · {new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</> : null}{c.by ? <> · {c.by}</> : null}
                           </div>
                         </div>
-                        <span className="shrink-0 text-xs text-gray-600 tabular-nums">×{it.qty}</span>
-                        <span className="shrink-0 w-20 text-right text-xs font-semibold text-gray-900 tabular-nums">{fmt(it.total)}</span>
+                        <span className="shrink-0 text-xs text-gray-600 tabular-nums" title={p.part ? `${p.qty} of the line's ${p.of} came in by this switch` : undefined}>×{p.qty}{p.part ? <span className="text-gray-400"> {"of"} {p.of}</span> : null}</span>
+                        <span className="shrink-0 w-20 text-right text-xs font-semibold text-gray-900 tabular-nums">{fmt(p.total)}</span>
                       </div>
                     ); })}
                     {lateChanges.charges.map((r, i) => {
