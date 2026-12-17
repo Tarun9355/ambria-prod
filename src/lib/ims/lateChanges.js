@@ -60,13 +60,15 @@ export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 
 
       // A swap out of `outName` into `inName`: the new item follows the ordinary plan (no charge of its own here),
       // the old one is billed like a removal (owner ask 2026-11-28) unless it comes back later in this function.
-      const swapOut = (outName, outQty, inName, fn) => {
-        out.swaps.set(inName, { fromName: outName || "", at, by }); // oldest-first processing + overwrite = the newest switch wins, same as before
+      // qty/fn: how many came in by that switch and in which function - a line merged across functions (6 already planned on
+      // 14 Dec + 10 swapped in on 15 Dec) says "10 replaced", not all 16 (owner report 2026-12-16, Mannu Khurana).
+      const swapOut = (outName, outQty, inName, fn, inQty) => {
+        out.swaps.set(inName, { fromName: outName || "", at, by, qty: inQty, fn: fn || "" }); // oldest-first processing + overwrite = the newest switch wins, same as before
         step(outName, fn, outQty, 0, { kind: "swapped", swappedFor: inName, at, by });
       };
 
       items.filter((it) => it.change === "swapped").forEach((it) => {
-        swapOut(it.fromName, num(it.from), it.name, it.fn);
+        swapOut(it.fromName, num(it.from), it.name, it.fn, num(it.to ?? it.qty));
         step(it.name, it.fn, 0, num(it.to ?? it.qty), null);
       });
 
@@ -119,4 +121,14 @@ export function lateChargesByDept({ sel, depts, amendRequests, inventory, hours 
     if (rows.length) out[d] = { rows, total: rows.reduce((s, r) => s + (Number(r.total) || 0), 0) };
   });
   return out;
+}
+
+// How much of one Inventory blocked line a late swap brought in (lateChangesOf's `swaps` entry for the line's name), and
+// that qty's share of the line's rental. A line is merged across functions, so a swap in ONE function covers only part
+// of it: Mannu Khurana 2026-12-16 - Cabinets Console 6 planned on 14 Dec + 10 swapped in on 15 Dec read "x16 replaced".
+// The line itself always stays in Planning's list (tagged REPLACED); only the late section shows this part.
+export function lateSwapShare(line, swap) {
+  const all = Number(line?.billQty ?? line?.rentalQty ?? line?.qty) || 0, total = Number(line?.total) || 0;
+  const q = Number(swap?.qty) > 0 && Number(swap.qty) < all ? Number(swap.qty) : all;
+  return { qty: q, of: all, part: q < all, total: all > 0 ? Math.round(total * q / all) : total };
 }

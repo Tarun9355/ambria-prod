@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
 import { taxOr, mergeUniqueCI, FUNCTIONS, CLIENT_SHIFTS_DD, shiftForDropdown } from "../../../lib/studio/taxonomy";
 import { LMS_FUNCTION_TYPE_NAMES } from "../../../lib/ims/lms";
 // The SAME test the save path stamps `has_data` with. Asking the question a second way here is how
@@ -12,7 +12,8 @@ import AgencyFeeControl from "../../../components/studio/AgencyFeeControl.jsx";
 import { clampAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { SkRows } from "../../../components/studio/Skeleton.jsx";
 import VenueSearchSelect from "../../../components/studio/VenueSearchSelect.jsx";
-import { isPastFunction, localToday } from "../../../lib/studio/pastFunctionLock";
+import { isPastFunction } from "../../../lib/studio/pastFunctionLock";
+import FnDateInput from "../../../components/studio/FnDateInput.jsx";
 import { sameVenueName } from "../../../lib/studio/venueSearch";
 
 // The brand panel's right edge, in objectBoundingBox units (0–1 on both axes) so it stretches with
@@ -108,8 +109,6 @@ export function RemoveFunctionDialog({ snap, onCancel, onConfirm, S, sheet, hair
   );
 }
 
-const PAST_DATE_NOTE = "Past dates can't be picked - choose today or a later date.";
-
 export default function StudioEventInfo({ ctx }) {
   // How far down the page this view starts, fed to --ei-hdr on the root (see the return below).
   //
@@ -193,8 +192,6 @@ export default function StudioEventInfo({ ctx }) {
   // this is the escape hatch for sitting in on a colleague's meeting. Resets to false each time
   // the component mounts fresh (not persisted), so nobody is silently stuck in "all" mode later.
   const [showAllReps, setShowAllReps] = useState(false);
-  // Each function's date as it was when its box got focus, so a past date typed in can be put back on blur.
-  const dateAtFocusRef = useRef({});
 
   const {
     S, isDark, accent, border, textP, fmt, showMsg,
@@ -700,6 +697,12 @@ export default function StudioEventInfo({ ctx }) {
     !clientShift && "Shift",
   ].filter(Boolean);
   const canContinue = missing.length === 0;
+  // Continue resumes into Build when the client already has a build (findResumableBuild below), so the label says so
+  // (review 2026-12-15: it read "Continue to Browse" and then opened Build).
+  const willResume = useMemo(() => {
+    const c = activeClient || clientLedger.find((x) => x && x.id === activeClientId);
+    return !!(c && findLatestBuild(c.sessions, activeFnIdx));
+  }, [activeClient, clientLedger, activeClientId, activeFnIdx]);
 
   // ═══ INTERACTION LAYER ═══
   // The Studio tree is inline-styles (`S`), which can't express :hover/:focus-visible or media
@@ -1145,6 +1148,10 @@ export default function StudioEventInfo({ ctx }) {
   .ei-two{gap:16px}
 }
 @media (max-width: 640px){
+  /* On a phone the Studio / IMS and Manage switches sit across the top of the 170px band, and the 220px logo centred
+     in it touched them (review 2026-12-15). A smaller logo, set lower, clears them. */
+  .ei-view{--ei-iw:170px}
+  .ei-brand-inner{margin-top:44px}
   .ei-shell{padding:16px 15px 32px}
   .ei-two{grid-template-columns:1fr;gap:14px}
 }
@@ -1396,7 +1403,7 @@ export default function StudioEventInfo({ ctx }) {
       ? {background:"linear-gradient(180deg,#2A2350 0%,#171331 100%)",color:accent,
          border:`1px solid ${accent}59`,boxShadow:"0 12px 28px -10px rgba(21,18,42,0.75)"}
       : {background:isDark?"rgba(255,255,255,0.05)":"rgba(26,26,46,0.05)",color:textM,
-         border:`1px solid ${hairline}`,opacity:0.85,cursor:"not-allowed",boxShadow:"none"})}}>Continue to Browse →</button>
+         border:`1px solid ${hairline}`,opacity:0.85,cursor:"not-allowed",boxShadow:"none"})}}>{willResume ? "Continue to Build →" : "Continue to Browse →"}</button>
     </div>
   );
 
@@ -1907,7 +1914,8 @@ export default function StudioEventInfo({ ctx }) {
                     are gated too. Naming the scope (Function 1) instead of listing four fields: the
                     asterisks say which, and the Continue button already names what is still missing.
                     The list would only go stale again the next time the gate changes. */}
-                <div style={{marginLeft:"auto",...eyebrow,fontSize:9,color:headMeta}}>Function 1 required</div>
+                {/* only while something in it is still missing (review 2026-12-15: it stayed up with every field filled in) */}
+                {!canContinue && <div style={{marginLeft:"auto",...eyebrow,fontSize:9,color:headMeta}}>Function 1 required</div>}
               </div>
               <div style={{padding:"20px 24px 24px"}}>
 
@@ -1921,17 +1929,9 @@ export default function StudioEventInfo({ ctx }) {
             const canDelete = idx > 0 || extraFunctions.length > 0;
             const updateType = (v) => idx === 0 ? setFn(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], type: v}; return n; });
             const writeDate = (v) => idx === 0 ? setClientDate(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], date: v}; return n; });
-            // No back dates (owner ask 2026-12-15). A date already saved stays as it is; a new past date is refused. While the
-            // year is still being typed the box sends years like 0002 / 0202 - those pass through and are checked on blur.
-            const updateDate = (v) => {
-              if (v && v !== f.date && Number(v.slice(0, 4)) >= 2000 && isPastFunction(v)) { showMsg(PAST_DATE_NOTE, C.red); return; }
-              writeDate(v);
-            };
-            const checkDateOnBlur = () => {
-              const before = dateAtFocusRef.current[idx];
-              delete dateAtFocusRef.current[idx];
-              if (f.date && f.date !== before && isPastFunction(f.date)) { writeDate(before || ""); showMsg(PAST_DATE_NOTE, C.red); }
-            };
+            // A booked deal's function that is already over keeps its date (Build is view-only for it - buildPastLock.js);
+            // clearing or moving it would unlock that function again.
+            const dateLocked = activeClient?.status === "booked" && isPastFunction(f.date);
             const updateVenue = (v) => idx === 0 ? setVenue(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], venue: v}; return n; });
             const updateShift = (v) => idx === 0 ? setClientShift(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], shift: v}; return n; });
             const updatePax = (v) => idx === 0 ? setClientPax(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], pax: v}; return n; });
@@ -1990,7 +1990,7 @@ export default function StudioEventInfo({ ctx }) {
                   {/* Asterisked on every function, but only Function 1's is gated — same as Event
                       Type above it. Blocking on Functions 2+ would trap anyone who adds the next
                       function before the client has settled its date, which is the normal order. */}
-                  <div><div style={label}>Event Date <span style={{color:C.red}}>*</span></div><input type="date" min={localToday()} value={f.date || ""} onFocus={() => { if (!(idx in dateAtFocusRef.current)) dateAtFocusRef.current[idx] = f.date || ""; }} onChange={e => updateDate(e.target.value)} onBlur={checkDateOnBlur} style={S.input}/></div>
+                  <div><div style={label}>Event Date <span style={{color:C.red}}>*</span></div><FnDateInput value={f.date || ""} locked={dateLocked} onCommit={writeDate} onRefuse={(msg) => showMsg(msg, "red")} style={S.input}/></div>
                 </div>
                 <div className="ei-two" style={{gap:14,marginBottom:idx === 0 && needsCustomVenueSetup ? 0 : 12}}>
                   {/* Required now. Asterisked on every function but gated only on Function 1 — the

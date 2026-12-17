@@ -64,3 +64,14 @@ describe("Hindi: the floor's other-sizes line reads as Hindi", () => {
     expect(uiHindi("platform structure (blended Wood+Iron rate)")).toBe("प्लेटफ़ॉर्म ढांचा (लकड़ी+लोहा, मिला-जुला रेट)");
   });
 });
+
+// Owner report 2026-12-16: the blue note under a Platform piece row read "448 already at the venue ... 1312 to load" beside ×41 pc / ×55 pc.
+// qty / rentalQty on a piece row are SQFT (14 pc and 41 pc of 32 sqft), so the note must go through shownQty like the columns do.
+describe("the 'already at the venue' note counts pieces, not sqft", () => {
+  const s = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("converts both numbers with shownQty", () => {
+    expect(s).toContain("const there = shownQty(it, it.rentalQty - it.qty), load = shownQty(it, it.qty);");
+    expect(s).toContain("`${there.n} already at the venue from the day before — ${load.n} to load${dl ?");
+    expect(s).not.toContain("${it.rentalQty - it.qty} already at the venue");
+  });
+});

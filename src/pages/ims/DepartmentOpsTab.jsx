@@ -19,7 +19,7 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpensesFor } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesFor, opsExpensesKey, peekOpsExpenses } from "../../lib/ims/opsExpenses";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
@@ -76,7 +76,7 @@ import { atVenueOfEvent, atVenueByRow } from "../../lib/ims/atVenue";
 import { makeFabricNeedCache } from "../../lib/ims/fabricNeed"; // fabric per colour, as the Fabric block reads it
 import { FABRIC_TYPES, eoDate, eoLastDate, colourKey, fabricStockIndex, eventFabricRows, upcomingEventShortfalls, isFabricDemandEvent, eventFabricBuyLines } from "../../lib/ims/fabricShortfall"; // shared with the fabric auto-purchase engine
 import { fabricPOStatusFor, fabricPOsOfEvent, fabricEffectiveStockIndex } from "../../lib/ims/fabricAutoPurchase"; // this event's own fabric POs - raised/billed/crediting/credited/cancelled, same engine Supply reads
-import { lateChangesOf } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
+import { lateChangesOf, lateSwapShare } from "../../lib/ims/lateChanges"; // changed in the 48 hours before the event
 import { scopeLineToFn, qtyMapsOfFn } from "../../lib/ims/siteFunctionScope"; // one function's share of a load line (a trip that goes to one function)
 import { truckKeyOf, mappedStockRowsOf, kitPartOfDeptOf, blockedGroupedFor, blockedFlatFor, mergeLegacyTrucks, standingPartsAtVenue } from "../../lib/ims/deptLoadList"; // what a department loads (shared with Site) // fixed / repeat / FOC: at the venue, not loaded // vehicle / driver fixed once a truck is loaded
 import { PLATFORM_PIECE_PREFIX, platformPieceCatalog, expandPlatformLoadList, platformLoadMode, platformPieceShares, platformPieceLabel, isPooledPlatformRow, platformPieceName } from "../../lib/ims/platformLoadRows"; // Platform loaded by piece size, not pooled sqft - real load keys, never a display-only split
@@ -830,6 +830,8 @@ function TruckTextBox({ value, onCommit, clean, ...rest }) {
     />
   );
 }
+
+const NO_OPS_ROWS = []; // one stable empty list while a department's Ops rows are on their way
 
 export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null, prodRequests = [], functions = [], eventOrders, setEventOrders, inventory, setInventory, blocks, applyBlocksRpc = null, settings, setSettings, trussInv, setTrussInv, authUser, amendRequests, focusEventId, focusSearch, focusLeadEntry, onFocusHandled, onGoToCalendar, autoPdfFor, onAutoPdfDone, supervisors = [], rateCardCategories = [], rcItems = [], purchase = [] }) {
   const [guestChallanOpen, setGuestChallanOpen] = useState(false);
@@ -1880,7 +1882,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // manually-typed rows above — see lib/ims/opsExpenses.js for the join (both apps independently
   // store the same raw LMS entry number). Silently empty for a deal never synced from an LMS lead,
   // or while Ops hasn't deployed its own endpoint yet — this is a nice-to-have, never a blocker.
-  const [opsExpenses, setOpsExpenses] = useState([]);
+  // Each answer is stored WITH the deal + department it was fetched for, and only shown while that is still what is open: the
+  // last department's rows never stand in for this one's while its call is in flight (owner report 2026-12-16: "pehle 200 fir
+  // ekdum se 1400" - Transport's ₹200 showed on Lighting until Lighting's ₹1,400 came back). A department seen before shows its
+  // last answer at once (peekOpsExpenses) while it refreshes; one never seen shows "Checking Ops…" (opsLoading), not a figure.
+  const opsTargets = opsContractNosFor(sel);
+  const opsKey = (sel?.id || "") + "|" + opsExpensesKey(opsTargets, dept);
+  const [opsState, setOpsState] = useState({ key: "", rows: [] });
+  const opsExpenses = opsState.key === opsKey ? opsState.rows : (peekOpsExpenses(opsTargets, dept) || NO_OPS_ROWS);
+  const opsLoading = opsState.key !== opsKey && !peekOpsExpenses(opsTargets, dept) && opsTargets.length > 0 && dept !== PAINT;
   useEffect(() => {
     let cancelled = false;
     // For a venue-linked deal (in-house venues only), query BOTH the deal's own lmsLeadId and the
@@ -1889,8 +1899,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     // the number alone was never enough (lib/studio/lmsRelink.js's opsContractNosFor, regression
     // review 2026-12-15). A decor-linked deal (the majority) only ever has the one target.
     const contractNos = opsContractNosFor(sel);
-    if (!contractNos.length || dept === PAINT) { setOpsExpenses([]); return; }
-    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsExpenses(rows); });
+    const key = (sel?.id || "") + "|" + opsExpensesKey(contractNos, dept);
+    if (!contractNos.length || dept === PAINT) { setOpsState({ key, rows: [] }); return; }
+    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
     return () => { cancelled = true; };
   }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
@@ -2254,7 +2265,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         // when the real reason is simply that this function's share includes value fnRow's own
         // breakdown never covered (regression review, 2026-11-26).
         const pieceRow = it.pieceRow || kitPartsValue > 0;
-        return { ...it, src: it, qty: load, rentalQty: q, total, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty };
+        // a Mapping flower's artificial row (stockOnly) shows this function's share of its ₹, not the whole event's (lib/ims/deptLoadList byFn.infoTotal)
+        const infoTotal = it.stockOnly && fnRow && fnRow.infoTotal != null ? fnRow.infoTotal : it.infoTotal;
+        return { ...it, src: it, qty: load, rentalQty: q, total, infoTotal, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty };
       }).filter(Boolean)
     : invBase;
   const invWholeOnly = invScoped ? invBase.length - invShown.length : 0;
@@ -2282,7 +2295,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const invShownTotal = invShown.reduce((s, x) => s + (Number(x.total) || 0), 0);
   // ── CHANGED IN THE 48 HOURS BEFORE THE EVENT ── (owner ask 2026-11-27, revised 2026-11-28) an item swapped in, or
   // removed / cut / swapped out, from 48 hours before the event's first day: listed in its own section under Inventory
-  // blocked, not in the list itself. A swapped-in item's rental stays in the Inventory blocked total (the tile and the
+  // blocked (a swapped-in item ALSO stays in the list itself, tagged REPLACED - see lateSwapPart). A swapped-in item's rental stays in the Inventory blocked total (the tile and the
   // head of the list); a removed, cut or swapped-OUT line still costs its own rental too (peak qty held minus what the
   // plan holds now - lib/ims/lateChanges, same figure Deal Check's P&L tab adds to that department's actual rental, so
   // the two can never disagree). Trucks, challans and the Site page load as before. Read from this department's change
@@ -2290,6 +2303,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const lateChanges = lateChangesOf({ sel, dept, amendRequests, inventory }); // lib/ims/lateChanges
   const isLateSwap = (it) => lateChanges.swaps.has(it?.name);
   const [lateOpen, setLateOpen] = useState(false); // the late-changes section is shut until tapped (owner ask 2026-11-27)
+  // A swapped-in line stays in the list itself too, tagged REPLACED (owner report 2026-12-16, Mannu Khurana: "Cabinets Console
+  // replace hua hai but inventory blocked mai dikh ni ra" - it only sat in the shut late section, and since the match is by
+  // name, the 6 planned on 14 Dec went with the 10 swapped in on 15 Dec). The late section keeps it as a log, with only
+  // the qty that switch brought in and that qty's share of the line's rental.
+  // NEVER filter isLateSwap out of the list again - pages/ims/lateSwapInList.test.js guards it.
+  const lateSwapPart = (it) => lateSwapShare(it, lateChanges.swaps.get(it?.name)); // lib/ims/lateChanges
   // removed/cut/swapped-out lines' rental, added to the Inventory blocked TILE only (owner ask 2026-11-27: not the list's own head)
   const lateChargesTotal = lateChanges.charges.reduce((s, r) => s + (Number(r.total) || 0), 0);
   const lateSwapRows = invShown.filter(isLateSwap);
@@ -6248,8 +6267,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-500">Actual cost</div>
                       {/* Grey dash until something is logged. A ₹0 here would read as "spent
                           nothing", which is a different claim from "not recorded yet". */}
-                      <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (hasActuals ? "text-gray-900" : "text-gray-300")}>{hasActuals ? fmt(actualCost) : "—"}</div>
-                      <div className="mt-2 text-[11px] text-gray-500">{hasActuals ? "Actually spent" : "Not logged yet"}</div>
+                      <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (hasActuals && !opsLoading ? "text-gray-900" : "text-gray-300")}>{hasActuals && !opsLoading ? fmt(actualCost) : "—"}</div>
+                      <div className="mt-2 text-[11px] text-gray-500">{opsLoading ? "Checking Ops…" : hasActuals ? "Actually spent" : "Not logged yet"}</div>
                     </div>
                     {/* Net = income − discount − actual cost. The bottom line the first three cards
                         add up to, so it gets its own colour rather than sharing grey/amber with a
@@ -6261,8 +6280,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       return (
                         <div className={"rounded-xl shadow-[0_8px_20px_-10px_rgba(15,23,42,0.3)] px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] ring-1 " + (neg ? "bg-red-50 ring-red-200" : "bg-emerald-50 ring-emerald-200")}>
                           <div className={"text-[10px] font-semibold uppercase tracking-[0.06em] " + (neg ? "text-red-600" : "text-emerald-600")}>Net</div>
-                          <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (neg ? "text-red-900" : "text-emerald-900")}>{fmt(netAmount)}</div>
-                          <div className={"mt-2 text-[11px] " + (neg ? "text-red-700" : "text-emerald-700")}>Income − discount − cost</div>
+                          {/* while this department's Ops rows are still on their way the cost is not known yet: a dash, not a net that jumps */}
+                          <div className={"mt-2 text-[22px] leading-none font-semibold tabular-nums tracking-tight " + (opsLoading ? "text-gray-300" : neg ? "text-red-900" : "text-emerald-900")}>{opsLoading ? "—" : fmt(netAmount)}</div>
+                          <div className={"mt-2 text-[11px] " + (neg ? "text-red-700" : "text-emerald-700")}>{opsLoading ? "Checking Ops…" : "Income − discount − cost"}</div>
                         </div>
                       );
                     })()}
@@ -6359,7 +6379,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
                 { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Changed since you last looked · {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)}</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
-                { k: "actuals", icon: "🧾", title: "Actuals", sub: hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals ? fmt(actualCost) : null },
+                { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
                 (() => {
@@ -6778,7 +6798,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     </div>
                   </div>}
                   {/* items already at the venue (📌 Fixed / ♻ Repeat, atVenueOf) go last - nothing to load for them; the rest keep their order */}
-                  {invShown.filter(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it) && !isLateSwap(it))
+                  {invShown.filter(it => !fabricGroupInfo.groupedLineIds.has(it.id) && !isDupArtificial(it))
                     .map((it, i) => { const a = invAtVenueRow(it); return { it, i, last: (a.repeat || a.fixed > 0) ? 1 : a.foc ? 2 : 0 }; })
                     .sort((x, y) => x.last - y.last || x.i - y.i).map(x => x.it).map((it, rowIdx) => {
                     // ── TWO DIFFERENT QUANTITIES, ON PURPOSE ──
@@ -6843,6 +6863,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   : <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 font-bold">SHORT ×{it.shortQty}</span>)}
                                 {it.prodOrBuy && <span className={"text-[10px] px-1.5 py-0.5 rounded font-bold " + (it.prodOrBuy === "buying" ? "bg-orange-100 text-orange-700" : "bg-purple-100 text-purple-700")}>{it.prodOrBuy === "buying" ? "🛒 BUYING" : "🏭 PRODUCTION"}</span>}
                                 {it.isSwapped && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-bold">🔁 SWAPPED</span>}
+                                {!it.isSwapped && isLateSwap(it) && <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-bold">🔁 REPLACED</span>}
                                 {/* a part of a kit inside a kit on the list (Vedi -> Mattress -> its cover): needed, just not itemised by Deal Check (lib/ims/deptLoadList) */}
                                 {it.blockedOnly && it.partOfKit && <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-bold" title={`Part of ${it.partOfKit} (a kit inside a kit) - reserved and loaded with it; Deal Check lists the kit, not this part`}>PART OF {String(it.partOfKit).toUpperCase()}</span>}
                                 {/* a block Deal Check's list does not have is still listed (it is reserved, so it is loaded), with no tag (owner ask 2026-12-05: "mat dikhao aese") */}
@@ -6882,6 +6903,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                 <div className="truncate" title={it.sub || ""}>{it.sub || "—"}</div>
                                 {/* A part of a kit another department owns (Deal Check files it here by its own category): say which kit */}
                                 {it.fromKit && !(it.mergedCount > 1) && <div className="truncate text-gray-400" title={`Part of ${it.fromKit}`}>part of {it.fromKit}</div>}
+                                {/* swapped in within 48 h of the event (lateChangesOf): what it replaced, and how many of the line came in by that switch */}
+                                {isLateSwap(it) && (() => {
+                                  const c = lateChanges.swaps.get(it.name) || {}, p = lateSwapPart(it);
+                                  return (
+                                    <div className="break-words sm:truncate text-sky-700 tabular-nums" title={`Replaced ${c.fromName || "another item"}${c.fn ? " in " + c.fn : ""}${c.by ? " by " + c.by : ""}`}>
+                                      {"replaced"}{c.fromName ? <> <span className="line-through">{c.fromName}</span></> : null}{p.part ? <> · {p.qty} {"of"} {p.of}</> : null}{c.fn ? <> · {c.fn}</> : null}
+                                    </div>
+                                  );
+                                })()}
                                 {/* the same item from several places is one line (mergeFabricChoiceRows): say how much of it came inside a kit */}
                                 {it.mergedCount > 1 && (it.kitShares || []).map((ks, ki) => (
                                   <div key={ki} className="truncate text-gray-400 tabular-nums" title={`${ks.qty} of this line are part of ${ks.kit}`}>incl. {ks.qty} as part of {ks.kit}</div>
@@ -7033,7 +7063,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                         saved={shortAlloc[key]} canEdit={canEditPlanning}
                                         onSave={(next) => saveDept({ shortAlloc: { ...shortAlloc, [key]: next } })} />;
                                     })())}
-                                {it.isSwapped && <div className="text-sky-600 mt-0.5">swapped in for {it.swappedFrom}</div>}
+                                {/* a late swap's own line above already names what it replaced (and how many, in which function) */}
+                                {it.isSwapped && !isLateSwap(it) && <div className="text-sky-600 mt-0.5">swapped in for {it.swappedFrom}</div>}
                                 {(choiceView.get(it.id)?.notes || []).map((n, ni) => <div key={ni} className={(n.tone === "wait" ? "text-amber-600" : "text-emerald-700") + " mt-0.5"}>{n.tone === "wait" ? "" : "✓ "}{n.text}</div>)}
                                 {/* sales' ranked preference (already spelled out by a "not decided yet" note above, so not twice), or red when none was selected */}
                                 {(prefView.get(it.id)?.notes || []).filter(n => n.tone !== "pref" || !(choiceView.get(it.id)?.notes || []).some(c => c.tone === "wait")).map((n, ni) => <div key={"p" + ni} className={(n.tone === "missing" ? "text-red-600 font-semibold" : "text-gray-500") + " mt-0.5"}>{n.tone === "missing" ? "● " : ""}{n.text}</div>)}
@@ -7041,8 +7072,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                     loaded again, so say how many of them are already there when the date column holds fewer (137 to load). */}
                                 {invScoped && it.src && it.qty < it.rentalQty && (() => {
                                   const dl = (() => { try { return new Date(String(mpFns[invFn]?.date || "").slice(0, 10) + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }); } catch { return ""; } })();
+                                  // A Platform piece row keeps qty / rentalQty in SQFT (the line above reads ×41 pc, ×55 pc): say pieces, not sqft
+                                  // ("448 already at the venue — 1312 to load" was 14 pc and 41 pc; owner report 2026-12-16)
+                                  const there = shownQty(it, it.rentalQty - it.qty), load = shownQty(it, it.qty);
                                   return <div className="text-blue-600 mt-0.5">{it.qty > 0
-                                    ? `${it.rentalQty - it.qty} already at the venue from the day before — ${it.qty} to load${dl ? " on " + dl : ""}`
+                                    ? `${there.n} already at the venue from the day before — ${load.n} to load${dl ? " on " + dl : ""}`
                                     : "Nothing new to load: these pieces are already at the venue (standing from the day before, or shared with the largest function that day)"}</div>;
                                 })()}
                                 {/* Total qty function by function - what is billed, added up, so "12 + 6 = 36" reads (owner ask 2026-12-03) */}
@@ -7339,21 +7373,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <span aria-hidden="true">🔁</span> {"Changed in the 48 hours before the event"}
                       <span className="text-[10.5px] font-semibold px-1.5 rounded-full bg-amber-100 text-amber-800 tabular-nums">{lateSwapRows.length + lateChanges.charges.length}</span>
                     </span>
-                    {(lateSwapRows.length > 0 || lateChargesTotal > 0) && <span className="shrink-0 text-[11px] font-semibold text-amber-900 tabular-nums">{fmt(lateSwapRows.reduce((s, x) => s + (Number(x.total) || 0), 0) + lateChargesTotal)} <span className="font-normal text-amber-700">{"in the Inventory blocked tile"}</span></span>}
+                    {(lateSwapRows.length > 0 || lateChargesTotal > 0) && <span className="shrink-0 text-[11px] font-semibold text-amber-900 tabular-nums">{fmt(lateSwapRows.reduce((s, x) => s + lateSwapPart(x).total, 0) + lateChargesTotal)} <span className="font-normal text-amber-700">{"in the Inventory blocked tile"}</span></span>}
                   </button>
                   {lateOpen && <div className="divide-y divide-amber-100 bg-white">
-                    {lateSwapRows.map(it => { const c = lateChanges.swaps.get(it.name) || {}; return (
+                    {lateSwapRows.map(it => { const c = lateChanges.swaps.get(it.name) || {}, p = lateSwapPart(it); return (
                       <div key={"late:" + it.id} className="px-3 py-2 flex items-center gap-2.5">
                         {it.photo ? <img src={thumbUrl(it.photo, 32)} loading="lazy" alt="" className="w-8 h-8 rounded-lg object-cover shrink-0" /> : <span className="w-8 h-8 rounded-lg bg-gray-50 shrink-0" />}
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-medium text-gray-900 truncate">{choiceViewAll.get(it.id)?.name || it.name}</div>
                           <div className="text-[10.5px] text-gray-500 truncate">
-                            <span className="font-semibold text-sky-700">{"Replaced"}</span>{c.fromName ? <> · <span className="line-through">{c.fromName}</span></> : null}
+                            <span className="font-semibold text-sky-700">{"Replaced"}</span>{c.fromName ? <> · <span className="line-through">{c.fromName}</span></> : null}{c.fn ? <> · {c.fn}</> : null}
                             {c.at ? <> · {new Date(c.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</> : null}{c.by ? <> · {c.by}</> : null}
                           </div>
                         </div>
-                        <span className="shrink-0 text-xs text-gray-600 tabular-nums">×{it.qty}</span>
-                        <span className="shrink-0 w-20 text-right text-xs font-semibold text-gray-900 tabular-nums">{fmt(it.total)}</span>
+                        <span className="shrink-0 text-xs text-gray-600 tabular-nums" title={p.part ? `${p.qty} of the line's ${p.of} came in by this switch` : undefined}>×{p.qty}{p.part ? <span className="text-gray-400"> {"of"} {p.of}</span> : null}</span>
+                        <span className="shrink-0 w-20 text-right text-xs font-semibold text-gray-900 tabular-nums">{fmt(p.total)}</span>
                       </div>
                     ); })}
                     {lateChanges.charges.map((r, i) => {
@@ -9084,8 +9118,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const dL = parseFloat(row.dims?.L) || 0, dW = parseFloat(row.dims?.W) || 0, dH = parseFloat(row.dims?.H) || 0;
                       const phyL = topo.physicalL ? Math.round(topo.physicalL * 100) / 100 : 0, phyW = topo.physicalW ? Math.round(topo.physicalW * 100) / 100 : 0;
                       const fabRows = fab ? [
-                        fab.maskingPieces > 0 && { ic: "🧱", label: "Wall Masking", needN: fab.maskingPieces, ...(fab.platMaskPieces > 0 ? { note: `incl. ${fab.platMaskPieces} pc for the platform` } : {}), allocs: row.maskingAllocation, unit: "pc", part: "masking", stockKey: "maskingStock", qtyField: "stockPieces" },
-                        fab.lizaKg > 0 && { ic: "🧣", label: "Liza", needN: fab.lizaKg, note: fab.lizaModel === "wrap+ceiling" ? `wrap ${roundKg(fab.lizaWrapKg)}kg + ceiling ${roundKg(fab.lizaCeilingKg)}kg` : "wrap only", allocs: row.lizaAllocation, unit: "kg", part: "liza", stockKey: "lizaStock", qtyField: "stockKg" },
+                        fab.maskingPieces > 0 && { ic: "🧱", label: "Wall Masking", needN: fab.maskingPieces, allocs: row.maskingAllocation, unit: "pc", part: "masking", stockKey: "maskingStock", qtyField: "stockPieces" },
+                        fab.lizaKg > 0 && { ic: "🧣", label: "Liza", needN: fab.lizaKg, note: [fab.lizaModel === "wrap+ceiling" ? `wrap ${roundKg(fab.lizaWrapKg)}kg + ceiling ${roundKg(fab.lizaCeilingKg)}kg` : fab.lizaModel === "wrap" ? (fab.platLizaKg > 0 ? `wrap ${roundKg(fab.lizaWrapKg)}kg` : "wrap only") : null, fab.platLizaKg > 0 ? `${roundKg(fab.platLizaKg)}kg platform` : null].filter(Boolean).join(" + "), allocs: row.lizaAllocation, unit: "kg", part: "liza", stockKey: "lizaStock", qtyField: "stockKg" },
                         fab.curtainPieces > 0 && { ic: "🎀", label: "Velvet Curtains", needN: fab.curtainPieces, allocs: row.curtainAllocation, unit: "pc", part: "curtain", stockKey: "curtainStock", qtyField: "stockPieces" },
                       ].filter(Boolean).map(f => {
                         // The dept head's own colour pick (deptOps.trussFabric, IMS-owned, kept across

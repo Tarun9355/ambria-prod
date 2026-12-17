@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useMemo, useState, useRef, useEffect } from "react";
+import NumField from "../../../components/ui/NumField.jsx";
 import LazyYT from "../../../components/studio/LazyYT";
 import KitComponentsEditor from "../../../components/shared/KitComponentsEditor";
 import { logVideoOpen, logPhotoOpen, logBulk } from "../../../lib/studio/userActions";
@@ -1168,8 +1169,8 @@ export default function ManageLibrary({ ctx }) {
                   being texture. */}
               <div style={{ padding: "8px 10px 10px" }}>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                  {(img.tags?.categoryTier || []).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: t === "Enhanced" ? "#0EA5E922" : "#6B728022", color: t === "Enhanced" ? "#0EA5E9" : textS }}>{t}</span>)}
-                  {(img.tags?.areasElements || []).slice(0, 2).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: `${accent}12`, color: accent }}>{t}</span>)}
+                  {[...new Set(img.tags?.categoryTier || [])].map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: t === "Enhanced" ? "#0EA5E922" : "#6B728022", color: t === "Enhanced" ? "#0EA5E9" : textS }}>{t}</span>)}
+                  {[...new Set(img.tags?.areasElements || [])].slice(0, 2).map(t => <span key={t} style={{ fontSize: 10, padding: "2px 7px", borderRadius: 999, background: `${accent}12`, color: accent }}>{t}</span>)}
                 </div>
               </div>
             </div>
@@ -1440,7 +1441,7 @@ export default function ManageLibrary({ ctx }) {
                   <div><div style={cell}>Truss Depth (ft)</div><input type="number" value={d.trussL || ""} onChange={e => setD({ trussL: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
                   <div><div style={cell}>Truss Width (ft)</div><input type="number" value={d.trussW || ""} onChange={e => setD({ trussW: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
                   <div><div style={cell}>Truss Height (ft)</div><input type="number" value={d.trussH || ""} onChange={e => setD({ trussH: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
-                  <div><div style={cell}>Truss Qty</div><input type="number" min={1} value={d.trussQty || ""} placeholder="1" onChange={e => setD({ trussQty: Math.max(1, parseInt(e.target.value) || 1) })} style={inp} /></div>
+                  <div><div style={cell}>Truss Qty</div><NumField value={d.trussQty || ""} min={1} allowDecimal={false} placeholder="1" onCommit={(n) => setD({ trussQty: Math.max(1, Math.round(n)) })} style={inp} /></div>
                   {!!(d.trussW && d.trussH) &&<div><div style={cell} title="Box front extended both sides — priced as 2× Single U truss">Front ext (ft/side)</div><input type="number" min={0} step="0.5" value={d.trussFrontExt || ""} placeholder="0" onChange={e => setD({ trussFrontExt: Math.max(0, parseFloat(e.target.value) || 0) })} style={inp} /></div>}
                   {!!(d.trussW && d.trussH) &&(Number(d.trussFrontExt) || 0) > 0 && <div><div style={cell}>Ext height (ft)</div><input type="number" min={0} step="0.5" value={d.trussFrontExtH || ""} placeholder={String(d.trussH || 0)} onChange={e => setD({ trussFrontExtH: Math.max(0, parseFloat(e.target.value) || 0) })} style={inp} /></div>}
                 </div>;
@@ -1545,7 +1546,7 @@ export default function ManageLibrary({ ctx }) {
                       <div><div style={cell}>Truss Depth (ft)</div><input type="number" value={row.trussL || ""} onChange={e => setRow({ trussL: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
                       <div><div style={cell}>Truss Width (ft)</div><input type="number" value={row.trussW || ""} onChange={e => setRow({ trussW: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
                       <div><div style={cell}>Truss Height (ft)</div><input type="number" value={row.trussH || ""} onChange={e => setRow({ trussH: parseFloat(e.target.value) || 0 })} style={inp} placeholder="—" /></div>
-                      <div><div style={cell}>Truss Qty</div><input type="number" min={1} value={row.trussQty || ""} placeholder="1" onChange={e => setRow({ trussQty: Math.max(1, parseInt(e.target.value) || 1) })} style={inp} /></div>
+                      <div><div style={cell}>Truss Qty</div><NumField value={row.trussQty || ""} min={1} allowDecimal={false} placeholder="1" onCommit={(n) => setRow({ trussQty: Math.max(1, Math.round(n)) })} style={inp} /></div>
                       {!!(row.trussW && row.trussH) &&<div><div style={cell} title="Box front extended both sides — priced as 2× Single U truss">Front ext (ft/side)</div><input type="number" min={0} step="0.5" value={row.trussFrontExt || ""} placeholder="0" onChange={e => setRow({ trussFrontExt: Math.max(0, parseFloat(e.target.value) || 0) })} style={inp} /></div>}
                       {!!(row.trussW && row.trussH) &&(Number(row.trussFrontExt) || 0) > 0 && <div><div style={cell}>Ext height (ft)</div><input type="number" min={0} step="0.5" value={row.trussFrontExtH || ""} placeholder={String(row.trussH || 0)} onChange={e => setRow({ trussFrontExtH: Math.max(0, parseFloat(e.target.value) || 0) })} style={inp} /></div>}
                     </div>

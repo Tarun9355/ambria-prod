@@ -1938,7 +1938,10 @@ function StudioBrowse({ ctx }) {
               ))}
             </div>
             {activeTotal>0&&<div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:8}}>
-              <span style={{fontSize:11.5,fontWeight:600,color:pageTextM}}>{activeTotal} filter{activeTotal===1?"":"s"} applied</span>
+              {/* A typed search runs over the whole catalog (see shownVideos), so while there is one the filters are not
+                  narrowing anything - say so, instead of "applied" over a list they don't touch (review 2026-12-15). */}
+              <span style={{fontSize:11.5,fontWeight:600,color:pageTextM}} title={vq.trim() ? "Search looks through every video. Clear the search to use the filters again." : undefined}>
+                {activeTotal} filter{activeTotal===1?"":"s"} {vq.trim() ? "paused while searching" : "applied"}</span>
               <div className="sb-pill sb-ghost" onClick={clearAllFilters} style={pageGhost}>Clear all</div>
             </div>}
           </div>

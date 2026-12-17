@@ -25,7 +25,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformMaskingPieces, fabricRentalRate } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
@@ -151,6 +151,16 @@ const cloneTrussRow = (src = {}) => ({
 // its older looseFabric rows (which only this panel could edit) show here until first edited, then move into elLooseFabric.
 const elLooseRowsOf = (zc) => (Array.isArray(zc?.elLooseFabric) ? zc.elLooseFabric : (zc?.trT ? [] : (Array.isArray(zc?.looseFabric) ? zc.looseFabric : [])));
 const setElLoose = (zc, next) => ({ ...(zc || {}), elLooseFabric: next, ...(zc?.trT ? {} : { looseFabric: undefined }) });
+// The platform's own Liza (pricing.js platformLizaKg) inside the zone's fabric bill (calcStructCost's `fabric`): kg x the zone's Old / New
+// Liza rate x the IMS guest fabric multiplier (x the venue scale), never more than the bill itself. It is shown and totalled with the
+// Platform (owner ask 2026-12-16: "ye platform mai dikhaye na truss mai nhi"), so the Truss & Masking tile leaves it out.
+export const platformLizaGuestPrice = (zc, structRates, fabricTotal, scale = 1) => {
+  const kg = platformLizaKg(zc);
+  const rates = structRates?.trussInv?.rates;
+  if (!(kg > 0) || !rates) return 0;
+  const price = kg * fabricRentalRate(rates, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates) * (Number(scale) || 1);
+  return Math.min(Number(fabricTotal) || 0, Math.round(price));
+};
 
 // `nested` renders this same card as one of a zone's EXTRA truss structures: identical body, but
 // titled "Truss N", carrying a remove control and no Add button of its own. Reusing the component
@@ -267,13 +277,13 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
   // Old stock first, then New (owner ask 2026-12-09): this truss row's part past its colour's Old stock on the date bills at the New
   // rate (StudioApp's fabricOverflow -> structRates.fabricNewShare, keyed "<zone>|<row>": row 0 = the zone's own truss).
   const fabricNewShare = structRates?.fabricNewShare?.[`${k}|${rowIdx == null ? 0 : rowIdx + 1}`] || null;
-  // the platform's own masking (pricing.js platformMaskingPieces) is shown with its price on the platform row, so it is left out of
+  // the platform's own Liza (pricing.js platformLizaKg) is shown with its price on the platform row, so it is left out of
   // this truss card's figures (still billed with the zone's fabric)
-  const fabricAll = fabricInv ? calcZoneFabricCost({ ...zc, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
+  const fabricAll = fabricInv ? calcZoneFabricCost({ ...zc, _noPlatLiza: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   // What each drape preset would pull, in the units Deal Check allocates (RC-82, the preset tooltips).
-  const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric(zc, fabricInv, density) : null);
+  const fabQtyAt = (density) => (fabricInv && !zc.noFabric ? calcZoneFabric({ ...zc, _noPlatLiza: true }, fabricInv, density) : null);
   const fabQtyText = (f) => !f ? "" : [f.lizaKg > 0 && `Liza ${roundKg(f.lizaKg)} kg`, f.curtainPieces > 0 && `Velvet curtains ${f.curtainPieces} pc`, f.maskingPieces > 0 && `Wall masking ${f.maskingPieces} pc`].filter(Boolean).join(" · ");
-  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {}, plMaskOff: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
+  const fabricCost = fabricInv ? calcZoneFabricCost({ ...zc, mkOn: false, mkWalls: {}, _noPlatLiza: true }, fabricInv, [], zc.drapeDensity || "moderate", undefined, fabricNewShare) * fabMult : 0;
   const wallPanelCost = Math.max(0, fabricAll - fabricCost);
   // The Custom Ceiling panel bills inside rowCost.truss (and takes the Repeat discount with it), but
   // it replaces the ceiling drape, so it's pulled out of Truss and shown on its own under Drape
@@ -905,8 +915,13 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
     {showCosts && (() => {
       const hasTruss = [zc, ...rows].some((r) => r && !r.trussFoc && r.trussQty !== 0 && (trussBaseArea(r).area || 0) > 0);
       const looseOn = looseFabricRows(zc).some((r) => (Number(r?.qty) || 0) > 0);
+      // st.fabric is the zone's whole fabric bill: the platform's own Liza (pricing.js platformLizaKg) is in it too. It is shown and
+      // totalled with the Platform (owner ask 2026-12-16), so it is taken out of what this tile line calls loose fabric
+      // (owner report 2026-12-15: "truss masking 0 tab bhi price kyu").
+      const platPrice = platformLizaGuestPrice(zc, structRates, st?.fabric, guestPriceMultiplier);
+      const looseAmt = (st?.fabric || 0) - platPrice;
       const parts = [
-        !hasTruss && looseOn && (st?.fabric || 0) > 0 ? { k: "loose", label: "Loose fabric", v: st.fabric } : null,
+        !hasTruss && looseOn && looseAmt > 0 ? { k: "loose", label: "Loose fabric", v: looseAmt, clear: { looseFabric: [], elLooseFabric: [] }, clearTip: "Remove the loose fabric rows (Elements panel's Loose fabric) from this zone" } : null,
         (st?.pillars || 0) > 0 ? { k: "pillars", label: `Pillars ×${zc.pillarQty || 0}`, v: st.pillars, clear: { pillarQty: 0 } } : null,
         (st?.arches || 0) > 0 ? { k: "arches", label: "Arches", v: st.arches, clear: { archOn: false } } : null,
         (st?.glass || 0) > 0 ? { k: "glass", label: "Glass", v: st.glass, clear: { glassOn: false } } : null,
@@ -918,8 +933,8 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
           {parts.map((p) => (
             <span key={p.k} style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "2px 8px", borderRadius: 999, border: `1px solid ${border}`, color: textP, fontWeight: 600 }}>
               {p.label} · {fmt(Math.round(p.v))}
-              {p.clear && <button type="button" onClick={() => sZ(p.clear)} title={`Take ${p.label.toLowerCase()} off this zone - an old setting with no control of its own here`}
-                aria-label={`Remove ${p.label}`} style={{ border: "none", background: "transparent", color: "#E11D48", cursor: "pointer", fontSize: 13, fontWeight: 700, lineHeight: 1, padding: 0 }}>✕</button>}
+              {p.clear && <button type="button" onClick={() => sZ(p.clear)} title={p.clearTip || `Take ${p.label.toLowerCase()} off this zone - an old setting with no control of its own here`}
+                aria-label={`Remove ${p.label}`} style={{ border: "none", background: "transparent", color: "#E11D48", cursor: "pointer", fontSize: 13, fontWeight: 700, lineHeight: 1, padding: 5, margin: -5 }}>✕</button>}
             </span>
           ))}
         </div>
@@ -1165,24 +1180,28 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                         {[...(Number(zc.plHft)===1?[1]:[]),1.5,2,2.5,3].map(v=><option key={v} value={v}>{v}ft</option>)}
                       </select>
                     </>}
-                    {/* Platform masking (owner ask 2026-12-13): on by default - Wall Masking pieces on the front + both sides of every
-                        platform in the zone (0.078 / rft raised, a third for 4 inch; pricing.js platformMaskingPieces), billed and held
-                        with the zone's fabric. Pressing it switches it off for this zone (zc.plMaskOff), pressing again back on. */}
+                    {/* Platform Liza (owner ask 2026-12-13, Liza kg since 2026-12-15): Liza on the front + both sides of every platform
+                        in the zone (0.078 kg / rft raised, a third for 4 inch; pricing.js platformLizaKg), billed and held with the zone's
+                        fabric. Always on - a plain label, not a switch (owner ask 2026-12-15: "on off ni hona chaiye"). */}
                     {zc.plH && (()=>{
-                      const off = zc.plMaskOff === true;
-                      const pcs = platformMaskingPieces({ ...zc, plMaskOff: false });
-                      if (!off && !(pcs > 0)) return null;
-                      // guest price: Wall Masking piece rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the
-                      // zone's fabric bill adds for it (calcStructCost)
+                      const kg = platformLizaKg(zc);
+                      if (!(kg > 0)) return null;
+                      // guest price: Liza kg rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the zone's
+                      // fabric bill adds for it (calcStructCost)
                       const mInv = structRates?.trussInv;
-                      const price = mInv ? Math.round(pcs * fabricRentalRate(mInv.rates || {}, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
+                      const price = mInv ? Math.round(kg * fabricRentalRate(mInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
                       return (
-                        <button type="button" aria-pressed={!off} onClick={()=>sZ({plMaskOff: off ? undefined : true})}
-                          title={off ? "Platform masking is off — click to add it" : "Platform masking — click to remove"}
-                          style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,cursor:"pointer",fontFamily:"inherit",fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
-                            border:`1px solid ${off ? border : accent}`,background:off?"transparent":`${accent}22`,color:off?textS:textP,textDecoration:off?"line-through":"none"}}>
-                          {"🧱 Masking"}{off ? "" : ` ${pcs} pc`}{!off && showCosts && price != null ? ` · ${fmt(price)}` : ""}
-                        </button>
+                        <span title={`Liza on the platform's front + both sides, always included:\n${[{ plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])]
+                            .map((r) => ({ r, kgR: platformLizaKgOfRow(r) })).filter((x) => x.kgR > 0)
+                            .map(({ r, kgR }) => { const fd = r.floorDims || {}; const q = Math.max(1, Math.round(Number(r.plQty) || 1));
+                              return `(${fd.W} W + 2 × ${fd.L} D) = ${platformFabricRft(r)} rft × ${r.plH === "4in" ? "0.026" : "0.078"} kg${q > 1 ? ` × ${q}` : ""} = ${kgR} kg`; })
+                            .join("\n")}`}
+                          style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
+                            border:`1px solid ${accent}`,background:`${accent}22`,color:textP}}>
+                          {/* the exact kg the price is on (2 decimals), not the whole-kilo figure roundKg shows elsewhere: "4 kg" read
+                              wrong next to a price worked on 3.12 kg (owner check 2026-12-15) */}
+                          {"🧣 Liza"} {kg} kg{showCosts && price != null ? ` · ${fmt(price)}` : ""}
+                        </span>
                       );
                     })()}
                   {/* THIS footprint's own cost, not st.platform. st.platform is the zone's total
@@ -1393,6 +1412,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
     const t = e.target;
     const tag = String(t?.tagName || "").toLowerCase();
     if (!(tag === "input" || tag === "textarea" || tag === "select" || t?.isContentEditable)) return;
+    // search / filter boxes change nothing in the deal - a past function's photos can still be browsed (review 2026-12-15)
+    if (t.closest?.(".sb-search,[data-view-input]")) return;
     if (e.type === "keydown" && (e.key === "Tab" || e.key === "Escape" || e.metaKey || e.ctrlKey && /^[ac]$/i.test(e.key))) return;
     e.preventDefault();
     pastLockNote();
@@ -1684,7 +1705,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // A folded rail: a 38px strip on its own edge that brings the panel back. The label reads
   // vertically so the strip stays narrow.
   const railTab = (side, label, icon) => (
-    <div className="rail-tab" onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+    <div className={`rail-tab rail-tab-${side}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+      onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); e.currentTarget.click(); } }}
       style={{width:38,flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",cursor:"pointer",
         display:"flex",flexDirection:"column",alignItems:"center",gap:10,padding:"12px 0 14px",
         borderRadius:10,border:`1px solid ${border}`,background:cardBg}}>
@@ -1903,8 +1925,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
     if (!showCosts) return 0;
     if (id === "elements") return calcElsCost(zoneElements[k], true, zoneConfig[k], {checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k}, aVenue);
     const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, zoneConfig[k], structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
-    if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric : 0;
-    if (id === "platform") return sc ? sc.platform + sc.carpet : 0;
+    // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
+    const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
+    if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
+    if (id === "platform") return sc ? sc.platform + sc.carpet + platLiza : 0;
     // calcStructCost's own print total (same figure zoneTotal() folds in below) plus the existing printed walls, each priced as its own
     // row in the Print list (those walls are ordinary elements, so zoneTotal already counts them once — this is only the tile's figure).
     const walls = printedWallsOf(k).reduce((a, w) => a + (getElPrice(w.el, zoneConfig[k], { checkAvailability: true, zoneKey: k, elIdx: w.idx }, aVenue)?.lineCost || 0), 0);
@@ -3306,6 +3330,17 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* The estimate rail scales the same way, for the same reason. Inline width:258 is overridden here so
    there is one rule for it instead of a value repeated per breakpoint. */
 .bd-rail-r{width:clamp(178px, 15vw, 258px) !important}
+/* Below 1080 the estimate rail stacks under the build, out of sight while building (QA 2026-12-15, iPad portrait): a small
+   total pill stays at the bottom-left instead, and a tap jumps to the full estimate. Hidden where the rail is beside the build. */
+.bd-est-pill{display:none}
+@media (max-width:1080px){.bd-est-pill{display:inline-flex}.bd-view{padding-bottom:72px}}
+/* Portrait tablet: the closed Photo Filters tab took a whole row of its own (with ~170px of empty height) above the build.
+   It becomes a small chip over the bottom-left corner, above the estimate pill, and the build starts at the top. */
+@media (max-width:900px){
+  .rail-tab-left{position:fixed !important;left:16px;bottom:70px;top:auto !important;z-index:40;width:auto !important;min-height:40px;
+    flex-direction:row !important;gap:8px !important;padding:0 14px !important;border-radius:20px !important;box-shadow:0 8px 24px -8px rgba(26,26,46,0.35)}
+  .rail-tab-left > span{writing-mode:horizontal-tb !important;transform:none !important}
+}
 /* box-sizing explicitly: the width IS --sb-pw and the content is offset by --sb-pw, so the padding
    has to live inside that width. Left to content-box the horizontal padding makes the real panel
    wider than the offset and the curve sits on top of the first column of cards.
@@ -3502,7 +3537,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   /* Once it overlays, the panel is no longer competing for width, so it takes its own share of the
      viewport rather than a share of a layout it has left. min() keeps it on screen on a phone. */
   :root{--sb-pw:min(340px, 86vw)}
-  .bd-layout{flex-direction:column;gap:16px !important;margin-left:0 !important}
+  /* stretch, not the inline flex-start: in a column, flex-start sizes the zone column to its content, which ran it
+     ~540px wide on a 390px phone and scrolled the whole page sideways (review 2026-12-15) */
+  .bd-layout{flex-direction:column;align-items:stretch !important;gap:16px !important;margin-left:0 !important}
+  .bd-layout > *{max-width:100%}
   .bd-head{margin-left:0 !important}
   .bd-rail-r{width:100% !important;position:static !important;max-height:none !important}
   .bd-scrim{display:block;position:fixed;inset:0;z-index:38;
@@ -3513,6 +3551,12 @@ export default function StudioBuild({ ctx: ctxIn }) {
   /* The zone header carries a name, a count, Details, Update master and six controls. It has to be
      allowed to wrap here or the controls run off the card. */
   .zone-head{flex-wrap:wrap;row-gap:8px}
+  /* ...and so do its two halves: the controls row alone (Update master, grid, search, kit, cart, Scale, Fresh and
+     the on/off switch) is ~500px, and the card clips it, so on a phone the switch was off the card (review 2026-12-15) */
+  .zone-head > *{flex-wrap:wrap;row-gap:8px;min-width:0;max-width:100%}
+  /* the name half keeps at least 160px before the controls give way to their own line (its inline flex:1 1 0% let it
+     shrink to nothing, with the controls drawn over the zone name) */
+  .zone-head > :first-child{flex:1 1 160px !important}
 }
 /* ── PHONE ──
    One reference at a time in the strip. Everything else has already scaled itself by now. */
@@ -3548,6 +3592,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   .zone-row button,.sec-tile,.sb-pill{min-height:34px}
   .el-grid button{min-height:36px}
   input,select,textarea{font-size:16px}
+  /* Touch sizes the QA pass measured too small on an iPad (2026-12-15): qty steppers 26px wide, S / M / B 18px, the scale ↻
+     13px, an element's × about 10px, genset −/+ 20px. A finger needs ~36px, with the glyph centred in it. */
+  .el-grid button,.zone-head button,.bd-view .pt-card button{min-width:36px}
+  .bd-view span[title^="Remove"],.bd-view span[title*="Re-derive"]{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px}
 }
 /* ═══ ELEMENT CARD HOVER ═══
    Resting cards are flat outlines so the grid reads as one calm surface. Hover lifts exactly one
@@ -3698,7 +3746,7 @@ undefined
 }
 ` + `@media (prefers-reduced-motion: reduce){.sb-pill,.sb-head,.sb-search,.sb-rcard{transition:none}.sb-pill:hover,.sb-pill:active,.sb-rcard:hover{transform:none}}`
 /* a function that is over (buildPastLock): every box greyed and not clickable - the view stays readable */
-+ `.bd-view[data-past-locked] input,.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}`}</style>
++ `.bd-view[data-past-locked] input:not(.sb-search):not([data-view-input]),.bd-view[data-past-locked] textarea,.bd-view[data-past-locked] select{pointer-events:none;opacity:.6}`}</style>
     {pastLocked && (
       <div role="status" style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:"4px 0 14px",padding:"10px 14px",borderRadius:12,background:isDark?"rgba(245,158,11,0.12)":"#FFF7E6",border:`1px solid ${isDark?"rgba(245,158,11,0.35)":"#F5C77E"}`,color:isDark?"#FCD38D":"#7A4B00",fontSize:13.5,lineHeight:1.45}}>
         <span aria-hidden="true" style={{fontSize:16}}>🔒</span>
@@ -3837,7 +3885,7 @@ undefined
               <button onClick={()=>setVideoAttachOpen(false)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textS,fontSize:13,cursor:"pointer"}}>✕</button>
             </div>
             <div style={{padding:"10px 18px"}}>
-              <SmoothInput value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
+              <SmoothInput data-view-input="" value={videoAttachQuery} onChange={e=>setVideoAttachQuery(e.target.value)} autoFocus placeholder="Search videos by title…"
                 style={{width:"100%",padding:"8px 10px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#1A1A2E":"#fff",color:textP,fontSize:12}}/>
             </div>
             <div style={{padding:"0 18px 16px",overflowY:"auto",flex:1}}>
@@ -4289,7 +4337,7 @@ undefined
           </div>
           {fabricPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
-            <SmoothInput autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
+            <SmoothInput data-view-input="" autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
             <div style={{maxHeight:220,overflowY:"auto"}}>
               {matched.map(v=>optRow(v))}
@@ -4464,6 +4512,7 @@ undefined
     {/* ═══ FLORAL RATIO CONTROL — art/real split is a design control, show it even when costs are hidden ═══ */}
     {/* Not covered by the isFnSwitching veil below either — see the Fabric Palette comment above for why. */}
     {<div style={{borderRadius:10,padding:"13px 18px",marginBottom:14,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.02)":"#F9F9F9",display:"flex",alignItems:"center",gap:12,
+      flexWrap:"wrap",rowGap:10, /* the presets drop to a second line on a phone instead of running off it */
       opacity:ctx.isFnSwitching?0.45:undefined,pointerEvents:ctx.isFnSwitching?"none":undefined,transition:"opacity .15s ease"}}>
       <div style={{display:"flex",alignItems:"center",gap:6,flexShrink:0}}>
         <span style={{display:"flex",color:accent}}><IconFlower size={16}/></span>
@@ -4511,7 +4560,7 @@ undefined
       // duplicate master (the save path's isNewMaster branch) while the REAL master — still the one
       // every other zone/deal references by this exact id — never received the correction at all.
       // Fetching by id here first turns a cache miss into a bridge instead of a false "new photo".
-      const findMasterFor = (p) => (p?.isLibrary && p.eventId) ? libItems.find(i => i.id === p.eventId) : null;
+      const findMasterFor = (p) => (p?.isLibrary && p.eventId) ? (libById.get(p.eventId) || null) : null; // the id map, not a scan of the library per tile
       const masterForSel = findMasterFor(elSelectedPhoto[k]);
       const masterVerified = !!masterForSel?._verified;
       // Generalised so the hover-only per-tile pencil (any photo, not just the one currently selected
@@ -4857,8 +4906,11 @@ undefined
                 always acts on the FULL current membership, not a blank slate — ticking more adds,
                 unticking a pinned one removes, both auto-saved. Leaving the grid hides the ticks, so
                 drop the (already-saved) selection with them — nothing left to act on unseen. */}
-            {isOn&&<button onClick={e=>{e.stopPropagation();setGridZones(g=>{
-              const on=!g[k];
+            {isOn&&<button onClick={e=>{e.stopPropagation();
+              // Worked out here, not inside a setGridZones updater: the grpSel / grpAuto setters below update StudioApp,
+              // and calling them from an updater (which React runs while rendering this view) raised "Cannot update a
+              // component (StudioApp) while rendering a different component" (review 2026-12-15).
+              const on=!gridZones[k];
               if(on){
                 // Whatever's actually driving this zone's build right now shouldn't have to be
                 // re-found and re-ticked by hand — it starts TICKED. It does not start SAVED.
@@ -4888,8 +4940,7 @@ undefined
                 setGrpSel(p=>({...p,[k]:initial}));
                 setGrpAuto(p=>({...p,[k]:auto}));
               } else hideGrpPick(k);
-              return {...g,[k]:on};
-            });
+              setGridZones(g=>({...g,[k]:on}));
             // Back to page 1. The two views hold different numbers per page (4 against 80), so a
             // carried-over index means "page 6" lands on a completely different stretch of the same
             // list depending on which view you were in when you set it.
@@ -7402,6 +7453,15 @@ undefined
       ), document.body);
     })()}
       </div>{/* /right column */}
+      {PRICING_TILE&&pricingReady&&(
+        <button type="button" className="bd-est-pill" aria-label={`Live estimate ${fmt(shownTotal)} - show the full estimate`}
+          onClick={()=>{ setRightRailOpen(true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
+          style={{position:"fixed",left:16,bottom:16,zIndex:40,alignItems:"center",gap:8,minHeight:44,padding:"0 16px",borderRadius:22,border:`1px solid ${accent}66`,
+            background:isDark?"rgba(20,20,34,0.94)":"rgba(255,253,247,0.96)",color:textP,boxShadow:"0 8px 24px -8px rgba(26,26,46,0.35)",cursor:"pointer",
+            fontSize:13,fontWeight:700,fontVariantNumeric:"tabular-nums",backdropFilter:"blur(6px)",WebkitBackdropFilter:"blur(6px)",touchAction:"manipulation"}}>
+          <span style={{fontSize:9.5,letterSpacing:1,textTransform:"uppercase",color:textS,fontWeight:700}}>Estimate</span>{fmt(shownTotal)}
+        </button>
+      )}
       {PRICING_TILE&&(rightRailOpen
         ? <div className="bd-rail bd-rail-r" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
         : <div style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}

@@ -175,21 +175,29 @@ export const deleteRow = async (table, id) => {
 // access on its own. Subject to the browser's keepalive payload cap (~64KB across all in-flight
 // keepalive requests) — best-effort on top of the normal save attempt that already fires alongside
 // it, not a replacement for it.
+// A body over this is never sent as keepalive: the browser refuses the whole request (its cap is ~64KB across all in-flight
+// keepalive requests), so a big deal's save used to fail outright on every tab hide (review 2026-12-15). Such a body goes as a
+// normal request instead - on a tab hide the page is still alive and it lands; on a real unload it is still a best effort.
+export const KEEPALIVE_MAX_BYTES = 60000;
+const fitsKeepalive = (body) => new Blob([body]).size <= KEEPALIVE_MAX_BYTES;
+// Both helpers return whether the write landed (res.ok), so a caller can keep its edit marked unsaved when it did not.
 export const keepaliveUpsert = async (table, rows) => {
-  if (!rows || !rows.length) return;
+  if (!rows || !rows.length) return true;
+  const body = JSON.stringify(rows);
   try {
-    await fetch(`${supabaseUrl}/rest/v1/${table}?on_conflict=id`, {
+    const res = await fetch(`${supabaseUrl}/rest/v1/${table}?on_conflict=id`, {
       method: "POST",
-      keepalive: true,
+      keepalive: fitsKeepalive(body),
       headers: {
         "Content-Type": "application/json",
         apikey: supabaseAnonKey,
         Authorization: `Bearer ${cachedAccessToken || supabaseAnonKey}`,
         Prefer: "resolution=merge-duplicates,return=minimal",
       },
-      body: JSON.stringify(rows),
+      body,
     });
-  } catch { /* best-effort — the page is already unloading */ }
+    return !!res.ok;
+  } catch { return false; /* best-effort — the page may be unloading */ }
 };
 
 // Same keepalive guarantee as keepaliveUpsert, but for a Postgres FUNCTION call instead of a plain
@@ -199,18 +207,20 @@ export const keepaliveUpsert = async (table, rows) => {
 // a client's Deal Check draft (dcDraft/dcCards/…) the moment that client was lazy-loaded partially —
 // the RPC does a shallow merge instead, same as the non-keepalive save path uses via supabase.rpc().
 export const keepaliveRpc = async (fnName, params) => {
+  const body = JSON.stringify(params || {});
   try {
-    await fetch(`${supabaseUrl}/rest/v1/rpc/${fnName}`, {
+    const res = await fetch(`${supabaseUrl}/rest/v1/rpc/${fnName}`, {
       method: "POST",
-      keepalive: true,
+      keepalive: fitsKeepalive(body),
       headers: {
         "Content-Type": "application/json",
         apikey: supabaseAnonKey,
         Authorization: `Bearer ${cachedAccessToken || supabaseAnonKey}`,
       },
-      body: JSON.stringify(params || {}),
+      body,
     });
-  } catch { /* best-effort — the page is already unloading */ }
+    return !!res.ok;
+  } catch { return false; /* best-effort — the page may be unloading */ }
 };
 
 /** Subscribe to real-time changes on a table */

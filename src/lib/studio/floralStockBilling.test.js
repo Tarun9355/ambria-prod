@@ -253,8 +253,9 @@ describe("Studio wiring", () => {
   it("Deal Check shows prices, totals and the income split as before (owner ask 2026-12-11)", () => {
     expect(app).not.toContain("billStockShortAsReal:");
     expect(app).toContain("const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;");
-    expect(app).toContain("<DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />");
-    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />");
+    // dcBuildWriters (the past-function build lock, review 2026-12-15) goes under the plain pricing, which still wins
+    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}) }} />");
+    expect(app).toContain("<DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}), dcHeadless: true }} />");
     for (const k of ["getElPrice: plain(getElPrice)", "getElPriceForFn: plain(getElPriceForFn)", "calcElsCost: plain(calcElsCost)", "calcElsCostForFn: plain(calcElsCostForFn)", "calcFunctionBreakdown: plain(calcFunctionBreakdown)", "plainTotal = plain(grandTotalWith)(calcFunctionCostPlain)", "eventGrandTotalBilled: eventGrandTotal"]) expect(app).toContain(k);
   });
 });

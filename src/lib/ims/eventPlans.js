@@ -4,7 +4,7 @@
 // is just a constructor argument, so the "read on first use" comments below are historical but the
 // lazy-cache behavior itself is kept, since re-deriving a truss/carpet/element plan is not free).
 import { ZONE_META, trussBaseArea } from "../studio/taxonomy";
-import { calcZoneTrussPreview, calcZoneFabric, repeatCatFor, scaleTrussPreview, looseFabricRows, platformMaskingPieces } from "../studio/pricing";
+import { calcZoneTrussPreview, calcZoneFabric, repeatCatFor, scaleTrussPreview, looseFabricRows, platformLizaKg } from "../studio/pricing";
 import { carpetFloorsOf, planCarpets } from "./carpetPlan";
 import { isTrussFoc } from "../studio/foc.js";
 import { repeatBackedOfEvent } from "../repeatGuard.js";
@@ -93,12 +93,12 @@ export function makeEventPlans({ sel: selIn, inventory, blocks, eventOrders, set
       Object.keys(zones).forEach((zk) => {
         const zc = zones[zk];
         if (!en[zk] || !zc || have.has(`${fi}|${zk}|0`) || isTrussFoc(zc)) return;
-        // ...or with a platform: its own Wall Masking (pricing.js platformMaskingPieces, owner ask 2026-12-13)
-        const platMask = platformMaskingPieces(zc);
-        if (!looseFabricRows(zc).some((lf) => (Number(lf?.qty) || 0) > 0) && !(platMask > 0)) return;
+        // ...or with a platform: its own Liza (pricing.js platformLizaKg, owner ask 2026-12-13)
+        const platLiza = platformLizaKg(zc);
+        if (!looseFabricRows(zc).some((lf) => (Number(lf?.qty) || 0) > 0) && !(platLiza > 0)) return;
         const zLabel = (fn?.zoneNames?.[zk]) || ZONE_META[zk]?.label || String(zk).replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
         out.push({ fi, zk, ri: 0, zLabel, fnLabel: fn?.type || `Function ${fi + 1}`, photo: fn?.elSelectedPhoto?.[zk]?.src || "",
-          fab: { lizaKg: 0, curtainPieces: 0, maskingPieces: platMask, platMaskPieces: platMask }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false });
+          fab: { lizaKg: platLiza, platLizaKg: platLiza, lizaWrapKg: 0, lizaCeilingKg: 0, lizaModel: "none", curtainPieces: 0, maskingPieces: 0 }, row: zc, repeat: !!repeatCatFor(zc, "truss") && repeatBacked.has(fi), repeatMarked: !!repeatCatFor(zc, "truss"), repeatBacked: repeatBacked.has(fi), foc: false });
       });
     });
     // A kit element's own Fabric Stock cloth (lib/studio/kitFabric.js - zones[zk].kitCloth, worked out from the elements

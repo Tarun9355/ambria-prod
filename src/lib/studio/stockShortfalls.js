@@ -21,9 +21,21 @@ const notify = () => { const snap = snapshot(); listeners.forEach((fn) => fn(sna
 
 // items: [{itemId, name, date, requested, granted, short}]. Replaces any existing entry for this
 // eventId outright (not merged) — a fresh reconcile's own report is the complete, current picture.
+// A dismissed shortfall stays dismissed while it is the SAME shortfall (review 2026-12-15: it came back after every save,
+// step change and reload, covering the controls under it). Remembered for the browser session, by what is short; a
+// different shortfall for that deal shows again.
+const DISMISSED_KEY = "ambria.stockShortfall.dismissed";
+const shortfallSig = (items) => items.map((it) => `${it.itemId}|${it.date}|${it.short}`).sort().join(";");
+const readDismissed = () => { try { return JSON.parse(sessionStorage.getItem(DISMISSED_KEY) || "{}") || {}; } catch { return {}; } };
+const writeDismissed = (map) => { try { sessionStorage.setItem(DISMISSED_KEY, JSON.stringify(map)); } catch { /* storage off: dismiss lasts for this page only */ } };
+const dismissedMem = {};
+const isDismissed = (eventId, sig) => (dismissedMem[eventId] ?? readDismissed()[eventId]) === sig;
+
 export const reportStockShortfall = (eventId, { clientId, clientName, items }) => {
   if (!eventId || !Array.isArray(items) || !items.length) return;
-  shortfalls.set(eventId, { eventId, clientId, clientName, items, ts: Date.now() });
+  const sig = shortfallSig(items);
+  if (isDismissed(eventId, sig)) { if (shortfalls.delete(eventId)) notify(); return; }
+  shortfalls.set(eventId, { eventId, clientId, clientName, items, sig, ts: Date.now() });
   notify();
 };
 
@@ -33,7 +45,12 @@ export const clearStockShortfall = (eventId) => {
 
 // Same action as clearStockShortfall — named separately so a caller's intent (the person dismissed it
 // vs. a clean reconcile resolved it) stays readable at the call site.
-export const dismissStockShortfall = (eventId) => clearStockShortfall(eventId);
+// Dismissing also remembers this shortfall, so the next reconcile reporting the same thing keeps it hidden.
+export const dismissStockShortfall = (eventId) => {
+  const s = shortfalls.get(eventId);
+  if (s?.sig) { dismissedMem[eventId] = s.sig; writeDismissed({ ...readDismissed(), [eventId]: s.sig }); }
+  clearStockShortfall(eventId);
+};
 
 export const getStockShortfalls = () => snapshot();
 

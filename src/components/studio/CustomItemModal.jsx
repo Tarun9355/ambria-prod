@@ -34,7 +34,7 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
   const label = isProduction ? "Production" : "Buying";
   const color = isProduction ? "#A855F7" : "#F59E0B";
   const existing = editId ? customItems.find(x => x.id === editId) : null;
-  const [cForm, setCForm] = useState(existing || { qty: 0, dims: { l: "", w: "", h: "" }, notes: "", photo: zonePhoto || "" });
+  const [cForm, setCForm] = useState(existing || { qty: "", dims: { l: "", w: "", h: "" }, notes: "", photo: zonePhoto || "" });
   const [cPhotoUploading, setCPhotoUploading] = useState(false);
   const [cManualPrice, setCManualPrice] = useState(existing?.manualPrice || "");
   const [cShowManual, setCShowManual] = useState(!!existing?.manualPrice);
@@ -109,6 +109,13 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
       })
       .slice(0, 8);
   }, [cSearch, imsInventory]);
+  // IMS holds several rows under one name (e.g. three "Vedi Chair Rose Gold"), and with no dims they listed as identical
+  // lines (review 2026-12-15). Those get their stock and a short id, so the right one can be told apart.
+  const cDupNames = useMemo(() => {
+    const seen = new Map();
+    cSearchResults.forEach((it) => { const k = (it.name || "").trim().toLowerCase(); seen.set(k, (seen.get(k) || 0) + 1); });
+    return new Set([...seen].filter(([, n]) => n > 1).map(([k]) => k));
+  }, [cSearchResults]);
   const pickItem = (item) => {
     setCSelectedItem(item);
     setCSearch("");
@@ -232,7 +239,7 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
                           <ItemHoverThumb src={imsField.photos(it)[0]} size={44} name={it.name} sub={imsField.subcategory(it) ? `${imsField.subcategory(it)} › ${imsField.category(it)}` : imsField.category(it)} dims={itemDimsText(it)} border={border} cardBg={isDark?"#1A1A2E":"#fff"} textP={textP} textS={textS} emptyBg={isDark?"#1a1a2e":"#eee"} />
                           <div style={{flex:1,minWidth:0}}>
                             <div style={{fontWeight:500,color:textP,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{it.name}</div>
-                            <div style={{fontSize:11,color:textS,marginTop:2}}>{imsField.subcategory(it) ? `${imsField.subcategory(it)} › ` : ""}{imsField.category(it)}{itemDimsText(it) ? ` · ${itemDimsText(it)}` : ""} · ₹{Math.round(Number(it.cost) || 0).toLocaleString("en-IN")}</div>
+                            <div style={{fontSize:11,color:textS,marginTop:2}}>{imsField.subcategory(it) ? `${imsField.subcategory(it)} › ` : ""}{imsField.category(it)}{itemDimsText(it) ? ` · ${itemDimsText(it)}` : ""} · ₹{Math.round(Number(it.cost) || 0).toLocaleString("en-IN")}{cDupNames.has((it.name || "").trim().toLowerCase()) ? ` · ${Number(it.qty) || 0} in stock · #${String(it.id).slice(-6)}` : ""}</div>
                           </div>
                         </div>
                       ))}
@@ -274,7 +281,7 @@ export default function CustomItemModal({ config, customItems, setCustomItems, i
                 {cManualPrice && refPrice > 0 && <div style={{fontSize:9,color:textS}}>System suggested ₹{Math.round(refPrice).toLocaleString("en-IN")}</div>}
               </div>
               <div style={{textAlign:"right"}}>
-                <div style={{fontSize:10,color:textS,fontWeight:600}}>Total ({cForm.qty} × ₹{Math.round(finalPrice).toLocaleString("en-IN")})</div>
+                <div style={{fontSize:10,color:textS,fontWeight:600}}>Total ({cForm.qty || 0} × ₹{Math.round(finalPrice).toLocaleString("en-IN")})</div>
                 <div style={{fontSize:18,fontWeight:800,color}}>₹{Math.round(finalPrice * (Number(cForm.qty)||1)).toLocaleString("en-IN")}</div>
               </div>
             </div>

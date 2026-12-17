@@ -74,7 +74,7 @@ import { riserDemandOfZone, platformRisersOf, zoneNeedsRisers } from "../../lib/
 import { structureFloorDemandOfZone, structureFloorAllIdsOf } from "../../lib/ims/structureFloor.js";
 import { patchFromArgs, mergeTransport, readTransport } from "../../lib/studio/transportBlob";
 import { computePeople, shiftToTiming, sizeFromMode, situationalFactorsFor, walkFnElements, tentingZoneUsage, fabricBangaliZone } from "../../lib/studio/manpowerCount";
-import { rowToClient } from "../../lib/studio/clientRow";
+import { rowToClient, statusChangedSinceBase, keepRowStatus } from "../../lib/studio/clientRow";
 import { DELETED_CATALOGUE_TABLE, EMPTY_DELETED_CATALOGUE, assembleDeletedCatalogue, withDeletedRates, withDeletedInventory, deletedKitParts } from "../../lib/studio/deletedCatalogue";
 
 // ═══ HEADER TYPE + CHIP SCALE ═══
@@ -117,7 +117,7 @@ import { RC_D, RC_CATS_DEFAULT } from "../../lib/studio/constants";
 import {
   resolveTrussConfig, findZoneForArea, findAreaForZone, makeZoneId,
   defaultZoneFromArea, resolveMandiFlower, calcZoneTrussPreview,
-  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, platformMaskingPieces, fabricRentalRate, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
+  calcZoneFabric, calcZoneFabricCost, guestFabricMultiplier, fabricRepeatDiscount, platformLizaKg, fabricRentalRate, maskingAfterRepeat, calcZoneCarpet, buildPlatformPlan, getStudioAvailable,
   buildTopology, trussRowCost, repeatCatFor, repeatCatsOn, REPEAT_CAT_LABELS,
   freshFnForManpower, snapRowDimsForProduction, scaleTrussPreview, mandiElUnitPrice,
 } from "../../lib/studio/pricing";
@@ -144,6 +144,8 @@ import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 import { supabase, fetchAll, fetchPaged, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
 import { mergeTrucks } from "../../lib/eoWriteSync";
 import { writeWithRetry } from "../../lib/writeRetry";
+import { isPastFunction } from "../../lib/studio/pastFunctionLock";
+import { BUILD_PAST_LOCK_NOTE } from "../../lib/studio/buildPastLock";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
 import { guestRepeatLineCost, flaggedUnitRate } from "../../lib/studio/repeatPricing.js";
 import {
@@ -175,7 +177,7 @@ import { logPhotoCorrection, fetchPhotoCorrections } from "../../lib/studio/phot
 import { createMatcher, normalize, STRUCT_KW, STRUCTURAL_CATS as RAW_SCAFFOLD_CATS, MATCH, assembleSynonymDictionaryFromRows } from "../../lib/studio/tagging/matcher.js";
 // One place that merges an aiTagImage() result onto a library photo (spec §9-B / §12.2).
 import { applyAiTagResult } from "../../lib/studio/tagging/applyResult.js";
-import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
+import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestroy, snapshotContentEqual, sessionToRows, findLatestBuild, restoreTarget, suspiciousDuplicateFnIdxs, duplicateSourceVideoFnIdxs, mergeLmsFunctions, canCollapseAutosave, meetingNumberFor, sameContent, sameContentExcept, carryForwardFnBuilds, fnsEmptiedVsBooked, addRemovedFn, unionRemovedFns, partitionRemovedLms } from "../../lib/studio/sessionData.js";
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
@@ -387,8 +389,8 @@ export function calcStructCost(zk, zc, rates, applyDiscount) {
       // showed the correct number right next to it.
       useNewFabric: zc.useNewFabric, noFabric: zc.noFabric, fabLiza: zc.fabLiza, fabCurtain: zc.fabCurtain, fabLizaRep: zc.fabLizaRep, fabCurtainRep: zc.fabCurtainRep, mkRep: zc.mkRep, looseFabric: zc.looseFabric, elLooseFabric: zc.elLooseFabric,
       trussFoc: zc.trussFoc, // FOC - the whole truss setup left at the venue (lib/studio/foc.js)
-      // the zone's platforms: their own Wall Masking is billed with this row's fabric (pricing.js platformMaskingPieces) - row 0 only
-      plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows, plMaskOff: zc.plMaskOff },
+      // the zone's platforms: their own Liza is billed with this row's fabric (pricing.js platformLizaKg) - row 0 only
+      plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc, extraPlatformRows: zc.extraPlatformRows },
     ...(zc.extraTrussRows || []),
   ];
   const maskingByRow = []; // each truss row's masking before any discount — the Repeat discount below is per row
@@ -1237,9 +1239,12 @@ function clientToRow(c) {
   // table unconditionally.
   // Everything else about the client still belongs here — this strips one key, it does not change
   // what a client is.
+  // _heavyFetched is this tab's own "Deal Check fields fetched" mark (ensureClientHeavyFieldsLoaded), never data: saved into
+  // the row it came back on every reload, so the heavy fields were never fetched and Deal Check opened without its saved cards
+  // and draft (review 2026-12-15). rowToClient drops copies already saved.
   // eslint-disable-next-line no-unused-vars
-  const { sessions: _droppedSessions, ...withoutSessions } = (c && typeof c === "object") ? c : {};
-  const data = Array.isArray(c?.sessions) ? withoutSessions : c;
+  const { sessions: _droppedSessions, _heavyFetched: _droppedHeavyMark, ...withoutSessions } = (c && typeof c === "object") ? c : {};
+  const data = withoutSessions;
   return {
     id: c.id, name: c.name || "", phone: c.phone ?? null, email: c.email ?? null,
     status: c.status || "ongoing", budget: Number(c.budget) || 0, created_by: c.createdBy ?? null,
@@ -1695,6 +1700,16 @@ export default function StudioApp() {
   // only the UI's sense of "where was I" was lost. See ledgerLoadErrorBanner / retryLedgerLoad below.
   const [ledgerLoadError, setLedgerLoadError] = useState(false);
   const [activeClientId, setActiveClientId] = useState(null);
+  // The furthest step this client has been on in this tab. The stepper lets you jump forward to a step you have already
+  // been on (review 2026-12-15: back on Browse, Build and Summary weren't clickable - only "Continue build" got you there).
+  // A step never reached still goes through its Continue button, which runs that step's checks.
+  const [stepsSeen, setStepsSeen] = useState({ clientId: null, max: 0 });
+  useEffect(() => {
+    setStepsSeen((prev) => (prev.clientId === activeClientId
+      ? (step > prev.max ? { clientId: activeClientId, max: step } : prev)
+      : { clientId: activeClientId, max: step }));
+  }, [step, activeClientId]);
+  const maxStepSeen = stepsSeen.clientId === activeClientId ? Math.max(stepsSeen.max, step) : step;
   const [clientSearch, setClientSearch] = useState("");
   // The identity (name/phone) an ACTIVE client last loaded with, or was confirmed-renamed to.
   // Guards Event Info's Guest Name/Phone fields from silently autosaving over the active deal:
@@ -2589,6 +2604,14 @@ export default function StudioApp() {
   const [zdEditZone, setZdEditZone] = useState("stage");
 
   // ═══ Active function meta (derived from activeFnIdx) ═══
+  // A booked deal's function whose date has passed: view-only (owner ask 2026-12-15, lib/studio/buildPastLock.js). Build swaps
+  // its writers for no-ops; the other screens that write a function's build (Summary's cost sheet, Browse's load-a-look and
+  // copy-into-this-session) check here (review 2026-12-15).
+  const pastLockedFn = (fnIdx) => {
+    if (clientLedger.find((c) => c.id === activeClientId)?.status !== "booked") return false;
+    const date = fnIdx === 0 ? clientDate : extraFunctions[fnIdx - 1]?.date;
+    return isPastFunction(date);
+  };
   const activeFnMeta = useMemo(() => {
     if (activeFnIdx === 0) {
       return { type: fn || "", date: clientDate || "", venue: venue || "", shift: clientShift || "", pax: clientPax || "" };
@@ -2952,7 +2975,16 @@ export default function StudioApp() {
   // calls doSave is never registered until Deal Check has generated cards.
   // setToast is a setState function and therefore stable, so [] is correct — nothing this closes
   // over can go stale.
-  const showMsg = useCallback((msg, color) => { setToast({ msg, color }); setTimeout(() => setToast(null), 2000); }, []);
+  // One timer for the toast on screen (review 2026-12-15): each toast used to start its own 2s timer, so an earlier toast's
+  // timer cut the next one short. A long or red message stays long enough to be read.
+  const toastTimerRef = useRef(null);
+  const showMsg = useCallback((msg, color) => {
+    setToast({ msg, color });
+    clearTimeout(toastTimerRef.current);
+    const len = String(msg || "").length;
+    const ms = Math.min(8000, Math.max(color === "red" ? 4000 : 2000, len * 45));
+    toastTimerRef.current = setTimeout(() => setToast(null), ms);
+  }, []);
   // "Copy a build from an existing client" (CopyBuildModal.jsx) — the modal resolves the picked
   // functions' builds and metadata itself, since it already has clientLedger with every client's
   // sessions loaded (the mount effect bulk-fetches studio_sessions once and attaches `.sessions` to
@@ -2967,7 +2999,17 @@ export default function StudioApp() {
   // the SAME function, just with a different deal's decor dropped in. `newItems` (a different
   // type, or any extra same-type pick beyond the one slot): unchanged, appended as brand-new
   // functions exactly like before.
-  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems } = {}) => {
+  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems, confirmed = false } = {}) => {
+    // Loading into THIS function replaces everything built on it - zones, items, photos, notes. Ask first when there is
+    // something to lose (review 2026-12-15: it replaced a full build with no confirm and no undo).
+    // the open function is a booked deal's function that is over: it keeps its build (any new functions still copy)
+    if (intoCurrent?.build && pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); intoCurrent = null; }
+    if (intoCurrent?.build && !confirmed && fnSnapHasDataPure({ zoneElements, enabledEls, elSelectedPhoto })) {
+      // eslint-disable-next-line no-use-before-define -- called on a click, after askConfirm (below) exists
+      askConfirm("Replace this function's current build? Every zone, item, photo and note on it is swapped for the copied one.",
+        () => copyBuildsFromClient({ intoCurrent, newItems: rawNewItems, confirmed: true }), { yesLabel: "Replace build" });
+      return;
+    }
     // a truss FOC ("already at THAT venue") never travels to another client's event (lib/studio/foc.js)
     if (intoCurrent?.build) restoreBuildState(buildWithoutTrussFoc(intoCurrent.build));
     const newItems = Array.isArray(rawNewItems) ? rawNewItems.map((it) => (it && it.build ? { ...it, build: buildWithoutTrussFoc(it.build) } : it)) : rawNewItems;
@@ -2985,7 +3027,7 @@ export default function StudioApp() {
     if (intoCurrent?.build) parts.push("loaded into this session");
     if (items.length) parts.push(`copied ${items.length} as new function${items.length === 1 ? "" : "s"} — switch to ${items.length === 1 ? "it" : "them"} from Browse or Event Info`);
     if (parts.length) showMsg(parts.join(" · "), "green");
-  }, [extraFunctions, showMsg]);
+  }, [extraFunctions, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
   // In-app confirm, so destructive actions ask in the app's own voice instead of a browser alert()
   // (which is unstyled, blocks the whole tab, and on some browsers offers "don't show again").
   // Deliberately does NOT auto-dismiss — an unanswered question must wait for an answer.
@@ -3757,7 +3799,8 @@ export default function StudioApp() {
       // Deal Check boot loaders — same "nothing here reads another's result" reasoning as the batch
       // above, kept as its own separate Promise.all only so pricingReady's ordering above is untouched.
       await Promise.all([
-        (async () => { try { const rows = await fetchAll("amend_requests"); if (Array.isArray(rows) && !cancelled) setAmendRequests(rows.map((r) => ({ ...(r.data || {}), id: r.id, status: r.status ?? r.data?.status }))); } catch { /* ignore */ } })(),
+        // amend_requests is no longer read here: every request ever made (~20,000 rows, 20 sequential pages) only for the
+        // open deal's late charges. It is read per deal now - see the effect by the amend_requests realtime subscription.
         // Knowledge set — learned photo→IMS visual identity (fail-safe: table may not exist yet).
         (async () => { try { const rows = await fetchAll("dc_photo_knowledge"); if (Array.isArray(rows) && !cancelled) { const m = {}; for (const r of rows) { if (r?.id && r.data?.imsId) m[r.id] = r.data; } setPhotoKnowledge(m); } } catch { /* table missing → knowledge disabled, AI still works */ } })(),
         (async () => { try { const v = await kvGet(FLORAL_HARDPROP_MAP_SK); if (v != null) { const m = parse(v); if (m && typeof m === "object" && !Array.isArray(m) && !cancelled) setFloralHardPropMap(m); } } catch {} })(),
@@ -4080,6 +4123,40 @@ export default function StudioApp() {
     });
     return () => { try { supabase.removeChannel(ch); } catch { /* ignore */ } };
   }, []);
+  // ── The open deal's amend requests only ── Studio reads them for one thing: the late charges of the open deal's event order
+  // (Deal Check P&L, lib/ims/lateChanges, matched on eventOrderId). Boot used to page through the whole table (review 2026-12-15:
+  // ~20,000 rows, still downloading while Deal Check opened). Every order of this client, cancelled ones too, as Deal Check's
+  // eoForAvail can be either. Realtime below still adds / updates rows as IMS decides them.
+  const amendEoKey = useMemo(() => {
+    const name = String(clientName || "").trim();
+    const list = (eventOrders || []).filter((e) => e && e.id);
+    const ids = new Set(list.filter((e) => (activeClientId && e.clientId === activeClientId) || (!e.clientId && name && (e.clientName || "") === name)).map((e) => e.id));
+    // eventOrderFor falls back to every order with the client's name when none carries this client's id - so must this.
+    if (name && !list.some((e) => activeClientId && e.clientId === activeClientId)) list.forEach((e) => { if ((e.clientName || "") === name) ids.add(e.id); });
+    return [...ids].sort().join(",");
+  }, [eventOrders, activeClientId, clientName]);
+  useEffect(() => {
+    if (!amendEoKey) { setAmendRequests([]); return undefined; }
+    let cancelled = false;
+    const ids = amendEoKey.split(",");
+    (async () => {
+      try {
+        const rows = [];
+        for (let from = 0; ; from += 1000) {
+          const { data, error } = await supabase.from("amend_requests").select("*").in("data->>eventOrderId", ids).order("id").range(from, from + 999);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        if (cancelled) return;
+        const fetched = rows.map((r) => ({ ...(r.data || {}), id: r.id, status: r.status ?? r.data?.status }));
+        const got = new Set(fetched.map((r) => r.id));
+        // keep one submitted / pushed by realtime for these orders while the read was out
+        setAmendRequests((prev) => [...fetched, ...prev.filter((r) => r && !got.has(r.id) && ids.includes(r.eventOrderId))]);
+      } catch (e) { console.warn("[amend_requests] read failed:", e?.message || e); }
+    })();
+    return () => { cancelled = true; };
+  }, [amendEoKey]);
   // ── Realtime: amend requests are now a TABLE — reflect IMS approve/reject decisions live. ──
   useEffect(() => {
     const ch = subscribeTable("amend_requests", (payload) => {
@@ -4162,7 +4239,8 @@ export default function StudioApp() {
           // It also makes the staleness check say what it should: both sides now hold the SAME
           // sessions array, so that term cancels and the comparison comes down to lastSavedAt — the
           // only thing this row still governs.
-          const keepSessions = (mine, incoming) => ({ ...incoming, sessions: mine.sessions || [] });
+          // ...and this tab's own heavy-fields mark, which the row never carries (see clientToRow).
+          const keepSessions = (mine, incoming) => ({ ...incoming, sessions: mine.sessions || [], ...(mine._heavyFetched ? { _heavyFetched: true } : {}) });
           setClientLedger((prev) => {
             const i = prev.findIndex((x) => x.id === c.id);
             // Baseline tracks whatever ends up in state. Seeded from `c` for a client this tab has
@@ -4532,6 +4610,12 @@ export default function StudioApp() {
   // deleted ones for the life of the page is enough: a tombstoned id is dropped from the upsert,
   // from the baseline and from state, whoever sends it and however stale their copy is.
   const deletedClientIdsRef = useRef(new Set());
+  const clientObjJsonRef = useRef(new WeakMap()); // client object -> its JSON, see saveClientLedger
+  // Keys a save sent that only some saves send (status, discount, reservation, removed LMS functions), per client, until a save
+  // carrying them has landed - see saveClientLedger. { status, discount, reserved, removedLmsFns, token }
+  const ledgerCarryRef = useRef(new Map());
+  const ledgerSaveSeqRef = useRef(0);
+  const ledgerLatestSaveRef = useRef(new Map()); // write target -> the newest save's result promise
   const saveClientLedger = useCallback(async (nl, deletedIds, opts = {}) => {
     const dels = Array.isArray(deletedIds) ? deletedIds.filter(Boolean) : [];
     dels.forEach((id) => deletedClientIdsRef.current.add(id));
@@ -4552,11 +4636,18 @@ export default function StudioApp() {
     // writers that don't touch sessions (e.g. Deal Check's own draft autosave racing a Commission-tab
     // override edit) tied on the old check, and whichever echo happened to arrive second silently
     // overwrote the other's field a moment after it was saved.
+    // A client object that was serialised before is the same JSON now - the ledger is never written in place (the one
+    // place that edited a client object directly, the build autosave, works on a copy) - so only new objects are
+    // serialised. It used to JSON.stringify every client (~200, some with long session histories) on every save, about
+    // 0.75s per "+" in Build (review 2026-12-15).
+    const jsonOf = clientObjJsonRef.current;
     const list2 = list.map((c) => {
-      const j = JSON.stringify(c);
+      let j = jsonOf.get(c);
+      if (j === undefined) { j = JSON.stringify(c); jsonOf.set(c, j); }
       if (prevJson[c.id] === j) { nextJson[c.id] = j; return c; }
       const stamped = { ...c, lastSavedAt: Date.now() };
       nextJson[c.id] = JSON.stringify(stamped);
+      jsonOf.set(stamped, nextJson[c.id]);
       changed.push(stamped);
       return stamped;
     });
@@ -4585,23 +4676,40 @@ export default function StudioApp() {
         // re-sent its stale copy of the flag, stamped with that tab's own name/time.
         // The flag lives in guestDiscount now; the old applyDiscountToClient key is never sent from here at all
         // (see clientDiscountOn) - tabs still running the pre-fix code kept writing that one back.
+        // A key only some saves send stays in every later save of that client until one carrying it has landed (review
+        // 2026-12-15). Saves are retried, and a newer save of the same client supersedes a still-retrying older one - so a
+        // booking whose first try failed could be superseded by an autosave that left status out, and IMS got the deal as sold
+        // while client_ledger stayed "ongoing". The same went for the discount flag and the reservation baseline.
+        const carry = ledgerCarryRef.current;
+        const token = ++ledgerSaveSeqRef.current;
         const rows = changed.map((c) => {
           const row = clientToRow(c);
+          const pend = carry.get(c.id) || {};
+          const send = {
+            discount: !!opts.discount || !!pend.discount,
+            reserved: !!opts.reserved || !!pend.reserved,
+            removedLmsFns: !!opts.removedLmsFns || !!pend.removedLmsFns,
+            // Status goes out only when THIS tab changed it since its baseline - a tab that missed a booking used to put
+            // "booked" back to "ongoing" on its next autosave (see keepRowStatus, migration 084).
+            status: statusChangedSinceBase(c, prevJson[c.id]) || !!pend.status,
+          };
+          if (send.discount || send.reserved || send.removedLmsFns || send.status) carry.set(c.id, { ...send, token });
           if (row.data && typeof row.data === "object") {
             // eslint-disable-next-line no-unused-vars
             const { applyDiscountToClient: _a, applyDiscountBy: _b, applyDiscountAt: _t, ...rest } = row.data;
-            if (!opts.discount) { delete rest.guestDiscount; delete rest.guestDiscountBy; delete rest.guestDiscountAt; }
+            if (!send.discount) { delete rest.guestDiscount; delete rest.guestDiscountBy; delete rest.guestDiscountAt; }
             // The same for the sold-deal reservation baseline: only the reconcile (and a function's removal, which reindexes it) writes
             // it - every other save (autosave, a second tab) carried its own stale copy back over the newer one (owner report 2026-11-15).
-            if (!opts.reserved) { delete rest.dcReservedInventory; delete rest.dcReservedUnits; }
+            if (!send.reserved) { delete rest.dcReservedInventory; delete rest.dcReservedUnits; }
             // Same reasoning as guestDiscount/dcReservedInventory above: only recordRemovedLmsFunction's
             // own write sends this (after unioning with the server's current list, so it's never a
             // stale snapshot) - every other save (autosave, a second tab) still holds an older copy and
             // must not be allowed to overwrite a removal recorded elsewhere since it last loaded.
-            if (!opts.removedLmsFns) delete rest.removedLmsFns;
+            if (!send.removedLmsFns) delete rest.removedLmsFns;
             row.data = rest;
           }
-          return { ...row, updated_at: new Date().toISOString() };
+          const out = { ...row, updated_at: new Date().toISOString() };
+          return send.status ? out : keepRowStatus(out);
         });
         // merge_client_ledger_rows (migration 034), not a plain upsert — a plain upsert REPLACES the
         // `data` jsonb column outright. That was always safe when every client's full data was loaded
@@ -4613,10 +4721,33 @@ export default function StudioApp() {
         // Only ever set true from the pagehide/beforeunload handlers below — the page is actually
         // unloading right now, so this write has to survive teardown instead of just being correct.
         if (opts.keepalive) {
-          keepaliveRpc("merge_client_ledger_rows", { p_rows: rows });
+          if (!(await keepaliveRpc("merge_client_ledger_rows", { p_rows: rows }))) throw new Error("the connection dropped");
         } else {
-          const { error } = await supabase.rpc("merge_client_ledger_rows", { p_rows: rows });
-          if (error) throw error;
+          // Retried like the build's own rows (review 2026-12-15): this row is the only copy of the client's details and the
+          // whole Deal Check draft, and it used to get one try and a 2-second toast. The merge RPC re-applies the same rows,
+          // so a repeat is harmless; a newer save of the same client supersedes a still-retrying older one.
+          // A superseded save reports what the save that superseded it did (which carries everything this one did, see carry
+          // above) - it used to report success at once, so a booking went on to IMS even when the newer save then failed.
+          const target = `client_ledger:${rows.map((r) => r.id).sort().join(",")}`;
+          const latest = ledgerLatestSaveRef.current;
+          const mine = {};
+          mine.p = (async () => {
+            const r = await writeWithRetry(
+              () => supabase.rpc("merge_client_ledger_rows", { p_rows: rows }),
+              { target, label: "Client / Deal Check save", retryable: false },
+            );
+            if (r.ok) {
+              for (const row of rows) { const e = carry.get(row.id); if (e && e.token === token) carry.delete(row.id); }
+              return r;
+            }
+            if (!r.superseded) return r;
+            const newer = latest.get(target);
+            return newer && newer !== mine.p ? newer : { ok: true };
+          })();
+          latest.set(target, mine.p);
+          const res = await mine.p;
+          if (latest.get(target) === mine.p) latest.delete(target);
+          if (!res.ok) throw res.error || new Error("save failed");
         }
       }
       // Returns whether the write actually landed. Added for the session delete in Browse, which has
@@ -4624,7 +4755,16 @@ export default function StudioApp() {
       // rather than throwing — so a caller awaiting it could not previously tell success from a
       // silently-failed save. Every existing caller ignores the return value and is unaffected.
       return true;
-    } catch (e) { showMsg?.("Client save failed: " + (e?.message || e), "red"); return false; }
+    } catch (e) {
+      // Not saved: put these clients back to "changed", so the next save of the ledger sends them again instead of
+      // skipping them as already saved (unless a newer save has moved them on meanwhile).
+      for (const c of changed) {
+        if (clientJsonRef.current?.[c.id] !== nextJson[c.id]) continue;
+        if (prevJson[c.id] === undefined) delete clientJsonRef.current[c.id]; else clientJsonRef.current[c.id] = prevJson[c.id];
+      }
+      showMsg?.("Client save failed: " + (e?.message || e), "red");
+      return false;
+    }
   }, [showMsg]);
   // client_ledger_light (migration 034) leaves dcDraft/dcCards/dcZoneState/dcKitEdits/
   // dcReservedInventory out of the boot-time fetch — this is the one place that fetches them back in,
@@ -6992,12 +7132,17 @@ export default function StudioApp() {
     return decorCost + truckTotal + gensetCost;
   }, [ytVideoTags, libItems, rcItems, getElPrice, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, genset62, structRates, venueParents]);
 
-  const fullCostMap = useMemo(() => {
-    const m = {};
-    events.forEach(ev => { m[ev.id] = calcFullEventCost(ev); });
-    return m;
-  }, [events, calcFullEventCost]);
-  const getFullCost = useCallback((ev) => fullCostMap[ev.id] ?? calcFullEventCost(ev), [fullCostMap, calcFullEventCost]);
+  // Worked out when a video's cost is asked for, then kept until its inputs change. This used to price every library video
+  // (~650) up front each time calcFullEventCost changed - and it changes with the build, so one "+" in Build spent about
+  // a second here for Browse cards nobody was looking at (review 2026-12-15).
+  const fullCostCache = useMemo(() => new Map(), [events, calcFullEventCost]); // eslint-disable-line react-hooks/exhaustive-deps
+  const getFullCost = useCallback((ev) => {
+    if (!ev) return 0;
+    if (fullCostCache.has(ev.id)) return fullCostCache.get(ev.id);
+    const v = calcFullEventCost(ev);
+    if (ev.id != null) fullCostCache.set(ev.id, v);
+    return v;
+  }, [fullCostCache, calcFullEventCost]);
 
   const isPremiaPlatinum = useCallback((ev) => {
     if (!ev) return false;
@@ -9940,17 +10085,12 @@ export default function StudioApp() {
 
   // ── Active client + meeting number ──
   const activeClient = useMemo(() => clientLedger.find(c => c.id === activeClientId), [clientLedger, activeClientId]);
-  // Pinned at the session count this client had when the CURRENT visit began, captured once per
-  // activeClientId change — not recomputed live off activeClient.sessions.length. Now that each visit
-  // gets its own preserved session entry (see sessionBoundaryRef), that count grows mid-visit as soon
-  // as this build's own first autosave lands; without pinning, the label would tick from "Meeting #2"
-  // to "Meeting #3" partway through the second meeting instead of staying put until the next Load.
-  const [meetingBaseline, setMeetingBaseline] = useState(0);
-  useEffect(() => {
-    setMeetingBaseline(activeClient?.sessions?.length || 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeClientId]);
-  const meetingNumber = meetingBaseline + 1;
+  // One meeting per day with this client (meetingNumberFor). It was the saved-session count + 1, pinned when the client
+  // became active - so every Load (each starts its own history entry, see sessionBoundaryRef) and every refresh after a
+  // save counted as another meeting on the same day. Counting days cannot tick mid-visit: today's first save adds today
+  // and drops the "+1 for today" in the same step, so it is worked out live (which also catches sessions that land after
+  // the client was opened).
+  const meetingNumber = useMemo(() => meetingNumberFor(activeClient?.sessions), [activeClient?.sessions]);
 
   // ── Element toggle — VERBATIM ──
   const toggleEl = k => { setEnabledEls(p => ({ ...p, [k]: !p[k] })); setActiveZones([]); };
@@ -10030,6 +10170,8 @@ export default function StudioApp() {
   const videoLoadSeqRef = useRef(0);
 
   const pickAndLoadFromVideo = useCallback((videoId, targetStep) => {
+    // Loading a look replaces the open function's build - not on a booked deal's function that is over (review 2026-12-15).
+    if (pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return; }
     // Bumped FIRST, before anything else in this call (including pickAndLoad/loadEvent below) — a
     // Video Master restore or the Platinum early-return further down must cancel an earlier
     // Customize's still-in-flight fetch too, not just a later call to this same function. Moving this
@@ -10514,6 +10656,10 @@ export default function StudioApp() {
     // Every other field on `client` still updates normally below — only identity is held back.
     const pendingUnconfirmedIdentity = wasActiveClient && loadedClientIdentityRef.current.name
       && (clientName.trim() !== loadedClientIdentityRef.current.name || clientPhone.trim() !== loadedClientIdentityRef.current.phone);
+    // Everything below writes onto `client`, so it works on a copy, never the object in React state: saveClientLedger tells
+    // a changed client by its object (review 2026-12-15 perf), and writing onto the state object hid the change from it.
+    const clientInState = wasActiveClient ? client : null; // the object as it stands, before this save's copy
+    { const i = updated.indexOf(client); const copy = { ...client }; if (i >= 0) updated[i] = copy; client = copy; }
     if (!pendingUnconfirmedIdentity) {
       client.name = clientName.trim();
       client.phone = clientPhone.trim();
@@ -10558,7 +10704,12 @@ export default function StudioApp() {
     // boundary is pending, a save whose content still matches what was just loaded is a no-op — wait
     // for a save that actually differs before spending the boundary on a new entry.
     const loadEchoNoop = sessionBoundaryRef.current && snapshotContentEqual(snapshot, prevSessions[0] || null);
-    if (keepDraft || loadEchoNoop || emptyOverBuilt) {
+    // A background autosave holding exactly the build the newest session already holds - totals included - writes nothing
+    // either (review 2026-12-15). It used to rewrite that session (same rows, new savedAt) and with it the client row, from
+    // timers and syncs that had nothing new to save: several times a minute on a booked deal with Deal Check open.
+    // Content only, so whoever saved it, the boundary of a fresh Load stays pending for the next real change.
+    const sameAsNewest = !!opts.auto && !loadEchoNoop && snapshotContentEqual(snapshot, prevSessions[0] || null);
+    if (keepDraft || loadEchoNoop || emptyOverBuilt || sameAsNewest) {
       client.sessions = prevSessions;
     } else {
       // Collapse consecutive auto-drafts into the same slot — UNLESS a Load just opened a new visit
@@ -10664,8 +10815,13 @@ export default function StudioApp() {
           // a newer (this) save happened — its retry isn't superseded by anything, since only a
           // writeWithRetry call bumps the generation — and could resend its own older snapshot right
           // over this keepalive save once it wakes up.
-          writeWithRetry(async () => { await keepaliveUpsert("studio_sessions", rowsForSnapshot); return {}; }, {
+          writeWithRetry(async () => ((await keepaliveUpsert("studio_sessions", rowsForSnapshot)) ? {} : { error: new Error("not saved") }), {
             target: `studio_sessions:${snapshot.id}`, attempts: 1, report: false,
+          }).then((res) => {
+            // The tab-hide save did not land (offline, or refused): keep the edit marked unsaved, so the 15s save and the
+            // leave-page warning still cover it (review 2026-12-15 - it used to count as saved either way).
+            // eslint-disable-next-line no-use-before-define -- runs long after render; both are declared further down this component
+            if (!res.ok && !res.superseded) { unsavedEditRef.current = true; setHasUnsavedChanges(true); }
           });
         } else {
           (async () => {
@@ -10719,6 +10875,19 @@ export default function StudioApp() {
     // discovered only on refresh when the whole deal had silently vanished. The cap had no functional
     // purpose here (saveClientLedger's own upsert only ever sends the dirty subset, not this array), so
     // there was nothing to bound by removing it.
+    // A save that changed nothing on the client - no new session (a held-back / load-echo autosave), same details - keeps the
+    // object in state as it was, last-contact time and all (review 2026-12-15). It used to stamp lastContactAt = now on every
+    // run, so each such autosave (several a minute on a booked deal with Deal Check syncing) sent the whole client row for no change.
+    if (clientInState && clientInState.lastContactAt != null) {
+      const keys = new Set([...Object.keys(clientInState), ...Object.keys(client)]);
+      const unchanged = [...keys].every((k) => k === "lastContactAt" || client[k] === clientInState[k]
+        || (k === "functions" && sameContent(client.functions, clientInState.functions)));
+      if (unchanged) {
+        const i = updated.indexOf(client);
+        if (i >= 0) updated[i] = clientInState;
+        client = clientInState;
+      }
+    }
     const finalLedger = updated;
     // saveClientLedger is async (a real Supabase upsert) but every existing caller here is
     // fire-and-forget — timers and unmount handlers that can't await anyway. Handing back the
@@ -14521,16 +14690,16 @@ export default function StudioApp() {
         if (_lizaKg > 0) _fabParts.push(`${roundKg(_lizaKg)}kg Liza`);
         if (_curtainPc > 0) _fabParts.push(`${_curtainPc} curtains`);
         if (_maskPc > 0) _fabParts.push(`${_maskPc} masking pc`);
-        // the platform's own masking (owner ask 2026-12-13) on its own line, so the sheet shows it - out of the Drape Fabric figure
-        const _platPc = platformMaskingPieces(zc);
-        const _platCost = _platPc > 0 && _fabTrussInv ? Math.min(zl.fabric, Math.round(_platPc * fabricRentalRate(_fabRates, "masking", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
+        // the platform's own Liza (owner ask 2026-12-13) on its own line, so the sheet shows it - out of the Drape Fabric figure
+        const _platKg = platformLizaKg(zc);
+        const _platCost = _platKg > 0 && _fabTrussInv ? Math.min(zl.fabric, Math.round(_platKg * fabricRentalRate(_fabRates, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates))) : 0;
         if (zl.fabric - _platCost > 0) structItems.push({
           // Just the cost on the sheet (owner ask): no kg / pieces / per-kg rate in the line — the
           // quantities behind it stay in Build and Deal Check.
           name: "Drape Fabric",
           total: zl.fabric - _platCost,
         });
-        if (_platCost > 0) structItems.push({ name: "Platform Masking", qty: _platPc, unit: "pc", total: _platCost });
+        if (_platCost > 0) structItems.push({ name: "Platform Liza", qty: _platKg, unit: "kg", total: _platCost });
       }
       if (zl.masking > 0) {
         // Back/Left/Right can each carry their OWN material now (zc.mkWallMat) instead of sharing
@@ -14663,6 +14832,8 @@ export default function StudioApp() {
   // than a different row being edited. Same quantity bookkeeping as Build's own stepper (baseQty follows the
   // zone's Scale), and the same floor Build keeps: not below the units already assigned a paint colour.
   const applyCostSheetQty = useCallback((fnIdx, zoneKey, elIdx, qty, key) => {
+    // A booked deal's function that is over is view-only here too, as in Build (review 2026-12-15).
+    if (pastLockedFn(fnIdx)) return { ok: false, msg: BUILD_PAST_LOCK_NOTE };
     const isActive = fnIdx === activeFnIdx;
     const els = isActive ? zoneElements : fnBuilds[fnIdx]?.zoneElements;
     const zc = isActive ? zoneConfig : fnBuilds[fnIdx]?.zoneConfig;
@@ -14843,13 +15014,20 @@ export default function StudioApp() {
   // landed while I was editing" apart from "my own last write echoing back" without needing to
   // diff the whole dcCards/dcZoneState blob.
   const dcSaveBaselineRef = useRef(null);
+  // whether a person (not Studio's own restore / generate) changed Deal Check since its last stamped save
+  const dcUserEditRef = useRef(false);
+  const dcPrevDataRef = useRef(null); // the Deal Check data the autosave effect last saw - see where dcUserEditRef is set
   const dcConflictWarnedAtRef = useRef(0);
   useEffect(() => {
     if (!dcRun) { dcRestoredRef.current = null; dcSaveBaselineRef.current = null; return; }
     const cli = clientLedger.find(c => c.id === activeClientId);
     if (!cli) return;
     if (dcRestoredRef.current === activeClientId) return; // already restored this open — keep live edits
+    // Wait for the client's heavy fields (dcKitEdits / dcCards / ... are not in the boot-time light copy): restoring before
+    // they land marked this open as restored with nothing in it, and the next autosave wrote that back (review 2026-12-15).
+    if (!cli._heavyFetched) return;
     dcRestoredRef.current = activeClientId;
+    dcUserEditRef.current = false;
     markSystemWrite();
     dcSaveBaselineRef.current = { savedAt: cli.dcDraftSavedAt || 0, savedBy: cli.dcDraftSavedBy || null };
     const saved = cli.dcCards;
@@ -15425,6 +15603,8 @@ export default function StudioApp() {
   // openOosPicker - a closure kept from the click would load the old function's date and venue (review 2026-12-03).
   const runGateFix = useCallback((fnIdx, kind, run, swap) => {
     if (switchingRef.current) { showMsg("Still switching functions — try again in a moment", "red"); return; }
+    // a stock gate's fix (qty, swap, truss size) writes that function's build: refused on a booked deal's past function (buildPastLock)
+    if (pastLockedFn(fnIdx ?? activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return; }
     if (fnIdx == null || fnIdx === activeFnIdx) { if (swap) openOosPicker(swap); else run(); setGateRecheck(kind); }
     else { setGateFixPending({ fnIdx, kind, run, swap }); switchActiveFn(fnIdx); }
   }, [activeFnIdx, switchActiveFn, showMsg, openOosPicker]);
@@ -15665,6 +15845,26 @@ export default function StudioApp() {
       setDcArtFlowerAlloc({});
       setDcArtFlowerAllocSrc({});
       setDcFloralColorPrefs({});
+      // These carried over from the previous client too (review 2026-12-15): the restore only overwrites them when the new
+      // client has a saved value, so client B showed client A's kit parts, carpet picks, manpower overrides and quote margin -
+      // and the autosave wrote them into B's row. Set straight to B's own saved values (or the defaults) - not left to the
+      // restore effect, which can run before this reset when B's heavy fields were already loaded.
+      // The client's own record: the heavy-merged copy, else the light copy in the ledger. With neither (ledger not loaded
+      // yet) these are left alone - defaulting them then wrote "-1 day setup: off" over a deal that had it on (test deal,
+      // 2026-12-15); the restore effect fills them once the row is there, and there is no previous client to carry over.
+      const rec = clientRec || clientLedgerRef.current.find((c) => c.id === activeClientId) || null;
+      if (rec) {
+        const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+        // dcKitEdits is a heavy field: only trust its absence once the heavy fields are in
+        if (isObj(rec.dcKitEdits) || rec._heavyFetched) setDcKitEdits(isObj(rec.dcKitEdits) ? rec.dcKitEdits : {});
+        setDcCarpetPick(isObj(rec.dcCarpetPick) ? rec.dcCarpetPick : {});
+        setDcCarpetSplit(isObj(rec.dcCarpetSplit) ? rec.dcCarpetSplit : {});
+        setDcMpOverrides(isObj(rec.dcMpOverrides) ? rec.dcMpOverrides : {});
+        setDcMpWinCount(isObj(rec.dcMpWinCount) ? rec.dcMpWinCount : {});
+        setDcMpIncludeMinusOne(typeof rec.dcMpIncludeMinusOne === "boolean" ? rec.dcMpIncludeMinusOne : false);
+        setDcMpIncludeDismantle(typeof rec.dcMpIncludeDismantle === "boolean" ? rec.dcMpIncludeDismantle : true);
+      }
+      setDcDesiredMargin(null);
       // dcCustomItems (Build's Production/Buying items) is NOT blanked here (owner report 2026-11-27: "buying and production
       // items gayab ho jare hai apply changes krne pe"). Unlike the Deal Check-only state above, it is part of the BUILD: every
       // load (loadClientSession, from the session rows) and Start New already set it for the client on screen. This reset runs
@@ -15996,13 +16196,19 @@ export default function StudioApp() {
         customItems: dcs.dcCustomItems,
         cachedAt: new Date().toISOString()
       };
+      const cur = clientLedgerRef.current || [];
+      const curClient = cur.find(c => c.id === activeClientId);
+      // A draft whose content is what this client already holds keeps its old cachedAt (review 2026-12-15). A fresh stamp on
+      // every run made the draft always look changed, so a background Deal Check sent the whole ~70KB row again ~2s after
+      // every booked-deal edit with nothing in it but the new time. Unchanged, saveClientLedger's own check now skips it.
+      // Compared by content: the copy held here has often come back through the database (realtime echo), key order and all.
+      const prevDraft = curClient?.dcDraft;
+      if (prevDraft?.cachedAt && sameContentExcept(prevDraft, snapshot, "cachedAt")) snapshot.cachedAt = prevDraft.cachedAt;
       // In-session cache only (no network write — the old whole-blob reliableSave hammered the
       // settings table). The DURABLE copy is the per-client client_ledger row below.
       setDcCache(prev => ({ ...prev, [activeClientId]: snapshot }));
       // Durable auto-save → client_ledger ROW (per-client, clobber-safe). dcDraft (full snapshot for
       // openDealCheck) + the top-level fields loadClientSession restores. One write, after edits settle.
-      const cur = clientLedgerRef.current || [];
-      const curClient = cur.find(c => c.id === activeClientId);
       if (curClient) {
         // Two salespeople in Deal Check for the same client at once used to be pure last-write-wins:
         // dcCards/dcZoneState are live "current state", not a history list, so unlike the session-array
@@ -16021,7 +16227,9 @@ export default function StudioApp() {
           // Warn once per newly-detected remote save, not on every 2.5s retick while it's unresolved.
           if (dcConflictWarnedAtRef.current !== remoteSavedAt) {
             dcConflictWarnedAtRef.current = remoteSavedAt;
-            showMsg?.(`⚠ ${remoteSavedBy} saved changes to this deal while you were editing — your changes were NOT auto-saved to avoid overwriting theirs. Reload Deal Check to see the latest before continuing.`, "red");
+            // The banner stays until dismissed (review 2026-12-15): a 2-second toast was gone before it could be read, and every
+            // edit after it went unsaved with nothing left on screen.
+            setSaveError({ label: "Deal Check", error: `${remoteSavedBy} saved changes to this deal while you were editing — your changes were NOT auto-saved, so theirs are not overwritten. Reload Deal Check to see the latest before continuing.` });
           }
         } else {
           const nowStamp = Date.now();
@@ -16040,25 +16248,46 @@ export default function StudioApp() {
           // across a headless→full transition (regression review, 2026-11-16: a pending 2.5s timer,
           // the pagehide handler, or a swap handler's setTimeout(0) flush can all fire this exact
           // closure before the dep-driven effect rebuilds it). dcVisRef is a live, render-synced ref.
-          const stampPatch = dcVisRef.current.full ? { dcDraftSavedAt: nowStamp, dcDraftSavedBy: me } : {};
-          const result = saveClientLedger(cur.map(c => c.id === activeClientId ? { ...c,
+          // ...and only once a person has actually changed something (review 2026-12-15): just opening Deal Check restores and
+          // regenerates its state, which used to stamp "last saved by <whoever opened it> · just now" on a deal nobody edited.
+          const stampPatch = dcVisRef.current.full && dcUserEditRef.current ? { dcDraftSavedAt: nowStamp, dcDraftSavedBy: me } : {};
+          const dcPatch = {
             dcCards: dcs.dcCards, dcZoneState: dcs.dcZoneState, dcKitEdits: dcs.dcKitEdits, dcCarpetPick: dcs.dcCarpetPick, dcCarpetSplit: dcs.dcCarpetSplit,
             dcMpOverrides: dcs.dcMpOverrides, dcMpWinCount: dcs.dcMpWinCount,
             dcMpIncludeMinusOne: dcs.dcMpIncludeMinusOne, dcMpIncludeDismantle: dcs.dcMpIncludeDismantle,
-            dcDraft: snapshot, ...stampPatch } : c), undefined, { keepalive: !!saveOpts.keepalive });
-          if (dcVisRef.current.full) dcSaveBaselineRef.current = { savedAt: nowStamp, savedBy: me };
+            dcDraft: snapshot, ...stampPatch };
+          // Nothing in it differs from what this client already holds: no write (review 2026-12-15). saveClientLedger's own
+          // check compares JSON text, and a copy that came back through the database has a different key order, so it used to
+          // send the same ~70KB row again after every booked-deal edit. A save that stamps "last saved by" always goes.
+          if (!stampPatch.dcDraftSavedAt && Object.keys(dcPatch).every((k) => sameContent(curClient[k], dcPatch[k]))) return Promise.resolve(true);
+          if (stampPatch.dcDraftSavedAt) dcUserEditRef.current = false;
+          const result = saveClientLedger(cur.map(c => c.id === activeClientId ? { ...c, ...dcPatch } : c), undefined, { keepalive: !!saveOpts.keepalive });
+          if (stampPatch.dcDraftSavedAt) dcSaveBaselineRef.current = { savedAt: nowStamp, savedBy: me };
           return result;
         }
       }
     };
     flushDcAutosaveRef.current = doSave;
     dcAutosavePendingRef.current = true;
+    // A change Studio did not make itself (a restore / generate marks its own writes) is a person's edit.
+    // ...and only a change to Deal Check's own data (review 2026-12-15): the effect also re-runs when authUser comes back as a
+    // new object (session refresh) or dcRun/dcGenerating flip, and that alone used to stamp "last saved by <me> · just now"
+    // from a Deal Check sitting open untouched - so a colleague on the same deal saw a conflict and stopped saving.
+    const dcData = [dcResolved, dcCards, dcZoneState, dcPhotoOverrides, dcSkipped, dcManualItems, dcDedupOverrides, dcProductionAccepted,
+      dcArtFlowerAlloc, dcArtFlowerAllocSrc, dcFloralColorPrefs, dcCustomItems, dcKitEdits, dcCarpetPick, dcCarpetSplit, dcMpOverrides,
+      dcMpWinCount, dcMpIncludeMinusOne, dcMpIncludeDismantle];
+    const prevDcData = dcPrevDataRef.current;
+    dcPrevDataRef.current = dcData;
+    const dcDataChanged = !prevDcData || dcData.some((v, i) => v !== prevDcData[i]);
+    if (dcDataChanged && Date.now() - systemWriteAtRef.current >= SYSTEM_WRITE_QUIET_MS) dcUserEditRef.current = true;
     const t = setTimeout(doSave, 2500);
     // Same reasoning as Build's own autosave (see its pagehide/beforeunload handlers): a real tab
     // close/refresh can tear the page down before a normal request finishes, so the draft this
     // Deal Check tab is mid-editing needs the same keepalive escape hatch, not just this effect's
     // unmount cleanup below (which only covers navigating away WITHIN the app).
-    const onHideOrUnload = () => doSave({ keepalive: true });
+    // Only when something is waiting to be saved (review 2026-12-15): saving on every tab switch re-stamped "last saved by",
+    // which made a colleague with the same Deal Check open see a conflict and stop saving - from a mere tab switch.
+    const onHideOrUnload = () => { if (dcAutosavePendingRef.current) doSave({ keepalive: true }); };
     const onVisChange = () => { if (document.visibilityState === "hidden") onHideOrUnload(); };
     document.addEventListener("visibilitychange", onVisChange);
     window.addEventListener("pagehide", onHideOrUnload);
@@ -17076,6 +17305,7 @@ export default function StudioApp() {
         // Match one element spec → its card. The AI vision call dominates wall-clock, so these run in
         // parallel below (bounded) instead of one-at-a-time — the main "Generate is slow" fix.
         let zoneAborted = false;
+        let zoneCardsChanged = false; // see resolvedAt below
         const runSpec = async (spec) => {
           if (zoneAborted) return;
           // Hide inventory locked to OTHER fixed venues; surface THIS venue's standing items first.
@@ -17140,7 +17370,7 @@ export default function StudioApp() {
             .sort((a, b) => availableAtVenue(fvCfg, venueName, b) - availableAtVenue(fvCfg, venueName, a))
             .slice(0, 12)
             .map(x => ({ imsId: x.id, name: x.name }));
-          newCards[fnIdx][spec.cardKey] = {
+          const card = {
             imsId: primary?.imsId || null,
             imsName: primary?.name || null,
             alternatives,
@@ -17151,6 +17381,14 @@ export default function StudioApp() {
             zoneKey,
             resolvedAt: Date.now(),
           };
+          // A card that came out exactly as it was keeps its old resolvedAt (review 2026-12-15). Deal Check regenerates two or
+          // three times on every open of a booked deal, and a fresh stamp on every unchanged card made each run look like a
+          // change - the whole ~70KB client row went out again each time. Nothing reads the time but isZoneDirty, which treats
+          // every zone as dirty anyway (no lastEditedAt is ever written).
+          const prevCard = newCards[fnIdx][spec.cardKey];
+          if (prevCard && prevCard.resolvedAt && sameContentExcept(prevCard, card, "resolvedAt")) card.resolvedAt = prevCard.resolvedAt;
+          else zoneCardsChanged = true;
+          newCards[fnIdx][spec.cardKey] = card;
           if (primary?.imsId) {
             cardsResolved += 1;
             const pItem = inventory.find(i => i.id === primary.imsId);
@@ -17177,7 +17415,9 @@ export default function StudioApp() {
           while (_si < specsToRun.length && !zoneAborted) { await runSpec(specsToRun[_si++]); }
         }));
         if (zoneAborted) { setDcGenerating(false); setDcGenStatus("Cancelled"); setDcAbortRef(null); return { ok: false, error: "aborted" }; }
-        newZoneState[fnIdx][zoneKey] = { ...(newZoneState[fnIdx][zoneKey] || {}), lastResolvedAt: Date.now() };
+        // Same for the zone: none of its cards changed, its lastResolvedAt stays.
+        const prevZoneState = newZoneState[fnIdx][zoneKey];
+        newZoneState[fnIdx][zoneKey] = (!zoneCardsChanged && prevZoneState?.lastResolvedAt) ? prevZoneState : { ...(prevZoneState || {}), lastResolvedAt: Date.now() };
       }
     }
     // Functional update, re-checked against the LATEST dcCards — not a plain overwrite of the
@@ -17795,6 +18035,37 @@ export default function StudioApp() {
   // calls, on top of the same base `ctx` everything else already reads.
   const libCtx = { ...ctx, canEditLib: canLibraryEdit, canDelLib: canLibraryDel, saveLib: librarySaveLib, saveManualVideos: librarySaveManualVideos, saveYtTags: librarySaveYtTags, saveHiddenVideos: librarySaveHiddenVideos, savePaletteData: librarySavePaletteData, runBulkTag: libraryRunBulkTag, runTagSelected: libraryRunTagSelected, runBulkTagVideos: libraryRunBulkTagVideos, runBulkTagVideoVenues: libraryRunBulkTagVideoVenues, importCloudinaryFolder: libraryImportCloudinaryFolder };
   const settingsCtx = { ...ctx, canEditSettings: canSettingsEdit, saveZD: settingsSaveZD, saveTax: settingsSaveTax, addTagWithAreaZoneSync: settingsAddTagWithAreaZoneSync, addZoneWithAreaSync: settingsAddZoneWithAreaSync, saveFilterPriority: settingsSaveFilterPriority, saveClientLedger: settingsSaveClientLedger };
+  // Deal Check writes a function's build too: card swaps, carpet picks, prints, gensets, truss sizes. A booked deal's past
+  // function is view-only in Build (lib/studio/buildPastLock.js), so Deal Check gets the same writers with that function
+  // refused (review 2026-12-15: a swap there changed a finished event's build). Manpower and Deal Check's own draft are not
+  // build writes and stay open. setFnBuilds keeps any locked function's snapshot as it was and lets the rest through.
+  const dcPastNoteAtRef = useRef(0);
+  const notePastLockedFromDc = () => setTimeout(() => {
+    if (!dcVisRef.current.full) return; // the unseen run never toasts
+    const now = Date.now();
+    if (now - dcPastNoteAtRef.current < 3000) return;
+    dcPastNoteAtRef.current = now;
+    showMsg(BUILD_PAST_LOCK_NOTE, "red");
+  }, 0);
+  const activeLockedWriter = (setter) => (v) => { if (pastLockedFn(activeFnIdx)) { notePastLockedFromDc(); return; } setter(v); };
+  const dcBuildWriters = {
+    setZoneElements: activeLockedWriter(setZoneElements),
+    setZoneConfig: activeLockedWriter(setZoneConfig),
+    setCustomGensets: activeLockedWriter(setCustomGensets),
+    setGenset62: activeLockedWriter(setGenset62),
+    setFnBuilds: (upd) => setFnBuilds((prev) => {
+      const next = typeof upd === "function" ? upd(prev) : upd;
+      if (next === prev || !next) return next;
+      let out = next;
+      for (const k of new Set([...Object.keys(prev || {}), ...Object.keys(next)])) {
+        if (next[k] === prev?.[k] || !pastLockedFn(Number(k))) continue;
+        if (out === next) out = { ...next };
+        if (prev && k in prev) out[k] = prev[k]; else delete out[k];
+      }
+      if (out !== next) notePastLockedFromDc();
+      return out;
+    }),
+  };
 
   // ═══════════════════════════════════════════════════════════════
   // RENDER — header chrome + mode/step routing skeleton.
@@ -18228,7 +18499,9 @@ export default function StudioApp() {
               live: it is gold behind you and grey ahead, so the bar shows progress along its whole
               length rather than only at the chip you are standing on. */}
           {mode === "studio" && <div style={{ display: "flex", alignItems: "center", gap: 0 }}>{["Event Info", "Browse", "Build", "Summary"].map((l, i) => {
-            const done = i < step, active = i === step, reachable = i <= step;
+            // back to any step; forward only to one this client has already been on, and never straight out of Event Info
+            // (its Continue checks the required fields and the duplicate-deal guard)
+            const done = i < step, active = i === step, reachable = i <= step || (step > 0 && i <= maxStepSeen);
             // The step's ordinal, as its own token. A four-stop flow that only marks "you are here"
             // makes you count the chips to work out how far along you are; the number says it, and
             // the tick then modifies it from "ahead of you" to "done".
@@ -18247,7 +18520,7 @@ export default function StudioApp() {
                     // Ring plus a wide soft gold cast, rather than a brighter fill. A fill competes
                     // with the gold numeral inside it; a glow sits behind both and lifts the pair.
                     boxShadow: active ? `0 0 0 1px ${accent}3D, 0 8px 26px -8px ${accent}66` : "none",
-                    color: active ? "#fff" : done ? "rgba(255,255,255,0.66)" : "rgba(255,255,255,0.30)",
+                    color: active ? "#fff" : reachable ? "rgba(255,255,255,0.66)" : "rgba(255,255,255,0.30)",
                     transition: "background .16s ease, color .16s ease, box-shadow .18s ease" }}>
                   {/* A rounded square, not a circle. Two digits in a circle have to shrink to clear
                       the curve at the corners of their own bounding box; a squircle gives the
@@ -18483,7 +18756,7 @@ export default function StudioApp() {
               {[0, 1].map(i => <div key={i} style={{ border: "1px solid rgba(26,26,46,0.08)", borderRadius: 14, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}><Sk w={160} h={16} /><Sk h={64} r={12} /><SkTiles n={3} min={240} ratio="5 / 1" caption={false} label="" /></div>)}
             </div>
           </div>}>
-          <DealCheckOverlay ctx={dcPlainPricing ? { ...ctx, ...dcPlainPricing } : ctx} />
+          <DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}) }} />
         </Suspense>
       )}
       {/* The unseen run (dcHeadless). translate makes this box the containing block for the overlay's
@@ -18493,7 +18766,7 @@ export default function StudioApp() {
         <div aria-hidden="true" className="fixed top-0 -left-[20000px] w-[1400px] h-[900px] overflow-hidden translate-x-0 invisible pointer-events-none">
           <Suspense fallback={null}>
             {/* dcHeadless reaches only this instance, never the visible overlay. */}
-            <DealCheckOverlay ctx={{ ...ctx, ...(dcPlainPricing || {}), dcHeadless: true }} />
+            <DealCheckOverlay ctx={{ ...ctx, ...dcBuildWriters, ...(dcPlainPricing || {}), dcHeadless: true }} />
           </Suspense>
         </div>
       )}
