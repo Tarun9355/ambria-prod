@@ -67,6 +67,7 @@ import { mergeSeededKitEdits } from "../../lib/studio/kitEditsSeed";
 import { autoFillDecision, bookedSyncAction } from "../../lib/studio/dealCheckAutoFill";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs";
 import { matchVenueName, venueNorm } from "../../lib/studio/venueMatch";
+import { repeatOffZc, repeatOffEl, repeatOffFn } from "../../lib/studio/repeatOff.js";
 import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity, crossFnReuseQty, reuseIsStockOnly, sameDateReuseSource, REUSE_SAME_DAY } from "../../lib/studio/crossFnReuse";
 import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
@@ -6865,11 +6866,30 @@ export default function StudioApp() {
     return Number(comp?.extraCost) || 0;
   }, [dealCheckData, studioFloralData]);
 
+  // The functions of this deal whose ♻ Repeat has nothing standing at their venue just before them - no earlier function of the
+  // deal there, no other booked event there the same or previous day (lib/repeatGuard). IMS loads such a Repeat new, so it is priced
+  // as Fresh (lib/studio/repeatOff.js, owner report 2026-12-17 PANKAJ MALHAN) and Build won't switch Repeat on there. Built from the
+  // functions' venue/date/shift alone (not their builds), so pricing callbacks above allFunctionData can read it. Until the event
+  // orders have loaded nothing counts as unbacked - a deal must not flash to full price while the other bookings are still coming in.
+  const repeatUnbackedFns = useMemo(() => {
+    try {
+      if (!Array.isArray(eventOrders) || !eventOrders.length) return new Set();
+      const metas = [{ venue: venue || "", date: clientDate || "", shift: clientShift || "" }, ...(extraFunctions || []).map((ef) => ({ venue: ef?.venue || "", date: ef?.date || "", shift: ef?.shift || "" }))];
+      // an extra function at the main venue carries venue "" (venueKey's fnVenueKey) - read as the main function's, as IMS does
+      const mine = metas.map((m) => ({ venue: m.venue || metas[0].venue, date: m.date || metas[0].date, shift: m.shift || metas[0].shift }));
+      const myEo = eventOrderFor(eventOrders, activeClientId, clientName);
+      const backed = repeatBackedFns(mine, otherEventFns(eventOrders, { selfId: myEo?.id || null, clientId: activeClientId }));
+      return new Set(mine.map((_, i) => i).filter((i) => !backed.has(i)));
+    } catch { return new Set(); }
+  }, [venue, clientDate, clientShift, extraFunctions, eventOrders, activeClientId, clientName]);
+  // A function snapshot of THIS deal (collectAllFunctionData's shape) with an unbacked Repeat, read as Fresh for pricing.
+  const repeatOffForFn = (fnData) => (fnData && repeatUnbackedFns.has(fnData.fnIdx) ? repeatOffFn(fnData) : fnData);
   // venueName (optional): defaults to the CURRENTLY ACTIVE function's own venue (activeFnMeta.venue
   // already resolves that — function 0 or whichever extraFunctions entry is active) — every
   // existing caller of getElPrice/calcElsCost prices the active function's live canvas, so this
   // default is always correct for them without having to pass it explicitly at each call site.
   const getElPriceRaw = useCallback((el, zc, opts, venueName) => {
+    if (repeatUnbackedFns.has(opts?.fnIdx ?? activeFnIdx)) { zc = repeatOffZc(zc); el = repeatOffEl(el); } // Repeat with nothing standing before - Fresh
     if (isFoc(el)) return FOC_PRICE; // left at the venue from a previous event — billed nothing, guest or internal
     if (el.invId) return getElPriceFromInventory(el, { ...opts, zc, venueName: venueName ?? activeFnMeta.venue }); // IMS inventory-sourced element — Rate Card never consulted
     if (el.mandiId) return floralRepeatDiscount(getElPriceFromMandi(el), el, zc); // raw mandi commodity (e.g. Loose Petals), no recipe/inventory
@@ -6914,7 +6934,7 @@ export default function StudioApp() {
     }
     const r = { rc, unitPrice: up, lineCost: (el.qty || 0) * up, area: 0, warning: null, isFloralBlend: isFloral, realPct, stockShare };
     return isFloral ? floralRepeatDiscount(r, el, zc) : r;
-  }, [rcItems, getFloralMode, rcFloralModeByKey, floralRatio, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, activeFnMeta, hideDiscountFromClient, stockFor, rcStockShare]);
+  }, [rcItems, getFloralMode, rcFloralModeByKey, floralRatio, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, activeFnMeta, hideDiscountFromClient, stockFor, rcStockShare, repeatUnbackedFns, activeFnIdx]);
   // guestPriceMultiplier + dateCategoryMultiplierFor(activeFnMeta.date) applied once, here, on top
   // of whichever branch above priced the element — scales unitPrice/lineCost only, leaving area/
   // warning/availability/realPct untouched. activeFnMeta.date is whichever function's tab is
@@ -7003,6 +7023,7 @@ export default function StudioApp() {
   // so inventory/recipe pricing uses THIS function's own flower mix and own stock reservation, not
   // the active tab's — that fallback made the event total change with whichever tab was open.
   const getElPriceForFnRaw = useCallback((el, zc, fnRatio, checkAvail, venueName, blocksForDate, crossFnReusePool, fnIdx, zoneKey, elIdx, fnDate) => {
+    if (fnIdx != null && repeatUnbackedFns.has(fnIdx)) { zc = repeatOffZc(zc); el = repeatOffEl(el); } // Repeat with nothing standing before - Fresh
     if (isFoc(el)) return FOC_PRICE; // left at the venue from a previous event — billed nothing, guest or internal
     if (el.invId) return getElPriceFromInventory(el, { checkAvailability: !!checkAvail, zc, venueName, blocksForDate, crossFnReusePool, fnRatio, fnIdx, zoneKey, elIdx, fnDate }); // zoneKey+elIdx → the same booking-wide shortfall allocation Build's own cards use // IMS inventory-sourced element — Rate Card never consulted
     if (el.mandiId) return floralRepeatDiscount(getElPriceFromMandi(el), el, zc); // raw mandi commodity (e.g. Loose Petals), no recipe/inventory
@@ -7038,7 +7059,7 @@ export default function StudioApp() {
     }
     const r = { rc, unitPrice: up, lineCost: (el.qty || 0) * up };
     return isFloral ? floralRepeatDiscount(r, el, zc) : r;
-  }, [rcItems, getFloralMode, rcFloralModeByKey, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, hideDiscountFromClient, stockFor, rcStockShare]);
+  }, [rcItems, getFloralMode, rcFloralModeByKey, floralArtUnitRate, patternExtra, resolveRcRate, getElPriceFromInventory, getElPriceFromPattern, getElPriceFromMandi, hideDiscountFromClient, stockFor, rcStockShare, repeatUnbackedFns]);
   // Same guestPriceMultiplier + dateCategoryMultiplierFor fold as getElPrice, for the export/
   // collectAllFunctionData path — fnDate (optional, new) is THIS function's own date (multi-function
   // bookings can span several dates/categories), not necessarily the active function's clientDate.
@@ -7265,7 +7286,8 @@ export default function StudioApp() {
     // structDiscountFor is per-zone (zc.repeat varies per zone), unlike the old venue-only truss
     // discount this replaced.
     const activeRates = structRatesFor(zoneConfig, enabledEls, zoneOrder, customZones, activeFnIdx); // + this function's Carpet New roll share
-    zones.forEach(z => { c += withPrintFlat(scaleStruct(calcStructCost(z.type, z.config, activeRates, structDiscountFor(z.config, activeFnMeta?.venue || venue))), z.type, zoneConfig, enabledEls, (zk2) => !!structDiscountFor(zoneConfig[zk2], activeFnMeta?.venue || venue).print).total; }); // the ACTIVE function's venue, not function 1's
+    const repOff = repeatUnbackedFns.has(activeFnIdx); // a Repeat with nothing standing before it is Fresh (repeatUnbackedFns)
+    zones.forEach(z => { c += withPrintFlat(scaleStruct(calcStructCost(z.type, z.config, activeRates, structDiscountFor(repOff ? repeatOffZc(z.config) : z.config, activeFnMeta?.venue || venue))), z.type, zoneConfig, enabledEls, (zk2) => !!structDiscountFor(repOff ? repeatOffZc(zoneConfig[zk2]) : zoneConfig[zk2], activeFnMeta?.venue || venue).print).total; }); // the ACTIVE function's venue, not function 1's
     // Cross-function reuse (guest-facing) — same eligibility activeCrossFnReuseQty already computes
     // for StudioBuild.jsx's own per-card display (see its own declaration comment for the full
     // history): this total used to have NO mechanism for it at all, so a function with a same-venue,
@@ -7289,7 +7311,7 @@ export default function StudioApp() {
       c += (ci.manualPrice || ci.refPrice || 0) * (Number(ci.qty) || 1);
     });
     return c;
-  }, [fabricOverflow, venue, enabledEls, zoneConfig, zoneElements, calcElsCost, dcCustomItems, activeFnIdx, structRates, dealCheckData, studioFloralData, fvCfgForRepeat, clientLedger, activeClientId, zoneOrder, customZones]);
+  }, [fabricOverflow, venue, enabledEls, zoneConfig, zoneElements, calcElsCost, dcCustomItems, activeFnIdx, structRates, dealCheckData, studioFloralData, fvCfgForRepeat, clientLedger, activeClientId, zoneOrder, customZones, repeatUnbackedFns]);
 
   const transportCalc = useMemo(() => {
     // The ACTIVE function's own venue and date. `venue` / `clientDate` are function 1's — using them
@@ -7352,7 +7374,9 @@ export default function StudioApp() {
         return truckExtraLoadsByFn(eo.trucks, { inventory: imsInventory, trussInv: sharedFloralSettings.trussInv, fns: fallbackFns, fallbackFnIdx: truckExtraFnIdx(fallbackFns) }).get(activeFnIdx) || [];
       } catch { return []; }
     })();
-    const { itemTrucks, breakdown: itemBd } = computeTruckItems(zoneElements, zoneConfig, enabledEls, rcItems, truckCap, imsInventory, sharedFloralSettings.flowerPatterns, trussInvHere, flowerMaterialQty, fvCfgForRepeat, aVenue, !hideDiscountFromClient, reusePool, structRates.printMaterials, activeFnExtraLoads);
+    // a Repeat with nothing standing before it is trucked like Fresh (repeatUnbackedFns)
+    const pxFn = repeatUnbackedFns.has(activeFnIdx) ? repeatOffFn({ zoneElements, zoneConfig }) : { zoneElements, zoneConfig };
+    const { itemTrucks, breakdown: itemBd } = computeTruckItems(pxFn.zoneElements, pxFn.zoneConfig, enabledEls, rcItems, truckCap, imsInventory, sharedFloralSettings.flowerPatterns, trussInvHere, flowerMaterialQty, fvCfgForRepeat, aVenue, !hideDiscountFromClient, reusePool, structRates.printMaterials, activeFnExtraLoads);
     itemBd.forEach(b => breakdown.push(b));
     const floralTrucks = 0, totalFloralCost = 0; // florals now counted via their sub-category capacity — no separate flower truck
     const bt = bufferTiers.find(b => decor >= b.minBudget && decor < b.maxBudget);
@@ -7374,7 +7398,7 @@ export default function StudioApp() {
     const gensetCostForGuest = plan.gensetCost * guestPriceMultiplier;
     const total = truckTotal + gensetCostForGuest;
     return { trucks: allTrucks, tripRate, total, isNew, tier: tierId, tierLabel, breakdown, floralTrucks, bufferTrucks: bufTrucks, itemTrucks, totalFloralCost, gensets: plan.genset125, venueGensets: plan.venueGenset125, venueGenset62: plan.venueGenset62, gensetCost: gensetCostForGuest, gensetRate, gensetRate62, genset62: plan.genset62, truckTotal, clientScale };
-  }, [structRates, venue, customTripRate, customGensets, gensetRate, gensetRate62, genset62, trVenues, zoneElements, enabledEls, rcItems, truckCap, floralPerTruck, bufferTiers, totalCost, zoneConfig, imsInventory, dealCheckData, studioFloralData, floralOverrides, floralRatio, activeFnIdx, clientDate, fvCfgForRepeat, venueParents, clientLedger, activeClientId, clientName, activeFnMeta, fnBuilds, extraFunctions, hideDiscountFromClient, eventOrders]);
+  }, [repeatUnbackedFns, structRates, venue, customTripRate, customGensets, gensetRate, gensetRate62, genset62, trVenues, zoneElements, enabledEls, rcItems, truckCap, floralPerTruck, bufferTiers, totalCost, zoneConfig, imsInventory, dealCheckData, studioFloralData, floralOverrides, floralRatio, activeFnIdx, clientDate, fvCfgForRepeat, venueParents, clientLedger, activeClientId, clientName, activeFnMeta, fnBuilds, extraFunctions, hideDiscountFromClient, eventOrders]);
 
   // agencyFeeAmt is split out of grandTotal (not just an inline Math.round(grandTotal*pct/(100+pct)))
   // so Build's own Live Estimate rail can show the fee as its own visible line — same "its own line,
@@ -7798,17 +7822,7 @@ export default function StudioApp() {
   // Whether a ♻ Repeat on this function has a setup standing at its venue just before - an earlier function of this deal there, or another
   // booked event there the same or previous day (lib/repeatGuard). Build warns on a Repeat that has none, and IMS loads it (venue audit
   // 2026-11-27: Amit Gulati's Pushpanjali marked Repeat while the 27th was at Exotica).
-  const activeRepeatBacked = useMemo(() => {
-    try {
-      const all = collectAllFunctionData();
-      const me = all[activeFnIdx];
-      if (!me) return true;
-      // an extra function at the main venue carries fnVenue "" (venueKey's fnVenueKey) - read as the main function's, as IMS does
-      const mine = all.map((f) => ({ venue: f.fnVenue || all[0]?.fnVenue, date: f.fnDate || all[0]?.fnDate, shift: f.fnShift || all[0]?.fnShift }));
-      const myEo = eventOrderFor(eventOrders, activeClientId, clientName);
-      return repeatBackedFns(mine, otherEventFns(eventOrders, { selfId: myEo?.id || null, clientId: activeClientId })).has(activeFnIdx);
-    } catch { return true; }
-  }, [collectAllFunctionData, activeFnIdx, eventOrders, activeClientId, clientName]);
+  const activeRepeatBacked = !repeatUnbackedFns.has(activeFnIdx);
   // Items IMS added straight to a truck for THIS deal (trip.custom rows — "Add an item not in this
   // deal"), rolled up per function into the truck-capacity sub-categories calcFunctionCost/
   // calcFunctionBreakdown/computeTruckItems already aggregate Build's own zone items into — see
@@ -7858,11 +7872,12 @@ export default function StudioApp() {
   // each ask for the same function's grand several times a render. Keyed on the function object (allFunctionData hands
   // out the same one until something changes) and on the floral costing it used (read through a ref, so a change there
   // is checked here); the cache is new whenever any other input changes. Callers only read the result.
-  const fnCostCache = useMemo(() => new WeakMap(), [fabricOverflow, calcElsCostForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, fvCfgForRepeat, venueParents, clientLedger, activeClientId, hideDiscountFromClient, collectAllFunctionData, dealTruckExtraLoads]);
+  const fnCostCache = useMemo(() => new WeakMap(), [repeatUnbackedFns, fabricOverflow, calcElsCostForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, fvCfgForRepeat, venueParents, clientLedger, activeClientId, hideDiscountFromClient, collectAllFunctionData, dealTruckExtraLoads]);
   // Deal Check's plain figures (stockBillingOffRef) are cached apart, so they never stand in for Build's.
   const fnCostPlainCache = useMemo(() => new WeakMap(), [fnCostCache]);
-  const calcFunctionCost = useCallback((fnData) => {
-    if (!fnData) return { decor: 0, transport: 0, grand: 0 };
+  const calcFunctionCost = useCallback((fnDataIn) => {
+    if (!fnDataIn) return { decor: 0, transport: 0, grand: 0 };
+    const fnData = repeatOffForFn(fnDataIn); // a Repeat with nothing standing before it is Fresh (repeatUnbackedFns)
     const cache = stockBillingOffRef.current ? fnCostPlainCache : fnCostCache;
     const hit = typeof fnData === "object" ? cache.get(fnData) : null;
     if (hit && hit.floral === calcFnFloralSourcingCostRef.current) return hit.result;
@@ -7870,7 +7885,7 @@ export default function StudioApp() {
     const result = calcFunctionCostUncached(fnData);
     if (typeof fnData === "object") cache.set(fnData, { floral: floralUsed, result });
     return result;
-  }, [fnCostCache, fnCostPlainCache]);
+  }, [fnCostCache, fnCostPlainCache, repeatUnbackedFns]);
   const calcFunctionCostUncached = (fnData) => {
     if (!fnData) return { decor: 0, transport: 0, grand: 0 };
     const fZoneElements = fnData.zoneElements || {};
@@ -8642,7 +8657,8 @@ export default function StudioApp() {
     saveClientLedger((clientLedgerRef.current || []).map((x) => (x.id === ac.id ? { ...x, applyPending: true } : x)));
   }, [buildSig, activeClientId, activeFnIdx, restoring, pricingReady, saveClientLedger]);
 
-  const calcFunctionBreakdown = useCallback((fnData) => {
+  const calcFunctionBreakdown = useCallback((fnDataIn) => {
+    const fnData = repeatOffForFn(fnDataIn); // a Repeat with nothing standing before it is Fresh (repeatUnbackedFns)
     if (!fnData) return { zones: [], transport: null, decorTotal: 0, transportTotal: 0, transportTotalClient: 0, grand: 0, grandClient: 0 };
     const fZoneElements = fnData.zoneElements || {};
     const fZoneConfig = fnData.zoneConfig || {};
@@ -9036,7 +9052,7 @@ export default function StudioApp() {
         clientScale, truckTotalClient, totalClient: transportTotalClient, tripRateClient: tripRate * clientScale };
     }
     return { zones, transport, decorTotal, transportTotal, transportTotalClient, grand: decorTotal + transportTotal, grandClient: decorTotal + transportTotalClient };
-  }, [fabricOverflow, getElPriceForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, gensetCostRate, gensetCostRate62, zoneLabelsD, zoneKeys, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, collectAllFunctionData, fvCfgForRepeat, calcFnFloralSourcingCost, venueParents, clientLedger, activeClientId, hideDiscountFromClient, paintFor, dealTruckExtraLoads]);
+  }, [repeatUnbackedFns, fabricOverflow, getElPriceForFn, rcItems, trVenues, truckCap, floralPerTruck, bufferTiers, gensetRate, gensetRate62, gensetCostRate, gensetCostRate62, zoneLabelsD, zoneKeys, dcCustomItems, structRates, blocksByDate, imsInventory, dealCheckData, studioFloralData, collectAllFunctionData, fvCfgForRepeat, calcFnFloralSourcingCost, venueParents, clientLedger, activeClientId, hideDiscountFromClient, paintFor, dealTruckExtraLoads]);
   // Deal Check's pricing helpers: the same functions with the stock-short billing switched off while they run (stockBillingOffRef),
   // so Deal Check shows prices, totals and the income split exactly as before it. A deal with no stock-short share gets the
   // originals (nothing differs).
@@ -14524,7 +14540,8 @@ export default function StudioApp() {
   };
 
   // ── Cost-sheet zone builder + combined data — VERBATIM ──
-  const buildZonesForFn = useCallback((fnData) => {
+  const buildZonesForFn = useCallback((fnDataIn) => {
+    const fnData = repeatOffForFn(fnDataIn); // a Repeat with nothing standing before it is Fresh (repeatUnbackedFns)
     if (!fnData) return [];
     const fEnabledEls = fnData.enabledEls || {};
     const fZoneElements = fnData.zoneElements || {};
@@ -14861,7 +14878,7 @@ export default function StudioApp() {
       const ic = items.reduce((s, i) => s + i.total, 0);
       return { k, label: el.label, icon: el.icon, tier: t, items, structItems, structTotal: zl.total, itemTotal: ic, zoneTotal: ic + zl.total, roundAdj, note: fElNotes[k] || "", dims, dimLabel, photo: fElSelectedPhoto[k]?.src || null, photoName: fElSelectedPhoto[k]?.eventName || "" };
     }).filter(z => z.items.length > 0 || z.structItems.length > 0);
-  }, [fabricOverflow, getElPriceForFn, zoneLabelsD, zoneMeta, zoneKeys, dealCheckData, studioFloralData, imsDefaultPaintCost, dcCustomItems, structRates, imsInventory, fvCfgForRepeat, clientLedger, activeClientId, blocksByDate, hideDiscountFromClient, collectAllFunctionData, guestPriceMultiplier, paintInv]);
+  }, [repeatUnbackedFns, fabricOverflow, getElPriceForFn, zoneLabelsD, zoneMeta, zoneKeys, dealCheckData, studioFloralData, imsDefaultPaintCost, dcCustomItems, structRates, imsInventory, fvCfgForRepeat, clientLedger, activeClientId, blocksByDate, hideDiscountFromClient, collectAllFunctionData, guestPriceMultiplier, paintInv]);
 
   // The cost sheet preview's quantity box → the build. The element is found by where it sits (function, zone,
   // row) and double-checked by its id/name, so a build that changed since the sheet opened is refused rather

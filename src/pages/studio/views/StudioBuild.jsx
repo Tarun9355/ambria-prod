@@ -27,6 +27,7 @@ import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
 import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
+import { repeatOffZc, repeatOffEl, zoneHasRepeat } from "../../../lib/studio/repeatOff.js";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
 import { liveAllocDateEntry } from "../../../lib/ims/liveStructAlloc";
@@ -1838,7 +1839,20 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // across them would have the first caller silently exhaust it for the rest.
   const crossFnPool = () => activeCrossFnReuseQty ? new Map(Object.entries(activeCrossFnReuseQty)) : null;
   const isRepeat = (k) => !!(zoneConfig[k] && zoneConfig[k].repeat);
-  const toggleRepeat = (k) => setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeat: !(p[k] && p[k].repeat) } }));
+  // ♻ Repeat needs a setup standing at this venue just before this function (activeRepeatBacked - an earlier function of this
+  // deal here, or another event here the same or previous day). With none, IMS loads everything new, so Repeat can't be switched
+  // on and an existing one is priced as Fresh (StudioApp repeatUnbackedFns; owner report 2026-12-17, PANKAJ MALHAN). Switching
+  // it OFF is always allowed.
+  const REPEAT_BLOCKED_MSG = "♻ Repeat isn't possible here - nothing is set up at this venue just before this function (no earlier function of this deal here, no other event here the same or previous day). Ops will load it new, so it stays Fresh.";
+  const repeatBlocked = () => { if (activeRepeatBacked) return false; showMsg?.(REPEAT_BLOCKED_MSG, "red"); return true; };
+  // The zone config Build's own cost previews price with - Repeat read as Fresh when nothing stands before this function.
+  const pxZc = (zc) => (activeRepeatBacked ? zc : repeatOffZc(zc));
+  const toggleRepeat = (k) => { if (!isRepeat(k) && repeatBlocked()) return; setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeat: !(p[k] && p[k].repeat) } })); };
+  // Everything on zone k back to Fresh: the zone toggle, each category chip, and any element's own Repeat chip.
+  const clearZoneRepeat = (k) => {
+    setZoneConfig(p => ({ ...p, [k]: repeatOffZc(p[k] || {}) }));
+    setZoneElements(p => (Array.isArray(p[k]) && p[k].some(e => e?.repeatOverride === true) ? { ...p, [k]: p[k].map(repeatOffEl) } : p));
+  };
   // Per-chip override (Elements/Truss & Masking/Platform/Print — the same `cat` ids ZONE_SECTIONS
   // uses). Deliberately does NOT touch the zone-wide `repeat` toggle above — that stays the shared
   // default every category falls back to (repeatCatFor) until a chip is individually flipped away
@@ -1864,7 +1878,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     setZoneElements((p) => ({ ...p, [k]: elems }));
     if (variants.length > 1) setMandiVariantPicker({ k, idx: at, mandiId: m.id });
   };
-  const toggleRepeatCat = (k, cat) => setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeatCats: { ...(p[k]?.repeatCats), [cat]: !isRepeatCat(k, cat) } } }));
+  const toggleRepeatCat = (k, cat) => (!isRepeatCat(k, cat) && repeatBlocked()) ? undefined : setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeatCats: { ...(p[k]?.repeatCats), [cat]: !isRepeatCat(k, cat) } } }));
   // ── ONE CARPET ACROSS THE FUNCTION ──
   // Every carpeted floor of this function in zone order (row 0 = the zone's own floor, then its
   // extra platforms), with its sqft. "Save to all" in the carpet picker puts one carpet on all of
@@ -1925,7 +1939,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const sectionCost = (k, id) => {
     if (!showCosts) return 0;
     if (id === "elements") return calcElsCost(zoneElements[k], true, zoneConfig[k], {checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k}, aVenue);
-    const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, zoneConfig[k], structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
+    const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, pxZc(zoneConfig[k]), structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
     // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
     const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
     if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
@@ -2005,7 +2019,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // (shortfall-adjusted), so "By zone" + "Zones subtotal" quietly failed to add up to the number
   // above them. Same reasoning as calcFunctionCost's — this is what makes Build's own totals agree
   // with themselves, and with Summary/Deal Check's.
-  const zoneTotal = (k) => calcElsCost(zoneElements[k],true,zoneConfig[k],{checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k},aVenue)+(zoneConfig[k]?withPrintFlat(scaleStruct(calcStructCost(k,zoneConfig[k],structRates,structDiscountFor(zoneConfig[k],aVenue))),k).total:0)+dcCustomItems.filter(c=>c.fnIdx===(activeFnIdx||0)&&c.zoneKey===k).reduce((acc,c)=>acc+(c.manualPrice||c.refPrice||0)*(Number(c.qty)||1),0);
+  const zoneTotal = (k) => calcElsCost(zoneElements[k],true,zoneConfig[k],{checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k},aVenue)+(zoneConfig[k]?withPrintFlat(scaleStruct(calcStructCost(k,pxZc(zoneConfig[k]),structRates,structDiscountFor(zoneConfig[k],aVenue))),k).total:0)+dcCustomItems.filter(c=>c.fnIdx===(activeFnIdx||0)&&c.zoneKey===k).reduce((acc,c)=>acc+(c.manualPrice||c.refPrice||0)*(Number(c.qty)||1),0);
   void textSRaw;
 
   // Photo-filter pill. Was 9px in a 2px-tall chip with `textS` (~3.1:1) when inactive — too small
@@ -2430,7 +2444,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // Repeat only (owner ask 2026-11-17): the 25% is for a structure being REUSED - a Fresh truss / platform / print
     // is built new and bills full, Fixed Venue or not. A Fixed Venue still needs no client-discount checkbox for it
     // (Pratik, 2026-11-03); anywhere else the Repeat chip discounts only with the checkbox on.
-    const rep = (cat) => repeatCatFor(zc, cat);
+    const rep = (cat) => activeRepeatBacked && repeatCatFor(zc, cat); // a Repeat with nothing standing before it is Fresh (repeatBlocked)
     if (hideDiscountFromClient) return { truss: fv && rep("truss"), platform: fv && rep("platform"), print: fv && rep("print") };
     return { truss: rep("truss"), platform: rep("platform"), print: rep("print") };
   };
@@ -4979,7 +4993,7 @@ undefined
               <input type="number" min="1" step="1" value={scaleDraft[k] ?? String(zoneScaleVal(k))} onClick={e=>e.stopPropagation()} onChange={e=>{const v=e.target.value;setScaleDraft(p=>({...p,[k]:v}));}} onBlur={()=>commitScale(k)} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setScaleDraft(p=>{const n={...p};delete n[k];return n;});e.currentTarget.blur();}}} onFocus={e=>e.target.select()} style={{width:52,padding:"2px 3px",borderRadius:6,border:`1px solid ${border}`,background:cardBg,color:textP,fontSize:12,fontWeight:700,textAlign:"center",MozAppearance:"textfield"}} />
               {elSelectedPhoto[k]?.isLibrary&&<span onClick={e=>{e.stopPropagation();recalibrateZoneScale(k);}} title="Quantities look off for this scale? Re-derive them from the selected photo's recipe (fixes a stale count left over from an old save; discards manual qty edits in this zone)." style={{cursor:"pointer",color:accent,fontSize:11,padding:"1px 2px",lineHeight:1}}>↻</span>}
             </span>}
-            {isOn&&isRepeat(k)&&!activeRepeatBacked&&<span title="Nothing is set up at this venue just before this function - no earlier function of this deal here, and no other event here the same or previous day. Ops will load it as new." style={{fontSize:10,fontWeight:700,padding:"3px 8px",borderRadius:10,border:"1px solid #F59E0B",background:"#FEF3C7",color:"#92400E"}}>⚠ No setup here before</span>}
+            {isOn&&!activeRepeatBacked&&zoneHasRepeat(zoneConfig[k],zoneElements[k])&&<button type="button" onClick={e=>{e.stopPropagation();clearZoneRepeat(k);}} title="Nothing is set up at this venue just before this function - no earlier function of this deal here, and no other event here the same or previous day. Ops loads it new, so it is priced as Fresh (no Repeat discount). Click to switch this zone back to Fresh." style={{fontSize:10,fontWeight:700,padding:"3px 8px",minHeight:24,borderRadius:10,border:"1px solid #DC2626",background:"#FEE2E2",color:"#991B1B",cursor:"pointer"}}>⚠ Repeat not possible · Set Fresh</button>}
             {isOn&&<span onClick={e=>{e.stopPropagation();toggleRepeat(k);}} title={isRepeat(k)?"Reusing an existing setup — discounted rental, no build labour":"New build this time — full rental + labour + transport"} style={{cursor:"pointer",fontSize:10,fontWeight:700,padding:"3px 9px",borderRadius:10,border:`1px solid ${isRepeat(k)?"#059669":border}`,background:isRepeat(k)?"#05966918":"transparent",color:isRepeat(k)?"#059669":textS}}><span style={{display:"inline-flex",alignItems:"center",gap:5}}>{isRepeat(k)?<IconRepeat size={11}/>:<IconSparkle size={11}/>}{isRepeat(k)?"Repeat":"Fresh"}</span></span>}
             <div style={{width:44,height:26,borderRadius:13,background:isOn?"#444":"#D1D5DB",position:"relative",cursor:"pointer"}} onClick={e=>{e.stopPropagation();toggleEl(k);}}><div style={{width:22,height:22,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:isOn?20:2,transition:"left 0.2s",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/></div>
           </div>
@@ -5892,7 +5906,7 @@ undefined
                           const _repResolved = typeof el.repeatOverride === "boolean" ? el.repeatOverride : repeatCatFor(zoneConfig[k], "elements");
                           const _repManual = typeof el.repeatOverride === "boolean";
                           return (
-                            <span onClick={e => { e.stopPropagation(); const elems = [...(zoneElements[k] || [])]; const cur = elems[idx].repeatOverride; const next = cur === undefined ? true : cur === true ? false : undefined; elems[idx] = { ...elems[idx], repeatOverride: next }; setZoneElements(p => ({ ...p, [k]: elems })); }}
+                            <span onClick={e => { e.stopPropagation(); const elems = [...(zoneElements[k] || [])]; const cur = elems[idx].repeatOverride; const next = cur === undefined ? true : cur === true ? false : undefined; if (next === true && repeatBlocked()) return; elems[idx] = { ...elems[idx], repeatOverride: next }; setZoneElements(p => ({ ...p, [k]: elems })); }}
                               title={isFoc(el) ? `No effect while FOC — ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"}` : _repManual
                                 ? `Manually set: ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"} for just this element. Click to ${_repResolved ? "set Fresh" : "follow the zone default"}.`
                                 : `Following the zone/section default: ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"}. Click to override for just this element.`}
@@ -6407,7 +6421,7 @@ undefined
               create the entry on the first keystroke — calcStructCost already returns all-zero for
               an untouched config, and every field reads through `|| {}`. */}
           {(zoneSection[k]==="truss"||zoneSection[k]==="platform")&&(()=>{
-            const zm=zoneMeta[k],zc=zoneConfig[k]||{},st=withPrintFlat(scaleStruct(calcStructCost(k,zc,structRates,structDiscountFor(zc,aVenue))),k);
+            const zm=zoneMeta[k],zc=zoneConfig[k]||{},st=withPrintFlat(scaleStruct(calcStructCost(k,pxZc(zc),structRates,structDiscountFor(zc,aVenue))),k);
             const dl={L:"Depth",W:"Width",H:"Height",S:"Size"};
             const sZ=u=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...p[k],...u}}));};
             const sD=(d,v)=>{setActiveZones([]);setZoneConfig(p=>{const cur=p[k]||{};const dims={...(cur.dims||{}),[d]:parseFloat(v)||0};
@@ -6452,7 +6466,7 @@ undefined
                   DCTrussTab still shows that detailed breakdown for its own purposes, unaffected. */}
               {zoneSection[k]==="truss"&&<TrussStack S={S} customCeilingField={customCeilingField} k={k} zc={zc} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
-                customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(zc,"truss")} trussRepeat={repeatCatFor(zc,"truss")||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
+                customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={activeRepeatBacked&&repeatCatFor(zc,"truss")} trussRepeat={(activeRepeatBacked&&repeatCatFor(zc,"truss"))||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
               {/* ── PLATFORM + CARPET → then floor dims ── */}
               {zoneSection[k]==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} imsInventory={imsInventory} scale={zoneScaleVal(k)} openAvailModal={openAvailModal} zoneKey={k} onCarpetAll={applyCarpetToAll} carpetShortOf={carpetShortOf} carpetRemainingOf={carpetRemainingOf} carpetReuse={carpetReuseNow()} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(zc,aVenue)?.platform?25:0}  carpetNewShare={structRates?.carpetNewShare} />}
@@ -6929,7 +6943,7 @@ undefined
                 else setCorrectPhoto(p=>({...p,draft:{...p.draft,cfg:fn(p.draft?.cfg||{}),cfgDirty:true}}));};
               const writeEls=(fn)=>{if(ownsLive)setZoneElements(p=>({...p,[zk]:fn(p[zk]||[])}));
                 else setCorrectPhoto(p=>({...p,draft:{...p.draft,elements:fn(p.draft?.elements||[]),elsDirty:true}}));};
-              const zm=zoneMeta[zk],st=withPrintFlat(scaleStruct(calcStructCost(zk,cfgCur,ownsLive?structRates:(structRatesBase||structRates),structDiscountFor(cfgCur,aVenue))),zk);
+              const zm=zoneMeta[zk],st=withPrintFlat(scaleStruct(calcStructCost(zk,ownsLive?pxZc(cfgCur):cfgCur,ownsLive?structRates:(structRatesBase||structRates),structDiscountFor(cfgCur,aVenue))),zk);
               const sZ=u=>writeCfg(cur=>({...cur,...u}));
               const sD=(d,v)=>writeCfg(cur=>{const dims={...(cur.dims||{}),[d]:parseFloat(v)||0};
                 const n=[dims.W||dims.S,dims.L,dims.H].filter(x=>(Number(x)||0)>0).length;const trT=n>=3?"box":n===2?"singleU":cur.trT;
@@ -7004,7 +7018,7 @@ undefined
                       catalog count either way. */}
                   <TrussStack S={S} customCeilingField={ownsLive?customCeilingField:noCustomField} k={zk} zc={cfgCur} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
-                    customMaskingField={ownsLive?customMaskingField:noCustomField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={scaleFor} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(cfgCur,"truss")} trussRepeat={repeatCatFor(cfgCur,"truss")||!!structDiscountFor(cfgCur,aVenue)?.truss} trussReserved={ownsLive?trussReserved:undefined} stockDateLabel={ownsLive?stockDateLabel:""} />
+                    customMaskingField={ownsLive?customMaskingField:noCustomField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={scaleFor} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={(!ownsLive||activeRepeatBacked)&&repeatCatFor(cfgCur,"truss")} trussRepeat={((!ownsLive||activeRepeatBacked)&&repeatCatFor(cfgCur,"truss"))||!!structDiscountFor(cfgCur,aVenue)?.truss} trussReserved={ownsLive?trussReserved:undefined} stockDateLabel={ownsLive?stockDateLabel:""} />
                   <FloorStack structRates={structRates} S={S} zc={cfgCur} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} scale={scaleFor} openAvailModal={ownsLive?openAvailModal:undefined} zoneKey={zk} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.platform?25:0}  carpetNewShare={ownsLive?structRates?.carpetNewShare:null} />
                 </div>
