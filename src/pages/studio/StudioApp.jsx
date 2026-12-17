@@ -10399,7 +10399,11 @@ export default function StudioApp() {
     const buildRemoteSavedBy = prevSnapForTotals?.savedBy || null;
     const buildMe = authUser?.name || "—";
     const buildConflict = !!(buildBaseline && buildRemoteSavedAt > buildBaseline.savedAt && buildRemoteSavedBy);
-    if (buildConflict) {
+    // opts.keepMine: the conflict dialog's "Save my version too" (owner report 2026-12-17, Aarvi: a ₹2L build on screen was never
+    // saved - the tab stopped saving the moment another salesperson saved, and the dialog only offered Reload, which discards it).
+    // A deliberate, non-auto save: auto:false never collapses (canCollapseAutosave), so this lands as a NEW session and the other
+    // person's newer save stays one row down in Past saved builds - nothing is overwritten, both builds survive.
+    if (buildConflict && !opts.keepMine) {
       // Nothing changed in THIS tab since its baseline (the live function's build and the deal's date / venue still equal what
       // was loaded or last saved): the newer save cannot lose anything of ours, so load it instead of stopping - typically
       // this tab's own previous page's exit-save that landed late. Anything edited here still gets the dialog below.
@@ -12869,14 +12873,21 @@ export default function StudioApp() {
   // not fixed here; the staleness check below at least stops a LATE-resolving claim from landing on
   // whatever deal is active by the time it finishes, which is the part that could otherwise leak a
   // channel or falsely lock an abandoned deal for someone else.
-  const presenceReclaimedRef = useRef(false);
+  // EVERY deal this tab opens, not once per page (owner report 2026-12-17, Aarvi: yassica and Krati edited the same deal at once).
+  // This used to be a one-shot for the first restored deal, and only Event Info's "Load →" claimed otherwise - so a deal opened
+  // from an LMS lead's Load (loadLmsLead), Browse's Resume / Continue build, or any deal after the first one on a page never
+  // said "someone is editing this", and the next person walked straight in. Now whichever way a deal becomes the active one,
+  // this tab is announced on it, and if someone is already there this person is told at once.
+  const presenceClaimingRef = useRef(null);
   useEffect(() => {
-    if (presenceReclaimedRef.current || (typeof window !== "undefined" && window.__AMBRIA_SWEEP__)) return;
-    if (!activeClientId || !authUser?.id || dealPresenceRef.current) return;
-    presenceReclaimedRef.current = true;
+    if (typeof window !== "undefined" && window.__AMBRIA_SWEEP__) return;
+    if (!activeClientId || !authUser?.id) return;
+    if (dealPresenceRef.current?.clientId === activeClientId || presenceClaimingRef.current === activeClientId) return;
+    presenceClaimingRef.current = activeClientId;
     const claimedForId = activeClientId;
     (async () => {
       const { channel, others, selfElsewhere } = await claimDealPresence(claimedForId, { id: authUser.id, name: authUser.name || "Someone" });
+      if (presenceClaimingRef.current === claimedForId) presenceClaimingRef.current = null;
       // Stale by the time this resolves — the user has already moved off this deal (a new deal
       // started/loaded, or this tab left Studio entirely) or something else already claimed it
       // (loadClientSessionGuarded, mid-race) while this was in flight. Release rather than act on a
@@ -12888,7 +12899,7 @@ export default function StudioApp() {
       if (others.length) {
         try { supabase.removeChannel(channel); } catch { /* ignore */ }
         const who = others.map(o => o?.userName || "Someone").join(", ");
-        setDealOpenConflict({ message: `${who} ${others.length > 1 ? "are" : "is"} already editing this deal right now — your changes here could conflict with theirs.` });
+        setDealOpenConflict({ message: `${who} ${others.length > 1 ? "are" : "is"} already editing this deal right now. Only one person should edit it at a time — if you both change it, one of you will be asked which version to keep.` });
         return;
       }
       // selfElsewhere deliberately stays silent here (unlike loadClientSessionGuarded's own, which
@@ -18339,13 +18350,20 @@ export default function StudioApp() {
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.6, padding: "10px 12px", borderRadius: 10, background: isDark ? "rgba(255,255,255,0.05)" : "rgba(201,169,110,0.14)", marginBottom: 16 }}>
               <div style={{ fontWeight: 700, marginBottom: 2 }}>What to do</div>
-              <div>1. Note down any change you made in this tab — it is not saved.</div>
-              <div>2. Tap <b>Reload latest</b> to load the newest version.</div>
-              <div>3. Redo your change on top of it.</div>
+              <div><b>Save my version too</b> — keeps the build on this screen as the newest save. {saveError.own ? "The other tab's" : <>{saveError.who}&rsquo;s</>} version stays in Past saved builds, so nothing is lost.</div>
+              <div style={{ marginTop: 4 }}><b>Reload latest</b> — drops what is on this screen and loads {saveError.own ? "the other tab's" : <>{saveError.who}&rsquo;s</>} version.</div>
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>
               <button onClick={() => setSaveError(null)} style={{ background: "transparent", color: isDark ? "#CFCBBE" : "#6B6B80", border: "1px solid rgba(201,169,110,0.5)", padding: "9px 14px", borderRadius: 9, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Keep working (not saved)</button>
-              <button onClick={() => window.location.reload()} style={{ background: "#C9A96E", color: "#1A1A2E", border: "none", padding: "9px 16px", borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Reload latest</button>
+              <button onClick={() => window.location.reload()} style={{ background: "transparent", color: isDark ? "#F3F1EA" : "#1A1A2E", border: "1px solid #C9A96E", padding: "9px 14px", borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Reload latest</button>
+              <button onClick={() => {
+                const other = saveError.own ? "Your other tab's" : `${saveError.who}'s`;
+                setSaveError(null);
+                let r = null;
+                try { r = saveSessionRef.current?.({ auto: false, keepMine: true }); } catch { r = null; }
+                if (!r) { showMsg?.("Couldn't save your version - check your connection and try again.", "red"); return; }
+                Promise.resolve(r.savePromise).then((ok) => showMsg?.(ok === false ? "Couldn't save your version - try again." : `✓ Your version is saved. ${other} version is kept in Past saved builds.`, ok === false ? "red" : "green"));
+              }} style={{ background: "#C9A96E", color: "#1A1A2E", border: "none", padding: "9px 16px", borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Save my version too</button>
             </div>
           </div>
         </div>
