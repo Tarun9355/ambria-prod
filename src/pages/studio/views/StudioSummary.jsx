@@ -199,7 +199,7 @@ export default function StudioSummary({ ctx }) {
 
   const {
     // theme / chrome
-    S, isDark, accent, border, textS, textP, accentBg, accentText, fmt,
+    S, isDark, accent, border, textS, textP, accentBg, accentText, fmt: fmtRaw,
     // client / venue meta
     venue, clientName, fn, clientDate, allVenueData, activeClient, meetingNumber,
     // admin-only client delete (same helper the Client Tracker uses)
@@ -231,7 +231,15 @@ export default function StudioSummary({ ctx }) {
     // step + reset. The 48 individual setters that used to be listed here existed only to feed the
     // inline startNew(); that reset is now startNewDeal on ctx, so they came off with it.
     setStep, setActiveClientId, startNewDeal, isFnSwitching,
+    // role permissions (Studio → Design Studio's "View Pricing & Costs" and "Export PDF/PPT" sub-permissions)
+    hasPerm,
   } = ctx;
+  // A role without "View Pricing & Costs" sees the deal with every figure as "—": no cost sheet, no editable amount, no tier
+  // pill. Without "Export PDF/PPT" the cost sheet has no Excel / deck buttons. Both checks existed but nothing called them
+  // (retest TC-1). Admin always passes (hasPerm).
+  const canSeePrice = typeof hasPerm === "function" ? hasPerm("canViewPricing") : true;
+  const canExport = canSeePrice && (typeof hasPerm === "function" ? hasPerm("canExport") : true);
+  const fmt = canSeePrice ? fmtRaw : () => "—";
 
   // The sold fireworks' random layout, rolled ONCE per celebration. It used to call Math.random()
   // during render, so any re-render inside the 4s it is on screen (an autosave, a toast) moved every
@@ -2822,7 +2830,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
         <span className="sh-te-sheen"/>
         {/* Preview — opens the full cost-sheet overlay (csData). Only gate is having at least one
             function to show; the sheet itself is editable and exports to PDF/PPT/Canva. */}
-        <button className="sh-pv" onClick={()=>setCsData(buildCombinedCostSheetData())} title="Preview the full cost sheet"
+        {canSeePrice && <button className="sh-pv" onClick={()=>setCsData(buildCombinedCostSheetData())} title="Preview the full cost sheet"
           style={{position:"absolute",top:13,right:13,padding:"5px 12px",borderRadius:8,border:"none",cursor:"pointer",
             fontSize:11,fontWeight:700,letterSpacing:.3,
             /* zIndex 5, ABOVE .sh-te-body's 4. Both were 4, and on a tie the later element in the
@@ -2832,7 +2840,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
             display:"inline-flex",alignItems:"center",gap:6,zIndex:5}}>
           <span className="sh-pv-glow"/>
           <span style={{position:"relative"}}>{"👁"} Preview</span>
-        </button>
+        </button>}
         <div className="sh-te-body">
         {/* Gold, not indigo, and tracked wide. It is a label on the number below it — at 11.5px with
             1px of tracking it was competing with the figure instead of introducing it. */}
@@ -2862,7 +2870,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
               the linked IMS event order to make sense of "un-booked but still needs a number" — so
               this field itself is the fix: editable at any status, exactly like every other field
               in this app that keeps working after Sold (Build, Deal Check). */}
-            <input
+            {!canSeePrice ? <div className="sh-te-amt" title="Prices are hidden for your role" style={{fontSize:46,fontWeight:700,margin:"0 auto 11px",color:"#fff"}}>—</div> : <input
               type="text"
               inputMode="numeric"
               className="sh-te-amt"
@@ -2874,7 +2882,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
               placeholder={String(Math.round(eventGrandTotal))}
               title="Click to override the deal amount"
               style={{fontSize:46,fontWeight:700,letterSpacing:-1,marginBottom:11,display:"block",width:"100%",maxWidth:360,margin:"0 auto 11px",background:"transparent",border:"none",borderBottom:"1px dashed rgba(255,255,255,0.3)",outline:"none",color:"#fff",textAlign:"center",fontFamily:"inherit",padding:"0 0 2px"}}
-            />
+            />}
           {/* BUG-3. A ₹0 total used to render the tier pill anyway, and getCat has no floor — anything
               under ₹3,50,000 lands in the catch-all "Silver" bucket, zero included. So a deal with
               nothing built announced itself as a Silver ₹0, which reads as a real (cheap) quote
@@ -2882,10 +2890,10 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
               Nothing has been built is not a tier, so it does not get a tier badge: it gets said in
               words. The threshold is the DISPLAYED figure, so a negotiated amount of 0 is treated the
               same as an estimate of 0 — both mean there is no number to stand behind yet. */}
-          {displayTotal > 0
+          {!canSeePrice ? <div style={{fontSize:11.5,color:"#a5b4fc",lineHeight:1.5}}>Prices are hidden for your role.</div> : displayTotal > 0
             ? <div className="sh-te-pill" style={{display:"inline-block",padding:"5px 17px",borderRadius:999,fontSize:10.5,fontWeight:700,letterSpacing:1.6,textTransform:"uppercase",background:getCat(displayTotal).bg,color:getCat(displayTotal).color}}>{getCat(displayTotal).label}</div>
             : <div className="sh-te-pill" style={{display:"inline-block",padding:"5px 17px",borderRadius:999,fontSize:10.5,fontWeight:700,letterSpacing:1.2,textTransform:"uppercase",background:"rgba(255,255,255,0.10)",color:"#E8CF9A",border:"1px solid rgba(232,207,154,0.28)"}}>Nothing built yet</div>}
-          {displayTotal <= 0 && <div style={{fontSize:11.5,color:"#a5b4fc",marginTop:9,lineHeight:1.5}}>Add zones and elements in <strong style={{color:"#fff",fontWeight:700}}>Build</strong> to price this event.</div>}
+          {canSeePrice && displayTotal <= 0 && <div style={{fontSize:11.5,color:"#a5b4fc",marginTop:9,lineHeight:1.5}}>Add zones and elements in <strong style={{color:"#fff",fontWeight:700}}>Build</strong> to price this event.</div>}
           {/* Once a negotiated amount is set, it becomes the headline figure above (what Deal Check's
               margin math also uses) — the system-generated estimate stays visible here, just demoted
               to a secondary line, so nobody loses sight of what the design itself would cost at list price. */}
@@ -3437,8 +3445,8 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                 marks say which product before the label is read.
                 Radius 999 rather than 8: these two now read as a pair of pills sitting apart from
                 the square buttons beside them, which is what they are. */}
-            <button onClick={csExportExcel} className="cs-tb cs-tb-excel" title="Download the cost sheet as an Excel workbook" style={{padding:"7px 15px",borderRadius:999,border:"1px solid rgba(15,23,42,0.14)",cursor:"pointer",fontSize:12,fontWeight:600,background:"#fff",color:"#1F2937",display:"inline-flex",alignItems:"center",gap:7,lineHeight:1}}><IconExcelMark size={15}/><span className="cs-tb-l">Excel</span></button>
-            {(() => {
+            {canExport && <button onClick={csExportExcel} className="cs-tb cs-tb-excel" title="Download the cost sheet as an Excel workbook" style={{padding:"7px 15px",borderRadius:999,border:"1px solid rgba(15,23,42,0.14)",cursor:"pointer",fontSize:12,fontWeight:600,background:"#fff",color:"#1F2937",display:"inline-flex",alignItems:"center",gap:7,lineHeight:1}}><IconExcelMark size={15}/><span className="cs-tb-l">Excel</span></button>}
+            {canExport && (() => {
               const busy = canvaState === "designing" || canvaState === "uploading" || canvaState === "processing";
               const busyLabel = canvaState === "designing" ? "Designing…" : canvaState === "uploading" ? "Uploading…" : "Finalizing…";
               // Once a deck is made, "Open in Canva" USED TO BE the only button — so the link to the

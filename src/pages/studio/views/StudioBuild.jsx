@@ -1511,7 +1511,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const imsPlatformRatesPriced = structRates?.platformRates || imsPlatformRates;
   // Details & pricing are always shown now (the old global toggle is gone). Each zone is instead
   // independently collapsable via zoneCollapsed — collapsed = header + total only; expanded = full body.
-  const showCosts = true;
+  // ...except for a role without Studio → Design Studio's "View Pricing & Costs" (retest TC-1): no rates, totals or Live Estimate.
+  const showCosts = typeof ctxIn.hasPerm === "function" ? ctxIn.hasPerm("canViewPricing") : true;
   // A Fabric Palette colour no stock row has any more (deleted from IMS Fabric Stock, or an old pick like "PASTELS") is taken off
   // the deal's palettes, every function, once the stock has loaded - so it is not left active for Deal Check, Planning and the
   // Setup Book, and nobody has to hunt for a gone option to un-pick it (owner ask 2026-11-10). Earlier saves keep it as history.

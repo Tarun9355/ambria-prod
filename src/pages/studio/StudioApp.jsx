@@ -66,7 +66,8 @@ import { withKitEdit } from "../../lib/studio/dealCheckSync";
 import { mergeSeededKitEdits } from "../../lib/studio/kitEditsSeed";
 import { autoFillDecision, bookedSyncAction } from "../../lib/studio/dealCheckAutoFill";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs";
-import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity } from "../../lib/studio/crossFnReuse";
+import { matchVenueName, venueNorm } from "../../lib/studio/venueMatch";
+import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity, crossFnReuseQty, reuseIsStockOnly } from "../../lib/studio/crossFnReuse";
 import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
 import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
@@ -3216,7 +3217,14 @@ export default function StudioApp() {
   // Deal builder (studio mode) is always available to anyone with Studio access — it's the
   // base. Manage mode appears only if the role has a manage area (library/pricing/settings).
   const canManageAny = isAdmin || hasStudioTab("library") || hasStudioTab("settings");
-  useEffect(() => { if (mode === "manage" && !canManageAny) setMode("studio"); }, [mode, canManageAny]);
+  // Design Studio (the deal builder: Event Info → Browse → Build → Summary) only for a role / user with the Design tab on.
+  // A Manage-only login used to reach the whole builder, prices included, because nothing checked this tab (retest TC-22).
+  // Before roleTabs loads every role reads as having Design (tabAccess.js default), so nobody is bounced on the first render.
+  const canDesignView = isAdmin || hasStudioTab("design");
+  useEffect(() => {
+    if (mode === "manage" && !canManageAny && canDesignView) setMode("studio");
+    else if (mode === "studio" && !canDesignView && canManageAny) setMode("manage");
+  }, [mode, canManageAny, canDesignView]);
 
   // Edit Access/per-user override, Admin → Users & Roles → the Edit/Delete half of tabAccess.js's
   // per-tab model (design/library/settings) — separate from hasStudioTab/studioSub above, which
@@ -6018,6 +6026,9 @@ export default function StudioApp() {
       if (t > 0) pool.set(el.invId, (pool.get(el.invId) || 0) - t);
       return t;
     })();
+    // A Filler-date pool (REUSE_STOCK_ONLY) still clears "short" through crossFnBonus below, but those pieces bill at the normal
+    // rate: the reuse discount is off on a Filler date (isFillerDateFor). Every other pool discounts them as before.
+    const crossFnPriceTake = reuseIsStockOnly(opts?.crossFnReusePool) ? 0 : crossFnTake;
     const isKit = Array.isArray(item.subItems) && item.subItems.length > 0;
     // Set by the isKit floral branch below when applicable; added back on top of whichever pricing
     // path (availability-checked or plain) this element ultimately falls through to.
@@ -6322,7 +6333,7 @@ export default function StudioApp() {
       // call left the recipe money undiscounted even for fully-owned, non-short units). SHORT units
       // still get the recipe money, just at full rate on top of shortCost — same as the discount
       // never applying to a true shortfall's rental portion either.
-      const lineCost = repeatAdjustedLineCost(item, ownedQty, ownedRate + kitFlowerCost, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides) + shortCost + kitFlowerCost * shortQty;
+      const lineCost = repeatAdjustedLineCost(item, ownedQty, ownedRate + kitFlowerCost, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides) + shortCost + kitFlowerCost * shortQty;
       const unitPrice = qty > 0 ? lineCost / qty : ownedRate + kitFlowerCost;
       // outOfStock: genuinely nothing can be done about this shortfall (no stock, can't be made
       // either, or not enough production lead time left) — StudioBuild.jsx's badge reads this to
@@ -6394,7 +6405,7 @@ export default function StudioApp() {
         madeToOrder: shortQty > 0 && canMakeShort };
     }
     const unitPrice = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides) + kitFlowerCost;
-    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
+    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
   }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift, stockShareFor, stockFor]);
 
   // Thin outer wrapper: resolves live-vs-deleted `item` once, calls the core pricing body, then
@@ -7758,9 +7769,9 @@ export default function StudioApp() {
   const activeCrossFnReuseQty = useMemo(() => {
     const all = collectAllFunctionData();
     const fnData = all[activeFnIdx];
-    if (!fnData || isFillerDateFor(fnData.fnDate)) return null;
-    const prevFn = findCrossFnReuseSource(fnData, all);
-    return prevFn ? computeFnInvQty(prevFn, imsInventory) : null;
+    if (!fnData) return null;
+    // On a Filler date the pool is stock-only: the reused pieces still clear "short", only the discount is off (RC-11 / RC-23).
+    return crossFnReuseQty(fnData, all, imsInventory, { stockOnly: isFillerDateFor(fnData.fnDate) });
   }, [collectAllFunctionData, activeFnIdx, dealCheckData, studioFloralData, imsInventory]);
   // Layout, same TDZ reasoning as collectAllFunctionDataRef — totalCost (declared above this) reads
   // the ref instead of the memo directly.
@@ -7854,7 +7865,9 @@ export default function StudioApp() {
     // share mutable state across the two unrelated loops. Never fires when THIS function (the one
     // being priced/billed) is on a Filler date — see isFillerDateFor above.
     const crossFnPrevFn = !isFillerDateFor(fnData.fnDate) ? findCrossFnReuseSource(fnData, collectAllFunctionData()) : null;
-    const pricingPool = crossFnPrevFn ? new Map(Object.entries(computeFnInvQty(crossFnPrevFn, imsInventory))) : null;
+    // The pricing pool is built on a Filler date too, stock-only (no discount) - the transport pool below stays off then.
+    const pricingPoolQty = crossFnReuseQty(fnData, collectAllFunctionData(), imsInventory, { stockOnly: isFillerDateFor(fnData.fnDate) });
+    const pricingPool = pricingPoolQty ? new Map(Object.entries(pricingPoolQty)) : null;
     let decor = 0;
     // Always derive zones fresh from the live zoneConfig/enabledEls — see totalCost's matching
     // comment. `activeZones` no longer takes priority here. Also dropped the legacy itemQty
@@ -8626,7 +8639,9 @@ export default function StudioApp() {
     // accordion/Build's Live Estimate agree with the revenue total on which units are discounted.
     // Never fires when THIS function is on a Filler date — see isFillerDateFor above.
     const crossFnPrevFn = !isFillerDateFor(fnData.fnDate) ? findCrossFnReuseSource(fnData, collectAllFunctionData()) : null;
-    const pricingPool = crossFnPrevFn ? new Map(Object.entries(computeFnInvQty(crossFnPrevFn, imsInventory))) : null;
+    // Stock-only on a Filler date (no discount, still not "short") - see calcFunctionCost.
+    const pricingPoolQty = crossFnReuseQty(fnData, collectAllFunctionData(), imsInventory, { stockOnly: isFillerDateFor(fnData.fnDate) });
+    const pricingPool = pricingPoolQty ? new Map(Object.entries(pricingPoolQty)) : null;
     // Sorted by IMS/Studio Admin → Settings → Zone Types' configured order (zoneKeys), same as
     // buildZonesForFn below — enabledEls' own key order is whenever each zone was first toggled on
     // for THIS deal, not the admin's current order, and an old deal's order can predate a later
@@ -12932,7 +12947,10 @@ export default function StudioApp() {
       // and match the property, then scan both texts for one of ITS OWN sub-venues by name — scoped
       // to this property so an unrelated property's identically-named sub-venue can't false-match.
       const strippedName = trimmed.toLowerCase().replace(/^ambria\s+/, "").trim();
-      const property = (customProperties || []).find(p => (p.name || "").toLowerCase().trim() === strippedName);
+      // The property's name may come with more after it ("Ambria Exotica Aura", "Manaktala Farm") - match it as whole words too,
+      // so the sub-venue scan below still runs inside that property (retest EI-21).
+      const property = (customProperties || []).find(p => (p.name || "").toLowerCase().trim() === strippedName)
+        || (customProperties || []).find(p => { const n = venueNorm(p.name); return n.length >= 4 && (" " + venueNorm(strippedName) + " ").startsWith(" " + n + " "); });
       if (property) {
         const subs = customInhouse.filter(v => v.propertyId === property.id);
         const haystack = `${trimmed} ${locationLabel || ""}`.toLowerCase();
@@ -12942,6 +12960,10 @@ export default function StudioApp() {
         // the readable property name instead of the raw "Ambria Exotica" LMS free-text.
         return { venue: "Others", custom: property.name };
       }
+      // Not word-for-word one of ours, but plainly one of them: "Aura Lawn" → Aura, "kaara" → Kaara Farm, "Evara farm" →
+      // Evara Farms (lib/studio/venueMatch.js). Anything unclear (two names fit, or only a common word) stays under Others.
+      const near = matchVenueName(trimmed, allKnownVenues);
+      if (near) return { venue: near, custom: "" };
       return { venue: "Others", custom: trimmed };
     };
     const phoneKey = (lead.phone || "").replace(/\D/g, "");
@@ -14393,8 +14415,9 @@ export default function StudioApp() {
     // disagreed with the Total Estimate whenever an item was short in stock or reused from an
     // earlier function.
     const fBlocksForDate = blocksByDate[fnData.fnDate];
-    const crossFnPrevFn = !isFillerDateFor(fnData.fnDate) ? findCrossFnReuseSource(fnData, collectAllFunctionData()) : null;
-    const pricingPool = crossFnPrevFn ? new Map(Object.entries(computeFnInvQty(crossFnPrevFn, imsInventory))) : null;
+    // Stock-only on a Filler date (no discount, still not "short") - see calcFunctionCost.
+    const pricingPoolQty = crossFnReuseQty(fnData, collectAllFunctionData(), imsInventory, { stockOnly: isFillerDateFor(fnData.fnDate) });
+    const pricingPool = pricingPoolQty ? new Map(Object.entries(pricingPoolQty)) : null;
     // Sorted by IMS/Studio Admin → Settings → Zone Types' configured order (zoneKeys, same order
     // Build's own zone list renders in — see StudioBuild.jsx's `[...zoneKeys, ...customZones]`),
     // not by Object.entries' insertion order. enabledEls is a per-deal record that gained its keys
@@ -18467,7 +18490,7 @@ export default function StudioApp() {
           )}
           {/* Mode switch — which part of Studio. Titled to distinguish it from the app switcher. */}
           <div style={NAV_GROUP}>
-            {[["studio", "Studio", IconPalette, "Design Studio — build deals"], ...(canManageAny ? [["manage", "Manage", IconSliders, "Manage — library & settings"]] : [])].map(([id, label, Icon, tip]) => (
+            {[...(canDesignView ? [["studio", "Studio", IconPalette, "Design Studio — build deals"]] : []), ...(canManageAny ? [["manage", "Manage", IconSliders, "Manage — library & settings"]] : [])].map(([id, label, Icon, tip]) => (
               <button key={id} onClick={() => setMode(id)} title={tip} style={navChip(mode === id)}><Icon size={NAV_ICON} />{label}</button>
             ))}
           </div>
@@ -18619,6 +18642,12 @@ export default function StudioApp() {
           <style>{`@keyframes saRestoreSpin{to{transform:rotate(360deg)}}
 .sa-restore-spin{animation:saRestoreSpin .7s linear infinite}
 @media (prefers-reduced-motion: reduce){.sa-restore-spin{animation-duration:2.4s}}`}</style>
+        </div>
+      ) : !canDesignView ? (
+        <div role="status" style={{ textAlign: "center", padding: 60, color: textS }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 12, opacity: 0.55 }}><IconLock size={34} /></div>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>No access to Design Studio</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>Ask your admin to switch on Design Studio for your role in IMS → Admin → Users → Tab Access.</div>
         </div>
       ) : <>
         {step === 0 && <StudioEventInfo ctx={ctx} />}

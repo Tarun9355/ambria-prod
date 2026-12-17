@@ -122,6 +122,28 @@ export function computeFnInvQty(fnData, imsInventory) {
   return m;
 }
 
+// A Filler date turns off the reuse DISCOUNT only (isFillerDateFor, StudioApp.jsx). The pieces from the same-day / day-before
+// function are still standing at the venue, so they still count as stock: a pool built for a Filler date carries this key, and
+// the price check then uses the pool to clear "short" but bills those pieces at the normal rate (RC-11 / RC-23, retest 2026-12-17:
+// 16 Pearl Strings in Mehendi and again in Cocktail the same Filler day read 12 short in Cocktail). The key can't be an item id.
+export const REUSE_STOCK_ONLY = "\u0000reuseStockOnly";
+
+// Per-invId qty this function can take over from its reuse-eligible sibling function(s), or null when there is none.
+// stockOnly (a Filler date): the pool counts as stock but earns no discount (see REUSE_STOCK_ONLY).
+export function crossFnReuseQty(fnData, allFns, imsInventory, { stockOnly = false } = {}) {
+  const src = findCrossFnReuseSource(fnData, allFns);
+  if (!src) return null;
+  const q = computeFnInvQty(src, imsInventory);
+  if (stockOnly) q[REUSE_STOCK_ONLY] = 1;
+  return q;
+}
+
+// Whether a reuse pool (a Map, or the plain qty object it is built from) is stock-only - no discount.
+export function reuseIsStockOnly(pool) {
+  if (!pool) return false;
+  return typeof pool.has === "function" ? pool.has(REUSE_STOCK_ONLY) : !!pool[REUSE_STOCK_ONLY];
+}
+
 // Build's orange "already used in another function" marker. Unlike findCrossFnReuseSource (which only
 // looks BACK at the one immediately-preceding function, because a discount can only be claimed once),
 // this looks both ways at EVERY sibling function of the deal at the same venue on the same or next
