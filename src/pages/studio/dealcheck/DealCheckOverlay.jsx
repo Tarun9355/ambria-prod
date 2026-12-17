@@ -1054,7 +1054,8 @@ export default function DealCheckOverlay({ ctx }) {
                 // against the full originally-needed qty so no eligible credit is wasted.
                 const crossFnAvail = crossFnTake(item.id, qty);
                 reusedQty = crossFnAvail;
-                const ownedQty = Math.min(qty, available + crossFnAvail);
+                // Reuse is not extra stock: the date's free count (dcAvailable) already leaves this deal's own pieces out, so a sibling function's pieces that can stay are inside it - and ones another deal holds that day are not (owner report 2026-12-17, Pawan chawala: 8 consoles from Mehendi counted on 18 Dec while PANKAJ MALHAN held all 12). The reuse credit stays for the discount and the qty to load.
+                const ownedQty = Math.min(qty, available);
                 shortQty = Math.max(0, qty - ownedQty); // TRUE shortfall — genuinely nothing left to reuse; new units must be produced/bought
                 const ownedRental = repeatAdjustedRental(_rep, fn.fnVenue, item, ownedQty, baseR, fn.fnDate, crossFnAvail);
                 // Owner ask: a TRUE shortfall (new units genuinely being produced/purchased) bills at
@@ -3636,7 +3637,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           const _fvCfgPlain2 = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
                           const available = combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, dcAvailable(it, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgPlain2, _fnVenueForRepeat, it), dcOverlap(it, fnIdx, _fnVenueForRepeat, _fvCfgPlain2));
                           const _crossFnAvail = _crossFnTakePill(it.id, qty);
-                          const ownedQty = Math.min(qty, available + _crossFnAvail);
+                          const ownedQty = Math.min(qty, available); // reuse is not extra stock - see the main rollup
                           const shortQty = Math.max(0, qty - ownedQty);
                           const shortRate = Math.max(baseR, (Number(it.cost) || 0) * (oosCostPctFor(it, _costPctFor, _fnDateForRepeat) / 100));
                           zoneRentalTotal += repeatAdjustedRental(_rep, _fnVenueForRepeat, it, ownedQty, baseR, _fnDateForRepeat, _crossFnAvail) + shortQty * shortRate;
@@ -4096,7 +4097,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                     const _fvCfgPlain3 = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
                                     const _cardAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, dcAvailable(item, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgPlain3, _venue, item), dcOverlap(item, fnIdx, _venue, _fvCfgPlain3));
                                     const _cardCrossFn = _crossFnTakeCards(item.id, _cardQty);
-                                    const _cardOwnedQty = Math.min(_cardQty, _cardAvail + _cardCrossFn);
+                                    const _cardOwnedQty = Math.min(_cardQty, _cardAvail); // reuse is not extra stock - see the main rollup
                                     const _cardShortQty = Math.max(0, _cardQty - _cardOwnedQty);
                                     const _cardCostPctFor = (subcat) => { const key = String(subcat || "").trim().toLowerCase(); const row = (rcSubcatFactors || []).find(r => r?.id === key); const v = row ? Number(row.cost_percent) : undefined; return (typeof v === "number" && isFinite(v) && v >= 0) ? v : 100; };
                                     const _cardShortRate = Math.max(rental, (Number(item.cost) || 0) * (oosCostPctFor(item, _cardCostPctFor, _fnDateForRepeat) / 100));

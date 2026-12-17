@@ -5834,6 +5834,9 @@ undefined
                             The .replace is a display-only patch on the shared priceInfo.warning string (StudioApp.jsx)
                             - that field itself, and every other screen reading it, is untouched; if its wording ever
                             changes upstream and the .replace stops matching, this just falls back to the raw text. */}
+                        {/* A "Can be made" item short on the date said nothing at all, so 18 of a 16-piece console went through looking fully in stock
+                            (owner report 2026-12-17). Not the red short - production makes these, priced at cost% - but the count is shown. */}
+                        {el.invId&&priceInfo.warning&&priceInfo.madeToOrder&&priceInfo.shortQty>0&&<span title={`${priceInfo.shortQty} of ${el.qty||0} not free in stock for this date - production makes them, priced at cost%.${priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:""}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(217,119,6,0.14)",color:"#B45309",fontWeight:700}}>⚠ {priceInfo.shortQty} short · to make</span>}
                         {el.invId&&priceInfo.warning&&!priceInfo.madeToOrder&&<span title={`${(priceInfo.warning||"").replace("out of stock for this date — pick an alternative","already added, but stock can't fully cover it for this date — may block Mark Sold unless resolved").replace("not free in stock for this date — priced at cost%","already added, but not free in stock for this date — priced at cost%")}${priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:""}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{priceInfo.outOfStock?"⚠ not enough stock":"⚠ short"}</span>}
                         {/* Catalogue-deleted (migration 059) — a SEPARATE field from priceInfo.warning
                             (stock-shortfall only, unchanged above), so this never mislabels a deleted

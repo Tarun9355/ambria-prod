@@ -67,7 +67,7 @@ import { mergeSeededKitEdits } from "../../lib/studio/kitEditsSeed";
 import { autoFillDecision, bookedSyncAction } from "../../lib/studio/dealCheckAutoFill";
 import { itemTakesChoices } from "../../lib/studio/elementPrefs";
 import { matchVenueName, venueNorm } from "../../lib/studio/venueMatch";
-import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity, crossFnReuseQty, reuseIsStockOnly } from "../../lib/studio/crossFnReuse";
+import { findCrossFnReuseSource, computeFnInvQty, findSiblingFnInvUse, findSiblingFnSubcatOpportunity, crossFnReuseQty, reuseIsStockOnly, sameDateReuseSource, REUSE_SAME_DAY } from "../../lib/studio/crossFnReuse";
 import { computeFnFloralCost, buildMandiBreakdown, buildMappedBreakdown, mergeSwapRows, effectiveColorPrefRows, floralPlanByFn } from "../../lib/studio/floralCost";
 import { mappedPiecesByItem } from "../../lib/ims/liveFloralPlan";
 import { customMaskingDemandOf, customMaskingDemandOfZone } from "../../lib/ims/customMaskingDemand";
@@ -6029,6 +6029,17 @@ export default function StudioApp() {
     // A Filler-date pool (REUSE_STOCK_ONLY) still clears "short" through crossFnBonus below, but those pieces bill at the normal
     // rate: the reuse discount is off on a Filler date (isFillerDateFor). Every other pool discounts them as before.
     const crossFnPriceTake = reuseIsStockOnly(opts?.crossFnReusePool) ? 0 : crossFnTake;
+    // Of those, only a SAME-DATE sibling function's pieces count as stock below (crossFnBonus): a day-before function's pieces
+    // stay at the venue only if they are free on this date, which the date's own check already decides - crediting them too let
+    // Pawan chawala's Wedding (18 Dec) take 8 consoles PANKAJ MALHAN holds that day (owner report 2026-12-17; REUSE_SAME_DAY).
+    const crossFnStockTake = (() => {
+      const pool = opts?.crossFnReusePool;
+      if (!pool || !el.invId) return 0;
+      const k = REUSE_SAME_DAY + el.invId;
+      const t = Math.min(qty, pool.get(k) || 0);
+      if (t > 0) pool.set(k, (pool.get(k) || 0) - t);
+      return t;
+    })();
     const isKit = Array.isArray(item.subItems) && item.subItems.length > 0;
     // Set by the isKit floral branch below when applicable; added back on top of whichever pricing
     // path (availability-checked or plain) this element ultimately falls through to.
@@ -6307,7 +6318,7 @@ export default function StudioApp() {
       // repeatAdjustedLineCost below), not at flat production cost. Owner ask: only a unit with
       // NOTHING left to reuse — genuinely fresh production/purchase — should skip Repeat/date-
       // category and price at cost% alone.
-      const crossFnBonus = Math.max(0, Math.min(shortQty, crossFnTake));
+      const crossFnBonus = Math.max(0, Math.min(shortQty, crossFnStockTake));
       ownedQty += crossFnBonus;
       shortQty -= crossFnBonus;
       const ownedRate = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides);
@@ -6399,7 +6410,7 @@ export default function StudioApp() {
       // item that ever took this availability-checked path — which is every element card in Build.
       // shortCost (raw, pre-date-multiplier) — getElPrice's own wrapper reads this to keep the
       // date-category multiplier off a true shortfall's cost-basis price (see its own comment).
-      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortCost, outOfStock, maxQty, shortWhy,
+      return { rc: null, unitPrice, fullUnitPrice: ownedRate + kitFlowerCost, lineCost, area: 0, warning, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB, available: ownedQty, shortQty, shortCost, outOfStock, maxQty, shortWhy,
         // madeToOrder: short on the date, but the item is ticked 'Can be made' and there is time to make it - Build does not call it
         // short (owner ask 2026-11-06); it is still priced at cost% for the part past stock, and Planning still sees it to be made.
         madeToOrder: shortQty > 0 && canMakeShort };
@@ -7491,10 +7502,12 @@ export default function StudioApp() {
       // Whether stock is THERE, not what it costs: pieces already standing at the venue from the deal's own same-day / previous-day
       // function count, whatever the guest-discount toggle or a Filler date say (those only decide the price). The discount gate cut
       // this credit too, so a sofa used in Haldi and again in Sangeet the same day read out of stock at Sold (RC-11).
-      const crossFnPrevFn = findCrossFnReuseSource(fnData, allFns);
-      const reusePool = crossFnPrevFn ? new Map(Object.entries(computeFnInvQty(crossFnPrevFn, imsInventory))) : null;
-      // the same function's pieces, kit parts included, for the kit-part check
-      const partReusePool = crossFnPrevFn ? fnUnitQty(crossFnPrevFn, imsInventory) : null;
+      // Only a same-date sibling's pieces count as stock (REUSE_SAME_DAY): a day-before function's pieces must be free on this date.
+      const reuseQty = crossFnReuseQty(fnData, allFns, imsInventory);
+      const reusePool = reuseQty ? new Map(Object.entries(reuseQty)) : null;
+      // the same-date sibling's pieces, kit parts included, for the kit-part check
+      const sameDateFn = sameDateReuseSource(fnData, allFns);
+      const partReusePool = sameDateFn ? fnUnitQty(sameDateFn, imsInventory) : null;
       Object.entries(fZoneElements).forEach(([zk, elems]) => {
         if (!fEnabledEls[zk] || !Array.isArray(elems)) return;
         elems.forEach((el, i) => {

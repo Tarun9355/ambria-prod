@@ -128,12 +128,43 @@ export function computeFnInvQty(fnData, imsInventory) {
 // 16 Pearl Strings in Mehendi and again in Cocktail the same Filler day read 12 short in Cocktail). The key can't be an item id.
 export const REUSE_STOCK_ONLY = "\u0000reuseStockOnly";
 
+// The pieces a reused function can count as STOCK are only those of a sibling function on the SAME date: the date's stock
+// check (allocateRowAvailability, dealAvailability.js) counts that sibling's rows as this deal's own demand on the date, and
+// the same pieces serve both, so they are given back. A sibling the DAY BEFORE is not in that date's check at all - its
+// pieces may stay at the venue only if they are free on this date, which the date's own check already answers. Crediting
+// them again let a deal book what another deal holds (owner report 2026-12-17, Pawan chawala: Mehendi 17 Dec 8 + Wedding
+// 18 Dec 10 New carving console read 2 short, while PANKAJ MALHAN holds all 12 on the 18th - really 10 short). Day-before
+// reuse still earns its discount, on the pieces the date has free.
+export const REUSE_SAME_DAY = "\u0000sameDay:";
+
+// Every sibling function at the same venue on the SAME date (either order), merged like findCrossFnReuseSource, or null.
+export function sameDateReuseSource(fnData, allFns) {
+  if (!fnData?.fnVenue || !fnData?.fnDate) return null;
+  const venue = venueKey(fnData.fnVenue);
+  const day = String(fnData.fnDate).slice(0, 10);
+  const sibs = (allFns || []).filter((f) => f && f !== fnData && f.fnIdx !== fnData.fnIdx && f.fnVenue && f.fnDate
+    && venueKey(f.fnVenue) === venue && String(f.fnDate).slice(0, 10) === day);
+  if (!sibs.length) return null;
+  if (sibs.length === 1) return sibs[0];
+  const zoneElements = {}, enabledEls = {}, zoneConfig = {};
+  sibs.forEach((f) => Object.entries(f.zoneElements || {}).forEach(([zk, elems]) => {
+    if (!f.enabledEls?.[zk] || !Array.isArray(elems)) return;
+    zoneElements[zk] = [...(zoneElements[zk] || []), ...elems];
+    enabledEls[zk] = true;
+    if (f.zoneConfig?.[zk] && !zoneConfig[zk]) zoneConfig[zk] = f.zoneConfig[zk];
+  }));
+  return { fnVenue: fnData.fnVenue, fnDate: fnData.fnDate, fnIdx: -1, zoneElements, enabledEls, zoneConfig };
+}
+
 // Per-invId qty this function can take over from its reuse-eligible sibling function(s), or null when there is none.
+// Each item's same-date share also sits under REUSE_SAME_DAY + invId: only that share counts as stock (see above).
 // stockOnly (a Filler date): the pool counts as stock but earns no discount (see REUSE_STOCK_ONLY).
 export function crossFnReuseQty(fnData, allFns, imsInventory, { stockOnly = false } = {}) {
   const src = findCrossFnReuseSource(fnData, allFns);
   if (!src) return null;
   const q = computeFnInvQty(src, imsInventory);
+  const same = sameDateReuseSource(fnData, allFns);
+  if (same) Object.entries(computeFnInvQty(same, imsInventory)).forEach(([id, n]) => { q[REUSE_SAME_DAY + id] = n; });
   if (stockOnly) q[REUSE_STOCK_ONLY] = 1;
   return q;
 }

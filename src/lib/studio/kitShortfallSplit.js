@@ -25,7 +25,8 @@ export function kitShortfallSplit(item, qty, cardKey, ctx) {
   if (!item || !(Number(qty) > 0)) return { ownedCost: 0, shortCost: 0, ownedQty: 0, shortQty: 0 };
   const avail = availFor(item);
   const crossFn = crossFnTake(item.id, qty);
-  const ownedQty = Math.min(qty, avail + crossFn);
+  // Reuse is not extra stock: the date's free count (dcAvailable) already leaves this deal's own pieces out, so a sibling function's pieces that can stay are inside it - and ones another deal holds that day are not (owner report 2026-12-17, Pawan chawala: 8 consoles from Mehendi counted on 18 Dec while PANKAJ MALHAN held all 12). The reuse credit stays for the discount and the qty to load.
+  const ownedQty = Math.min(qty, avail);
   const shortQty = Math.max(0, qty - ownedQty);
   const baseRental = rentalRateFor(item, cardKey);
   const ownedCost = repeatAdjustedRentalFn(item, ownedQty, baseRental, crossFn);
