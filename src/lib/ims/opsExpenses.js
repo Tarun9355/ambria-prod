@@ -39,8 +39,11 @@ const OPS_EXPENSES_FN_URL = `${SUPABASE_URL}/functions/v1/ops-expenses`;
 // sub-type name) and `remarks` (raw free-text, null if none typed), unmerged. The endpoint also
 // passes through the full expense/expense-allocation record (allocationId, expenseId, vendor,
 // approval/payment trail, receipt paths, etc.) — only category/remarks are consumed here so far.
+// Ambria Ops has no "Others" category (deptClassify's admin-only department): never asked for it, so an unknown filter can't
+// come back as every row of the contract and be counted twice.
+export const OPS_NO_CATEGORY = new Set(["Others"]);
 export async function fetchOpsExpenses(contractNo, lmsDept, department) {
-  if (!contractNo) return [];
+  if (!contractNo || OPS_NO_CATEGORY.has(department)) return [];
   try {
     const url = new URL(OPS_EXPENSES_FN_URL);
     url.searchParams.set("contract_no", String(contractNo));

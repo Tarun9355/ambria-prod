@@ -4,7 +4,9 @@
 // reconcileSoldInventoryBlocks). Previously reimplemented near-verbatim in each of the first two —
 // consolidated here so a keyword tweak or a new department can't update one copy and silently drift
 // from the other.
-export const DEPTS = ["Furniture", "Floral", "Structure", "Tenting", "Transport", "Lighting", "Fabric"];
+// "Others" (owner ask 2026-12-17): a department for whatever the admin maps to it in IMS → Settings → Departments. Nothing lands
+// there by itself - an unmapped category with no keyword still falls to the Structure catch-all below.
+export const DEPTS = ["Furniture", "Floral", "Structure", "Tenting", "Transport", "Lighting", "Fabric", "Others"];
 
 // `categoryDepartmentsCfg` is the admin-editable override map (IMS → Settings → Departments),
 // keyed by lowercased category/sub-category string → department name. Keyword matching is the

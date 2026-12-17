@@ -32,6 +32,7 @@ import { paletteMatches } from "../../components/studio/filterUI.jsx";
 import { platformMaterialOf, PLATFORM_MATERIAL_LABEL } from "../../lib/ims/platformEngine";
 import { makeAmendRequest } from "../../lib/ims/amend.js";
 import { affectedOrderIds } from "../../lib/ims/affectedOrders.js";
+import { DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 
 // Same canonical unit list as the Mandi Prices panel's own flower-unit dropdown (below), plus two
 // descriptive fallbacks ("pcs"/"made") that recipe ingredient rows have always defaulted their
@@ -3339,7 +3340,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
 
       {/* Moved here from Studio → Manage → Settings, which no longer carries a Departments tab. */}
       {activePanel === "departments" && (() => {
-        const DEPTS = ["Furniture", "Floral", "Structure", "Tenting", "Transport", "Lighting", "Fabric"];
+        const DEPTS = OPS_DEPTS; // lib/ims/deptClassify - Others included
         // Studio writes this key as a JSON string, IMS writes it back as an object. Studio's loader
         // takes either (typeof v === "string" ? JSON.parse(v) : v), so neither side needs changing.
         const raw = settings.categoryDepartments;

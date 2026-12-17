@@ -14,7 +14,7 @@ const OPS_VENDORS_FN_URL = `${SUPABASE_URL}/functions/v1/ops-vendors`;
 // Casual Labour sub-type at all) — a nice-to-have alongside free-text entry, never a blocking
 // dependency, so this never throws.
 export async function fetchOpsVendors(category) {
-  if (!category) return [];
+  if (!category || category === "Others") return []; // Ambria Ops has no "Others" category (deptClassify's admin-only department)
   try {
     const url = new URL(OPS_VENDORS_FN_URL);
     url.searchParams.set("category", category);

@@ -307,7 +307,7 @@ const DEPTS = SHARED_DEPTS;
 const PDF_LANG_KEY = "ims.deptOps.pdfLang";
 // Departments that share one PDF book: downloading any one of them gives the whole group's book (one crew, one file).
 const SHARED_BOOKS = [["Fabric", "Tenting"]];
-const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Paint: "🎨" };
+const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦", Paint: "🎨" };
 // DEPT_MP (primary manpower types per department) now lives in lib/ims/deptCrew.js, imported above
 // — the Site Supervisor page needs the exact same list per department, not a second copy of it.
 
@@ -3582,7 +3582,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const hintTruckNow = truckSpaceHint ? eventTruckList.find(t => t.id === truckSpaceHint.id) : null;
   const hintStale = !!truckSpaceHint && (!hintTruckNow || truckRoomOf(hintTruckNow) == null);
   useEffect(() => { if (hintStale) setTruckSpaceHint(null); }, [hintStale]);
-  const DEPT_BAR = { Furniture: "bg-amber-500", Floral: "bg-pink-500", Structure: "bg-slate-500", Tenting: "bg-emerald-500", Transport: "bg-orange-500", Lighting: "bg-yellow-400", Fabric: "bg-violet-500" };
+  const DEPT_BAR = { Furniture: "bg-amber-500", Floral: "bg-pink-500", Structure: "bg-slate-500", Tenting: "bg-emerald-500", Transport: "bg-orange-500", Lighting: "bg-yellow-400", Fabric: "bg-violet-500", Others: "bg-gray-400" };
   // A short "Can be made" line on a challan says where its units come from - "600 = 500 in stock + 100 outsourced" - so the
   // challan does not read as if all 600 were ours or all made in-house. Empty for every other line.
   const challanSrcText = (it) => {

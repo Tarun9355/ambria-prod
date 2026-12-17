@@ -19,6 +19,7 @@ export const PDF_HI = {
   "Transport": "ट्रांसपोर्ट",
   "Lighting": "लाइटिंग",
   "Fabric": "फ़ैब्रिक",
+  "Others": "अन्य",
   "Paint": "पेंट",
   "All departments": "सभी विभाग",
 

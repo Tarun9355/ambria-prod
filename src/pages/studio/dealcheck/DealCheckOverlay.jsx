@@ -4893,7 +4893,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Scoped to the selected function unless "All functions" is on — this used to
                   // always dump every function's trucks on screen no matter which one was selected.
                   const fns = dcShowAllFns ? allFns.map((fn,fi)=>({fn,fi})) : allFns.map((fn,fi)=>({fn,fi})).filter(x=>x.fi===(activeFnIdx||0));
-                  const DEPT_TRANSPORT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+                  const DEPT_TRANSPORT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   // IMS Settings → Sub-Categories' own top-level grouping (rate_card_categories.
                   // category_label, admin-set — e.g. "Console Table"/"Coffee Table"/"Pedestals" are
                   // filed under Florals there) is the source of truth for which department a
@@ -6647,7 +6647,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                 })() : dcActiveTab === "depts" ? (() => {
                   const dd = dcCostRollup.dept || {};
                   const depts = dcCostRollup.DEPTS || [];
-                  const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+                  const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
                   const grandAll = depts.reduce((s, d) => s + (dd[d]?.total || 0), 0);
                   const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
@@ -6702,7 +6702,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
             {dcDeptModalOpen && (() => {
               const dd = dcCostRollup.dept || {};
               const depts = dcCostRollup.DEPTS || [];
-              const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+              const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
               const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
               const grandAll = depts.reduce((s, d) => s + (dd[d]?.total || 0), 0);
               const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
