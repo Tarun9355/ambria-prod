@@ -152,7 +152,7 @@ import { guestRepeatLineCost, flaggedUnitRate } from "../../lib/studio/repeatPri
 import {
   rowToLibItem, libItemToRow, fetchLibraryItemsByIds, fetchLibraryItemsByUrls,
   fetchZoneLibraryPhotos, fetchCustomZoneLibraryPhotos, fetchUntaggedLibraryTargets,
-  fetchVerifiedLibraryPhotos, checkExistingLibraryUrls, TAG_SOURCE,
+  fetchVerifiedLibraryPhotos, checkExistingLibraryUrls, fetchLibraryPhotosForVideo, TAG_SOURCE,
 } from "../../lib/studio/libraryQueries";
 import { rowToItem } from "../../lib/inventory/adapter";
 import { wholeRateLine } from "../../lib/studio/wholeRate.js";
@@ -2648,6 +2648,12 @@ export default function StudioApp() {
     return fnSnapHasDataPure(snap);
   };
   const restoreBuildState = (s) => {
+    // Cancels any pickAndLoadFromVideo fetch/photo-pick loop still in flight (see videoLoadSeqRef,
+    // below) — every caller here (resumeSavedSession, copy-build-into-current, a video's own master
+    // restore) is itself replacing the whole build on screen, so a stale video's zone picks landing
+    // on top of it a moment later would be exactly the cross-build contamination that ref exists to
+    // stop (regression review, 2026-12-17).
+    videoLoadSeqRef.current++;
     if (!s) {
       setEnabledEls({}); setElTiers({}); setZoneConfig({}); setZoneElements({});
       setItemQty({}); setItemGrades({}); setCustomMode({}); setActiveZones([]);
@@ -10178,9 +10184,37 @@ export default function StudioApp() {
     loadEvent(ev, targetStep);
   }, [loadEvent, ytVideoTags, allVideos, activeFnIdx, setClientPalette, setExtraFunctions]);
 
+  // selectElPhoto is declared much further down this component (it needs state this file defines in
+  // between) — a bare reference to it in pickAndLoadFromVideo's dep array below would throw
+  // ("Cannot access 'selectElPhoto' before initialization") on every render, since useCallback's own
+  // deps array is evaluated immediately, top-to-bottom, unlike the callback body itself. Routed
+  // through a ref instead, kept current right after selectElPhoto's real declaration — by the time
+  // pickAndLoadFromVideo's callback actually RUNS (a later render has long since finished), the ref is
+  // always set.
+  const selectElPhotoRef = useRef(null);
+  // Bumped once per pickAndLoadFromVideo call, read back after its video-linked-photo fetch resolves.
+  // A second Customize click (same video or a different one) before the first one's fetch lands must
+  // not have the first one's photo picks land on top of it — regression review, 2026-12-17.
+  const videoLoadSeqRef = useRef(0);
+
   const pickAndLoadFromVideo = useCallback((videoId, targetStep) => {
     // Loading a look replaces the open function's build - not on a booked deal's function that is over (review 2026-12-15).
     if (pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return; }
+    // Bumped FIRST, before anything else in this call (including pickAndLoad/loadEvent below) — a
+    // Video Master restore or the Platinum early-return further down must cancel an earlier
+    // Customize's still-in-flight fetch too, not just a later call to this same function. Moving this
+    // below those branches left a window where Customize video A (no master), then — before A's fetch
+    // lands — Customize video B (which HAS a master), applied A's zone picks on top of B's restored
+    // build (regression review, 2026-12-17, second pass).
+    const mySeq = ++videoLoadSeqRef.current;
+    const myFnIdx = activeFnIdxRef.current;
+    const myClientId = activeClientIdRef.current;
+    // Still current: no newer Customize click (or any other full build replacement — see
+    // restoreBuildState's own bump) has started, and the live context (function tab / client) hasn't
+    // moved on since this one did — otherwise these picks belong to a build that isn't on screen
+    // anymore and must not be applied to whatever is.
+    const stillCurrent = () => videoLoadSeqRef.current === mySeq && activeFnIdxRef.current === myFnIdx && activeClientIdRef.current === myClientId;
+
     const tag = ytVideoTags[videoId] || {};
     const vid = allVideos.find(v => v.id === videoId);
     const fnArr = Array.isArray(tag.fn) ? tag.fn : (tag.fn ? [tag.fn] : []);
@@ -10197,8 +10231,11 @@ export default function StudioApp() {
       photos: [],
       video: `https://www.youtube.com/embed/${videoId}`,
       desc: "",
-      // No zones pre-enabled — the salesperson turns on whichever zones this deal needs and
-      // picks each zone's photo manually from the Library (no per-video zone pinning anymore).
+      // Zones with a photo uploaded for this specific video turn on a beat later, once the fetch
+      // below resolves — kept OUT of this synchronous load (unlike an earlier version of this
+      // function) so Customize stays instant and StudioBrowse's own mid-switch guard
+      // (guardedPickAndLoadFromVideo, fnSnapHasData) still runs before anything changes, exactly as
+      // it does for every other Customize click (regression review, 2026-12-17).
       enabledEls: [],
       itemQtys: {},
       itemGrades: {},
@@ -10207,16 +10244,80 @@ export default function StudioApp() {
     pickAndLoad(synthEv, targetStep, synthEv.video);
     // A saved video master (see Build's "Save to Video Master") carries the FULL build this video
     // was last built as — every zone/element/photo/quantity, not just the venue/fn placeholder
-    // above. Restored AFTER pickAndLoad/loadEvent (layered on top, not instead of) so their venue/
-    // fn/palette scaffolding still runs; sourceVideo/sourceEvent are then re-applied since the
+    // above. Restored right after pickAndLoad/loadEvent (layered on top, not instead of) so their
+    // venue/fn/palette scaffolding still runs; sourceVideo/sourceEvent are then re-applied since the
     // master's own copies (frozen whenever it was last saved) would otherwise stomp the fresh ones
-    // pickAndLoad just set.
+    // pickAndLoad just set. A master is a stronger, explicitly-saved signal than the per-zone photo
+    // picks below, so it wins outright and skips that fetch entirely.
     if (tag.masterBuild) {
       restoreBuildState(tag.masterBuild);
       setSourceVideo({ id: videoId, title: vid?.title || synthEv.name, tags: tag });
       setSourceEvent(synthEv);
+      return;
     }
-  }, [ytVideoTags, allVideos, pickAndLoad, restoreBuildState, setSourceVideo, setSourceEvent]);
+    // Platinum videos never actually load — loadEvent (inside pickAndLoad, above) bails out behind
+    // the Senior-Designer gate (setPremiaGate) and leaves whatever build was already live on screen.
+    // Fetching and applying this video's zone photos anyway would silently edit THAT build instead —
+    // the user is still looking at the gate, with no idea anything changed (regression review,
+    // 2026-12-17). Same test loadEvent itself gates on, for exact parity (e.g. a Platinum-tagged
+    // video whose id isn't a plain YouTube id still falls through this and loads normally, same as
+    // loadEvent). The pre-existing masterBuild branch above has the identical gap and is left as-is
+    // here — out of scope for this fix.
+    if (isPremiaPlatinum(synthEv)) return;
+
+    // Photos uploaded for THIS video via Manage → Videos' own "📷 Add photo" button
+    // (tags._linkedVideoId, ManageLibrary.jsx's handleVideoPhotoUpload) each carry their own zone
+    // tag (tags.areasElements, set in the same upload step) — resolved to a live Build zone key via
+    // findZoneForArea so the zone can be turned on and that exact photo pre-selected. This is NOT the
+    // old per-video zonePhotos pinning retired in a54efb26 (one video-wide "default" photo, stale the
+    // moment the Library grew): these photos were uploaded for this one video specifically, so
+    // auto-loading them doesn't reintroduce the staleness that got the old feature pulled. A zone with
+    // more than one linked photo prefers one that already has elements tagged (a real, priced "build")
+    // over a bare upload still sitting in Needs review, then the most recently added.
+    fetchLibraryPhotosForVideo(videoId).then(async (linkedPhotos) => {
+      if (!stillCurrent()) return;
+      const zonePicks = {};
+      (linkedPhotos || []).forEach((img) => {
+        const areas = img?.tags?.areasElements || [];
+        const zks = new Set();
+        areas.forEach((a) => { const zk = findZoneForArea(a, zoneMeta); if (zk) zks.add(zk); });
+        zks.forEach((zk) => {
+          const cur = zonePicks[zk];
+          if (!cur) { zonePicks[zk] = img; return; }
+          const curCosted = (cur.elements || []).length > 0;
+          const imgCosted = (img.elements || []).length > 0;
+          if (imgCosted && !curCosted) { zonePicks[zk] = img; return; }
+          if (imgCosted === curCosted && (img._createdAtMs || 0) > (cur._createdAtMs || 0)) zonePicks[zk] = img;
+        });
+      });
+      if (!Object.keys(zonePicks).length) return;
+      mergeLibItems(Object.values(zonePicks));
+      setEnabledEls(p => { const n = { ...p }; Object.keys(zonePicks).forEach((zk) => { n[zk] = true; }); return n; });
+      // Same tier loadEvent would have stamped onto these zones had they been enabled from the start
+      // (getFullCost(synthEv) doesn't depend on enabledEls, so this matches it exactly).
+      const tierKey = getCat(getFullCost(synthEv)).label === "Silver" ? "simple" : "enhanced";
+      setElTiers(p => { const n = { ...p }; Object.keys(zonePicks).forEach((zk) => { n[zk] = tierKey; }); return n; });
+      for (const [zk, img] of Object.entries(zonePicks)) {
+        if (!stillCurrent()) return;
+        const photo = {
+          src: img.url, eventId: img.id, eventName: img.name || "Library",
+          fn: "", space: "", mood: "", venue: "", video: "",
+          tags: [], zones: [], itemGrades: {}, itemQtys: {}, enabledEls: [],
+          isLibrary: true, elements: img.elements || [], dims: img.dims || {},
+          // selectElPhoto's own libItems-cache lookup (for zoneConfigByType) can still be stale this
+          // same tick — mergeLibItems above only takes effect next render. Carried directly on the
+          // photo instead (just this zone's own entry, matching what libPhotoEntry — StudioBuild.jsx
+          // — itself ends up storing; the photo's FULL map doesn't belong on one zone's saved pick).
+          zoneConfigByType: img.zoneConfigByType?.[zk] ? { [zk]: img.zoneConfigByType[zk] } : {},
+        };
+        // keepIfSame: re-Customizing the same video must find its zone already on this exact photo
+        // and leave it alone — selectElPhoto's own same-src branch is a manual-click TOGGLE, which
+        // would otherwise read this second call as "take the photo away" (regression review,
+        // 2026-12-17).
+        await selectElPhotoRef.current?.(zk, photo, { skipConfirm: true, keepIfSame: true });
+      }
+    }).catch(() => {});
+  }, [ytVideoTags, allVideos, pickAndLoad, restoreBuildState, setSourceVideo, setSourceEvent, zoneMeta, mergeLibItems, getCat, getFullCost, isPremiaPlatinum]);
 
   // ── Save session — VERBATIM ──
   const saveSession = useCallback((opts = {}) => {
@@ -12641,6 +12742,11 @@ export default function StudioApp() {
   // showing as selected and the grid quietly narrowed for a client nobody had set them on. The other
   // four filters here (cat/fn/space/venue) were always cleared, which is what made it look handled.
   const startNewDeal = useCallback(() => {
+    // Cancels a pickAndLoadFromVideo fetch/photo-pick loop still in flight. activeClientIdRef going
+    // to null below already trips stillCurrent() when a client WAS active; this also covers the one
+    // gap that doesn't — starting a brand-new deal with no client active yet while an earlier
+    // Customize's fetch is still in flight (regression review, 2026-12-17, third pass).
+    videoLoadSeqRef.current++;
     setStep(0);setEnabledEls({});setElTiers({});setCustomMode({});setItemQty({});setItemGrades({});setSelectedMoods([]);setSelectedPalettes([]);setVenue("");setFn("");setClientName("");setClientDate("");setClientPhone("");setActiveClientId(null);setClientSearch("");setSavedInsps([]);setFilterCat([]);setFilterFn([]);setFilterSpace([]);setFilterVenue("All");setFilterMood([]);setFilterPalette([]);setElSelectedPhoto({});setElInspo({});setSourceEvent(null);setSourceVideo(null);setBrowseVenues([]);setVenueGroup(userVenueScope==="all"?"all":userVenueScope);setOutsideSub("all");setShowMoreOutside(false);setElNotes({});setElGallery(null);setZoneConfig({});setActiveZones([]);setShowCosts(false);setZoneElements({});setCustomTripRate(0);setVenueCustom(false);setCustomGensets(null);setCustomZones([]);setClientBrideGroom("");setClientShift("");setClientPax("");setClientVenueOther("");setExtraFunctions([]);setExpandedFnIdx(0);setActiveFnIdx(0);setFnBuilds({});setDcCustomItems([]);setFloralOverrides({note:"",rows:[]});setClientPalette("Custom");setClientFlowerPalette("");setClientLayoutUrl("");
     loadedClientIdentityRef.current = { name: "", phone: "" };
     // A pending removal remap belongs to whichever client was just open — carrying it into a brand
@@ -14176,6 +14282,12 @@ export default function StudioApp() {
   // opts.skipConfirm — the zone-upload review flow ("Apply to Zone") already IS an explicit,
   // deliberate confirmation step; asking again right after would just be redundant friction, so that
   // one call site opts out. Every other caller (browsing the photo strip) gets the warning below.
+  // opts.keepIfSame — a manual click on the already-selected tile means "take this away" (the
+  // same-src branch below is a TOGGLE, on purpose). A programmatic re-apply of the same photo means
+  // the opposite: "this zone should end up on this photo", called with no idea whether it's already
+  // there. Customizing the same video twice hit this exactly — the zone was already on that photo
+  // from the first Customize, so the plain toggle read the second click as "take it off", and the
+  // zone came back empty (regression review, 2026-12-17). pickAndLoadFromVideo's photo-pick loop uses it.
   const selectElPhoto = async (elKey, photo, opts = {}) => {
     const currentSel = elSelectedPhoto[elKey];
     // Has this zone's element list been touched (added to / edited / items removed) since it was
@@ -14189,6 +14301,7 @@ export default function StudioApp() {
     const st = zoneSwitchState({ currentSel, elements: zoneElements[elKey], zoneCfg: zoneConfig[elKey], note: elNotes[elKey] });
     const hasUnsavedWork = st.hasUnsavedWork;
     if (currentSel && currentSel.src === photo.src) {
+      if (opts.keepIfSame) return true;
       if (hasUnsavedWork && !opts.skipConfirm) {
         const ok = await askConfirmAsync(
           "This clears everything built for this zone's photo — including anything added or changed since it was picked.",
@@ -14346,6 +14459,8 @@ export default function StudioApp() {
     setCustomMode(p => ({ ...p, [elKey]: false }));
     return true;
   };
+  // Kept current every render — see selectElPhotoRef's own comment, above pickAndLoadFromVideo.
+  selectElPhotoRef.current = selectElPhoto;
 
   // ── Multi-select element photos — Installations zone ONLY. Every other zone keeps the
   // single-photo-replaces-everything model above (selectElPhoto). A real installation is often

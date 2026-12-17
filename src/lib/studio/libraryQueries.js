@@ -484,6 +484,33 @@ export async function fetchVideoLinkedLibraryPhotos(onProgress) {
   return out;
 }
 
+/** The full library rows (tags/elements/dims, not just the id/name/url of fetchVideoLinkedLibraryPhotos
+ * above) uploaded for ONE specific video via its "📷 Add photo" button — what Browse's Customize needs
+ * to actually open Build with those zones turned on and that photo selected (see pickAndLoadFromVideo,
+ * StudioApp.jsx). Each row's own `tags.areasElements` (set at upload time, same zone picker the rest of
+ * the Library uses) is resolved to a live Build zone key the moment it's needed, never persisted as one
+ * — so a zone rename/retag in Admin → Zone Types is picked up automatically, with nothing here to
+ * re-sync. Deliberately NOT the same mechanism as the retired, video-taxonomy-wide `zonePhotos` field
+ * (a54efb26): this is scoped to one video's own uploads, never shared across unrelated videos. */
+export async function fetchLibraryPhotosForVideo(videoId) {
+  if (!videoId) return [];
+  // LIST_COLUMNS, not a hand-picked subset: mergeLibItems (StudioApp.jsx) folds this straight into
+  // the shared libItems cache keyed by id, overwriting whatever fuller row (status/verified_by/
+  // prints/linked_templates/ai_confidence) was already cached for it. A narrower select here used to
+  // silently blank those fields app-wide for any photo that happened to get Customize-loaded before
+  // its own zone strip had fetched the real row (regression review, 2026-12-17).
+  const { data, error } = await supabase.from("library")
+    .select(LIST_COLUMNS)
+    .eq("tags->>_linkedVideoId", videoId)
+    .order("id", { ascending: true });
+  if (error) throw error;
+  return (data || []).map((row) => {
+    const it = rowToLibItem(row);
+    if (it) it._createdAtMs = row.created_at ? new Date(row.created_at).getTime() : 0;
+    return it;
+  }).filter(Boolean);
+}
+
 /** Every library row's id/name/url, across the WHOLE table (no folder/status filter) — for the
  * orphaned-image scan (find rows whose Cloudinary asset was deleted outside the app). Paginated
  * via .range() since this is a full-table read, unlike the batched existence checks above. */
