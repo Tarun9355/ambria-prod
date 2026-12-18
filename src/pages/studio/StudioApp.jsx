@@ -142,6 +142,7 @@ import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "..
 import { rowToRcItem, rcItemToRow, rcIsSMB, getFloralMode, oosCostPctFor, canFulfillShortfall } from "../../lib/rateCard";
 import { todayStr } from "../../lib/ims/attendance";
 import { cancelledEventIds, liveDateBlocks, isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
+import { isGuestChallanEntry, challanHolderLabel } from "../../lib/ims/guestChallanBlocks.js";
 import { liveAllocEvents } from "../../lib/ims/liveStructAlloc";
 import { supabase, fetchAll, fetchPaged, upsertRow, deleteRow, subscribeTable, keepaliveUpsert, keepaliveRpc, claimDealPresence } from "../../lib/supabase";
 import { mergeTrucks } from "../../lib/eoWriteSync";
@@ -1180,7 +1181,11 @@ async function fetchIMSData(date) {
       const activeToday = blockList.filter(b => b && b.date === date && isLiveBlockStatus(b));
       const total = activeToday.reduce((sum, b) => sum + blockEntryQty(b), 0);
       if (total > 0) blocksForDate[imsId] = total;
-      if (activeToday.length) blocksDetailForDate[imsId] = activeToday.map(b => ({ eventId: b.eventId, qty: Number(b.qty) || 0 }));
+      // A guest rental challan's hold (IMS, lib/ims/guestChallanBlocks) keeps its own window (slot - the next-day shift rule reads it, as
+      // apply_block_ops does) and who it is for (the "booked by" lists name the guest).
+      if (activeToday.length) blocksDetailForDate[imsId] = activeToday.map(b => (isGuestChallanEntry(b)
+        ? { eventId: b.eventId, qty: Number(b.qty) || 0, source: b.source, ...(Array.isArray(b.slot) ? { slot: b.slot } : {}), challanGuest: b.challanGuest || "", challanVenue: b.challanVenue || "", challanShift: b.challanShift || "" }
+        : { eventId: b.eventId, qty: Number(b.qty) || 0 }));
     }
     return { inventory, blocksForDate, blocksDetailForDate };
   } catch (e) {
@@ -6559,7 +6564,7 @@ export default function StudioApp() {
     const own = new Set(ownIds);
     const fixed = lockedAtFixedVenues(fvCfgForRepeat, venueName, it);
     const holders = (activeBlocksDetailForDate?.[it.id] || []).filter((b) => b && !own.has(b.eventId) && Number(b.qty) > 0)
-      .map((b) => { const o = (eventOrders || []).find((x) => x.id === b.eventId); return `${o?.clientName || "an unknown event"}${o?.status === "cancelled" ? " (cancelled - not released)" : ""} ${b.qty}`; });
+      .map((b) => { if (isGuestChallanEntry(b)) return `${challanHolderLabel(b)} ${b.qty}`; const o = (eventOrders || []).find((x) => x.id === b.eventId); return `${o?.clientName || "an unknown event"}${o?.status === "cancelled" ? " (cancelled - not released)" : ""} ${b.qty}`; });
     const imsBlocked = Number(it.blocked) || 0;
     const why = [`Stock: ${total}`,
       fixed.length ? `Kept at fixed venues: ${fixed.map((f) => `${f.name} ${f.qty}`).join(", ")}` : "",
