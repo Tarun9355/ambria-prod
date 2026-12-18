@@ -47,7 +47,7 @@ describe("Build's Exchange Kit", () => {
   it("✎ Customise opens the kit's parts editor inside the modal, editing this card at once (owner report 2026-12-09)", () => {
     expect(src).toContain("const customise=()=>setKitPicker(p=>p?{...p,edit:true}:p);");
     expect(src).toMatch(/\{editing\?\(\s*<div[^>]*>\s*<KitComponentsEditor\s+item=\{item\}\s+overrides=\{el\.kitOverrides\}\s+onChange=\{setParts\}/);
-    expect(src).toContain("elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});");
+    expect(src).toContain("elems[idx]=markKitCustom(withKitPartRepeatRemapped({...elems[idx],kitOverrides:next},elems[idx].kitOverrides??item.subItems,next??item.subItems));");
     expect(src).toContain(">← Kits</button>");
   });
   it("a customised / loaded kit reaches Deal Check's own copy (dcKitEdits) and is saved at once - what goes to IMS Planning", () => {

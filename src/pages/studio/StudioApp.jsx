@@ -149,7 +149,7 @@ import { writeWithRetry } from "../../lib/writeRetry";
 import { isPastFunction } from "../../lib/studio/pastFunctionLock";
 import { BUILD_PAST_LOCK_NOTE } from "../../lib/studio/buildPastLock";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
-import { guestRepeatLineCost, flaggedUnitRate, kitPartRepeatSplit } from "../../lib/studio/repeatPricing.js";
+import { guestRepeatLineCost, flaggedUnitRate, kitPartRepeatSplit, withKitPartRepeatRemapped } from "../../lib/studio/repeatPricing.js";
 import {
   rowToLibItem, libItemToRow, fetchLibraryItemsByIds, fetchLibraryItemsByUrls,
   fetchZoneLibraryPhotos, fetchCustomZoneLibraryPhotos, fetchUntaggedLibraryTargets,
@@ -12897,7 +12897,9 @@ export default function StudioApp() {
       // (loadClientSessionGuarded, mid-race) while this was in flight. Release rather than act on a
       // deal that's no longer the live one, or overwrite a claim that's already correct.
       if (activeClientIdRef.current !== claimedForId || dealPresenceRef.current) {
-        try { supabase.removeChannel(channel); } catch { /* ignore */ }
+        // Realtime hands back the same channel per topic: when "Load →" claimed this same deal meanwhile, the channel is its claim -
+        // removing it would leave this tab silently unannounced.
+        if (dealPresenceRef.current?.channel !== channel) { try { supabase.removeChannel(channel); } catch { /* ignore */ } }
         return;
       }
       if (others.length) {
@@ -15542,7 +15544,7 @@ export default function StudioApp() {
         const elems = [...(p[f.zoneKey] || [])];
         if (elems[f.idx]?.invId !== f.invId) return p;
         // a part swapped by hand: the kit is this deal's own now, so IMS edits to the kit no longer replace it (markKitCustom)
-        elems[f.idx] = markKitCustom({ ...elems[f.idx], kitOverrides: next });
+        elems[f.idx] = markKitCustom(withKitPartRepeatRemapped({ ...elems[f.idx], kitOverrides: next }, elems[f.idx].kitOverrides ?? kit.subItems, next));
         return { ...p, [f.zoneKey]: elems };
       });
       const ck = buildElCardKey(f.zoneKey, el.name || "", f.idx);
@@ -15842,7 +15844,7 @@ export default function StudioApp() {
         // of the ORIGINAL item's own kit recipe (lib/studio/elementPick.js's elementAfterPick drops it
         // on an ordinary swap for the same reason: it has no meaning once a split line points at a
         // different inventory id, and every reader trusts it once that id happens to be a kit too).
-        const { prefs: _choices, pid: _choicePid, kitOverrides: _oldKitOverrides, ...originalRest } = original;
+        const { prefs: _choices, pid: _choicePid, kitOverrides: _oldKitOverrides, kitPartRepeat: _oldKitPartRepeat, ...originalRest } = original;
         // ...unless this particular split line is still the ORIGINAL item itself (e.g. 9 of the
         // original design + 9 of another) — same rule elementAfterPick uses for "the same item picked
         // again": its own kitOverrides still describes it correctly, so it comes back here.
@@ -15853,6 +15855,7 @@ export default function StudioApp() {
           name: pick?.name || original.name, imsName: pick?.name || "", imsPhoto: pick?.photo || "",
           qty: lineQty, baseQty: unitChanged ? 1 : (scale > 1 ? qty / scale : qty),
           ...(sameItem && Array.isArray(_oldKitOverrides) ? { kitOverrides: _oldKitOverrides } : null),
+          ...(sameItem && _oldKitPartRepeat ? { kitPartRepeat: _oldKitPartRepeat } : null),
         };
       });
       elems.splice(idx, 1, ...splitEls);
@@ -18354,7 +18357,7 @@ export default function StudioApp() {
             </div>
             <div style={{ fontSize: 12, lineHeight: 1.6, padding: "10px 12px", borderRadius: 10, background: isDark ? "rgba(255,255,255,0.05)" : "rgba(201,169,110,0.14)", marginBottom: 16 }}>
               <div style={{ fontWeight: 700, marginBottom: 2 }}>What to do</div>
-              <div><b>Save my version too</b> — keeps the build on this screen as the newest save. {saveError.own ? "The other tab's" : <>{saveError.who}&rsquo;s</>} version stays in Past saved builds, so nothing is lost.</div>
+              <div><b>Save my version too</b> — the build and event details on this screen become the deal's live version (on a sold deal, what Planning works from too). {saveError.own ? "The other tab's" : <>{saveError.who}&rsquo;s</>} build stays in Past saved builds, so it can be opened again.</div>
               <div style={{ marginTop: 4 }}><b>Reload latest</b> — drops what is on this screen and loads {saveError.own ? "the other tab's" : <>{saveError.who}&rsquo;s</>} version.</div>
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>

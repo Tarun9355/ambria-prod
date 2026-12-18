@@ -37,13 +37,18 @@ export function repeatOffZc(zc) {
 const partRepeatOn = (el) => !!(el && el.kitPartRepeat && typeof el.kitPartRepeat === "object" && Object.values(el.kitPartRepeat).some((v) => v === true));
 
 // An element whose own chip (or one of its kit parts' own chips) says Repeat, read as Fresh. Same object back otherwise.
+// A part's Repeat is removed, not turned to Fresh: the zone and the kit are Fresh here anyway, and a part left marked "Fresh"
+// would stay Fresh (billed full, loaded) inside the kit when the zone is set to Repeat again later, without anyone choosing that.
 export function repeatOffEl(el) {
   const own = !!el && el.repeatOverride === true;
   const parts = partRepeatOn(el);
   if (!own && !parts) return el;
   const out = { ...el };
   if (own) out.repeatOverride = false;
-  if (parts) out.kitPartRepeat = Object.fromEntries(Object.entries(el.kitPartRepeat).map(([k, v]) => [k, v === true ? false : v]));
+  if (parts) {
+    const kept = Object.fromEntries(Object.entries(el.kitPartRepeat).filter(([, v]) => v !== true));
+    if (Object.keys(kept).length) out.kitPartRepeat = kept; else delete out.kitPartRepeat;
+  }
   return out;
 }
 

@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { guestRepeatLineCost, kitPartRepeatSplit, kitPartIsRepeat } from "./repeatPricing.js";
+import { guestRepeatLineCost, kitPartRepeatSplit, kitPartIsRepeat, remapKitPartRepeat, withKitPartRepeatRemapped } from "./repeatPricing.js";
+import { syncElementKit } from "./kitVariants.js";
+import { elementAfterPick } from "./elementPick.js";
 import { priceForInvItem } from "../ims/helpers.js";
 import { repeatOffEl, zoneHasRepeat } from "./repeatOff.js";
 import { atVenueOfEvent } from "../ims/atVenue.js";
@@ -65,8 +67,9 @@ describe("kit part Repeat / Fresh - guest price", () => {
 });
 
 describe("kit part Repeat - Repeat with nothing set up before it", () => {
-  it("repeatOffEl turns a part's Repeat off and keeps its Fresh", () => {
-    expect(repeatOffEl({ invId: "K", kitPartRepeat: { B: true, S: false } })).toEqual({ invId: "K", kitPartRepeat: { B: false, S: false } });
+  it("repeatOffEl removes a part's Repeat (so it follows the kit again later) and keeps its Fresh", () => {
+    expect(repeatOffEl({ invId: "K", kitPartRepeat: { B: true, S: false } })).toEqual({ invId: "K", kitPartRepeat: { S: false } });
+    expect(repeatOffEl({ invId: "K", kitPartRepeat: { B: true } })).toEqual({ invId: "K" });
     const el = { invId: "K", kitPartRepeat: { S: false } };
     expect(repeatOffEl(el)).toBe(el);
   });
@@ -89,6 +92,38 @@ describe("kit part Repeat - IMS loading", () => {
     expect(at({ id: "B", invId: "B", qty: 2 })).toMatchObject({ repeat: true, load: 0 });
     expect(at({ id: "S", invId: "S", qty: 1 })).toMatchObject({ repeat: false, load: 1 });
     expect(at.markedRepeat({ invId: "B" })).toBe(true);
+  });
+});
+
+describe("kit part Repeat - a part swapped keeps its setting", () => {
+  const P = [{ itemId: "B", qty: 2 }, { itemId: "S", qty: 1 }, { itemId: "L", qty: 1 }];
+  it("a part swapped for another hands its setting over", () => {
+    expect(remapKitPartRepeat({ S: false }, P, [{ itemId: "B", qty: 2 }, { itemId: "S2", qty: 1 }, { itemId: "L", qty: 1 }])).toEqual({ S2: false });
+  });
+  it("a part split into several: each new part takes it", () => {
+    expect(remapKitPartRepeat({ S: false }, P, [{ itemId: "B", qty: 2 }, { itemId: "X", qty: 1 }, { itemId: "Y", qty: 1 }, { itemId: "L", qty: 1 }])).toEqual({ X: false, Y: false });
+  });
+  it("a qty change keeps it; a removed part drops it", () => {
+    expect(remapKitPartRepeat({ S: false, B: true }, P, [{ itemId: "B", qty: 5 }, { itemId: "S", qty: 1 }, { itemId: "L", qty: 1 }])).toEqual({ S: false, B: true });
+    expect(remapKitPartRepeat({ S: false }, P, [{ itemId: "B", qty: 2 }, { itemId: "L", qty: 1 }])).toBeUndefined();
+  });
+  it("a part with no setting swapped: nothing invented", () => {
+    expect(remapKitPartRepeat({ B: true }, P, [{ itemId: "B", qty: 2 }, { itemId: "S2", qty: 1 }, { itemId: "L", qty: 1 }])).toEqual({ B: true });
+  });
+  it("withKitPartRepeatRemapped drops the field when nothing is left, leaves elements without it alone", () => {
+    expect(withKitPartRepeatRemapped({ invId: "K", kitPartRepeat: { S: false } }, P, [{ itemId: "B", qty: 1 }])).toEqual({ invId: "K" });
+    const el = { invId: "K" };
+    expect(withKitPartRepeatRemapped(el, P, [])).toBe(el);
+  });
+  it("the IMS kit coming round with a swapped part carries the setting", () => {
+    const item = { id: "K", subItems: P, altKits: [{ id: "k2", name: "Kit 2", subItems: [{ itemId: "B", qty: 2 }, { itemId: "S2", qty: 1 }] }] };
+    const el = { invId: "K", kitId: "k2", kitLive: true, kitOverrides: [{ itemId: "B", qty: 2 }, { itemId: "S", qty: 1 }], kitPartRepeat: { S: false } };
+    const r = syncElementKit(el, item);
+    expect(r?.el?.kitPartRepeat).toEqual({ S2: false });
+  });
+  it("picking a different item drops the old kit's part settings", () => {
+    const out = elementAfterPick({ invId: "K", name: "Kit", kitPartRepeat: { S: false } }, "Z", { name: "Other" }, []);
+    expect(out.kitPartRepeat).toBeUndefined();
   });
 });
 

@@ -28,6 +28,7 @@ import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, car
 import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { repeatOffZc, repeatOffEl, zoneHasRepeat } from "../../../lib/studio/repeatOff.js";
+import { withKitPartRepeatRemapped } from "../../../lib/studio/repeatPricing.js";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
 import { liveAllocDateEntry } from "../../../lib/ims/liveStructAlloc";
@@ -6163,7 +6164,7 @@ undefined
                       kitRepeat={typeof el.repeatOverride==="boolean"?el.repeatOverride:repeatCatFor(zoneConfig[k],"elements")}
                       partRepeatMuted={isFoc(el)}
                       onTogglePartRepeat={(itemId)=>{const elems=[...(zoneElements[k]||[])];const cur=elems[idx];if(!cur)return;const kr=typeof cur.repeatOverride==="boolean"?cur.repeatOverride:repeatCatFor(zoneConfig[k],"elements");const map={...(cur.kitPartRepeat||{})};if(typeof map[itemId]==="boolean")delete map[itemId];else{if(!kr&&repeatBlocked())return;map[itemId]=!kr;}const {kitPartRepeat:_old,...rest}=cur;elems[idx]=Object.keys(map).length?{...rest,kitPartRepeat:map}:rest;setZoneElements(p=>({...p,[k]:elems}));}}
-                      onChange={(next)=>{const elems=[...(zoneElements[k]||[])];elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});setZoneElements(p=>({...p,[k]:elems}));
+                      onChange={(next)=>{const elems=[...(zoneElements[k]||[])];elems[idx]=markKitCustom(withKitPartRepeatRemapped({...elems[idx],kitOverrides:next},elems[idx].kitOverrides??invItem?.subItems,next??invItem?.subItems));setZoneElements(p=>({...p,[k]:elems}));
                         // Deal Check keeps its own copy of this kit's parts (dcKitEdits), seeded from
                         // Build only once, at its first Generate. It is what goes to IMS (Dept Ops'
                         // kit parts, the PDF's parts list) and what Deal Check writes BACK into Build —
@@ -7185,7 +7186,8 @@ undefined
       const pick=(fromItem,kitId)=>{
         if(curKit&&curKit.item.id===fromItem.id&&curKit.kit.id===kitId){close();return;}
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId){close();return;}
-        const next=elementWithKit(elems[idx],item,kitId,fromItem);
+        const withKit=elementWithKit(elems[idx],item,kitId,fromItem);
+        const next=withKitPartRepeatRemapped(withKit,elems[idx].kitOverrides??item.subItems,withKit.kitOverrides??item.subItems);
         elems[idx]=next;
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey){const ck=buildElCardKey(k,next.name||"",idx);const fi=activeFnIdx||0;const ov=Array.isArray(next.kitOverrides)?next.kitOverrides:null;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:ov}}));persistDcKitEditsNow?.(fi,ck,ov);}
@@ -7196,7 +7198,7 @@ undefined
       const useCustom=(c)=>{
         if(c.sig===ownSig){close();return;}
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId){close();return;}
-        const next=elementWithParts(elems[idx],c.parts);
+        const next=withKitPartRepeatRemapped(elementWithParts(elems[idx],c.parts),elems[idx].kitOverrides??item.subItems,c.parts);
         elems[idx]=next;
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey){const ck=buildElCardKey(k,next.name||"",idx);const fi=activeFnIdx||0;const ov=Array.isArray(next.kitOverrides)?next.kitOverrides:null;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:ov}}));persistDcKitEditsNow?.(fi,ck,ov);}
@@ -7211,7 +7213,7 @@ undefined
       const backToKits=()=>setKitPicker(p=>p?{...p,edit:false}:p);
       const setParts=(next)=>{
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId) return;
-        elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});
+        elems[idx]=markKitCustom(withKitPartRepeatRemapped({...elems[idx],kitOverrides:next},elems[idx].kitOverrides??item.subItems,next??item.subItems));
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey&&el.invId){const ck=buildElCardKey(k,el.name||"",idx);const fi=activeFnIdx||0;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:Array.isArray(next)?next:null}}));persistDcKitEditsNow?.(fi,ck,Array.isArray(next)?next:null);}
       };

@@ -91,6 +91,38 @@ export function kitPartRepeatSplit(item, priceFor, inventory, overrideSubItems, 
   return out;
 }
 
+// el.kitPartRepeat after a kit's parts list changed (prevParts → nextParts): entries for parts still there stay; a part swapped for
+// another (Build's box icon, Deal Check, the IMS kit coming round) or split into several hands its setting to what replaced it, so a
+// part set ✨ Fresh in a Repeat kit is still loaded after a swap instead of quietly following the kit. Entries for parts gone are
+// dropped. Returns undefined when nothing is left.
+export function remapKitPartRepeat(map, prevParts, nextParts) {
+  if (!map || typeof map !== "object" || !Object.keys(map).length) return map;
+  const ids = (l) => (Array.isArray(l) ? l : []).filter((p) => p && p.itemId && !p.patternId).map((p) => String(p.itemId));
+  const prev = ids(prevParts), next = ids(nextParts);
+  const nextSet = new Set(next);
+  const out = {};
+  Object.entries(map).forEach(([id, v]) => { if (typeof v === "boolean" && nextSet.has(id)) out[id] = v; });
+  let i = 0;
+  while (i < prev.length && i < next.length && prev[i] === next[i]) i++;
+  let j = 0;
+  while (j < prev.length - i && j < next.length - i && prev[prev.length - 1 - j] === next[next.length - 1 - j]) j++;
+  const removed = prev.slice(i, prev.length - j), added = next.slice(i, next.length - j);
+  if (removed.length === 1 && added.length >= 1 && typeof map[removed[0]] === "boolean" && !nextSet.has(removed[0])) {
+    added.forEach((id) => { if (!(id in out)) out[id] = map[removed[0]]; });
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// An element with its kit parts list set to nextParts (undefined = the kit's own list), its kitPartRepeat carried along.
+// prevParts / defaultParts: the list before, and the kit's own list (item.subItems) when either side is the default.
+export function withKitPartRepeatRemapped(el, prevParts, nextParts) {
+  if (!el || !el.kitPartRepeat) return el;
+  const m = remapKitPartRepeat(el.kitPartRepeat, prevParts, nextParts);
+  if (m === el.kitPartRepeat) return el;
+  const { kitPartRepeat: _old, ...rest } = el;
+  return m ? { ...rest, kitPartRepeat: m } : rest;
+}
+
 // The part's own Repeat: its entry in el.kitPartRepeat, else the kit's.
 export function kitPartIsRepeat(partRepeat, itemId, kitRepeat) {
   const v = partRepeat && typeof partRepeat === "object" ? partRepeat[itemId] : undefined;

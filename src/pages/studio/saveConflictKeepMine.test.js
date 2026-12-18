@@ -18,7 +18,8 @@ describe("conflict dialog: Save my version too", () => {
   it("the dialog offers it beside Reload latest, and says the other version stays in history", () => {
     expect(app).toMatch(/>Save my version too<\/button>/);
     expect(app).toMatch(/>Reload latest<\/button>/);
-    expect(app).toMatch(/version stays in Past saved builds, so nothing is lost/);
+    expect(app).toMatch(/build stays in Past saved builds, so it can be opened again/);
+    expect(app).toMatch(/become the deal's live version \(on a sold deal, what Planning works from too\)/);
   });
 });
 
