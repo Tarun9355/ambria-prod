@@ -215,6 +215,13 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
     gridTemplateColumns: `22px minmax(0,1fr) ${qtyMultiplier > 1 ? "92px " : ""}86px 28px`,
     alignItems: "center", gap: 6, fontSize: 12,
   };
+  // A part's middle column: name (and its icons) on top with the per-kit stepper and the Repeat chip held to the right, so every
+  // row's stepper lines up under the one above; a flower part's size / ratio controls get their own line under the name.
+  const kitMidCol = { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 };
+  const kitTopLine = { display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap", rowGap: 4 };
+  const kitCtrlGroup = { display: "flex", alignItems: "center", gap: 6, flexShrink: 0, marginLeft: "auto" };
+  const kitSubLine = { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", rowGap: 4 };
+  const repeatSpacer = onTogglePartRepeat ? <span aria-hidden="true" style={{ width: 24, flexShrink: 0 }} /> : null;
   // ── Category-appropriate controls, shared by both row types ──
   const setComp = (ci, patch) => setComps(comps.map((x, i) => (i === ci ? { ...x, ...patch } : x)));
   const sizeBtn = (on) => ({
@@ -293,16 +300,20 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
             return (
               <div key={ci} style={rowGrid}>
                 <span style={{ width: 22, height: 22, borderRadius: 4, background: isDark ? "rgba(236,72,153,0.12)" : "rgba(236,72,153,0.08)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, flexShrink: 0 }}>🌸</span>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap", rowGap: 4 }}>
-                <span style={{ color: pat ? textP : "#EF4444", fontWeight: 600, flex: "1 1 auto", minWidth: 104, whiteSpace: "normal", overflowWrap: "break-word" }}>{pat ? pat.name : `⚠ ${c.patternId} (recipe missing)`}</span>
+                <div style={kitMidCol}>
+                <div style={kitTopLine}>
+                <span style={{ color: pat ? textP : "#EF4444", fontWeight: 600, flex: "1 1 0", minWidth: 96, whiteSpace: "normal", overflowWrap: "break-word" }}>{pat ? pat.name : `⚠ ${c.patternId} (recipe missing)`}</span>
                 {patDeleted && <span title={catalogueDeletedTitle({ self: true, kind: "recipe", name: pat.name, deletedAt: pat.catalogueDeletedAt, parts: [] })} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, fontWeight: 700, whiteSpace: "nowrap", background: "rgba(239,68,68,0.15)", color: "#EF4444" }}>⚠ deleted</span>}
+                <div style={kitCtrlGroup}>
                 <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }} title="per kit">
                   <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, patQty - 1) } : x))} aria-label={"One less per kit"} style={kitStepBtn}>−</button>
                   <span style={{ color: textP, minWidth: 20, textAlign: "center" }}>{round2(patQty)}{studioUnitLabel(pat?.unit)}</span>
                   <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: patQty + 1 } : x))} aria-label={"One more per kit"} style={kitStepBtn}>+</button>
                 </div>
-                {sizeControls(c, ci, pat)}
-                {pat && ratioControls(c, ci, recipeModeDefault(pat, pat?.sub))}
+                {repeatSpacer}
+                </div>
+                </div>
+                {(pat || patHasSizes(pat)) && <div style={kitSubLine}>{sizeControls(c, ci, pat)}{pat && ratioControls(c, ci, recipeModeDefault(pat, pat?.sub))}</div>}
                 </div>
                 {qtyMultiplier > 1 && (
                   <span style={{ display: "flex", alignItems: "center", gap: 3, justifyContent: "flex-end", fontSize: 11.5, color: textS, whiteSpace: "nowrap" }}>
@@ -356,8 +367,9 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
                     document.body
                   )}
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap", rowGap: 4 }}>
-                <span style={{ color: cItem ? textP : "#EF4444", fontWeight: 600, flex: "1 1 auto", minWidth: 104, whiteSpace: "normal", overflowWrap: "break-word", display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                <div style={kitMidCol}>
+                <div style={kitTopLine}>
+                <span style={{ color: cItem ? textP : "#EF4444", fontWeight: 600, flex: "1 1 0", minWidth: 96, whiteSpace: "normal", overflowWrap: "break-word", display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
                   <span style={{ whiteSpace: "normal", overflowWrap: "break-word" }}>{cItem ? cItem.name : `⚠ ${c.itemId} not in IMS`}</span>
                   {cItemDeleted && <span title={catalogueDeletedTitle({ self: true, kind: "inventory", name: cItem.name, deletedAt: cItem.catalogueDeletedAt, parts: [] }, { rateText: cRate > 0 ? `₹${Math.round(cRate).toLocaleString("en-IN")}` : undefined })} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 3, fontWeight: 700, whiteSpace: "nowrap", background: "rgba(239,68,68,0.15)", color: "#EF4444" }}>⚠ deleted</span>}
                   {/* This part short on the event date (shortParts - Build's kitPartShorts for the whole kit row, so the
@@ -395,9 +407,8 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
                       })}
                       title="Check stock availability & swap/split this component" style={{ cursor: "pointer", fontSize: 12, opacity: 0.5, padding: "0 1px", lineHeight: 1 }}><IconBox size={12}/></span>
                   )}
-                  {cFloral && sizeControls(c, ci, cFloral.pattern)}
-                  {cFloral && ratioControls(c, ci, cFloral.modeDefault)}
                 </span>
+                <div style={kitCtrlGroup}>
                 <div style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }} title="per kit">
                   <button type="button" onClick={() => setComps(comps.map((x, i) => i === ci ? { ...x, qty: Math.max(0, qtyEach - 1) } : x))} aria-label={"One less per kit"} style={kitStepBtn}>−</button>
                   <span style={{ color: textP, minWidth: 20, textAlign: "center" }}>×{round2(qtyEach)}</span>
@@ -424,6 +435,10 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
                     </button>
                   );
                 })()}
+                {!cItem && repeatSpacer}
+                </div>
+                </div>
+                {cFloral && <div style={kitSubLine}>{sizeControls(c, ci, cFloral.pattern)}{ratioControls(c, ci, cFloral.modeDefault)}</div>}
                 </div>
                 {qtyMultiplier > 1 && (
                   <span style={{ display: "flex", alignItems: "center", gap: 3, justifyContent: "flex-end", fontSize: 11.5, color: textS, whiteSpace: "nowrap" }}>
