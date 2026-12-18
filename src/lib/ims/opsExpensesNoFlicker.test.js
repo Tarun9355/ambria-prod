@@ -45,7 +45,9 @@ describe("Dept Ops shows only the open department's Ops rows (shipped code)", ()
   const src = readFileSync(resolve(__dirname, "../../pages/ims/DepartmentOpsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
 
   it("the rows on screen are the answer for the open deal + department, else its remembered answer, else none", () => {
-    expect(src).toContain("const opsExpenses = opsState.key === opsKey ? opsState.rows : (peekOpsExpenses(opsTargets, dept) || NO_OPS_ROWS);");
+    // Homed rows since 2026-12-18 (conveyance → Transport, mandi → Floral) - same rule: open answer, else remembered, else none.
+    expect(src).toContain("const opsPeek = opsState.key === opsKey ? null : peekOpsExpensesHomed(opsTargets, dept, DEPTS);");
+    expect(src).toContain("const opsExpenses = opsState.key === opsKey ? opsState.rows : (opsPeek || NO_OPS_ROWS);");
     expect(src).toContain("setOpsState({ key, rows })");
     expect(src).not.toMatch(/setOpsExpenses\(/);
   });

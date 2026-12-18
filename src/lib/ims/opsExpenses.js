@@ -92,3 +92,51 @@ export async function fetchOpsExpensesFor(contractTargets, department) {
   if (out.length) opsCache.set(opsExpensesKey(targets, department), out);
   return out;
 }
+
+// ─── Where an Ops expense counts (owner rules 2026-12-18) ─────────────────────
+// Ambria Ops tags each expense with the department that logged it. Two kinds belong to one
+// department whoever logged them:
+// - Conveyance & Cartage → Transport ("Conveyance ko Transport mein daalna hai" - yes).
+// - Flower mandi → Floral, and it IS the Floral mandi actual: the mandi spend comes from Ops,
+//   not from IMS Dept Ops' mandi lines ("mandi ka kharcha ... ops se"). It used to be counted
+//   twice in Deal Check's P&L: once as realMandi (IMS mandi lines) and again as an on-site expense.
+export const CONVEYANCE_DEPT = "Transport";
+export const MANDI_DEPT = "Floral";
+export const isConveyanceExpense = (e) => /conveyance|cartage/i.test(String(e?.category || ""));
+export const isMandiExpense = (e) => !isConveyanceExpense(e) && /mandi/i.test(String(e?.category || ""));
+export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : loggedDept);
+// Rows tagged with the department they were fetched under → `department` is where they count,
+// `loggedDept` keeps who logged them (shown as "logged by …" when it differs).
+export const rehomeOpsExpenses = (rows) => (Array.isArray(rows) ? rows : []).map((r) => {
+  const loggedDept = r?.loggedDept || r?.department || "";
+  return { ...r, loggedDept, department: opsExpenseHome(r, loggedDept) };
+});
+const HOME_DEPTS = new Set([CONVEYANCE_DEPT, MANDI_DEPT]);
+// The departments whose rows can land in `dept`: its own, plus every department for the two homes.
+const sourceDeptsFor = (dept, allDepts) => (HOME_DEPTS.has(dept) ? (allDepts || []).filter((d) => !OPS_NO_CATEGORY.has(d)) : [dept]);
+const homedFor = (dept, lists) => {
+  const seen = new Set();
+  const out = [];
+  for (const row of rehomeOpsExpenses(lists.flat())) {
+    if (row.department !== dept) continue;
+    const key = row?.allocationId != null ? `alloc:${row.allocationId}` : null;
+    if (key) { if (seen.has(key)) continue; seen.add(key); }
+    out.push(row);
+  }
+  return out;
+};
+// One department's Ops expenses after the rules above (IMS Dept Ops shows one department at a time).
+export async function fetchOpsExpensesHomed(contractTargets, dept, allDepts) {
+  const src = sourceDeptsFor(dept, allDepts);
+  if (!src.includes(dept)) src.push(dept);
+  const lists = await Promise.all(src.map((d) => fetchOpsExpensesFor(contractTargets, d).then((rows) => rows.map((r) => ({ ...r, department: d })))));
+  return homedFor(dept, lists);
+}
+// Same from the session cache; null when nothing for it has been seen yet.
+export function peekOpsExpensesHomed(contractTargets, dept, allDepts) {
+  const src = sourceDeptsFor(dept, allDepts);
+  if (!src.includes(dept)) src.push(dept);
+  const peeks = src.map((d) => [d, peekOpsExpenses(contractTargets, d)]);
+  if (peeks.every(([, rows]) => !rows)) return null;
+  return homedFor(dept, peeks.map(([d, rows]) => (rows || []).map((r) => ({ ...r, department: d }))));
+}

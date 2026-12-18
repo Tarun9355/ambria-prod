@@ -1,0 +1,123 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  isConveyanceExpense, isMandiExpense, opsExpenseHome, rehomeOpsExpenses,
+  fetchOpsExpensesHomed, peekOpsExpensesHomed,
+} from "./opsExpenses.js";
+
+// Owner rules 2026-12-18 (P&L Dept Verify, Kamal Guest):
+// - "Conveyance ko Transport mein daalna hai" - yes: every Conveyance & Cartage row counts under Transport.
+// - "Mandi ka kharcha kahan se lena hai" - "ops se": Ops' flower-mandi rows are the Floral mandi actual, never also an expense.
+
+afterEach(() => vi.unstubAllGlobals());
+const stubFetch = (byDept) => vi.stubGlobal("fetch", vi.fn(async (url) => {
+  const d = new URL(url).searchParams.get("department");
+  return { ok: true, json: async () => byDept[d] || [] };
+}));
+const DEPTS = ["Furniture", "Floral", "Structure", "Tenting", "Transport", "Lighting", "Fabric", "Others"];
+
+describe("which Ops expense counts where", () => {
+  it("spots conveyance and mandi by category, any case", () => {
+    expect(isConveyanceExpense({ category: "Conveyance & Cartage" })).toBe(true);
+    expect(isConveyanceExpense({ category: "cartage" })).toBe(true);
+    expect(isConveyanceExpense({ category: "Fuel" })).toBe(false);
+    expect(isMandiExpense({ category: "Real Flower Mandi" })).toBe(true);
+    expect(isMandiExpense({ category: "Casual Labour" })).toBe(false);
+    expect(isMandiExpense({})).toBe(false);
+  });
+
+  it("conveyance goes to Transport and mandi to Floral, whoever logged it; the rest stays put", () => {
+    expect(opsExpenseHome({ category: "Conveyance & Cartage" }, "Floral")).toBe("Transport");
+    expect(opsExpenseHome({ category: "Real Flower Mandi" }, "Fabric")).toBe("Floral");
+    expect(opsExpenseHome({ category: "Casual Labour" }, "Lighting")).toBe("Lighting");
+  });
+
+  it("rehome keeps who logged it", () => {
+    const [a, b] = rehomeOpsExpenses([
+      { category: "Conveyance & Cartage", department: "Lighting", amount: 5500 },
+      { category: "Casual Labour", department: "Lighting", amount: 900 },
+    ]);
+    expect(a).toMatchObject({ department: "Transport", loggedDept: "Lighting" });
+    expect(b).toMatchObject({ department: "Lighting", loggedDept: "Lighting" });
+    expect(rehomeOpsExpenses(null)).toEqual([]);
+  });
+});
+
+describe("one department's Ops rows in IMS Dept Ops", () => {
+  const t = [{ no: "70001", lmsDept: "Decor" }];
+  const data = {
+    Floral: [
+      { allocationId: 11, category: "Real Flower Mandi", amount: 71730 },
+      { allocationId: 12, category: "Conveyance & Cartage", amount: 5000 },
+    ],
+    Lighting: [
+      { allocationId: 21, category: "Conveyance & Cartage", amount: 12500 },
+      { allocationId: 22, category: "Casual Labour", amount: 900 },
+    ],
+    Transport: [{ allocationId: 31, category: "Police", amount: 8500 }],
+  };
+
+  it("Transport gets its own rows plus every department's conveyance", async () => {
+    stubFetch(data);
+    const rows = await fetchOpsExpensesHomed(t, "Transport", DEPTS);
+    expect(rows.map((r) => r.allocationId).sort()).toEqual([12, 21, 31]);
+    expect(rows.find((r) => r.allocationId === 21).loggedDept).toBe("Lighting");
+  });
+
+  it("the logging department no longer shows its conveyance", async () => {
+    stubFetch(data);
+    const rows = await fetchOpsExpensesHomed(t, "Lighting", DEPTS);
+    expect(rows.map((r) => r.allocationId)).toEqual([22]);
+  });
+
+  it("Floral keeps its mandi, loses its conveyance", async () => {
+    stubFetch(data);
+    const rows = await fetchOpsExpensesHomed(t, "Floral", DEPTS);
+    expect(rows.map((r) => r.allocationId)).toEqual([11]);
+  });
+
+  it("peek gives the same homed rows from the session cache", async () => {
+    stubFetch(data);
+    await fetchOpsExpensesHomed(t, "Transport", DEPTS);
+    expect(peekOpsExpensesHomed(t, "Transport", DEPTS).map((r) => r.allocationId).sort()).toEqual([12, 21, 31]);
+    expect(peekOpsExpensesHomed([{ no: "79999", lmsDept: "Decor" }], "Transport", DEPTS)).toBeNull();
+  });
+});
+
+describe("wired into Deal Check, Studio and IMS", () => {
+  const src = (p) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r\n/g, "\n");
+  const dc = src("../../pages/studio/dealcheck/DealCheckOverlay.jsx");
+  const studio = src("../../pages/studio/StudioApp.jsx");
+  const ims = src("../../pages/ims/DepartmentOpsTab.jsx");
+
+  it("Deal Check takes mandi from Ops first and never counts those rows again as an expense", () => {
+    expect(dc).toContain("const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);");
+    expect(dc).toContain("if (!d || isMandiExpense(e)) return;");
+    expect(dc).toContain("if (!isMandiExpense(e)) actualExpenses +=");
+  });
+
+  it("Deal Check keeps the artificial part of florals in the actual", () => {
+    expect(dc).toContain("floralsArtificial += Number(fc.totalArtificial) || 0;");
+    expect(dc).toContain("const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;");
+    expect(dc).toContain("const effFlorals = floralsWithMandi(florals);");
+  });
+
+  it("Studio homes the Ops rows before Deal Check reads them", () => {
+    expect(studio).toContain("setDcOpsExpenses(rehomeOpsExpenses(byDept.flat()));");
+  });
+
+  it("IMS Dept Ops shows homed rows and does not add the mandi list on top of Ops mandi", () => {
+    expect(ims).toContain("fetchOpsExpensesHomed(contractNos, dept, DEPTS)");
+    expect(ims).toContain('const mandiSpend = dept === "Floral" && !(opsMandiTotal > 0) ? mandiGrandTotal : 0;');
+  });
+});
+
+describe("floral actual sum (Kamal Guest numbers)", () => {
+  // Mirror of floralsWithMandi in DealCheckOverlay: mandi replaces only the real part of the planned florals.
+  const floralsWithMandi = (actualMandi, artificial, planned) => (actualMandi > 0 ? actualMandi + Math.min(artificial, planned) : planned);
+  it("Ops mandi ₹71,730 + artificial ₹53,981 against planned ₹1,34,640", () => {
+    expect(floralsWithMandi(71730, 53981, 134640)).toBe(125711);
+    expect(floralsWithMandi(0, 53981, 134640)).toBe(134640);
+  });
+});

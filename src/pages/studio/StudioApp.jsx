@@ -31,7 +31,7 @@ import StudioBrowse from "./views/StudioBrowse.jsx";
 import StudioBuild from "./views/StudioBuild.jsx";
 import StudioSummary from "./views/StudioSummary.jsx";
 import { kvGet, kvTryGet, kvSet, reliableSave } from "../../lib/ims/kv";
-import { fetchOpsExpensesFor } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesFor, rehomeOpsExpenses } from "../../lib/ims/opsExpenses";
 import { hasTabPerm, userTabOn, userSubTabs } from "../../lib/ims/tabAccess";
 import { makeAmendRequest } from "../../lib/ims/amend";
 import { catToDept, DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
@@ -5366,7 +5366,8 @@ export default function StudioApp() {
     const byDept = await Promise.all(OPS_DEPTS.map((d) =>
       fetchOpsExpensesFor(contractNos, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
     if (dcOpsExpensesReqRef.current !== reqId) return; // a newer request already landed — this one is stale
-    setDcOpsExpenses(byDept.flat());
+    // Conveyance & Cartage counts under Transport and flower mandi under Floral, whoever logged it (owner 2026-12-18).
+    setDcOpsExpenses(rehomeOpsExpenses(byDept.flat()));
   }, [eventOrders, activeClientId, clientName]);
   const saveScanHistory = useCallback(async (nh) => { setScanHistory(nh); await reliableSave(SCAN_HIST_SK, JSON.stringify(nh), "Scan history"); }, []);
   // Merge-on-save — fetches the LATEST server copy right before writing, so a save from this tab

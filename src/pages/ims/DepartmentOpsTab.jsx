@@ -19,7 +19,7 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpensesFor, opsExpensesKey, peekOpsExpenses } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesHomed, opsExpensesKey, peekOpsExpensesHomed, isMandiExpense } from "../../lib/ims/opsExpenses";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
@@ -1889,8 +1889,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const opsTargets = opsContractNosFor(sel);
   const opsKey = (sel?.id || "") + "|" + opsExpensesKey(opsTargets, dept);
   const [opsState, setOpsState] = useState({ key: "", rows: [] });
-  const opsExpenses = opsState.key === opsKey ? opsState.rows : (peekOpsExpenses(opsTargets, dept) || NO_OPS_ROWS);
-  const opsLoading = opsState.key !== opsKey && !peekOpsExpenses(opsTargets, dept) && opsTargets.length > 0 && dept !== PAINT;
+  // Homed (lib/ims/opsExpenses): Transport also gets every department's Conveyance & Cartage, Floral every flower-mandi row,
+  // and those rows leave the department that logged them (owner rules 2026-12-18).
+  const opsPeek = opsState.key === opsKey ? null : peekOpsExpensesHomed(opsTargets, dept, DEPTS);
+  const opsExpenses = opsState.key === opsKey ? opsState.rows : (opsPeek || NO_OPS_ROWS);
+  const opsLoading = opsState.key !== opsKey && !opsPeek && opsTargets.length > 0 && dept !== PAINT;
   useEffect(() => {
     let cancelled = false;
     // For a venue-linked deal (in-house venues only), query BOTH the deal's own lmsLeadId and the
@@ -1901,10 +1904,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const contractNos = opsContractNosFor(sel);
     const key = (sel?.id || "") + "|" + opsExpensesKey(contractNos, dept);
     if (!contractNos.length || dept === PAINT) { setOpsState({ key, rows: [] }); return; }
-    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
+    fetchOpsExpensesHomed(contractNos, dept, DEPTS).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
     return () => { cancelled = true; };
   }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  // Floral: the mandi spend comes from Ops when Ops has any mandi row (owner 2026-12-18: "ops se") - those rows are already in
+  // opsExpenseTotal, so the mandi list below is then not added again. No Ops mandi row yet → the mandi list still counts.
+  const opsMandiTotal = dept === "Floral" ? opsExpenses.filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0) : 0;
   // Ops' decor-dept Casual Labour vendors (lib/ims/opsVendors.js), for the Manpower split picker
   // below — fetched once per department (not per deal/dihari), since the list doesn't depend on
   // which event is open. Empty for PAINT (not one of Ops' 7 decor categories) or Transport (Ops
@@ -3915,7 +3921,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Actual spend logged by the head → exact P&L (mandi list + on-site expenses). Manpower is
   // tracked in its own Manpower plan card (mpCost, above) — folding it in here too double-counted
   // the same crew cost under two headings, so it's deliberately left out of Actuals.
-  const mandiSpend = dept === "Floral" ? mandiGrandTotal : 0; // every tab summed, not just the one open on screen
+  const mandiSpend = dept === "Floral" && !(opsMandiTotal > 0) ? mandiGrandTotal : 0; // every tab summed, not just the one open on screen; Ops mandi wins (opsMandiTotal)
   const actualCost = mandiSpend + expenseTotal;
   const hasActuals = mandiSpend > 0 || expenseTotal > 0;
 
@@ -8038,6 +8044,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 {opsExpenses.length > 0 && (
                   <>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500 pt-1">Synced from Ops</div>
+                    {opsMandiTotal > 0 && <div className="text-xs text-gray-500">Mandi spend is taken from Ops ({fmt(opsMandiTotal)}). The mandi list is not added to Actuals again.</div>}
                     {opsExpenses.map((ex, i) => (
                       <div key={"ops" + i} className="bg-blue-50/60 rounded-lg px-3 py-2 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">
@@ -8045,7 +8052,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-800">{fmt(Number(ex.amount) || 0)}</span>
                         </div>
                         {ex.remarks && <div className="text-sm text-gray-700 truncate" title={ex.remarks}>{ex.remarks}</div>}
-                        <div className="text-xs text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}</div>
+                        <div className="text-xs text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}{ex.loggedDept && ex.loggedDept !== dept ? ` · logged under ${ex.loggedDept}` : ""}</div>
                       </div>
                     ))}
                   </>

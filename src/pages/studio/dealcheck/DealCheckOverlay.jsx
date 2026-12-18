@@ -34,6 +34,7 @@ import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderF
 import { tripsOf } from "../../../lib/ims/eventTrucks"; // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
+import { isMandiExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -810,6 +811,7 @@ export default function DealCheckOverlay({ ctx }) {
         const dcCostRollup = (() => {
           const fns = collectAllFunctionData ? collectAllFunctionData() : [];
           let rental = 0, florals = 0, transport = 0, manpower = 0, truss = 0, genset = 0, printCost = 0;
+          let floralsArtificial = 0; // the artificial (our own stock) part of florals - stays in the actual, mandi only replaces the real part
           // Per-function breakdown, one bucket per fn for every category that genuinely splits by
           // function — the FUNCTIONS sidebar reads this to show whichever amount matches the active
           // tab (truss cost while on Truss, transport while on Transport, etc.) instead of always
@@ -1250,7 +1252,7 @@ export default function DealCheckOverlay({ ctx }) {
               const cur = frontierMap.get(invId) || 0;
               if (q > cur) frontierMap.set(invId, q);
             });
-            try { const fl = calcFnFloralSourcingCost(fn).grandTotal; florals += fl; byFn[fi].florals += fl; addD("Floral", "florals", fl); } catch {}
+            try { const fc = calcFnFloralSourcingCost(fn); const fl = fc.grandTotal; florals += fl; byFn[fi].florals += fl; addD("Floral", "florals", fl); floralsArtificial += Number(fc.totalArtificial) || 0; } catch {}
             // `genset` (used only for the Power tab's own nav-pill amount) reads gensetCostOurs —
             // OUR real cost — not gensetCost (client-billed), so the pill agrees with the Power
             // tab body it summarizes.
@@ -2265,17 +2267,25 @@ export default function DealCheckOverlay({ ctx }) {
           // ── ACTUALS overlay (entered by dept heads in IMS) → exact cost. Real mandi replaces the
           // projected florals; on-site expenses are added. Margin recomputes on the exact figure. ──
           const aDeptOps = dcEoActuals?.deptOps || {};
-          const actualMandi = Number(aDeptOps?.Floral?.realMandi) || 0;
+          // Mandi actual = the flower-mandi rows logged in Ambria Ops (owner 2026-12-18: "ops se"). IMS Dept Ops' mandi list
+          // (realMandi) only stands in while Ops has none. Before this both were added - realMandi on the Florals line AND the
+          // same Ops rows as an on-site expense (Kamal Guest: ₹72,832 + ₹71,730 for one mandi). Only the REAL part is replaced:
+          // the planned florals also carry artificial flowers from our stock (floralsArtificial), which mandi never buys.
+          const opsMandiTotal = (dcOpsExpenses || []).filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);
+          const mandiSource = opsMandiTotal > 0 ? "ops" : actualMandi > 0 ? "ims" : null;
+          const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi + Math.min(floralsArtificial, plannedFlorals) : plannedFlorals);
           // Real on-site spend from the separate Ambria Ops app (fuel/labour/vendor/mandi, with
           // receipts/approvals) — grouped by department so it folds into each department's own
           // actuals below, the same way the hand-typed IMS expense rows already do. Previously this
           // never reached Deal Check at all: IMS only pulled it in for its own on-screen display
           // (owner report 2026-12-04: "ops expenses not syncing to actuals").
           const opsExpByDept = {};
-          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          // Conveyance & Cartage already arrives homed to Transport (StudioApp → rehomeOpsExpenses); mandi rows are the Florals line.
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
-          (dcOpsExpenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; });
+          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e)) actualExpenses += Number(e.amount) || 0; });
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
@@ -2309,8 +2319,8 @@ export default function DealCheckOverlay({ ctx }) {
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d] || null;
             const planned = dept[d];
-            const realMandi = d === "Floral" ? (Number(dd?.realMandi) || 0) : 0;
-            const florals = realMandi > 0 ? realMandi : planned.florals;
+            const realMandi = d === "Floral" ? actualMandi : 0;
+            const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length)));
             const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd) : planned.manpower;
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
@@ -2335,7 +2345,7 @@ export default function DealCheckOverlay({ ctx }) {
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
           const effManpower = manpower + mpDelta;
           const hasActuals = actualMandi > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
-          const effFlorals = actualMandi > 0 ? actualMandi : florals;
+          const effFlorals = floralsWithMandi(florals);
           // genset (our genset cost, the Power tab) is part of what the deal costs us - it was worked out for the Power tab's
           // pill only and left out of the total (owner report 2026-11-03: "power is not added in the overall cost"). It sits in
           // the Lighting department (dept.power), so the departments still add up to this base.
@@ -2475,7 +2485,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -5932,9 +5942,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const rows = [
                     { icon: "📦", label: "Rental",     value: rental },
                     { icon: "🏗️", label: "Truss",      value: truss },
-                    { icon: "🌸", label: "Florals",    value: actualMandi > 0 ? actualMandi : florals,
+                    { icon: "🌸", label: "Florals",    value: effFlorals,
                       flag: actualMandi > 0 ? "actual" : null,
-                      note: actualMandi > 0 ? `actual mandi bill · projected ${fmt(projFlorals)}` : null },
+                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${effFlorals > actualMandi ? ` + artificial ${fmt(effFlorals - actualMandi)}` : ""} · projected ${fmt(projFlorals)}` : null },
                     { icon: "🚚", label: "Transport",  value: transport },
                     ...(genset > 0 ? [{ icon: "⚡", label: "Power", value: genset, note: "gensets, our cost" }] : []),
                     { icon: "👷", label: "Manpower",   value: mpDelta ? effManpower : manpower,
@@ -6463,7 +6473,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                 <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>On-site expenses logged</div>
                                 {allExpenses.map((e, ei) => (
                                   <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
-                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}</span>
+                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}{e.loggedDept && e.loggedDept !== e.dept ? ` (logged under ${e.loggedDept})` : ""}</span>
                                     <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
                                   </div>
                                 ))}
