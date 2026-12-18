@@ -150,6 +150,7 @@ import { isPastFunction } from "../../lib/studio/pastFunctionLock";
 import { BUILD_PAST_LOCK_NOTE } from "../../lib/studio/buildPastLock";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
 import { guestRepeatLineCost, flaggedUnitRate, kitPartRepeatSplit, withKitPartRepeatRemapped } from "../../lib/studio/repeatPricing.js";
+import { kitPartFlip, walkKitUnitsRepeat } from "../../lib/studio/kitPartRepeat.js";
 import {
   rowToLibItem, libItemToRow, fetchLibraryItemsByIds, fetchLibraryItemsByUrls,
   fetchZoneLibraryPhotos, fetchCustomZoneLibraryPhotos, fetchUntaggedLibraryTargets,
@@ -520,8 +521,10 @@ function computeFnSubQty(fnData, capBySub, imsInventory, flowerPatterns, trussIn
     if (!fEnabledElsFresh[zk] || !elems) return;
     elems.forEach((el) => {
       if (el.foc) return; // left at the venue — nothing to truck in
-      if (elRepeat(zk, el)) return;
+      const elRep = elRepeat(zk, el);
       const invItem = el.invId ? imsInventory.find((i) => i.id === el.invId) : null;
+      // a Repeat kit with a part set ✨ Fresh on its own still brings that part (el.kitPartRepeat - walkKitUnitsRepeat)
+      if (elRep && !(invItem && kitPartFlip(el, elRep))) return;
       if (invItem) {
         const kitSub = invItem.subCat || invItem.subcategory || "";
         const kitTc = capBySub[String(kitSub || "").toLowerCase().trim()];
@@ -529,11 +532,12 @@ function computeFnSubQty(fnData, capBySub, imsInventory, flowerPatterns, trussIn
         // sub-category, not decomposed (see computeTruckItems' matching comment).
         if (kitTc && String(kitTc.unit || "pc").toLowerCase().includes("sqft")) {
           const L = Number(el.L || el.l || 0), W = Number(el.W || el.w || el.H || el.h || 0);
-          if (L > 0 && W > 0) add(kitSub, L * W * (Number(el.qty) || 1));
+          if (!elRep && L > 0 && W > 0) add(kitSub, L * W * (Number(el.qty) || 1));
         } else {
           // Decompose a kit into its own base AND every component (recursively) — each counts
           // under ITS OWN sub-category. See computeTruckItems' matching comment.
-          walkKitUnits(invItem, Number(el.qty) || 0, imsInventory, el.kitOverrides, (node, nodeQty) => {
+          walkKitUnitsRepeat(invItem, Number(el.qty) || 0, imsInventory, el.kitOverrides, el, elRep, (node, nodeQty, nodeRep) => {
+            if (nodeRep) return;
             const nodeSub = node.subCat || node.subcategory || "";
             const freshQty = fvCfg && venueName ? kitBuiltQty(standPool, fvCfg, venueName, invItem, Number(el.qty) || 0, node, nodeQty, imsInventory) : nodeQty;
             add(nodeSub, freshQty);
@@ -993,7 +997,10 @@ export function computeTruckItems(zoneElements, zoneConfig, enabledEls, rcItems,
     const zoneElRepeat = repeatCatFor(zoneConfig?.[zk], "elements");
     elems.forEach(el => {
       if (el.foc) return; // left at the venue — nothing to truck in, unconditionally
-      if (guestDiscountOn && (typeof el.repeatOverride === "boolean" ? el.repeatOverride : zoneElRepeat)) return;
+      const elRepRaw = typeof el.repeatOverride === "boolean" ? el.repeatOverride : zoneElRepeat;
+      const elRep = guestDiscountOn && elRepRaw;
+      // a Repeat kit with a part set ✨ Fresh on its own still trucks that part (el.kitPartRepeat - walkKitUnitsRepeat below)
+      if (elRep && !(el.invId && kitPartFlip(el, elRepRaw))) return;
       // An element's sub-category for truck-capacity purposes comes ONLY from live IMS identity —
       // el.invId (Inventory, the normal path for anything added via "+ Add element" today) or
       // el.patternId (a pure flower-recipe element). No Rate-Card name-match fallback: Rate Card's
@@ -1013,13 +1020,15 @@ export function computeTruckItems(zoneElements, zoneConfig, enabledEls, rcItems,
         // on the kit's own sub-category exactly as before, not decomposed.
         if (kitTc && String(kitTc.unit || "pc").toLowerCase().includes("sqft")) {
           const L = Number(el.L || el.l || 0), W = Number(el.W || el.w || el.H || el.h || 0);
-          if (L > 0 && W > 0) addSub(kitSub, L * W * (Number(el.qty) || 1));
+          if (!elRep && L > 0 && W > 0) addSub(kitSub, L * W * (Number(el.qty) || 1));
         } else {
           // Piece/qty-based: decompose a kit into its own base AND every component (recursively) —
           // each counts toward transport under ITS OWN sub-category, not just the kit's, same
           // reasoning as the kit's own per-piece pricing/standing-discount treatment. A plain
           // (non-kit) item just visits itself once via walkKitUnits, so this covers both uniformly.
-          walkKitUnits(invItem, effQty, imsInventory, el.kitOverrides, (node, nodeQty) => {
+          // Each kit part by its own ♻ / ✨ (el.kitPartRepeat); the kit's own base by the kit's.
+          walkKitUnitsRepeat(invItem, effQty, imsInventory, el.kitOverrides, el, elRepRaw, (node, nodeQty, nodeRep) => {
+            if (guestDiscountOn && nodeRep) return;
             const nodeSub = node.subCat || node.subcategory || "";
             // A fixed-venue standing item (up to its registered standing qty) is already physically
             // at this venue — no truck needed for that portion, same "already there" reasoning as
@@ -7959,7 +7968,10 @@ export default function StudioApp() {
         const zoneElRepeat = repeatCatFor(fZoneConfig[zk], "elements");
         elems.forEach(el => {
           if (el.foc) return; // left at the venue — nothing to truck in, unconditionally (not gated on hideDiscountFromClient like Repeat)
-          if (!hideDiscountFromClient && (typeof el.repeatOverride === "boolean" ? el.repeatOverride : zoneElRepeat)) return;
+          const elRepRaw = typeof el.repeatOverride === "boolean" ? el.repeatOverride : zoneElRepeat;
+          const elRep = !hideDiscountFromClient && elRepRaw;
+          // a Repeat kit with a part set ✨ Fresh on its own still trucks that part (el.kitPartRepeat - walkKitUnitsRepeat below)
+          if (elRep && !(el.invId && kitPartFlip(el, elRepRaw))) return;
           const invItem = el.invId ? imsInventory.find(i => i.id === el.invId) : null;
           if (invItem) {
             const kitSub = invItem.subCat || invItem.subcategory || "";
@@ -7972,11 +7984,12 @@ export default function StudioApp() {
             const effQty = Math.max(0, (Number(el.qty) || 0) - reused);
             if (kitTc && String(kitTc.unit || "pc").toLowerCase().includes("sqft")) {
               const L = Number(el.L || el.l || 0), W = Number(el.W || el.w || el.H || el.h || 0);
-              if (L > 0 && W > 0) addSub(kitSub, L * W * (Number(el.qty) || 1));
+              if (!elRep && L > 0 && W > 0) addSub(kitSub, L * W * (Number(el.qty) || 1));
             } else {
               // Decompose a kit into its own base AND every component (recursively) — each counts
-              // under ITS OWN sub-category. See computeTruckItems' matching comment.
-              walkKitUnits(invItem, effQty, imsInventory, el.kitOverrides, (node, nodeQty) => {
+              // under ITS OWN sub-category. See computeTruckItems' matching comment. Each kit part by its own ♻ / ✨.
+              walkKitUnitsRepeat(invItem, effQty, imsInventory, el.kitOverrides, el, elRepRaw, (node, nodeQty, nodeRep) => {
+                if (!hideDiscountFromClient && nodeRep) return;
                 const nodeSub = node.subCat || node.subcategory || "";
                 // Standing stock is never trucked — with or without the client-discount toggle.
                 const freshQty = kitBuiltQty(standPool, fvCfgForRepeat, fVenue, invItem, effQty, node, nodeQty, imsInventory);
@@ -8866,15 +8879,16 @@ export default function StudioApp() {
               const reused = clientTruckPool ? Math.min(elQty, clientTruckPool.get(el.invId) || 0) : 0;
               if (reused > 0) clientTruckPool.set(el.invId, (clientTruckPool.get(el.invId) || 0) - reused);
               const effRatio = elQty > 0 ? Math.max(0, elQty - reused) / elQty : 0;
-              walkKitUnits(invItem, elQty, imsInventory, el.kitOverrides, (node, nodeQty) => {
+              // Each kit part by its own ♻ / ✨ (el.kitPartRepeat); the kit's own base by the kit's (nodeRep).
+              walkKitUnitsRepeat(invItem, elQty, imsInventory, el.kitOverrides, el, zoneRepeat, (node, nodeQty, nodeRep) => {
                 const nodeSub = node.subCat || node.subcategory || "";
                 // Fixed-venue standing netting is ALSO cost-only (`qty`) — qtyFull ignores it, same
                 // "as if nothing were reused" reasoning as the repeat zone treatment above.
-                const netQty = zoneRepeat ? 0 : kitBuiltQty(standPoolCost, fvCfgForRepeat, fVenue, invItem, elQty, node, nodeQty, imsInventory);
+                const netQty = nodeRep ? 0 : kitBuiltQty(standPoolCost, fvCfgForRepeat, fVenue, invItem, elQty, node, nodeQty, imsInventory);
                 const label = node.id === invItem.id ? (el.name || node.name || nodeSub) : (node.name || nodeSub);
                 // Guest side: a Repeat zone drops to 0 only with the discount on; the standing qty is
                 // netted either way (it is physically at the venue — no truck).
-                const clientQty = (!hideDiscountFromClient && zoneRepeat) ? 0 : kitBuiltQty(standPoolGuest, fvCfgForRepeat, fVenue, invItem, elQty * effRatio, node, nodeQty * effRatio, imsInventory);
+                const clientQty = (!hideDiscountFromClient && nodeRep) ? 0 : kitBuiltQty(standPoolGuest, fvCfgForRepeat, fVenue, invItem, elQty * effRatio, node, nodeQty * effRatio, imsInventory);
                 addSub(nodeSub, netQty, nodeQty, zk, label, node.cat || node.category || "", clientQty);
               });
             }

@@ -130,6 +130,7 @@ import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns } from "..
 import { computePeopleRaw, computePeople, situationalFactorsFor, heavySayaMultFor as sharedHeavySayaMultFor, tentingZoneUsage, fabricBangaliZone } from "../../../lib/studio/manpowerCount";
 import { dcRentalCost } from "../../../lib/studio/repeatPricing.js";
 import { kitShortfallSplit } from "../../../lib/studio/kitShortfallSplit";
+import { kitPartRentalFn } from "../../../lib/studio/kitPartRepeat.js";
 import { kitRecipeParts } from "../../../lib/studio/kitRecipeParts";
 import { withSetupSlot } from "../../../lib/studio/dihariWindows.js";
 
@@ -431,6 +432,21 @@ export default function DealCheckOverlay({ ctx }) {
     // reused across days, which is exactly what isRepeatZone means (dcRentalCost keeps it gated on it).
     return dcRentalCost({ qty, baseRentalIn, dateMult, noDiscount: item.noRepeatDiscount === true, isRepeatZone, standingUnits: discUnits, fullStandingUnits, freshUnits, discountPct, subcatPct, crossFnReuseQty });
   };
+
+  // A kit card whose parts were set ♻ Repeat / ✨ Fresh one by one in Build (el.kitPartRepeat, owner ask 2026-12-18): the card's
+  // own Build element (only while it is still this kit) and the rental function kitShortfallSplit takes, splitting the kit's line
+  // so a flipped part is costed by its own setting - the same split Build bills the guest by (kitPartRepeatSplit).
+  const cardKitEl = (fnObj, ck, kitItem) => {
+    const parsed = parseCardKey(ck);
+    const zk = parsed?.zoneKey || String(ck || "").split("::")[1];
+    const el = zk && parsed?.idx != null ? fnObj?.zoneElements?.[zk]?.[parsed.idx] : null;
+    return el && kitItem && el.invId === kitItem.id ? el : null;
+  };
+  const kitCardRentalFn = (rep, venue, fnDate, fnIdx, ck, kitItem, fnObj) => kitPartRentalFn({
+    kitItem, parts: dcKitEdits?.[fnIdx]?.[ck], el: cardKitEl(fnObj, ck, kitItem), kitRepeat: rep, inventory: dcInventoryCache,
+    rental: (r, it, q, br, cf) => repeatAdjustedRental(r, venue, it, q, br, fnDate, cf),
+    partRate: (ci) => ((Array.isArray(ci.subItems) && ci.subItems.length) ? effKitRental(ci, fnIdx, null) : imsField.rentalCost(ci)),
+  });
 
   // One function's print jobs (Flex/Vinyl/Sunboard etc., zoneConfig[zk].prints) priced out — the
   // exact same read Build's own zone-header Print tile total uses. Shared by the Buying tab's own
@@ -1023,7 +1039,7 @@ export default function DealCheckOverlay({ ctx }) {
                   availFor: (it) => combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, dcAvailable(it, fnBlocks, fi), availableAtVenue(_fvCfg, fn.fnVenue, it), dcOverlap(it, fi, fn.fnVenue, _fvCfg)),
                   crossFnTake,
                   costPctFor,
-                  repeatAdjustedRentalFn: (it, q, br, cf) => repeatAdjustedRental(_rep, fn.fnVenue, it, q, br, fn.fnDate, cf),
+                  repeatAdjustedRentalFn: kitCardRentalFn(_rep, fn.fnVenue, fn.fnDate, fi, ck, item, fn),
                   rentalRateFor: (it, ck2) => effKitRental(it, fi, ck2),
                   fnDate: fn.fnDate,
                 });
@@ -3624,7 +3640,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               availFor: (x) => combineAvailability(Number(x?.qty ?? x?.qtyOwned) || 0, dcAvailable(x, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgP, _fnVenueForRepeat, x), dcOverlap(x, fnIdx, _fnVenueForRepeat, _fvCfgP)),
                               crossFnTake: _crossFnTakePill,
                               costPctFor: _costPctFor,
-                              repeatAdjustedRentalFn: (x, q, br, cf) => repeatAdjustedRental(_rep, _fnVenueForRepeat, x, q, br, _fnDateForRepeat, cf),
+                              repeatAdjustedRentalFn: kitCardRentalFn(_rep, _fnVenueForRepeat, _fnDateForRepeat, fnIdx, c._cardKey, it, fns[fnIdx]),
                               rentalRateFor: (x, ck2) => effKitRental(x, fnIdx, ck2),
                               fnDate: _fnDateForRepeat,
                             });
@@ -4088,7 +4104,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                       availFor: (x) => combineAvailability(Number(x?.qty ?? x?.qtyOwned) || 0, dcAvailable(x, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgC, _venue, x), dcOverlap(x, fnIdx, _venue, _fvCfgC)),
                                       crossFnTake: _crossFnTakeCards,
                                       costPctFor: _kitCostPctForC,
-                                      repeatAdjustedRentalFn: (x, q, br, cf) => repeatAdjustedRental(_rep, _venue, x, q, br, _fnDateForRepeat, cf),
+                                      repeatAdjustedRentalFn: kitCardRentalFn(_rep, _venue, _fnDateForRepeat, fnIdx, card._cardKey, item, fns[fnIdx]),
                                       rentalRateFor: (x, ck2) => effKitRental(x, fnIdx, ck2),
                                       fnDate: _fnDateForRepeat,
                                     });

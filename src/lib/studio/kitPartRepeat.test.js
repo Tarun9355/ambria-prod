@@ -146,3 +146,72 @@ describe("kit part Repeat - wiring", () => {
     expect((build.match(/kitPartRepeat: ?_kpr/g) || []).length).toBe(2);
   });
 });
+
+// ── trucks / crew / Deal Check (lib/studio/kitPartRepeat.js) ──
+import { kitPartFlip, walkKitUnitsRepeat, kitPartRentalFn } from "./kitPartRepeat.js";
+
+describe("kit part Repeat - walking a kit's pieces (trucks, crew)", () => {
+  const walk = (el, kitRep) => { const out = []; walkKitUnitsRepeat(kit, 2, inv, el.kitOverrides, el, kitRep, (n, q, r) => out.push([n.id, q, r])); return out; };
+  it("no part set on its own: every piece takes the kit's Repeat", () => {
+    expect(walk({ invId: "K" }, true)).toEqual([["K", 2, true], ["B", 4, true], ["S", 2, true], ["L", 2, true]]);
+    expect(walk({ invId: "K", kitPartRepeat: { B: true } }, true)).toEqual([["K", 2, true], ["B", 4, true], ["S", 2, true], ["L", 2, true]]);
+  });
+  it("a Repeat kit with the stand set Fresh: only the stand is brought", () => {
+    expect(walk({ invId: "K", kitPartRepeat: { S: false } }, true)).toEqual([["K", 2, true], ["B", 4, true], ["S", 2, false], ["L", 2, true]]);
+  });
+  it("a Fresh kit with the backdrop set Repeat: the backdrop stays", () => {
+    expect(walk({ invId: "K", kitPartRepeat: { B: true } }, false)).toEqual([["K", 2, false], ["B", 4, true], ["S", 2, false], ["L", 2, false]]);
+  });
+  it("an edited part list is walked", () => {
+    expect(walk({ invId: "K", kitOverrides: [{ itemId: "S", qty: 3 }], kitPartRepeat: { S: false } }, true)).toEqual([["K", 2, true], ["S", 6, false]]);
+  });
+  it("kitPartFlip: only a part set the other way", () => {
+    expect(kitPartFlip({ kitPartRepeat: { S: false } }, true)).toBe(true);
+    expect(kitPartFlip({ kitPartRepeat: { S: false } }, false)).toBe(false);
+    expect(kitPartFlip({}, true)).toBe(false);
+  });
+});
+
+describe("kit part Repeat - Deal Check's kit cost", () => {
+  // a stand-in for Deal Check's repeatAdjustedRental: Repeat takes 30% off
+  const rental = (r, it, q, rate) => q * rate * (r ? 0.7 : 1);
+  const partRate = (ci) => ci.price;
+  it("no part set on its own: the kit line exactly as before", () => {
+    const fn = kitPartRentalFn({ kitItem: kit, el: { invId: "K" }, kitRepeat: true, rental, partRate, inventory: inv });
+    expect(fn(kit, 2, 280, 0)).toBeCloseTo(2 * 280 * 0.7);
+  });
+  it("a Repeat kit with the stand set Fresh: the stand's share full, the rest Repeat", () => {
+    const fn = kitPartRentalFn({ kitItem: kit, el: { invId: "K", kitPartRepeat: { S: false } }, kitRepeat: true, rental, partRate, inventory: inv });
+    expect(fn(kit, 2, 280, 0)).toBeCloseTo(2 * 230 * 0.7 + 2 * 50);
+  });
+  it("a Fresh kit with the backdrop set Repeat: the backdrop's share discounted", () => {
+    const fn = kitPartRentalFn({ kitItem: kit, el: { invId: "K", kitPartRepeat: { B: true } }, kitRepeat: false, rental, partRate, inventory: inv });
+    expect(fn(kit, 1, 280, 0)).toBeCloseTo(80 + 2 * 100 * 0.7);
+  });
+  it("Deal Check's own edited parts are what the split reads", () => {
+    const fn = kitPartRentalFn({ kitItem: kit, parts: [{ itemId: "S", qty: 2 }], el: { invId: "K", kitPartRepeat: { S: false } }, kitRepeat: true, rental, partRate, inventory: inv });
+    expect(fn(kit, 1, 100, 0)).toBeCloseTo(0 + 100);
+  });
+  it("a part met on its own (the shortfall walk) takes its own setting", () => {
+    const fn = kitPartRentalFn({ kitItem: kit, el: { invId: "K", kitPartRepeat: { S: false } }, kitRepeat: true, rental, partRate, inventory: inv });
+    expect(fn(inv[2], 3, 50, 0)).toBeCloseTo(150);
+    expect(fn(inv[1], 1, 100, 0)).toBeCloseTo(70);
+  });
+});
+
+describe("kit part Repeat - wired into trucks, crew, Deal Check and the Dept Book", () => {
+  const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+  const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+  const book = readFileSync(new URL("../ims/deptBookHtml.js", import.meta.url), "utf8");
+  it("all four truck / crew walks go part by part", () => {
+    expect((app.match(/walkKitUnitsRepeat\(invItem,/g) || []).length).toBe(4);
+    expect((app.match(/kitPartFlip\(el, /g) || []).length).toBe(3);
+  });
+  it("Deal Check's three kit costs (rollup, zone pill, card) use the part-aware rental", () => {
+    expect((dc.match(/repeatAdjustedRentalFn: kitCardRentalFn\(/g) || []).length).toBe(3);
+  });
+  it("the Dept Book names parts set the other way from their kit", () => {
+    expect(book).toMatch(/el\?\.kitPartRepeat/);
+    expect(book).toMatch(/"✨ " \+ t\("Fresh"\)/);
+  });
+});
