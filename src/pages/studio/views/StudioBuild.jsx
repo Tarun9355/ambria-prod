@@ -1851,7 +1851,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Everything on zone k back to Fresh: the zone toggle, each category chip, and any element's own Repeat chip.
   const clearZoneRepeat = (k) => {
     setZoneConfig(p => ({ ...p, [k]: repeatOffZc(p[k] || {}) }));
-    setZoneElements(p => (Array.isArray(p[k]) && p[k].some(e => e?.repeatOverride === true) ? { ...p, [k]: p[k].map(repeatOffEl) } : p));
+    setZoneElements(p => (Array.isArray(p[k]) && p[k].some(e => repeatOffEl(e) !== e) ? { ...p, [k]: p[k].map(repeatOffEl) } : p));
   };
   // Per-chip override (Elements/Truss & Masking/Platform/Print — the same `cat` ids ZONE_SECTIONS
   // uses). Deliberately does NOT touch the zone-wide `repeat` toggle above — that stays the shared
@@ -4604,7 +4604,7 @@ undefined
           // master with one left over from an older, pre-strip save (review finding, 2026-11-13,
           // "L1"; foc added alongside it — equally "this item happens to already be at THIS venue
           // for THIS event", meaningless carried into a different deal's draft).
-          elements: JSON.parse(JSON.stringify(m.elements || [])).map(({ baseQty: _b, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, ...e }) => e),
+          elements: JSON.parse(JSON.stringify(m.elements || [])).map(({ baseQty: _b, repeatOverride: _ro, kitPartRepeat: _kpr, foc: _fo, focAt: _fa, focBy: _fb, ...e }) => e),
           cfg: { ...(ctx.buildZoneConfig?.(k, m.dims || {}) || {}), ...JSON.parse(JSON.stringify(withoutTrussFoc(m.zoneConfigByType?.[k] || {}))) },
         };
         setCorrectPhoto({ libId: selP.eventId, zoneKey: k, name: m.name || "", tags: mt, draft });
@@ -6157,6 +6157,12 @@ undefined
                     {isKit&&<KitComponentsEditor
                       item={invItem}
                       overrides={el.kitOverrides}
+                      // Each part ♻ Repeat / ✨ Fresh on its own (owner ask 2026-12-18) - el.kitPartRepeat { itemId: bool }; a part with no
+                      // entry follows the kit. Priced by repeatAdjustedLineCost (kitPartRepeatSplit) and loaded by IMS per part (atVenue).
+                      partRepeat={el.kitPartRepeat}
+                      kitRepeat={typeof el.repeatOverride==="boolean"?el.repeatOverride:repeatCatFor(zoneConfig[k],"elements")}
+                      partRepeatMuted={isFoc(el)}
+                      onTogglePartRepeat={(itemId)=>{const elems=[...(zoneElements[k]||[])];const cur=elems[idx];if(!cur)return;const kr=typeof cur.repeatOverride==="boolean"?cur.repeatOverride:repeatCatFor(zoneConfig[k],"elements");const map={...(cur.kitPartRepeat||{})};if(typeof map[itemId]==="boolean")delete map[itemId];else{if(!kr&&repeatBlocked())return;map[itemId]=!kr;}const {kitPartRepeat:_old,...rest}=cur;elems[idx]=Object.keys(map).length?{...rest,kitPartRepeat:map}:rest;setZoneElements(p=>({...p,[k]:elems}));}}
                       onChange={(next)=>{const elems=[...(zoneElements[k]||[])];elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});setZoneElements(p=>({...p,[k]:elems}));
                         // Deal Check keeps its own copy of this kit's parts (dcKitEdits), seeded from
                         // Build only once, at its first Generate. It is what goes to IMS (Dept Ops'
@@ -6712,7 +6718,7 @@ undefined
         // foc is the same class of leak: "this item happens to already be at THIS venue, left over
         // from THIS event" has nothing to do with the recipe and must never resurface as free for a
         // different client who later picks this same photo.
-        const elems=JSON.parse(JSON.stringify((ownsLive?(zoneElements[zk]||master?.elements):(correctPhoto.draft?.elsDirty?correctPhoto.draft.elements:master?.elements))||[])).map(({baseQty:_drop,repeatOverride:_ro,foc:_fo,focAt:_fa,focBy:_fb,...e})=>e);
+        const elems=JSON.parse(JSON.stringify((ownsLive?(zoneElements[zk]||master?.elements):(correctPhoto.draft?.elsDirty?correctPhoto.draft.elements:master?.elements))||[])).map(({baseQty:_drop,repeatOverride:_ro,kitPartRepeat:_kpr,foc:_fo,focAt:_fa,focBy:_fb,...e})=>e);
         // Save the FULL zone build spec — dimensions, truss, masking, plinth, carpet, prints,
         // materials, custom ceiling/masking items — everything the salesperson set on this zone, so
         // reselecting the photo restores it exactly. Deal-specific choices (repeat discount, quantity

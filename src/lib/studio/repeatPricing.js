@@ -19,9 +19,21 @@ import { innerDiscountFactor } from "./discounts.js";
 // discounted for the guest whether or not the checkbox is ticked (owner ask, 2026-11-03: "I want the
 // fixed venue discounts to come applied by default, and the checkbox will only apply the repeat
 // logic discounts").
-export function guestRepeatLineCost({ qty, unitRate, flaggedUnitRate = 0, noDiscount = false, hidden = false, isRepeat = false, standingUnits = 0, crossFnReuseQty = 0, dateFactor = 1, pct = 25 }) {
+// partRepeatRate / partRepeatFlagged / partFreshRate (kitPartRepeatSplit below): a kit whose parts were set
+// Repeat / Fresh in Build on their own, the other way from the kit. A part set Fresh in a Repeat kit is billed
+// full (its share joins the undiscounted part); a part set Repeat in a Fresh kit takes the Repeat discount on
+// its own share, every unit, exactly as a Repeat element would.
+export function guestRepeatLineCost({ qty, unitRate, flaggedUnitRate = 0, noDiscount = false, hidden = false, isRepeat = false, standingUnits = 0, crossFnReuseQty = 0, dateFactor = 1, pct = 25, partRepeatRate = 0, partRepeatFlagged = 0, partFreshRate = 0 }) {
   const full = qty * unitRate;
   if (noDiscount) return full;
+  const repR = Math.max(0, Math.min(unitRate, Number(partRepeatRate) || 0));
+  const freshR = Math.max(0, Number(partFreshRate) || 0);
+  if (repR > 0 || freshR > 0) {
+    const repFlagged = Math.max(0, Math.min(repR, Number(partRepeatFlagged) || 0));
+    const rest = guestRepeatLineCost({ qty, unitRate: unitRate - repR, flaggedUnitRate: Math.max(0, (Number(flaggedUnitRate) || 0) - repFlagged) + freshR, hidden, isRepeat, standingUnits, crossFnReuseQty, dateFactor, pct });
+    const rep = repR > 0 ? guestRepeatLineCost({ qty, unitRate: repR, flaggedUnitRate: repFlagged, hidden, isRepeat: true, dateFactor, pct }) : 0;
+    return rest + rep;
+  }
   const flagged = Math.max(0, Math.min(unitRate, Number(flaggedUnitRate) || 0));
   const discountable = unitRate - flagged;
   const eachDiscounted = discountable * innerDiscountFactor(dateFactor, pct) + flagged;
@@ -51,6 +63,38 @@ export function flaggedUnitRate(item, priceFor, inventory, overrideSubItems, _se
     if (!ci) return sum;
     return sum + flaggedUnitRate(ci, priceFor, inventory, Array.isArray(si.subOverrides) ? si.subOverrides : undefined, seen) * (Number(si.qty) || 0);
   }, 0);
+}
+
+// A kit's own parts set ♻ Repeat / ✨ Fresh in Build, one by one (el.kitPartRepeat = { itemId: true|false },
+// top-level parts only; a part with no entry follows its kit). Only a part set the OTHER way from the kit
+// (kitRepeat, the kit's own resolved Repeat) changes anything. Returns the per-kit-unit shares guestRepeatLineCost
+// takes: repeatRate (parts set Repeat in a Fresh kit) with repeatFlagged (the part of it switched out of the
+// discount in IMS), and freshRate (parts set Fresh in a Repeat kit, less what of them was already switched out).
+export function kitPartRepeatSplit(item, priceFor, inventory, overrideSubItems, partRepeat, kitRepeat) {
+  const out = { repeatRate: 0, repeatFlagged: 0, freshRate: 0 };
+  if (!item || !partRepeat || typeof partRepeat !== "object") return out;
+  const subs = Array.isArray(overrideSubItems) ? overrideSubItems : item.subItems;
+  if (!Array.isArray(subs) || !subs.length) return out;
+  subs.forEach((si) => {
+    if (!si || si.patternId || !si.itemId) return;
+    const v = partRepeat[si.itemId];
+    if (typeof v !== "boolean" || v === !!kitRepeat) return;
+    const ci = (inventory || []).find((i) => i.id === si.itemId);
+    if (!ci) return;
+    const q = Number(si.qty) || 0;
+    const subOv = Array.isArray(si.subOverrides) ? si.subOverrides : undefined;
+    const share = priceFor(ci, subOv) * q;
+    const flagged = flaggedUnitRate(ci, priceFor, inventory, subOv) * q;
+    if (v) { out.repeatRate += share; out.repeatFlagged += flagged; }
+    else out.freshRate += Math.max(0, share - flagged);
+  });
+  return out;
+}
+
+// The part's own Repeat: its entry in el.kitPartRepeat, else the kit's.
+export function kitPartIsRepeat(partRepeat, itemId, kitRepeat) {
+  const v = partRepeat && typeof partRepeat === "object" ? partRepeat[itemId] : undefined;
+  return typeof v === "boolean" ? v : !!kitRepeat;
 }
 
 // ── DEAL CHECK RENTAL (Ambria's own cost) ───────────────────────────────────────────────────────

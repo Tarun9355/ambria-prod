@@ -33,9 +33,18 @@ export function repeatOffZc(zc) {
   return out;
 }
 
-// An element whose own chip says Repeat, read as Fresh. Same object back otherwise.
+// A kit part set ♻ Repeat on its own (el.kitPartRepeat).
+const partRepeatOn = (el) => !!(el && el.kitPartRepeat && typeof el.kitPartRepeat === "object" && Object.values(el.kitPartRepeat).some((v) => v === true));
+
+// An element whose own chip (or one of its kit parts' own chips) says Repeat, read as Fresh. Same object back otherwise.
 export function repeatOffEl(el) {
-  return el && el.repeatOverride === true ? { ...el, repeatOverride: false } : el;
+  const own = !!el && el.repeatOverride === true;
+  const parts = partRepeatOn(el);
+  if (!own && !parts) return el;
+  const out = { ...el };
+  if (own) out.repeatOverride = false;
+  if (parts) out.kitPartRepeat = Object.fromEntries(Object.entries(el.kitPartRepeat).map(([k, v]) => [k, v === true ? false : v]));
+  return out;
 }
 
 // A whole function snapshot (collectAllFunctionData's shape) with Repeat off everywhere. Cached per snapshot, so callers that
@@ -60,8 +69,8 @@ export function repeatOffFn(fnData) {
   return out;
 }
 
-// Whether anything on this zone (toggle, a chip, or an element's own chip) is set to Repeat.
+// Whether anything on this zone (toggle, a chip, an element's own chip or a kit part's) is set to Repeat.
 export function zoneHasRepeat(zc, els) {
   if (repeatOffZc(zc) !== zc) return true;
-  return Array.isArray(els) && els.some((e) => e && e.repeatOverride === true);
+  return Array.isArray(els) && els.some((e) => e && (e.repeatOverride === true || partRepeatOn(e)));
 }

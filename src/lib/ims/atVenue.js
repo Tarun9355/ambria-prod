@@ -7,6 +7,7 @@
 import { standingQty } from "./fixedVenues";
 import { repeatCatFor } from "../studio/pricing.js";
 import { repeatBackersOfEvent } from "../repeatGuard.js";
+import { kitPartIsRepeat } from "../studio/repeatPricing.js";
 
 // eventOrders (optional): the other events, so a Repeat with nothing standing at its venue is loaded, not trusted (lib/repeatGuard).
 // The returned function carries repeatWithoutSetup: [{ fi, venue, date }] - the functions whose Repeat had nothing behind it.
@@ -80,13 +81,18 @@ export function atVenueOfEvent(sel, fvSettings, inventory, eventOrders = null) {
     if (v) (venuesOfItem.get(String(id)) || venuesOfItem.set(String(id), new Set()).get(String(id))).add(v);
     const elQty = Number(el?.qty) || 1;
     addNeed(id, v, fi, elQty);
-    // a kit's parts (their own lines in the blocked list) go with the kit: repeated with it, or fresh with it
+    // a kit's parts (their own lines in the blocked list) go with the kit: repeated with it, or fresh with it - unless the part was
+    // set ♻ Repeat / ✨ Fresh on its own in Build (el.kitPartRepeat, owner ask 2026-12-18)
     const kitItem = (inventory || []).find(i => String(i.id) === String(id));
     const parts = Array.isArray(el?.kitOverrides) ? el.kitOverrides : (Array.isArray(kitItem?.subItems) ? kitItem.subItems : []);
     parts.forEach(p => {
       if (!p?.itemId) return;
-      (isRepeat ? repeatIds : freshIds).add(String(p.itemId));
-      if (markedRepeat) markedRepeatIds.add(String(p.itemId));
+      const partMarked = kitPartIsRepeat(el?.kitPartRepeat, p.itemId, markedRepeat);
+      const partFnBacked = partMarked && (!backed || backed.has(fi));
+      if (partMarked && !partFnBacked && !unbacked.has(fi)) unbacked.set(fi, { fi, venue: f?.venue || sel?.venue || "", date: String(f?.date || "").slice(0, 10) });
+      const partRepeat = partFnBacked && itemBacked(fi, p.itemId);
+      (partRepeat ? repeatIds : freshIds).add(String(p.itemId));
+      if (partMarked) markedRepeatIds.add(String(p.itemId));
       if (v) (venuesOfItem.get(String(p.itemId)) || venuesOfItem.set(String(p.itemId), new Set()).get(String(p.itemId))).add(v);
       addNeed(p.itemId, v, fi, elQty * (Number(p.qty) || 1));
     });

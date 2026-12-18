@@ -149,7 +149,7 @@ import { writeWithRetry } from "../../lib/writeRetry";
 import { isPastFunction } from "../../lib/studio/pastFunctionLock";
 import { BUILD_PAST_LOCK_NOTE } from "../../lib/studio/buildPastLock";
 import { latestPlanningInputStamp, planningNeedsSync, planningNeverSynced, planningSnapshotOutdated, planningUpcoming, PLANNING_SNAPSHOT_VERSION } from "../../lib/studio/planningSync.js";
-import { guestRepeatLineCost, flaggedUnitRate } from "../../lib/studio/repeatPricing.js";
+import { guestRepeatLineCost, flaggedUnitRate, kitPartRepeatSplit } from "../../lib/studio/repeatPricing.js";
 import {
   rowToLibItem, libItemToRow, fetchLibraryItemsByIds, fetchLibraryItemsByUrls,
   fetchZoneLibraryPhotos, fetchCustomZoneLibraryPhotos, fetchUntaggedLibraryTargets,
@@ -5945,8 +5945,9 @@ export default function StudioApp() {
   // date factor afterwards, as before. King's / Perfect (×1.2 / ×1) are not discounts and still multiply.
   // kitOverrides (optional): the element's own edited component list, so a kit's switched-off components
   // (IMS "No repeat discount") are found in the same list the kit's price was built from.
+  // kitPartRepeat (optional): el.kitPartRepeat - a kit's parts set ♻ Repeat / ✨ Fresh one by one in Build (kitPartRepeatSplit).
   // The arithmetic itself is guestRepeatLineCost (lib/studio/repeatPricing.js), which is tested.
-  const repeatAdjustedLineCost = (item, qty, unitRate, zc, venueName, crossFnReuseQty = 0, repeatOverride, dateFactor = 1, kitOverrides) => {
+  const repeatAdjustedLineCost = (item, qty, unitRate, zc, venueName, crossFnReuseQty = 0, repeatOverride, dateFactor = 1, kitOverrides, kitPartRepeat) => {
     if (!item) return qty * unitRate;
     const isRepeat = typeof repeatOverride === "boolean" ? repeatOverride : repeatCatFor(zc, "elements");
     // Only the discount-eligible bucket (Fixed Venue's "disc qty", not its "full qty" — see
@@ -5954,14 +5955,17 @@ export default function StudioApp() {
     // units the venue specifically designated to bill at full rate. rentalSplit's own `inventory` arg
     // stays on the LIVE list — it's a stock/standing-allocation check, not a price lookup.
     const { discUnits } = isRepeat ? { discUnits: 0 } : rentalSplit(fvCfgForRepeat, venueName, item.id, qty, imsInventory);
+    const pf = (it, ov) => priceForInvItem(it, rcFactorByKey, invForPricing, ov);
+    const parts = kitPartRepeatSplit(item, pf, invForPricing, kitOverrides, kitPartRepeat, isRepeat);
     return guestRepeatLineCost({
       qty, unitRate,
       // a kit with switched-off components: their share of the kit's price is never discounted.
       // invForPricing (not imsInventory) — this walks the kit to find each component's PRICE, so a
       // deleted nested component still resolves to its last known rate (migration 059).
-      flaggedUnitRate: flaggedUnitRate(item, (it, ov) => priceForInvItem(it, rcFactorByKey, invForPricing, ov), invForPricing, kitOverrides),
+      flaggedUnitRate: flaggedUnitRate(item, pf, invForPricing, kitOverrides),
       noDiscount: item.noRepeatDiscount === true, hidden: hideDiscountFromClient,
       isRepeat, standingUnits: discUnits, crossFnReuseQty, dateFactor, pct: GUEST_DISCOUNT_PCT,
+      partRepeatRate: parts.repeatRate, partRepeatFlagged: parts.repeatFlagged, partFreshRate: parts.freshRate,
     });
   };
   // The date factor getElPrice / getElPriceForFn will multiply onto this element's line — 1 for a
@@ -6351,7 +6355,7 @@ export default function StudioApp() {
       // call left the recipe money undiscounted even for fully-owned, non-short units). SHORT units
       // still get the recipe money, just at full rate on top of shortCost — same as the discount
       // never applying to a true shortfall's rental portion either.
-      const lineCost = repeatAdjustedLineCost(item, ownedQty, ownedRate + kitFlowerCost, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides) + shortCost + kitFlowerCost * shortQty;
+      const lineCost = repeatAdjustedLineCost(item, ownedQty, ownedRate + kitFlowerCost, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides, el.kitPartRepeat) + shortCost + kitFlowerCost * shortQty;
       const unitPrice = qty > 0 ? lineCost / qty : ownedRate + kitFlowerCost;
       // outOfStock: genuinely nothing can be done about this shortfall (no stock, can't be made
       // either, or not enough production lead time left) — StudioBuild.jsx's badge reads this to
@@ -6423,7 +6427,7 @@ export default function StudioApp() {
         madeToOrder: shortQty > 0 && canMakeShort };
     }
     const unitPrice = priceForInvItem(item, rcFactorByKey, invForPricing, el.kitOverrides) + kitFlowerCost;
-    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
+    return { rc: null, unitPrice, fullUnitPrice: unitPrice, lineCost: repeatAdjustedLineCost(item, qty, unitPrice, opts?.zc, opts?.venueName, crossFnPriceTake, el.repeatOverride, dateFactorFor(el, opts), el.kitOverrides, el.kitPartRepeat), area: 0, warning: null, isFloralBlend: !!floralBlend, floralLocked: !!floralBlend?.locked, floralLockLabel: floralBlend?.label || "", realPct: floralBlend ? floralBlend.realPct : null, patternSMB: kitFlowerSMB };
   }, [imsInventory, invForPricing, patternById, rcFactorByKey, rcCostPctForSub, activeBlocksForDate, activeBlocksDetailForDate, blocksDetailByDate, dealCheckData, studioFloralData, rcFloralModeByKey, floralRatio, fvCfgForRepeat, eventOrders, activeClientId, clientName, activeFnIdx, activeFnMeta, clientDate, flowerRateForFn, hideDiscountFromClient, dealFnDateVenueShift, stockShareFor, stockFor]);
 
   // Thin outer wrapper: resolves live-vs-deleted `item` once, calls the core pricing body, then
@@ -14405,7 +14409,7 @@ export default function StudioApp() {
       // foc is the same class — "already at THIS venue from a previous event" is specific to one
       // client's deal and must never ride along into a different client's brand-new build.
       // kitFabricKind / kitFabricColour (a kit's cloth pick, lib/studio/kitFabric.js) are one client's choice too - the new deal picks its own.
-      const rawEls = JSON.parse(JSON.stringify(photo.elements)).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, kitFabricKind: _kk, kitFabricColour: _kc, ...e }) => e); // eslint-disable-line no-unused-vars
+      const rawEls = JSON.parse(JSON.stringify(photo.elements)).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, kitPartRepeat: _kpr, foc: _fo, focAt: _fa, focBy: _fb, kitFabricKind: _kk, kitFabricColour: _kc, ...e }) => e); // eslint-disable-line no-unused-vars
       finalEls = curScale > 1
         ? rawEls.map(e => { const base = Number(e.qty) || 0; return { ...e, baseQty: base, qty: Math.max(0, Math.round(base * curScale)) }; })
         : rawEls;
@@ -14535,7 +14539,7 @@ export default function StudioApp() {
     // Strip any stray baseQty the photo's saved elements carry — see the matching note in
     // selectElPhoto; a photo corrected mid-scale can bake in a leftover ratio that has nothing to do
     // with this build.
-    const tagged = (photo.isLibrary ? (photo.elements || []) : []).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, ...it }) => ({ ...JSON.parse(JSON.stringify(it)), _srcPhotoKey: photoKey })); // eslint-disable-line no-unused-vars
+    const tagged = (photo.isLibrary ? (photo.elements || []) : []).map(({ baseQty: _drop, prefs: _c, pid: _p, repeatOverride: _ro, kitPartRepeat: _kpr, foc: _fo, focAt: _fa, focBy: _fb, ...it }) => ({ ...JSON.parse(JSON.stringify(it)), _srcPhotoKey: photoKey })); // eslint-disable-line no-unused-vars
     setZoneElements(p => ({ ...p, [elKey]: [...(p[elKey] || []), ...tagged] }));
     if (!current.length) {
       setElSelectedPhoto(p => ({ ...p, [elKey]: photo }));
