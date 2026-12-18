@@ -430,35 +430,48 @@ export default function GuestChallanForm({ open, onClose, inventory = [], eventO
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400 mb-2">Challan</div>
           <div className="rounded-xl ring-1 ring-gray-200">
-            <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 rounded-t-xl bg-gray-50 text-[11px] font-semibold text-gray-500">
-              <span>#</span><span>Item name</span><span className="text-right">Qty</span><span className="text-right">Rental price (each)</span><span className="text-right">Amount</span><span />
+            <div className="hidden sm:grid grid-cols-[2rem_minmax(0,1fr)_6.5rem_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2 rounded-t-xl bg-gray-50 text-[11px] font-semibold text-gray-500">
+              <span>#</span><span>Item name</span><span className="text-right">Available</span><span className="text-right">Qty</span><span className="text-right">Rental price (each)</span><span className="text-right">Amount</span><span />
             </div>
             <ul className="divide-y divide-gray-100">
               {rows.map((r, i) => {
                 const amt = (Number(r.qty) || 0) * (Number(r.price) || 0);
                 return (
-                  <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
+                  <li key={r.id} className="grid grid-cols-[2rem_minmax(0,1fr)_2.25rem] sm:grid-cols-[2rem_minmax(0,1fr)_6.5rem_6rem_8rem_7rem_2.25rem] gap-2 items-center px-3 py-2">
                     <span className="text-xs text-gray-400 tabular-nums">{i + 1}</span>
                     {/* the picked item's photo beside its name (owner ask 2026-12-15); hover = the same photo, big */}
                     <div className="flex items-center gap-2 min-w-0">
                       <RowPhoto src={photoOf(String(r.name || "").trim())} name={r.name} />
                       <div className="flex-1 min-w-0">
                         <ItemNameInput className={cell} names={names} photoOf={photoOf} metaOf={metaOf} value={r.name} onChange={(v) => setRow(r.id, "name", v)} label={`Item name, line ${i + 1}`} />
-                        {/* the line's stock: what is free on this date + shift (Sold out / Out of stock as Build says it), or that it holds nothing */}
+                        {/* under the name, only what the Available column can't say: a line that holds nothing, the shift still to pick, a short line */}
                         {(() => {
                           if (!String(r.name || "").trim()) return null;
                           if (!r.itemId) return <p className="mt-1 text-[11px] text-gray-400">Not an inventory item - nothing is blocked for it</p>;
                           if (!stockReady) return <p className="mt-1 text-[11px] text-gray-400">{date ? "Pick the shift to see what is free" : "Pick the date to see what is free"}</p>;
                           const st = stock?.byRow?.[r.id];
-                          const t = stockText(st);
-                          if (!t) return null;
-                          return <p className={"mt-1 text-[11px] font-semibold tabular-nums " + (TONE[t.tone] || TONE.muted)}>{t.tone === "ok" ? "✓ " : "⚠ "}{t.text} on {fmtDay(date)}, {shift}{st.kind === "short" ? ` - this line needs ${st.need}` : ""}</p>;
+                          if (st?.kind !== "short") return null;
+                          return <p className="mt-1 text-[11px] font-semibold tabular-nums text-red-600">⚠ Only {st.left} free on {fmtDay(date)}, {shift} - this line needs {st.need}</p>;
                         })()}
                       </div>
                     </div>
                     <button type="button" onClick={() => removeRow(r.id)} title="Remove this line" aria-label={`Remove line ${i + 1}`}
                       className="sm:order-last w-9 h-9 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">×</button>
-                    <div className="col-span-3 sm:col-span-1 grid grid-cols-3 sm:contents gap-2 pl-10 sm:pl-0">
+                    <div className="col-span-3 sm:col-span-1 grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] sm:contents gap-2 pl-10 sm:pl-0">
+                      {/* Available (owner ask 2026-12-18: "item ke sath dikha bhi do ki kitne available hai"): free for this line on the date + shift,
+                          after the other lines - green when enough, red when short / Sold out / Out of stock */}
+                      {(() => {
+                        const st = r.itemId && stockReady ? stock?.byRow?.[r.id] : null;
+                        if (!st) return <span className="text-right text-sm text-gray-300 self-center" title={!r.itemId ? "Not an inventory item" : "Pick the date and shift to see what is free"}>-</span>;
+                        const bad = st.kind !== "ok";
+                        const label = st.kind === "oos" ? "Out of stock" : st.kind === "soldout" ? "Sold out" : `${st.left} free`;
+                        return (
+                          <span className="justify-self-end self-center min-w-0">
+                            <span title={`${st.left} free for this line on ${fmtDay(date)}, ${shift}`}
+                              className={"inline-flex items-center h-7 px-2.5 rounded-full text-xs font-semibold tabular-nums whitespace-nowrap ring-1 " + (bad ? "bg-red-50 text-red-700 ring-red-200" : "bg-emerald-50 text-emerald-700 ring-emerald-200")}>{label}</span>
+                          </span>
+                        );
+                      })()}
                       <input className={cell + " text-right tabular-nums"} type="number" min="0" inputMode="numeric" value={r.qty} onChange={(e) => setRow(r.id, "qty", e.target.value)} placeholder="Qty" aria-label={`Qty, line ${i + 1}`} />
                       <input className={cell + " text-right tabular-nums"} type="number" min="0" inputMode="decimal" value={r.price} onChange={(e) => setRow(r.id, "price", e.target.value)} placeholder="₹ each" aria-label={`Rental price, line ${i + 1}`} />
                       <span className="text-right text-sm font-semibold text-gray-900 tabular-nums self-center">{amt ? inr(amt) : "-"}</span>
