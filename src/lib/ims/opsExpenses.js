@@ -39,9 +39,11 @@ const OPS_EXPENSES_FN_URL = `${SUPABASE_URL}/functions/v1/ops-expenses`;
 // sub-type name) and `remarks` (raw free-text, null if none typed), unmerged. The endpoint also
 // passes through the full expense/expense-allocation record (allocationId, expenseId, vendor,
 // approval/payment trail, receipt paths, etc.) — only category/remarks are consumed here so far.
-// Ambria Ops has no "Others" category (deptClassify's admin-only department): never asked for it, so an unknown filter can't
-// come back as every row of the contract and be counted twice.
-export const OPS_NO_CATEGORY = new Set(["Others"]);
+// Departments never asked of Ambria Ops. Empty since 2026-12-19: Ops now returns every Decor allocation outside the 7 build
+// prefixes (ADD-Miscellaneous, ADD-Food, ADD-Conveyance, ...) as department "Others", and its department filter is an exact
+// match, so asking for "Others" returns only those rows, never the whole contract. (ADD-Conveyance & Cartage still counts under
+// Transport - opsExpenseHome below.)
+export const OPS_NO_CATEGORY = new Set([]);
 export async function fetchOpsExpenses(contractNo, lmsDept, department) {
   if (!contractNo || OPS_NO_CATEGORY.has(department)) return [];
   try {

@@ -29,11 +29,19 @@ describe("Others department (owner ask 2026-12-17) - only what Settings → Depa
     expect(PDF_HI.Others).toBeTruthy();
   });
 
-  it("Ambria Ops is never asked for an Others category", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => [] });
+  it("Ops expenses are asked for Others (Ops maps every non-build Decor category to it, 2026-12-19)", async () => {
+    const row = { department: "Others", amount: 621, category: "Miscellaneous Expenses" };
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => [row] });
     const { fetchOpsExpenses } = await import("./opsExpenses.js");
+    expect(await fetchOpsExpenses("C-1", "decor", "Others")).toEqual([row]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(String(spy.mock.calls[0][0])).toContain("department=Others");
+    spy.mockRestore();
+  });
+
+  it("Ops vendors are still never asked for an Others category", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => [] });
     const { fetchOpsVendors } = await import("./opsVendors.js");
-    expect(await fetchOpsExpenses("C-1", "decor", "Others")).toEqual([]);
     expect(await fetchOpsVendors("Others")).toEqual([]);
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
