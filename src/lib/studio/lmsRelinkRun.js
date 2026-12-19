@@ -34,9 +34,12 @@ import { planLmsRelinks, planEventOrderLmsSync, planVenueOpsLinks, planEventOrde
  */
 export async function runLmsRelinkPass({
   clients, eventOrders, decorContracts, decorLeads, knownMissingVerifiedIds,
-  patchClient, patchEventOrder, now = () => Date.now(), verifyCap = 50, opsLinkBreaker,
+  patchClient, patchEventOrder, now = () => Date.now(), verifyCap = 50, opsLinkBreaker, relinkBreaker,
 }) {
-  const plan = planLmsRelinks({ clients, decorContracts, decorLeads, knownMissingVerifiedIds });
+  const plan = planLmsRelinks({
+    clients, decorContracts, decorLeads, knownMissingVerifiedIds,
+    ...(relinkBreaker != null ? { circuitBreaker: relinkBreaker } : {}),
+  });
   const { relinks, reapply, verify, skipped, tripped, withheld, newlyMissingVerifiedIds } = plan;
   const todo = tripped ? [] : [...relinks, ...reapply];
   const toVerify = tripped ? [] : verify.slice(0, verifyCap);

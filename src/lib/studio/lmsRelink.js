@@ -107,7 +107,14 @@ const hasOverlap = (a, b) => { for (const x of a) if (b.has(x)) return true; ret
  *                                     src/lib/studio/lmsRelinkRun.js) across runs.
  * @returns {{relinks: Array<{clientId:string,from:string,to:string}>, reapply: Array<{clientId:string,from:string,to:string}>, verify: Array<{clientId:string,id:string}>, skipped: Array<{clientId?:string,reason:string}>, tripped?: boolean, withheld?: {relinks: Array, reapply: Array}, newlyMissingVerifiedIds: string[]}}
  */
-export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissingVerifiedIds }) {
+// "ongoing" deals are in scope too, not only "booked" (2026-12-19): many deals whose function has already happened never had
+// Confirm Booking clicked (or the stale-tab status bug reverted it), so they sat on the lead number and Ops actuals never
+// reached them (Lakshya 01214 -> 00490, Mahavir Singh 01196 -> 00570). "dead" and any other status stay out. No status at
+// all counts as "ongoing" (rowToClient's own default). The phone + date match and every guard below are unchanged.
+const RELINK_STATUSES = new Set(["booked", "ongoing"]);
+const inRelinkScope = (c) => RELINK_STATUSES.has(c?.status || "ongoing");
+
+export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissingVerifiedIds, circuitBreaker = RELINK_CIRCUIT_BREAKER }) {
   const contracts = (Array.isArray(decorContracts) ? decorContracts : []).filter((c) => c && c.entryNo);
   const contractByEntryNo = new Map(contracts.map((c) => [String(c.entryNo), c]));
   const leads = (Array.isArray(decorLeads) ? decorLeads : []).filter((l) => l && l.entryNo);
@@ -188,7 +195,7 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
   let verifiedTotal = 0, verifiedMissing = 0;
   const newlyMissingVerifiedIds = [];
   clientList.forEach((c) => {
-    if (c.status !== "booked" || (c.lmsDept || "decor") !== "decor") return;
+    if (!inRelinkScope(c) || (c.lmsDept || "decor") !== "decor") return;
     const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
     if (!curId) return;
     const isVerifiedId = (c.lmsContractVerifiedId && String(c.lmsContractVerifiedId) === curId)
@@ -210,7 +217,7 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
   const skipped = [];
 
   clientList.forEach((c) => {
-    if (c.status !== "booked") return; // Ops expenses only exist for executed jobs — out of scope
+    if (!inRelinkScope(c)) return; // dead (or any other non-live status) — out of scope
     const curId = c.lmsLeadId ? String(c.lmsLeadId) : "";
     if (!curId) return; // never linked to LMS at all — a different, out-of-scope case
     if ((c.lmsDept || "decor") !== "decor") return; // venue-linked — see planVenueOpsLinks below instead
@@ -218,11 +225,16 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
     const myPhones = myPhonesOf(c);
     const k = classify(c, curId, myPhones);
 
+    let replacing = false;
     if (k === "verified") {
       // Previously confirmed as this client's own contract id — a no-op even if it's missing from
       // today's fetch (that's exactly the transient-sync case this status protects against).
-      if (!contractByEntryNo.has(curId)) skipped.push({ clientId: c.id, reason: "verified-contract-missing" });
-      return;
+      // Missing on a PRIOR run too (knownMissing) means it was cancelled / renumbered in LMS, not a
+      // transient sync: look for its replacement with the same phone + date search a lead gets
+      // (Karan Sachdeva 00393 -> 00589, Shubham Bedi 00528 -> 00625; 2026-12-19).
+      if (contractByEntryNo.has(curId)) return;
+      if (!knownMissing.has(curId)) { skipped.push({ clientId: c.id, reason: "verified-contract-missing" }); return; }
+      replacing = true;
     }
     if (k === "contract-verifiable") {
       if (String(c.lmsContractVerifiedId || "") !== curId) verify.push({ clientId: c.id, id: curId });
@@ -230,7 +242,7 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
     }
     if (k === "contract") return; // a real contract this run, but can't confirm by phone — leave exactly as is, don't guess
 
-    if (c.lmsContractEntryNo) {
+    if (c.lmsContractEntryNo && !replacing) {
       // Already auto-relinked once. Its id isn't a (verifiable) contract this run (checked above),
       // so either a stale tab's unrelated save reverted it to the original lead number (re-apply
       // the SAME recorded target), or a human pointed it somewhere else entirely since (hands off,
@@ -247,9 +259,10 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
 
     // Fresh correction (k is "lead" or "unknown") — find exactly one decor contract sharing this
     // client's own phone AND at least one function date. Name is never consulted.
-    if (!myPhones.size) { skipped.push({ clientId: c.id, reason: "no-phone" }); return; }
+    const skip = (reason) => skipped.push({ clientId: c.id, reason: replacing ? "verified-contract-missing:" + reason : reason });
+    if (!myPhones.size) { skip("no-phone"); return; }
     const myDates = clientDates(c);
-    if (!myDates.size) { skipped.push({ clientId: c.id, reason: "no-date" }); return; }
+    if (!myDates.size) { skip("no-date"); return; }
 
     const candidates = contracts.filter((ct) => {
       if (String(ct.entryNo) === curId) return false;
@@ -258,12 +271,12 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
     });
 
     if (candidates.length !== 1) {
-      skipped.push({ clientId: c.id, reason: candidates.length === 0 ? "no-match" : "ambiguous" });
+      skip(candidates.length === 0 ? "no-match" : "ambiguous");
       return;
     }
     const to = String(candidates[0].entryNo);
     const claimedBy = claimedByOther.get(to);
-    if (claimedBy && claimedBy !== c.id) { skipped.push({ clientId: c.id, reason: "contract-claimed" }); return; }
+    if (claimedBy && claimedBy !== c.id) { skip("contract-claimed"); return; }
     relinks.push({ clientId: c.id, from: curId, to });
   });
 
@@ -279,7 +292,7 @@ export function planLmsRelinks({ clients, decorContracts, decorLeads, knownMissi
   const finalReapply = reapply.filter((r) => !dupTargets.has(r.to));
   combined.forEach((r) => { if (dupTargets.has(r.to)) skipped.push({ clientId: r.clientId, reason: "duplicate-target:" + r.to }); });
 
-  if (finalRelinks.length + finalReapply.length > RELINK_CIRCUIT_BREAKER) {
+  if (finalRelinks.length + finalReapply.length > circuitBreaker) {
     // The list is still handed back (never written) so a server-side caller with no console to watch
     // can see what was withheld instead of just knowing something was.
     return { relinks: [], reapply: [], verify: [], skipped: [{ reason: "circuit-breaker" }], tripped: true, newlyMissingVerifiedIds, withheld: { relinks: finalRelinks, reapply: finalReapply } };
