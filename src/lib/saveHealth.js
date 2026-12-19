@@ -36,8 +36,23 @@ const notify = () => { const snap = snapshot(); listeners.forEach((fn) => fn(sna
  *   that key for the rest of the session. `blocked: true` marks a load-failure-style refusal (see
  *   kv.js's kvLoadFailed / IMS.jsx's loadOkRef) that genuinely needs a page reload, not a retry.
  */
+// Supabase hands back its errors as plain objects ({message, code, details, hint}), not Error instances - String() on one is
+// "[object Object]", which is what the banner showed (Sudhir's laptop, 2026-12-19: four "[object Object]" lines and no way to
+// tell why). It also hid the words problemMessage.js reads to tell a login problem from a network one.
+export const saveErrorText = (error) => {
+  if (error == null) return "Save failed";
+  if (error instanceof Error) return error.message || "Save failed";
+  if (typeof error === "object") {
+    const msg = error.message || error.error_description || error.msg || (typeof error.error === "string" ? error.error : "");
+    const extra = [error.code, error.details].filter((x) => x != null && x !== "").join(" · ");
+    if (msg) return extra ? `${msg} (${extra})` : String(msg);
+    try { return JSON.stringify(error); } catch { return "Save failed"; }
+  }
+  return String(error);
+};
+
 export const reportSaveProblem = (id, { label, error, retry, onDiscard, blocked = false } = {}) => {
-  const message = error instanceof Error ? error.message : (error != null ? String(error) : "Save failed");
+  const message = saveErrorText(error);
   problems.set(id, { id, label: label || id, error: message, retry, onDiscard, blocked, ts: Date.now() });
   notify();
 };
