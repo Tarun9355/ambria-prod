@@ -5481,14 +5481,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           56 rather than the bare 48: this sits inside a `flex items-center` row that adds a few
           pixels of its own above the control, which the raw height calculation does not see. */}
       <div className="w-fit max-w-full ml-auto -mt-14 sm:mt-0 sm:ml-0 sm:bg-white sm:rounded-xl sm:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] sm:px-3 sm:py-2">
-      <div className="flex items-center gap-1.5">
+      {/* flex-wrap (owner screenshot 2026-12-19): with an event open, eight department chips + EN/हि + Download PDF + Export
+          Manpower Plan + Sync are wider than the page, and the chip strip was squeezed until Fabric showed as "🧵 |" and the
+          departments after it were cut off. Now the action group drops to its own line instead, and the chips never shrink. */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         {/* Scrolls sideways rather than wrapping to a second row: eight departments at a phone
             width would otherwise turn a one-line control into a four-line block. Bar hidden, as
             everywhere else on this page. min-w-0 so THIS part shrinks/scrolls first — without it,
             a flex child with no min-width never shrinks below its content size, so the department
             chips pushed the always-visible action group (below) off the right edge entirely, with
             the hidden scrollbar giving no sign anything was cut off (owner report, 2026-11-15). */}
-        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 sm:flex-wrap sm:overflow-visible [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {/* The eyebrow earns its place beside a row of chips, where the row needs naming. Beside
               a dropdown that already reads "🛋 Furniture" it is just a second label for the same
               thing, so it drops out on phone. */}
