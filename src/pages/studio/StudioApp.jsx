@@ -12656,6 +12656,9 @@ export default function StudioApp() {
   // unconditionally before any session-exists branching, so wrapping it safely would need
   // restructuring that function, which this deliberately does not do.
   const loadClientSessionGuarded = useCallback(async (client, session, landingStep, opts) => {
+    // This tab already holds this deal: nothing to check, and re-claiming is what used to raise a false "already open" against
+    // this same tab (lib/supabase.js PRESENCE_TAB_ID, owner report 2026-12-21).
+    if (client?.id && dealPresenceRef.current?.clientId === client.id) { loadClientSession(client, session, landingStep, opts); return; }
     if (dealPresenceRef.current) {
       // Awaited, not fire-and-forget: claimDealPresence immediately below opens a channel on the
       // SAME topic (`realtime:presence:client:${clientId}`) whenever this re-claims the deal it was

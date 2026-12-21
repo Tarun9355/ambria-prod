@@ -286,6 +286,25 @@ export const subscribeRow = (table, id, callback) => {
  * @param {{id:string, name?:string}} me
  * @returns {Promise<{channel: object, others: Array<{userId:string, userName:string, since:number}>, selfElsewhere: boolean}>}
  */
+// This page's own id on a deal's presence channel. "You already have this deal open on another device or tab" fired against the
+// SAME tab (owner report 2026-12-21: blocked on Load, opened fine a little later): re-claiming a deal this tab already announced
+// (Load → on the deal that is open, or right after the refresh / Studio<->IMS restore claimed it) drops the old entry and joins
+// again, and the server keeps showing the old entry for a while after the leave - it was read as a second tab. An entry carrying
+// this tab's own id is this tab, never a conflict. A refresh keeps the id (sessionStorage, reload only), so the entry the
+// reloaded page left behind is not a conflict either; a new or duplicated tab gets a fresh one, so a real second tab still is.
+const PRESENCE_TAB_KEY = "ambria_presence_tab";
+export const PRESENCE_TAB_ID = (() => {
+  const fresh = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try {
+    const nav = typeof performance !== "undefined" && performance.getEntriesByType ? performance.getEntriesByType("navigation")[0] : null;
+    const prev = sessionStorage.getItem(PRESENCE_TAB_KEY);
+    const id = nav?.type === "reload" && prev ? prev : fresh;
+    sessionStorage.setItem(PRESENCE_TAB_KEY, id);
+    return id;
+  } catch { return fresh; }
+})();
+export const isOwnTabEntry = (meta, tabId = PRESENCE_TAB_ID) => !!meta?.tabId && meta.tabId === tabId;
+
 export const claimDealPresence = (clientId, me) => new Promise((resolve) => {
   const channel = supabase.channel(`realtime:presence:client:${clientId}`, { config: { presence: { key: me.id } } });
   let settled = false;
@@ -328,9 +347,9 @@ export const claimDealPresence = (clientId, me) => new Promise((resolve) => {
         .filter(([key]) => key !== me.id)
         .map(([, metas]) => (metas || []).find(isLive))
         .filter(Boolean);
-      const selfElsewhere = (state[me.id] || []).some(isLive);
+      const selfElsewhere = (state[me.id] || []).some((m) => isLive(m) && !isOwnTabEntry(m));
       if (!others.length && !selfElsewhere) {
-        try { await channel.track({ userId: me.id, userName: me.name || "Someone", since: Date.now() }); } catch { /* best-effort */ }
+        try { await channel.track({ userId: me.id, userName: me.name || "Someone", since: Date.now(), tabId: PRESENCE_TAB_ID }); } catch { /* best-effort */ }
       }
       settle({ others, selfElsewhere });
     })
