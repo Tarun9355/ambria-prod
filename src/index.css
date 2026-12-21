@@ -89,6 +89,11 @@ html, body {
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 380ms var(--ease-spring) both; }
+/* a dropdown that opens under its pill (the palette pickers): grows from the pill's left edge, settles with the spring; leaves quicker */
+@keyframes ui-drop-in { from { opacity: 0; transform: translateY(-6px) scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes ui-drop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
+.ui-drop-in { animation: ui-drop-in 260ms var(--ease-spring) both; transform-origin: 24px 0; }
+.ui-drop-out { animation: ui-drop-out 140ms var(--ease-out) both; transform-origin: 24px 0; pointer-events: none; }
 /* a picked photo card pops once. `scale` (not transform) so it never fights the hover lift's translate */
 @keyframes ui-select-pop { 0% { scale: 1; } 38% { scale: 1.045; } 100% { scale: 1; } }
 /* EXIT — see components/ui/ExitHold: the surface stays mounted for ~140ms after it is closed. Faster than the entry
@@ -114,7 +119,8 @@ html, body {
   .ui-pop-in, .ui-reveal-in { animation-name: ui-fade-in; animation-duration: 100ms; }
   .ui-pop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-overlay-in, .ui-overlay-out { animation-duration: 100ms; }
-  .ui-reveal-soft, .ui-spring-in { animation-name: ui-fade-in; animation-duration: 100ms; }
+  .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation-name: ui-fade-in; animation-duration: 100ms; }
+  .ui-drop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-hover-grow, .ui-hover-grow:hover { transition: none; transform: none; }
   :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button):active { scale: 1; }
   :where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile):active { scale: 1 !important; }

@@ -3523,6 +3523,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
    than squashing "Truss & Masking" into an ellipsis. */
 /* Flower Palette + Fabric Palette dropdown rows. The chosen row keeps its own inline tint (data-on), so hover only
    lights the others, and the colour dot grows a touch so the row reads as the one being pointed at. */
+/* the two palette pills: lift a ring on hover (scale stays in the list so the press spring from index.css still animates) */
+.pal-pill{transition:scale .3s var(--ease-spring),border-color .15s ease,box-shadow .2s ease}
+.pal-pill:hover{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}22}
+@media (prefers-reduced-motion: reduce){.pal-pill{transition:none}}
 .fp-opt{transition:background .12s ease,color .12s ease}
 .fp-opt > span:first-child{transition:transform .12s ease}
 .fp-opt:not([data-on="1"]):hover{background:rgba(201,169,110,0.12) !important}
@@ -4370,16 +4374,16 @@ undefined
         <span style={{fontSize:11.5,fontWeight:600,color:textP}}>Fabric Palette</span>
         <span title="Sets masking/drape colour allocation in Deal Check — doesn't affect the photo filters above" style={{fontSize:10,color:textS,cursor:"help"}}>ⓘ</span>
         <div style={{position:"relative"}}>
-          <div onClick={()=>setFabricPaletteOpen(o=>!o)} title="Click to change"
-            style={{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,
+          <div className="pal-pill" onClick={()=>setFabricPaletteOpen(o=>!o)} title="Click to change"
+            style={{userSelect:"none",display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,
               border:`1px solid ${fabricPaletteOpen?accent:border}`,background:cardBg,cursor:"pointer",
               fontSize:11,fontWeight:600,color:curColors.length===0?textS:textP,maxWidth:200}}>
             <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
               {curColors.length===0?"Custom":curColors.length<=2?curColors.map(c=>c.name).join(", "):`${curColors[0].name} +${curColors.length-1} more`}
             </span>
-            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .15s ease",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .3s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
           </div>
-          {fabricPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
+          <ExitHold value={fabricPaletteOpen} ms={170}>{(fpOpen, closing)=>fpOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
             <SmoothInput data-view-input="" autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
@@ -4411,7 +4415,7 @@ undefined
               <span onClick={()=>setFabricColors([])} style={{fontSize:10.5,color:textS,cursor:"pointer"}}>Clear</span>
               <span onClick={()=>{setFabricPaletteQ("");setFabricPaletteOpen(false);}} style={{fontSize:10.5,fontWeight:700,color:accent,cursor:"pointer"}}>Done</span>
             </div>
-          </div>}
+          </div>}</ExitHold>
         </div>
         {/* ── FLOWER PALETTE ── The floral colour family for this function, beside the fabric one.
             Stored per function exactly like Fabric Palette: function 1 in clientFlowerPalette, every
@@ -4474,15 +4478,15 @@ undefined
             <span style={{display:"flex",color:accent,marginLeft:10}}><IconFlower size={13}/></span>
             <span style={{fontSize:11.5,fontWeight:600,color:textP}}>Flower Palette</span>
             <div style={{position:"relative"}}>
-              <div onClick={()=>setFlowerPaletteOpen(o=>!o)} title="Click to change"
-                style={{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,maxWidth:200,
+              <div className="pal-pill" onClick={()=>setFlowerPaletteOpen(o=>!o)} title="Click to change"
+                style={{userSelect:"none",display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,maxWidth:200,
                   border:`1px solid ${flowerPaletteOpen?accent:border}`,background:cardBg,cursor:"pointer",
                   fontSize:11,fontWeight:600,color:curColors.length?textP:textS}}>
                 {curHex&&dot(curHex)}
                 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
-                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .15s ease",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .3s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
               </div>
-              {flowerPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
+              <ExitHold value={flowerPaletteOpen} ms={170}>{(flOpen, closing)=>flOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
                 background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:6}}>
                 {FLOWER_PALETTES.map(([name,hex])=>{
                   const on = curColors.some(c=>c.name===name);
@@ -4527,7 +4531,7 @@ undefined
                 </div>}
                 {curColors.length>0&&<div className="fp-clear" onClick={()=>setFlowerColors([])} style={{padding:"5px 9px",borderRadius:6,cursor:"pointer",fontSize:10.5,color:textS,borderTop:`1px solid ${border}`,marginTop:4}}>Clear</div>}
                 <div onClick={()=>setFlowerPaletteOpen(false)} style={{textAlign:"right",padding:"4px 9px 2px",fontSize:10.5,fontWeight:700,color:accent,cursor:"pointer"}}>Done</div>
-              </div>}
+              </div>}</ExitHold>
             </div>
           </>;
         })()}
