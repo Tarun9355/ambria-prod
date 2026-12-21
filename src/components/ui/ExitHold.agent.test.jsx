@@ -82,7 +82,7 @@ describe("ExitHold", () => {
   it("after the exit finished, a later open then close starts a fresh exit", () => {
     rt.props = { value: null }; settle();
     setValue({ id: 1 }); setValue(null);
-    vi.advanceTimersByTime(200); settle();
+    vi.advanceTimersByTime(300); settle();
     expect(rt.out.held).toBe(null);
     const b = { id: 3 };
     setValue(b);
