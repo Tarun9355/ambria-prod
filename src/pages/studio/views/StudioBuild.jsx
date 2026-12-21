@@ -1725,7 +1725,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // A folded rail: a 38px strip on its own edge that brings the panel back. The label reads
   // vertically so the strip stays narrow.
   const railTab = (side, label, icon) => (
-    <div className={`rail-tab rail-tab-${side}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+    <div className={`rail-tab rail-tab-${side}${side==="left"?" bd-tab-in":""}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
       onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); e.currentTarget.click(); } }}
       style={{width:38,flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",cursor:"pointer",
         display:"flex",flexDirection:"column",alignItems:"center",gap:10,padding:"12px 0 14px",
@@ -2300,11 +2300,21 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Live Estimate starts folded — the build opens with every zone off and the total at ₹0, so on
   // arrival the rail is a column of zeroes taking width from the zones. Its tab on the right edge
   // brings it back the moment there is a number worth watching.
-  const [rightRailOpen, setRightRailOpen] = useState(false);
+  const [rightRailOpen, setRightRailOpenRaw] = useState(false);
+  // Where the rail sat on screen the moment before it was hidden: the exiting copy is drawn there (fixed) while the folded tab is
+  // already in the layout, so the tab never disappears for the length of the exit.
+  const rightRailRect = useRef(null);
+  const setRightRailOpen = useCallback((v) => {
+    if (!v) {
+      const r = typeof document !== "undefined" ? document.querySelector(".bd-rail-r:not(.bd-rail-ghost)") : null;
+      rightRailRect.current = r ? r.getBoundingClientRect() : null;
+    }
+    setRightRailOpenRaw(v);
+  }, []);
   // The estimate rail and its folded tab swap places with a short slide/fade instead of a hard cut: the rail is held mounted
-  // for its exit (useExitHold), then the tab fades in where it was. transform + opacity only.
+  // for its exit (useExitHold) as a fixed ghost while the tab is already in place. transform + opacity only.
   const rightHold = useExitHold(rightRailOpen, 260);
-  const rightShown = !!rightHold.held, rightClosing = rightHold.closing;
+  const rightClosing = rightHold.closing;
   // Element cards widen as each rail folds: 4 with both open, 6 with neither. A kit row spans
   // about half the grid, so it is derived rather than hardcoded against a fixed column count.
   // Four, whatever the rails are doing. It used to be 4 + one per folded rail, on the reasoning that
@@ -3614,7 +3624,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @keyframes bd-tab-in { from { transform: translateX(10px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
 .bd-rail-r.bd-rail-r-in { animation: bd-rail-r-in 380ms var(--ease-drawer) both; }
 .bd-rail-r.bd-rail-r-out { animation: bd-rail-r-out 240ms var(--ease-out) both; pointer-events: none; }
-.bd-tab-in { animation: bd-tab-in 360ms var(--ease-drawer) both; }
+.bd-tab-in { animation: bd-tab-in 320ms var(--ease-drawer) both; }
+/* The leaving rail: fixed at the spot it had, out of the layout. !important to beat the stacked-layout rules (static / 100% wide). */
+.bd-rail-r.bd-rail-ghost { position: fixed !important; left: var(--gx); top: var(--gy); width: var(--gw) !important; max-height: none !important; z-index: 39; margin: 0; }
 @media (max-width:1080px){
   .bd-rail-r.bd-rail-r-in { animation-name: bd-rail-r-up-in; }
   .bd-rail-r.bd-rail-r-out { animation-name: bd-rail-r-up-out; }
@@ -4048,8 +4060,11 @@ undefined
         there. z-index 1 lifts the column above the fixed wash, which sits at 0. */}
     <div className="bd-layout" style={{display:"flex",gap:leftRailOpen||rightRailOpen?22:12,alignItems:"flex-start",
       marginLeft:leftRailOpen?"calc(var(--sb-pw) + 30px)":0,position:"relative",zIndex:1}}>
+      {/* The folded tab is in the layout from the INSTANT the panel starts closing (not after its exit), so the column only moves once
+          and the tab fades up while the fixed panel fades out over it - it used to vanish for the whole exit, then pop in and push the column again. */}
+      {!leftRailOpen && railTab("left","Photo filters",<IconSliders size={14}/>)}
       {railShown
-        ? <div ref={railRef} className={railClosing?"bd-rail bd-rail-l bd-closing":"bd-rail bd-rail-l"} style={{flexShrink:0,alignSelf:"flex-start"}}>
+        && <div ref={railRef} className={railClosing?"bd-rail bd-rail-l bd-closing":"bd-rail bd-rail-l"} style={{flexShrink:0,alignSelf:"flex-start"}}>
             {/* The curve and the photograph, exactly as Browse draws them. */}
             <svg width="0" height="0" style={{position:"absolute",pointerEvents:"none"}} aria-hidden="true" focusable="false">
               <defs><clipPath id="bdBrandCurve" clipPathUnits="objectBoundingBox"><path d={BD_CURVE}/></clipPath></defs>
@@ -4358,8 +4373,7 @@ undefined
       {BANNER_UPLOAD}
     </div>
             </div>{/* .bd-rail-scroll */}
-          </div>
-        : railTab("left","Photo filters",<IconSliders size={14}/>)}
+          </div>}
       <div className="bd-col" style={{flex:1,minWidth:0}}>
 
     {/* ═══ FABRIC PALETTE ═══ Brought back as a deliberately narrow control: this sets fn.fnPalette,
@@ -7603,9 +7617,14 @@ undefined
           <span style={{fontSize:9.5,letterSpacing:1,textTransform:"uppercase",color:textS,fontWeight:700}}>Estimate</span>{fmt(shownTotal)}
         </button>
       )}
-      {PRICING_TILE&&(rightShown
-        ? <div className={rightClosing?"bd-rail bd-rail-r bd-rail-r-out":"bd-rail bd-rail-r bd-rail-r-in"} style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
-        : <div className="bd-tab-in" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}
+      {PRICING_TILE&&(rightRailOpen
+        ? <div className="bd-rail bd-rail-r bd-rail-r-in" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
+        : <>
+            {/* the leaving copy of the rail: out of the layout (fixed, at the spot it was) so the tab beside it can already be in place */}
+            {rightClosing&&rightRailRect.current&&<div className="bd-rail bd-rail-r bd-rail-ghost bd-rail-r-out" aria-hidden="true"
+              style={{"--gx":rightRailRect.current.left+"px","--gy":rightRailRect.current.top+"px","--gw":rightRailRect.current.width+"px"}}>{PRICING_TILE}</div>}
+            <div className="bd-tab-in" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>
+          </>)}
     </div>{/* /two-column shell */}
   </div>
   );
