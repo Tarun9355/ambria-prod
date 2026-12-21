@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
@@ -2242,12 +2242,21 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // threshold exactly; the reasoning for that number is written there, beside the arithmetic it
   // comes out of. Read once at mount: this is a starting position, not a binding — once you have
   // opened or closed it, that choice stands.
-  const [leftRailOpen, setLeftRailOpen] = useState(() => {
+  const [leftRailOpen, setLeftRailOpenRaw] = useState(() => {
     try { return !window.matchMedia("(max-width: 900px)").matches; } catch { return true; }
   });
+  // Where the build column's left edge sat the instant before the toggle. The layout changes in ONE frame (margin-left on
+  // .bd-layout), so the layout effect below slides the column from there to its new place (FLIP) instead of letting it jump.
+  const colLeftBefore = useRef(null);
+  const setLeftRailOpen = useCallback((v) => {
+    const c = typeof document !== "undefined" ? document.querySelector(".bd-col") : null;
+    colLeftBefore.current = c ? c.getBoundingClientRect().left : null;
+    setLeftRailOpenRaw(v);
+  }, []);
   // The Photo Filters panel used to appear / vanish in one frame while the whole build column jumped ~400px sideways with it.
   // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 240ms exit; railMotion tags the root for ~480ms after
-  // a toggle so index.css can slide the panel and the build column (a transform slide - the layout itself changes at once).
+  // a toggle so the CSS can slide the panel; the build column glides via the FLIP in the layout effect below (the layout itself
+  // changes at once, which the 2026-12-21 recording showed as the column jumping ~180px a frame before / after the panel).
   const railHold = useExitHold(leftRailOpen, 290);
   const railShown = !!railHold.held, railClosing = railHold.closing;
   const prevRailOpen = useRef(leftRailOpen);
@@ -2255,6 +2264,20 @@ export default function StudioBuild({ ctx: ctxIn }) {
   useLayoutEffect(() => {
     if (prevRailOpen.current === leftRailOpen) return undefined;
     prevRailOpen.current = leftRailOpen;
+    // FLIP: the column is already at its new left edge here (before paint) - start it back where it was and let it glide in,
+    // in step with the panel. transform only, so the heavy column is laid out once, not on every frame.
+    const was = colLeftBefore.current;
+    colLeftBefore.current = null;
+    const col = document.querySelector(".bd-col");
+    if (was != null && col && col.animate && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      const d = was - col.getBoundingClientRect().left;
+      if (Math.abs(d) > 2) {
+        col.animate(
+          [{ transform: `translateX(${d}px)` }, { transform: "none" }],
+          { duration: leftRailOpen ? 400 : 320, easing: leftRailOpen ? "cubic-bezier(0.32, 0.72, 0, 1)" : "cubic-bezier(0.23, 1, 0.32, 1)" }
+        );
+      }
+    }
     setRailMotion(leftRailOpen ? "open" : "close");
     const t = setTimeout(() => setRailMotion(null), 520);
     return () => clearTimeout(t);
@@ -3577,6 +3600,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .bd-view[data-rail-motion] .bd-rail-l.bd-closing, .bd-view[data-rail-motion] .bd-rail-edge.bd-closing { animation: bd-rail-out 240ms var(--ease-out) both; pointer-events: none; }
 .bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 240ms var(--ease-out) both; }
 .bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 320ms var(--ease-out) both; }
+/* While the build column glides (FLIP in the layout effect), on a close it starts d px to the right of where it ends - clip
+   that overhang so the page never grows a sideways scrollbar for those 320ms. clip, not hidden: no scroll container, so the
+   fixed panel and the sticky estimate rail are untouched. */
+.bd-view[data-rail-motion] { overflow-x: clip; }
 .bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
 /* Live Estimate rail <-> its folded tab. The rail slides in from the right edge and fades; the tab fades up where the rail was.
    Mounted-only animations (the rail / tab mount on the toggle), so a first load never plays the rail one. */
