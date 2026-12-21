@@ -14,6 +14,7 @@ const fakeChannel = () => {
     subscribe: () => { setTimeout(() => handlers.sync && handlers.sync(), 0); return ch; },
     presenceState: () => presenceState,
     track: async (meta) => { tracked.push(meta); },
+    state: "joined",
   };
   return ch;
 };
@@ -28,7 +29,7 @@ vi.mock("@supabase/supabase-js", () => ({
   }),
 }));
 
-const { claimDealPresence, PRESENCE_TAB_ID, isOwnTabEntry } = await import("./supabase.js");
+const { claimDealPresence, PRESENCE_TAB_ID, isOwnTabEntry, presenceEntryLive, startPresenceHeartbeat, PRESENCE_BEAT_MS } = await import("./supabase.js");
 const me = { id: "u1", name: "Bhaskar" };
 const now = Date.now();
 
@@ -71,5 +72,64 @@ describe("Load → on the deal this tab already holds", () => {
   it("opens it without re-claiming", () => {
     const src = readFileSync(resolve(__dirname, "../pages/studio/StudioApp.jsx"), "utf8").replace(/\r\n/g, "\n");
     expect(src).toContain("if (client?.id && dealPresenceRef.current?.clientId === client.id) { loadClientSession(client, session, landingStep, opts); return; }");
+  });
+});
+
+// Owner ask 2026-12-21 ("case 2 theek krdo"): a tab that died without a goodbye must not block the deal for hours.
+describe("deal presence heartbeat", () => {
+  const MIN = 60 * 1000;
+  it("an entry with a heartbeat is live for 3 minutes after its last beat, then a dead leftover", () => {
+    const t = 1_800_000_000_000;
+    expect(presenceEntryLive({ since: t - 5 * 60 * MIN, seen: t - 1 * MIN }, t)).toBe(true);
+    expect(presenceEntryLive({ since: t - 5 * MIN, seen: t - 4 * MIN }, t)).toBe(false);
+  });
+  it("an entry from before the heartbeat keeps the old 8-hour rule", () => {
+    const t = 1_800_000_000_000;
+    expect(presenceEntryLive({ since: t - 2 * 60 * MIN }, t)).toBe(true);
+    expect(presenceEntryLive({ since: t - 9 * 60 * MIN }, t)).toBe(false);
+  });
+  it("a clock far ahead does not keep a dead entry live forever", () => {
+    const t = 1_800_000_000_000;
+    expect(presenceEntryLive({ since: t, seen: t + 12 * 60 * MIN }, t)).toBe(false);
+  });
+
+  it("a quiet leftover of the same person on another tab no longer blocks", async () => {
+    presenceState = { u1: [{ userId: "u1", since: Date.now() - 10 * MIN, seen: Date.now() - 4 * MIN, tabId: "deadtab" }] };
+    expect((await claimDealPresence("CLI_2", me)).selfElsewhere).toBe(false);
+  });
+  it("a quiet leftover of another person no longer blocks; a beating one does", async () => {
+    presenceState = { u2: [{ userId: "u2", userName: "Krati", since: Date.now() - 10 * MIN, seen: Date.now() - 4 * MIN, tabId: "t2" }] };
+    expect((await claimDealPresence("CLI_2", me)).others).toEqual([]);
+    presenceState = { u2: [{ userId: "u2", userName: "Krati", since: Date.now() - 10 * MIN, seen: Date.now() - 30 * 1000, tabId: "t2" }] };
+    expect((await claimDealPresence("CLI_2", me)).others.map((o) => o.userName)).toEqual(["Krati"]);
+  });
+
+  it("the claim announces itself with seen, and keeps beating every minute until the channel is removed", () => {
+    vi.useFakeTimers();
+    try {
+      const beats = [];
+      const ch = { state: "joined", track: (m) => { beats.push(m); return Promise.resolve(); } };
+      startPresenceHeartbeat(ch, { userId: "u1", since: 1, tabId: PRESENCE_TAB_ID });
+      vi.advanceTimersByTime(PRESENCE_BEAT_MS * 2);
+      expect(beats.length).toBe(2);
+      expect(beats[1]).toMatchObject({ userId: "u1", since: 1, tabId: PRESENCE_TAB_ID });
+      expect(typeof beats[1].seen).toBe("number");
+      ch.state = "joining"; // reconnecting: skip, do not stop
+      vi.advanceTimersByTime(PRESENCE_BEAT_MS);
+      expect(beats.length).toBe(2);
+      ch.state = "joined";
+      vi.advanceTimersByTime(PRESENCE_BEAT_MS);
+      expect(beats.length).toBe(3);
+      ch.state = "closed"; // removeChannel / pagehide
+      vi.advanceTimersByTime(PRESENCE_BEAT_MS * 5);
+      expect(beats.length).toBe(3);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("claimDealPresence's first announcement carries seen", async () => {
+    presenceState = {};
+    tracked.length = 0;
+    await claimDealPresence("CLI_3", me);
+    expect(typeof tracked[0].seen).toBe("number");
   });
 });

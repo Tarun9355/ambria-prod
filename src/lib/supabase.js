@@ -305,6 +305,39 @@ export const PRESENCE_TAB_ID = (() => {
 })();
 export const isOwnTabEntry = (meta, tabId = PRESENCE_TAB_ID) => !!meta?.tabId && meta.tabId === tabId;
 
+// Heartbeat (owner ask 2026-12-21, "case 2 theek krdo"): a tab that died without saying goodbye - crash, laptop lid shut, wifi
+// gone, a phone killing a background tab - left its entry on the server, and with nothing but the claim's start time to judge
+// it, that entry counted as "already open" for up to 8 hours. Now every live claim re-announces itself every minute
+// (`seen`), and an entry that has carried a heartbeat but gone quiet for 3 minutes is a dead leftover, not a conflict. Entries
+// from tabs still on the code before this have no `seen` and keep the old 8-hour rule until those tabs reload.
+// Clocks: `seen` is the announcing machine's own clock. A laptop whose clock is far off (Sudhir's, 12 h, 2026-12-19) reads as
+// quiet to everyone else, so it never blocks anyone - that fails open on purpose; saveSession's stale-save guard still stops an
+// old copy from overwriting a newer save.
+export const PRESENCE_BEAT_MS = 60 * 1000;
+export const PRESENCE_QUIET_MS = 3 * 60 * 1000;
+export const presenceEntryLive = (meta, now = Date.now(), staleMs = 8 * 60 * 60 * 1000) => {
+  const seen = Number(meta?.seen);
+  if (seen) return Math.abs(now - seen) < PRESENCE_QUIET_MS;
+  return (now - (Number(meta?.since) || 0)) < staleMs;
+};
+// Keeps re-announcing until the channel is removed (removeChannel / pagehide leave it "closed"). A hidden tab's timers are
+// slowed by the browser to about once a minute, still inside the 3-minute window; coming back into view beats at once.
+export const startPresenceHeartbeat = (channel, meta) => {
+  const beat = () => {
+    if (channel.state === "closed" || channel.state === "leaving") { stop(); return; } // only our own removeChannel leaves
+    if (channel.state && channel.state !== "joined") return; // reconnecting - the next beat re-announces
+    try { const p = channel.track({ ...meta, seen: Date.now() }); if (p && p.catch) p.catch(() => {}); } catch { /* best-effort */ }
+  };
+  const onVisible = () => { if (typeof document !== "undefined" && document.visibilityState === "visible") beat(); };
+  const timer = setInterval(beat, PRESENCE_BEAT_MS);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+  function stop() {
+    clearInterval(timer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+  }
+  return stop;
+};
+
 export const claimDealPresence = (clientId, me) => new Promise((resolve) => {
   const channel = supabase.channel(`realtime:presence:client:${clientId}`, { config: { presence: { key: me.id } } });
   let settled = false;
@@ -333,7 +366,7 @@ export const claimDealPresence = (clientId, me) => new Promise((resolve) => {
   // protection here: saveSession's own stale-save guard (buildSaveBaselineRef) still blocks an old
   // tab from silently autosaving over a newer save even if presence missed the conflict.
   const STALE_MS = 8 * 60 * 60 * 1000; // a full workday session; comfortably covers same-day use
-  const isLive = (meta) => (Date.now() - (Number(meta?.since) || 0)) < STALE_MS;
+  const isLive = (meta) => presenceEntryLive(meta, Date.now(), STALE_MS);
   channel
     .on("presence", { event: "sync" }, async () => {
       if (settled) return;
@@ -349,7 +382,9 @@ export const claimDealPresence = (clientId, me) => new Promise((resolve) => {
         .filter(Boolean);
       const selfElsewhere = (state[me.id] || []).some((m) => isLive(m) && !isOwnTabEntry(m));
       if (!others.length && !selfElsewhere) {
-        try { await channel.track({ userId: me.id, userName: me.name || "Someone", since: Date.now(), tabId: PRESENCE_TAB_ID }); } catch { /* best-effort */ }
+        const meta = { userId: me.id, userName: me.name || "Someone", since: Date.now(), tabId: PRESENCE_TAB_ID };
+        try { await channel.track({ ...meta, seen: Date.now() }); } catch { /* best-effort */ }
+        startPresenceHeartbeat(channel, meta);
       }
       settle({ others, selfElsewhere });
     })
