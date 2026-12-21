@@ -9,6 +9,8 @@ import {
 // Owner rules 2026-12-18 (P&L Dept Verify, Kamal Guest):
 // - "Conveyance ko Transport mein daalna hai" - yes: every Conveyance & Cartage row counts under Transport.
 // - "Mandi ka kharcha kahan se lena hai" - "ops se": Ops' flower-mandi rows are the Floral mandi actual, never also an expense.
+// Owner 2026-12-21 (P&L Defect - Event Leak, defect 2) - "han": Ops' Conveyance & Cartage rows are the Transport actual and
+// replace the planned trucks, never also an expense.
 
 afterEach(() => vi.unstubAllGlobals());
 const stubFetch = (byDept) => vi.stubGlobal("fetch", vi.fn(async (url) => {
@@ -93,8 +95,18 @@ describe("wired into Deal Check, Studio and IMS", () => {
 
   it("Deal Check takes mandi from Ops first and never counts those rows again as an expense", () => {
     expect(dc).toContain("const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);");
-    expect(dc).toContain("if (!d || isMandiExpense(e)) return;");
-    expect(dc).toContain("if (!isMandiExpense(e)) actualExpenses +=");
+    expect(dc).toContain("if (!d || isMandiExpense(e) || isConveyanceExpense(e)) return;");
+    expect(dc).toContain("if (!isMandiExpense(e) && !isConveyanceExpense(e)) actualExpenses +=");
+  });
+
+  it("Deal Check takes Transport from Ops conveyance first, instead of the planned trucks plus the same trucks as an expense", () => {
+    expect(dc).toContain("const effTransport = opsConveyanceTotal > 0 ? opsConveyanceTotal : transport;");
+    expect(dc).toContain("const transportActual = realTransport > 0 ? realTransport : planned.transport;");
+    expect(dc).toContain("planned.fabric + transportActual + planned.power");
+    expect(dc).toContain("transport: transportActual,");
+    expect(dc).toContain("const baseActual = rental + effFlorals + effTransport + genset");
+    expect(dc).toContain('{ icon: "🚚", label: "Transport",  value: effTransport,');
+    expect(dc).not.toContain("planned.fabric + planned.transport + planned.power");
   });
 
   it("Deal Check keeps the artificial part of florals in the actual", () => {
@@ -119,5 +131,27 @@ describe("floral actual sum (Kamal Guest numbers)", () => {
   it("Ops mandi ₹71,730 + artificial ₹53,981 against planned ₹1,34,640", () => {
     expect(floralsWithMandi(71730, 53981, 134640)).toBe(125711);
     expect(floralsWithMandi(0, 53981, 134640)).toBe(134640);
+  });
+});
+
+describe("transport actual (owner 2026-12-21)", () => {
+  // Mirror of DealCheckOverlay: Ops conveyance replaces the planned trucks; other Ops rows stay on-site expenses.
+  const rollup = (plannedTrucks, opsRows) => {
+    const conv = opsRows.filter(isConveyanceExpense).reduce((s, e) => s + e.amount, 0);
+    const transport = conv > 0 ? conv : plannedTrucks;
+    const expenses = opsRows.filter((e) => !isConveyanceExpense(e) && !isMandiExpense(e)).reduce((s, e) => s + e.amount, 0);
+    return { transport, expenses, total: transport + expenses };
+  };
+  const rows = [
+    { category: "Conveyance & Cartage", amount: 38000 },
+    { category: "Conveyance & Cartage", amount: 4500 },
+    { category: "Police Expenses", amount: 800 },
+    { category: "Real Flower Mandi", amount: 22800 },
+  ];
+  it("the trucks are counted once: Ops conveyance replaces the planned ₹1,76,000", () => {
+    expect(rollup(176000, rows)).toEqual({ transport: 42500, expenses: 800, total: 43300 });
+  });
+  it("with no Ops conveyance the planned trucks stand in", () => {
+    expect(rollup(176000, rows.slice(2))).toEqual({ transport: 176000, expenses: 800, total: 176800 });
   });
 });

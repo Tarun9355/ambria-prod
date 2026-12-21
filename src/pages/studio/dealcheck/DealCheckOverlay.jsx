@@ -34,7 +34,7 @@ import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderF
 import { tripsOf } from "../../../lib/ims/eventTrucks"; // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
-import { isMandiExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18)
+import { isMandiExpense, isConveyanceExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -2275,17 +2275,24 @@ export default function DealCheckOverlay({ ctx }) {
           const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);
           const mandiSource = opsMandiTotal > 0 ? "ops" : actualMandi > 0 ? "ims" : null;
           const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi + Math.min(floralsArtificial, plannedFlorals) : plannedFlorals);
+          // Transport actual = the Conveyance & Cartage rows logged in Ambria Ops (owner 2026-12-21, P&L Defect - Event Leak,
+          // defect 2: "han"). Before this the planned truck cost stayed on the Transport line as if it were the actual, AND the
+          // same trucks' Ops conveyance was added on top as an on-site expense - the trucks were counted twice. The planned
+          // trucks only stand in while Ops has none, the same way the mandi list stands in for Ops mandi above.
+          const opsConveyanceTotal = (dcOpsExpenses || []).filter(isConveyanceExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          const effTransport = opsConveyanceTotal > 0 ? opsConveyanceTotal : transport;
+          const transportSource = opsConveyanceTotal > 0 ? "ops" : null;
           // Real on-site spend from the separate Ambria Ops app (fuel/labour/vendor/mandi, with
           // receipts/approvals) — grouped by department so it folds into each department's own
           // actuals below, the same way the hand-typed IMS expense rows already do. Previously this
           // never reached Deal Check at all: IMS only pulled it in for its own on-screen display
           // (owner report 2026-12-04: "ops expenses not syncing to actuals").
           const opsExpByDept = {};
-          // Conveyance & Cartage already arrives homed to Transport (StudioApp → rehomeOpsExpenses); mandi rows are the Florals line.
-          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          // Mandi rows are the Florals line and Conveyance & Cartage rows the Transport line (effTransport above), so neither is an on-site expense too.
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
-          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e)) actualExpenses += Number(e.amount) || 0; });
+          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e)) actualExpenses += Number(e.amount) || 0; });
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
@@ -2321,6 +2328,8 @@ export default function DealCheckOverlay({ ctx }) {
             const planned = dept[d];
             const realMandi = d === "Floral" ? actualMandi : 0;
             const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;
+            const realTransport = d === "Transport" ? opsConveyanceTotal : 0;
+            const transportActual = realTransport > 0 ? realTransport : planned.transport;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length)));
             const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd) : planned.manpower;
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
@@ -2328,12 +2337,12 @@ export default function DealCheckOverlay({ ctx }) {
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
-            const total = rentalActual + florals + planned.truss + planned.fabric + planned.transport + planned.power + mpCost + planned.production + planned.buying + expenseTotal;
+            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + planned.power + mpCost + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
-              rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: planned.transport,
+              rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
               power: planned.power, manpower: mpCost, production: planned.production, buying: planned.buying,
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
-              hasActuals: realMandi > 0 || expenseTotal > 0 || mpEdited || lateChargesTotal > 0,
+              hasActuals: realMandi > 0 || realTransport > 0 || expenseTotal > 0 || mpEdited || lateChargesTotal > 0,
             };
           });
           // Rolled up across every department so the DEAL-WIDE actual cost (baseActual/grandActual
@@ -2344,7 +2353,7 @@ export default function DealCheckOverlay({ ctx }) {
           // deal-wide Net profitability (QA agent catch, 2026-12-01).
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
           const effManpower = manpower + mpDelta;
-          const hasActuals = actualMandi > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
+          const hasActuals = actualMandi > 0 || opsConveyanceTotal > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
           const effFlorals = floralsWithMandi(florals);
           // genset (our genset cost, the Power tab) is part of what the deal costs us - it was worked out for the Power tab's
           // pill only and left out of the total (owner report 2026-11-03: "power is not added in the overall cost"). It sits in
@@ -2360,7 +2369,7 @@ export default function DealCheckOverlay({ ctx }) {
             } catch { return 0; }
           })();
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
-          const baseActual = rental + effFlorals + transport + genset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
+          const baseActual = rental + effFlorals + effTransport + genset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
           const grand = base + Math.round(base * 0.05) + Math.round(base * 0.03);
@@ -2485,7 +2494,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -3086,8 +3095,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Per-tab cost, under each tab's own label — the bottom strip used to repeat these
                   // as a separate row of chips; the strip now only shows the overall Project Total,
                   // and a tab's own group total lives right on the tab itself instead.
-                  const { rental, transport, genset, truss, gyvFixed, bufferCost, hasActuals, effFlorals, mpDelta, effManpower, commissionTotal } = dcCostRollup;
+                  const { rental, genset, truss, gyvFixed, bufferCost, hasActuals, effFlorals, effTransport, mpDelta, effManpower, commissionTotal } = dcCostRollup;
                   const florals = hasActuals ? effFlorals : dcCostRollup.florals;
+                  const transport = hasActuals ? effTransport : dcCostRollup.transport;
                   const manpower = mpDelta ? effManpower : dcCostRollup.manpower;
                   // Print jobs are a Buying cost too (see printJobsForFn) but live on zoneConfig, not
                   // as a dcCustomItems row, so they were missing from this total entirely — the tab
@@ -5923,7 +5933,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   );
                 })() : dcActiveTab === "gyv" ? (() => {
                   // ═══ GYV FIXED & BUFFER COST TAB — reads from shared dcCostRollup ═══
-                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
+                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
                   const baseCost = hasActuals ? baseActual : baseProj;
                   // Project total = production cost + GYV/buffer + venue commission. Commission used
                   // to be excluded here (a "company-level payout" kept out of "what building this event
@@ -5945,7 +5955,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     { icon: "🌸", label: "Florals",    value: effFlorals,
                       flag: actualMandi > 0 ? "actual" : null,
                       note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${effFlorals > actualMandi ? ` + artificial ${fmt(effFlorals - actualMandi)}` : ""} · projected ${fmt(projFlorals)}` : null },
-                    { icon: "🚚", label: "Transport",  value: transport },
+                    { icon: "🚚", label: "Transport",  value: effTransport,
+                      flag: dcCostRollup.transportSource ? "actual" : null,
+                      note: dcCostRollup.transportSource ? `conveyance & cartage (Ops) · projected ${fmt(transport)}` : null },
                     ...(genset > 0 ? [{ icon: "⚡", label: "Power", value: genset, note: "gensets, our cost" }] : []),
                     { icon: "👷", label: "Manpower",   value: mpDelta ? effManpower : manpower,
                       flag: mpDelta ? "adjusted" : null,
