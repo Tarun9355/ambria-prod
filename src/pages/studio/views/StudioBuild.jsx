@@ -1600,6 +1600,20 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const azSort = (arr) => [...(arr || [])].sort((a, b) => String(a).localeCompare(String(b)));
   // Default = collapsed: a zone is expanded ONLY when explicitly set to false.
   const isCollapsed = (k) => zoneCollapsed[k] !== false;
+  // "Details" opens / closes EVERY active zone at once, so the page above the clicked header grows or shrinks by hundreds of
+  // pixels in one frame and the header you just clicked jumped down (or up) the screen - "mujhe niche fek deta hai" (owner
+  // recording 2026-12-21). The click remembers where its own header was; once the new layout is in, the page is scrolled by the
+  // difference so that header stays exactly under the pointer. Reading the rect after the commit includes whatever the
+  // browser's own scroll anchoring already did, so the two never add up.
+  const detailsAnchor = useRef(null);
+  useLayoutEffect(() => {
+    const a = detailsAnchor.current;
+    if (!a) return;
+    detailsAnchor.current = null;
+    if (!a.el.isConnected) return;
+    const d = a.el.getBoundingClientRect().top - a.top;
+    if (Math.abs(d) > 1) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
+  }, [zoneCollapsed]);
   // id → library item. The photo strip needs a master per tile (verified flag, filters), and doing
   // that as a linear find per tile is O(photos x library) every render.
   const libById = useMemo(() => new Map((libItems || []).map((i) => [i.id, i])), [libItems]);
@@ -1683,7 +1697,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const textS = isDark ? "#A6ADC0" : "#5A6076";   // 6.4:1 on white
   // The scroll-to-zone effect that lived here is gone with its only caller. It was local to this
   // file and nothing else referenced it, so it was dead once Details stopped scrolling.
-  const toggleZoneCollapse = (k) => {
+  const toggleZoneCollapse = (k, anchorEl) => {
+    if (anchorEl?.getBoundingClientRect) detailsAnchor.current = { el: anchorEl, top: anchorEl.getBoundingClientRect().top };
     // Expanding used to scroll the page to the zone. The zone header you just clicked is already
     // where you are looking, so the jump moved you away from it rather than towards it — it read
     // as the page navigating somewhere. Details now just opens in place.
@@ -4897,7 +4912,7 @@ undefined
                 A true custom ("Other") zone gets one, though — nothing else marks its name as
                 salesperson-typed rather than an admin-curated zone type. */}
             {czSrc&&!czSrc.sourceType&&<span style={{fontSize:11,padding:"2px 8px",borderRadius:6,background:isDark?"rgba(255,255,255,0.06)":"#F0F0F0",color:textS,flexShrink:0}}>Custom</span>}
-            {isOn&&<span onClick={e=>{e.stopPropagation();toggleZoneCollapse(k);}} title={isCollapsed(k)?"Show details & pricing":"Hide details & pricing"} style={{display:"inline-flex",alignItems:"center",gap:4,cursor:"pointer",fontSize:10,fontWeight:600,color:isCollapsed(k)?textS:accent,padding:"3px 9px",borderRadius:9,border:`1px solid ${isCollapsed(k)?border:accent+"60"}`,background:isCollapsed(k)?"transparent":accent+"12",flexShrink:0,whiteSpace:"nowrap"}}><span style={{display:"inline-flex",transform:isCollapsed(k)?"rotate(-90deg)":"none",transition:"transform 0.18s ease"}}><IconChevron size={11}/></span>Details</span>}</div>
+            {isOn&&<span onClick={e=>{e.stopPropagation();toggleZoneCollapse(k,e.currentTarget);}} title={isCollapsed(k)?"Show details & pricing":"Hide details & pricing"} style={{display:"inline-flex",alignItems:"center",gap:4,cursor:"pointer",fontSize:10,fontWeight:600,color:isCollapsed(k)?textS:accent,padding:"3px 9px",borderRadius:9,border:`1px solid ${isCollapsed(k)?border:accent+"60"}`,background:isCollapsed(k)?"transparent":accent+"12",flexShrink:0,whiteSpace:"nowrap"}}><span style={{display:"inline-flex",transform:isCollapsed(k)?"rotate(-90deg)":"none",transition:"transform 0.18s ease"}}><IconChevron size={11}/></span>Details</span>}</div>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
             {/* Zone total removed from the header. The Live Estimate rail already breaks the deal
                 down BY ZONE and is on screen the whole time, so this was the same figure in two

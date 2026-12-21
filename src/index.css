@@ -83,8 +83,9 @@ html, body {
 }
 /* a section body that opens in place (a Build tile's content). `backwards`, not `both`: the animation is gone once it
    has played, so a tall card is not left on its own compositor layer (blurred text, extra memory) for as long as it stays open */
-.ui-reveal-soft { animation: ui-reveal-soft 360ms var(--ease-spring) backwards; transform-origin: 50% 0; }
-@keyframes ui-reveal-soft { from { opacity: 0; transform: translateY(-14px) scale(0.985); } to { opacity: 1; transform: none; } }
+.ui-reveal-soft { animation: ui-reveal-soft 300ms var(--ease-spring) backwards; transform-origin: 50% 0; }
+/* starts at 0.4, not 0: a tile swap unmounts the old panel at once, so a panel that begins invisible read as a blank flash between the two */
+@keyframes ui-reveal-soft { from { opacity: 0.4; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 380ms var(--ease-spring) both; }
