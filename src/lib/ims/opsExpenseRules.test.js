@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   isConveyanceExpense, isMandiExpense, opsExpenseHome, rehomeOpsExpenses,
-  fetchOpsExpensesHomed, peekOpsExpensesHomed,
+  fetchOpsExpensesHomed, peekOpsExpensesHomed, fetchOpsExpenses, isEntertainmentLine,
 } from "./opsExpenses.js";
 
 // Owner rules 2026-12-18 (P&L Dept Verify, Kamal Guest):
@@ -153,5 +153,29 @@ describe("transport actual (owner 2026-12-21)", () => {
   });
   it("with no Ops conveyance the planned trucks stand in", () => {
     expect(rollup(176000, rows.slice(2))).toEqual({ transport: 176000, expenses: 800, total: 176800 });
+  });
+});
+
+describe("Entertainment never reaches Decor (owner 2026-12-21)", () => {
+  it("spots a line from an Entertainment contract, or an AEE expense type", () => {
+    expect(isEntertainmentLine({ eventLmsDepartment: "Entertainment" })).toBe(true);
+    expect(isEntertainmentLine({ eventLmsDepartment: "entertainment" })).toBe(true);
+    expect(isEntertainmentLine({ expenseSubTypeName: "AEE-Real Flower Mandi" })).toBe(true);
+    expect(isEntertainmentLine({ eventLmsDepartment: "Decor" })).toBe(false);
+    expect(isEntertainmentLine({ eventLmsDepartment: "Venue" })).toBe(false);
+    expect(isEntertainmentLine({ expenseSubTypeName: "FLR-Conveyance & Cartage" })).toBe(false);
+    expect(isEntertainmentLine({})).toBe(false);
+  });
+
+  it("fetchOpsExpenses drops them; Venue and rows without the field stay", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => [
+      { allocationId: 1, amount: 38000, eventLmsDepartment: "Entertainment", eventContractNo: "00313" },
+      { allocationId: 2, amount: 2000, expenseSubTypeName: "AEE-Real Flower Mandi" },
+      { allocationId: 3, amount: 5500, eventLmsDepartment: "Decor" },
+      { allocationId: 4, amount: 9000, eventLmsDepartment: "Venue" },
+      { allocationId: 5, amount: 800 },
+    ] })));
+    const rows = await fetchOpsExpenses("00342", "Decor", "Transport");
+    expect(rows.map((r) => r.allocationId)).toEqual([3, 4, 5]);
   });
 });

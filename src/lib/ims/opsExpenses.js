@@ -44,6 +44,14 @@ const OPS_EXPENSES_FN_URL = `${SUPABASE_URL}/functions/v1/ops-expenses`;
 // match, so asking for "Others" returns only those rows, never the whole contract. (ADD-Conveyance & Cartage still counts under
 // Transport - opsExpenseHome below.)
 export const OPS_NO_CATEGORY = new Set([]);
+// Entertainment never reaches Decor (owner 2026-12-21: "entertainment ka data nahi aana chaiye isme"). Ops' endpoint also sends
+// the Decor-department lines it finds on a sibling contract of the same guest/date/venue - for Kamal (00342) that brought in
+// 14 lines (₹47,700) entered on his ENTERTAINMENT contract 00313. Ops is adding eventLmsDepartment (the department of the
+// contract the line's own event belongs to) to every row (Ops reply 2026-12-21); until it arrives this cannot tell, so those
+// lines still show. Venue siblings stay: an in-house function's decor costs are often entered on its Venue contract
+// (00589 / 00543). AEE-* sub-types are Entertainment expense types whatever department or contract they sit on.
+export const isEntertainmentLine = (e) =>
+  /entertainment/i.test(String(e?.eventLmsDepartment || "")) || /^\s*AEE\b/i.test(String(e?.expenseSubTypeName || ""));
 export async function fetchOpsExpenses(contractNo, lmsDept, department) {
   if (!contractNo || OPS_NO_CATEGORY.has(department)) return [];
   try {
@@ -54,7 +62,7 @@ export async function fetchOpsExpenses(contractNo, lmsDept, department) {
     const r = await fetch(url.toString(), { headers: { Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY } });
     if (!r.ok) return [];
     const data = await r.json();
-    return Array.isArray(data) ? data : [];
+    return Array.isArray(data) ? data.filter((e) => !isEntertainmentLine(e)) : [];
   } catch {
     return [];
   }
