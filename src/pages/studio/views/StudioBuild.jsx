@@ -1953,10 +1953,19 @@ export default function StudioBuild({ ctx: ctxIn }) {
     setActiveZones([]);
     setZoneConfig(prev => applyCarpetPrefsToAll(prev, { zoneKeys, enabled, picks: list, from: fromK != null ? { k: fromK, ri: fromRi || 0 } : null, takesStockPick, carpetOff: CARPET_OFF }));
   };
+  // The Truss, Platform and Print tiles of one zone all read the SAME structure cost, and every zone draws its four tiles on
+  // every render: it was priced three times per zone per render (the Details toggle opens every zone at once). Priced once per
+  // zone per render instead - the inputs cannot change inside one render, so each tile gets the identical object it got before
+  // (read-only: the tiles only read its fields).
+  const structCostOfRender = new Map();
   const sectionCost = (k, id) => {
     if (!showCosts) return 0;
     if (id === "elements") return calcElsCost(zoneElements[k], true, zoneConfig[k], {checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k}, aVenue);
-    const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, pxZc(zoneConfig[k]), structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
+    let sc = structCostOfRender.get(k);
+    if (sc === undefined) {
+      sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, pxZc(zoneConfig[k]), structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
+      structCostOfRender.set(k, sc);
+    }
     // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
     const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
     if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
@@ -5445,7 +5454,7 @@ undefined
           {showCosts&&!isCollapsed(k)&&<Fragment>
 
           {/* ═══ FOUR SECTIONS ═══ Two per row. Details for one open below on click. ═══ */}
-          <div className="sec-grid" id={`zone-sec-${k}`}>
+          <div className="sec-grid ui-reveal-soft" id={`zone-sec-${k}`}>
             {ZONE_SECTIONS.map(sec=>sectionTile(k,sec))}
           </div>
 
