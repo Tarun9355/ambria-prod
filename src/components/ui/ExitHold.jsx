@@ -9,8 +9,8 @@ import { useEffect, useRef, useState } from "react";
 // false. After it clears, `held` stays the LAST value for `ms` with `closing` true (the caller adds its exit
 // class, and pointer-events are off in that class so a second tap cannot fire the action twice), then `held`
 // is null and the caller renders nothing - exactly as before. Re-opening during the exit just shows the new value.
-// `ms` must match the exit animation in index.css (130ms) plus a frame.
-export default function ExitHold({ value, ms = 140, children }) {
+// `ms` must match the exit animation in index.css (180ms) plus a frame.
+export default function ExitHold({ value, ms = 190, children }) {
   const last = useRef(value);
   const [gone, setGone] = useState(!value);
   useEffect(() => {

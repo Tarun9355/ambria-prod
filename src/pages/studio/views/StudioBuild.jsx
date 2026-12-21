@@ -3580,10 +3580,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @media (max-width:620px){
   .ph-grid:not(.ph-grid-wide){grid-template-columns:minmax(0,1fr) !important}
 }
-.sec-tile{transition:transform .14s ease, box-shadow .2s ease, border-color .18s ease}
+.sec-tile{transition:transform .34s var(--ease-spring), box-shadow .2s ease, border-color .18s ease}
 .sec-tile:hover{transform:translateY(-2px);border-color:${accent} !important;
   box-shadow:${isDark?"0 10px 22px -12px rgba(0,0,0,0.7)":"0 10px 22px -12px rgba(26,26,46,0.22)"}}
-.sec-tile:active{transform:translateY(0) scale(0.985)}
+.sec-tile:active{transform:translateY(0) scale(0.97);transition-duration:.1s,.2s,.18s}
 .sec-tile[data-on="1"]{box-shadow:${isDark?"0 8px 18px -12px rgba(0,0,0,0.7)":"0 8px 18px -12px rgba(26,26,46,0.2)"}}
 @media (prefers-reduced-motion: reduce){.sec-tile{transition:none}.sec-tile:hover,.sec-tile:active{transform:none}}
 /* ═══ ELEMENT CARD GRID ═══
@@ -3693,6 +3693,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* The caption is the click target — the image above it opens the preview instead — so it gets the
    hover. [data-sel="0"] keeps it off an already-selected card, whose green fill should not be
    replaced by a gold one. !important because the resting background is an inline style. */
+.ph-tile[data-sel="1"]{animation:ui-select-pop .46s var(--ease-spring)}
 .ph-sel{transition:background .15s ease}
 .ph-sel[data-sel="0"]:hover{background:${isDark?"rgba(201,169,110,0.1)":"rgba(201,169,110,0.09)"} !important}
    so that paging twice the same way restarts the animation; a React key would remount the images. */
@@ -3715,6 +3716,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   .ph-pg{transition:none}
   .ph-pg:hover:not(:disabled),.ph-pg:active:not(:disabled){transform:none}
   .ph-sel{transition:none}
+  .ph-tile[data-sel="1"]{animation:none}
 }
 /* the transition companion for the clickable-div ring (lost in an earlier bad edit) */
 .zone-row div[style*="cursor:pointer"]{transition:box-shadow .15s ease}
@@ -5224,7 +5226,7 @@ undefined
                    swapped src (a blank, a reload, the fade-in again) — a flash across the whole
                    strip on every pick, worst on tablets. With the photo as the key the tiles move
                    instead and keep their loaded images. */
-                <div key={(ph.src || "") + "|" + (ph.eventId || "") || i} className="ph-tile" style={{flexShrink:0,width:"auto",minWidth:0,borderRadius:10,overflow:"hidden",
+                <div key={(ph.src || "") + "|" + (ph.eventId || "") || i} className="ph-tile" data-sel={isSelected?"1":"0"} style={{flexShrink:0,width:"auto",minWidth:0,borderRadius:10,overflow:"hidden",
                   display:"flex",flexDirection:"column",
                   border:isSelected?`3px solid #059669`:isSource?`2px solid #C9A96E`:`2px solid ${border}`,
                   cursor:"pointer",position:"relative",background:isSelected?(isDark?"#0D2818":"#ECFDF5"):cardBg,
@@ -7224,7 +7226,7 @@ undefined
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
       return createPortal((
         <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
                 <div style={{fontSize:14.5,fontWeight:700,color:textP}}>{editing?`✎ Customise kit - ${item?.name||"Kit"}`:`⇄ Exchange kit - ${item?.subCat||item?.name||"Kit"}`}</div>
@@ -7348,7 +7350,7 @@ undefined
       const pick=(m)=>{ close(); placeFlowerPick(k,idx,m); };
       return createPortal((
         <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP,flex:1,minWidth:0}}>🌸 {idx==null?"Which flower?":`Change flower${curEl?.name?` (now ${curEl.name})`:""}`}</div>
               <SmoothInput autoFocus value={flowerPickQ} onChange={e=>setFlowerPickQ(e.target.value)} placeholder="Search flowers…"
@@ -7437,7 +7439,7 @@ undefined
       };
       return createPortal((
         <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP}}>🌸 Which {parent?.name||"flower"} variant?</div>
               <button onClick={()=>setMandiVariantPicker(null)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:14.5,cursor:"pointer"}}>✕</button>

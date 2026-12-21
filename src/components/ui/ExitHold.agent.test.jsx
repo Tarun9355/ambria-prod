@@ -62,7 +62,7 @@ describe("ExitHold", () => {
     setValue(null);
     expect(rt.out.held).toBe(v);
     expect(rt.out.closing).toBe(true);
-    vi.advanceTimersByTime(139); settle();
+    vi.advanceTimersByTime(189); settle();
     expect(rt.out.closing).toBe(true);
     vi.advanceTimersByTime(2); settle();
     expect(rt.out).toEqual({ held: null, closing: false });
