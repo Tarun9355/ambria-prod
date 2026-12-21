@@ -114,6 +114,10 @@ export const CONVEYANCE_DEPT = "Transport";
 export const MANDI_DEPT = "Floral";
 export const isConveyanceExpense = (e) => /conveyance|cartage/i.test(String(e?.category || ""));
 export const isMandiExpense = (e) => !isConveyanceExpense(e) && /mandi/i.test(String(e?.category || ""));
+// Rental Genset rows are the Power / genset actual in Deal Check (QA, P&L Defect - Kamal, 2026-12-21): they replace the planned
+// genset cost and are never also an on-site expense - the same rule as conveyance for Transport. They stay in the department
+// that logged them (Lighting), so IMS Dept Ops and the "Actually spent" card are unchanged.
+export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
 export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : loggedDept);
 // Rows tagged with the department they were fetched under → `department` is where they count,
 // `loggedDept` keeps who logged them (shown as "logged by …" when it differs).

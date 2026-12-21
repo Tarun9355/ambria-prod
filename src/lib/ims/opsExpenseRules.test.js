@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   isConveyanceExpense, isMandiExpense, opsExpenseHome, rehomeOpsExpenses,
-  fetchOpsExpensesHomed, peekOpsExpensesHomed, fetchOpsExpenses, isEntertainmentLine,
+  fetchOpsExpensesHomed, peekOpsExpensesHomed, fetchOpsExpenses, isEntertainmentLine, isGensetExpense,
 } from "./opsExpenses.js";
 
 // Owner rules 2026-12-18 (P&L Dept Verify, Kamal Guest):
@@ -95,16 +95,26 @@ describe("wired into Deal Check, Studio and IMS", () => {
 
   it("Deal Check takes mandi from Ops first and never counts those rows again as an expense", () => {
     expect(dc).toContain("const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);");
-    expect(dc).toContain("if (!d || isMandiExpense(e) || isConveyanceExpense(e)) return;");
-    expect(dc).toContain("if (!isMandiExpense(e) && !isConveyanceExpense(e)) actualExpenses +=");
+    expect(dc).toContain("if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e)) return;");
+    expect(dc).toContain("if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e)) actualExpenses +=");
+  });
+
+  it("Deal Check takes Power from the Ops Rental Genset first, instead of the planned genset plus the same genset as an expense", () => {
+    expect(dc).toContain("const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;");
+    expect(dc).toContain("const powerActual = realPower > 0 ? realPower : planned.power;");
+    expect(dc).toContain("transportActual + powerActual + mpCost");
+    expect(dc).toContain("power: powerActual,");
+    expect(dc).toContain("const baseActual = rental + effFlorals + effTransport + effGenset + effManpower");
+    expect(dc).toContain('label: "Power", value: dcCostRollup.effGenset,');
+    expect(dc).not.toContain("power: planned.power,");
   });
 
   it("Deal Check takes Transport from Ops conveyance first, instead of the planned trucks plus the same trucks as an expense", () => {
     expect(dc).toContain("const effTransport = opsConveyanceTotal > 0 ? opsConveyanceTotal : transport;");
     expect(dc).toContain("const transportActual = realTransport > 0 ? realTransport : planned.transport;");
-    expect(dc).toContain("planned.fabric + transportActual + planned.power");
+    expect(dc).toContain("planned.fabric + transportActual + powerActual");
     expect(dc).toContain("transport: transportActual,");
-    expect(dc).toContain("const baseActual = rental + effFlorals + effTransport + genset");
+    expect(dc).toContain("const baseActual = rental + effFlorals + effTransport + effGenset");
     expect(dc).toContain('{ icon: "🚚", label: "Transport",  value: effTransport,');
     expect(dc).not.toContain("planned.fabric + planned.transport + planned.power");
   });
@@ -153,6 +163,39 @@ describe("transport actual (owner 2026-12-21)", () => {
   });
   it("with no Ops conveyance the planned trucks stand in", () => {
     expect(rollup(176000, rows.slice(2))).toEqual({ transport: 176000, expenses: 800, total: 176800 });
+  });
+});
+
+describe("power actual (QA, P&L Defect - Kamal, 2026-12-21)", () => {
+  it("spots a Rental Genset row by category, nothing else", () => {
+    expect(isGensetExpense({ category: "Rental Genset" })).toBe(true);
+    expect(isGensetExpense({ category: "rental genset" })).toBe(true);
+    expect(isGensetExpense({ category: "Casual Labour Expenses" })).toBe(false);
+    expect(isGensetExpense({})).toBe(false);
+  });
+  it("a genset row stays in the department that logged it (IMS Dept Ops is unchanged)", () => {
+    expect(opsExpenseHome({ category: "Rental Genset" }, "Lighting")).toBe("Lighting");
+  });
+  // Mirror of DealCheckOverlay: the Ops genset bill replaces the planned genset; it is not also an on-site expense.
+  const rollup = (plannedGenset, opsRows) => {
+    const g = opsRows.filter(isGensetExpense).reduce((s, e) => s + e.amount, 0);
+    const power = g > 0 ? g : plannedGenset;
+    const expenses = opsRows.filter((e) => !isConveyanceExpense(e) && !isMandiExpense(e) && !isGensetExpense(e)).reduce((s, e) => s + e.amount, 0);
+    return { power, expenses, total: power + expenses };
+  };
+  // Kamal's Lighting rows in Ops: Rental Genset ₹25,125 and Casual Labour ₹37,100.
+  const kamal = [
+    { category: "Rental Genset", amount: 25125 },
+    { category: "Casual Labour Expenses", amount: 5600 },
+    { category: "Casual Labour Expenses", amount: 12600 },
+    { category: "Casual Labour Expenses", amount: 12600 },
+    { category: "Casual Labour Expenses", amount: 6300 },
+  ];
+  it("the genset is counted once: Ops ₹25,125 replaces the planned ₹22,000", () => {
+    expect(rollup(22000, kamal)).toEqual({ power: 25125, expenses: 37100, total: 62225 });
+  });
+  it("with no Ops genset the planned genset stands in", () => {
+    expect(rollup(22000, kamal.slice(1))).toEqual({ power: 22000, expenses: 37100, total: 59100 });
   });
 });
 
