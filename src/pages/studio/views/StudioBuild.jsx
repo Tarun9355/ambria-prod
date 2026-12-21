@@ -2278,6 +2278,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // arrival the rail is a column of zeroes taking width from the zones. Its tab on the right edge
   // brings it back the moment there is a number worth watching.
   const [rightRailOpen, setRightRailOpen] = useState(false);
+  // The estimate rail and its folded tab swap places with a short slide/fade instead of a hard cut: the rail is held mounted
+  // for its exit (useExitHold), then the tab fades in where it was. transform + opacity only.
+  const rightHold = useExitHold(rightRailOpen, 260);
+  const rightShown = !!rightHold.held, rightClosing = rightHold.closing;
   // Element cards widen as each rail folds: 4 with both open, 6 with neither. A kit row spans
   // about half the grid, so it is derived rather than hardcoded against a fixed column count.
   // Four, whatever the rails are doing. It used to be 4 + one per folded rail, on the reasoning that
@@ -3574,8 +3578,25 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 240ms var(--ease-out) both; }
 .bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 320ms var(--ease-out) both; }
 .bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
+/* Live Estimate rail <-> its folded tab. The rail slides in from the right edge and fades; the tab fades up where the rail was.
+   Mounted-only animations (the rail / tab mount on the toggle), so a first load never plays the rail one. */
+@keyframes bd-rail-r-in { from { transform: translateX(26px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-r-out { from { transform: none; opacity: 1; } to { transform: translateX(26px); opacity: 0; } }
+@keyframes bd-rail-r-up-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-r-up-out { from { transform: none; opacity: 1; } to { transform: translateY(14px); opacity: 0; } }
+@keyframes bd-tab-in { from { transform: translateX(10px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+.bd-rail-r.bd-rail-r-in { animation: bd-rail-r-in 380ms var(--ease-drawer) both; }
+.bd-rail-r.bd-rail-r-out { animation: bd-rail-r-out 240ms var(--ease-out) both; pointer-events: none; }
+.bd-tab-in { animation: bd-tab-in 360ms var(--ease-drawer) both; }
+@media (max-width:1080px){
+  .bd-rail-r.bd-rail-r-in { animation-name: bd-rail-r-up-in; }
+  .bd-rail-r.bd-rail-r-out { animation-name: bd-rail-r-up-out; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .bd-view[data-rail-motion] .bd-rail-l, .bd-view[data-rail-motion] .bd-rail-edge, .bd-view[data-rail-motion] .bd-rail-shadow, .bd-view[data-rail-motion] .bd-col { animation: none !important; }
+  .bd-rail-r.bd-rail-r-in, .bd-rail-r.bd-rail-r-out, .bd-tab-in { animation: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bd-view[data-rail-motion] .bd-rail-l,.bd-view[data-rail-motion] .bd-rail-edge, .bd-view[data-rail-motion] .bd-rail-shadow, .bd-view[data-rail-motion] .bd-col { animation: none !important; }
 }
 /* ── THE ▦ GRID SIZES ITSELF ──
    A fixed 8 columns is the same trap as a fixed panel width: right at one screen size, wrong at
@@ -7555,9 +7576,9 @@ undefined
           <span style={{fontSize:9.5,letterSpacing:1,textTransform:"uppercase",color:textS,fontWeight:700}}>Estimate</span>{fmt(shownTotal)}
         </button>
       )}
-      {PRICING_TILE&&(rightRailOpen
-        ? <div className="bd-rail bd-rail-r" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
-        : <div style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}
+      {PRICING_TILE&&(rightShown
+        ? <div className={rightClosing?"bd-rail bd-rail-r bd-rail-r-out":"bd-rail bd-rail-r bd-rail-r-in"} style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
+        : <div className="bd-tab-in" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}
     </div>{/* /two-column shell */}
   </div>
   );
