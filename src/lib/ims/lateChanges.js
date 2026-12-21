@@ -23,6 +23,10 @@
 //    reservation now walks kit parts, nobody touched the deal (see StudioApp.jsx's own recountByDept comment);
 //  - an item carrying `kitOf` - a kit's own part, copied into another department's log purely so that department
 //    hears about the change; the SAME part is already logged (and billed) under its own plain name elsewhere.
+// The window also ENDS with the last function's day (owner 2026-12-21, Kamal: "haan fix kardo saare bugs"). It used to have
+// only a start, so a re-sync weeks after the event (Chivari Chair x72 and Quilted Ivory Chair x72 "removed" on 14-15 Dec for a
+// 30 Nov - 1 Dec event) billed as a late change on Kamal's Inventory rental. A background-found change log (StudioApp SYSTEM_SYNC_ACTOR) INSIDE the
+// window still counts: it can be a real person's change that a later background check found (their own tab closed before it logged it).
 export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 }) {
   const out = { swaps: new Map(), charges: [] };
   if (!sel) return out;
@@ -30,6 +34,7 @@ export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   if (!dates.length) return out;
   const from = Date.parse(dates[0] + "T00:00:00") - hours * 3600 * 1000;
+  const until = Date.parse(dates[dates.length - 1] + "T00:00:00") + 24 * 3600 * 1000; // end of the last function's day
   const STOCK_RECOUNT_BY = "System (stock re-count)"; // StudioApp's kit-part re-count log - nobody changed the deal
   const low = (s) => String(s || "").trim().toLowerCase();
   const num = (v) => Number(v) || 0;
@@ -50,7 +55,7 @@ export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 
 
   (amendRequests || [])
     .filter((r) => r && r.eventOrderId === sel.id && r.department === dept && r.status === "logged"
-      && Number(r.requestedAt) >= from && r.requestedBy !== STOCK_RECOUNT_BY
+      && Number(r.requestedAt) >= from && Number(r.requestedAt) < until && r.requestedBy !== STOCK_RECOUNT_BY
       // a Build setup / department-list log (lib/studio/buildChangeLog) is for reading, never a late charge
       && r.source !== "build" && r.source !== "palette")
     .sort((a, b) => (Number(a.requestedAt) || 0) - (Number(b.requestedAt) || 0)) // oldest first - the running count needs chronological order
