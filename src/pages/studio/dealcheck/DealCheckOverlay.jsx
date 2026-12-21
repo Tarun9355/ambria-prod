@@ -811,7 +811,7 @@ export default function DealCheckOverlay({ ctx }) {
         const dcCostRollup = (() => {
           const fns = collectAllFunctionData ? collectAllFunctionData() : [];
           let rental = 0, florals = 0, transport = 0, manpower = 0, truss = 0, genset = 0, printCost = 0;
-          let floralsArtificial = 0; // the artificial (our own stock) part of florals - stays in the actual, mandi only replaces the real part
+          let floralsArtificial = 0; // the artificial (our own stock) part of florals - not in the actual once mandi is logged (owner 2026-12-21), shown in the Florals note
           // Per-function breakdown, one bucket per fn for every category that genuinely splits by
           // function — the FUNCTIONS sidebar reads this to show whichever amount matches the active
           // tab (truss cost while on Truss, transport while on Transport, etc.) instead of always
@@ -2269,12 +2269,14 @@ export default function DealCheckOverlay({ ctx }) {
           const aDeptOps = dcEoActuals?.deptOps || {};
           // Mandi actual = the flower-mandi rows logged in Ambria Ops (owner 2026-12-18: "ops se"). IMS Dept Ops' mandi list
           // (realMandi) only stands in while Ops has none. Before this both were added - realMandi on the Florals line AND the
-          // same Ops rows as an on-site expense (Kamal Guest: ₹72,832 + ₹71,730 for one mandi). Only the REAL part is replaced:
-          // the planned florals also carry artificial flowers from our stock (floralsArtificial), which mandi never buys.
+          // same Ops rows as an on-site expense (Kamal Guest: ₹72,832 + ₹71,730 for one mandi).
+          // Once mandi is logged it is the WHOLE Florals actual: the artificial flowers from our own stock (floralsArtificial) are
+          // no longer carried into it (owner 2026-12-21, QA P&L Defect - Kamal: "Artificial hata do" - the P&L actual comes from
+          // Ops data only). Until mandi is logged the planned florals, artificial included, stand in.
           const opsMandiTotal = (dcOpsExpenses || []).filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
           const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);
           const mandiSource = opsMandiTotal > 0 ? "ops" : actualMandi > 0 ? "ims" : null;
-          const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi + Math.min(floralsArtificial, plannedFlorals) : plannedFlorals);
+          const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi : plannedFlorals);
           // Transport actual = the Conveyance & Cartage rows logged in Ambria Ops (owner 2026-12-21, P&L Defect - Event Leak,
           // defect 2: "han"). Before this the planned truck cost stayed on the Transport line as if it were the actual, AND the
           // same trucks' Ops conveyance was added on top as an on-site expense - the trucks were counted twice. The planned
@@ -2516,7 +2518,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -5977,7 +5979,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     { icon: "🏗️", label: "Truss",      value: truss },
                     { icon: "🌸", label: "Florals",    value: effFlorals,
                       flag: actualMandi > 0 ? "actual" : null,
-                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${effFlorals > actualMandi ? ` + artificial ${fmt(effFlorals - actualMandi)}` : ""} · projected ${fmt(projFlorals)}` : null },
+                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${dcCostRollup.floralsArtificial > 0 ? ` · artificial ${fmt(dcCostRollup.floralsArtificial)} (own stock) not counted` : ""} · projected ${fmt(projFlorals)}` : null },
                     { icon: "🚚", label: "Transport",  value: effTransport,
                       flag: dcCostRollup.transportSource ? "actual" : null,
                       note: dcCostRollup.transportSource ? `conveyance & cartage (Ops) · projected ${fmt(transport)}` : null },

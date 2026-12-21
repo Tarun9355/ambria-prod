@@ -119,7 +119,7 @@ describe("wired into Deal Check, Studio and IMS", () => {
     expect(dc).not.toContain("planned.fabric + planned.transport + planned.power");
   });
 
-  it("Deal Check keeps the artificial part of florals in the actual", () => {
+  it("Deal Check works out the artificial part of florals (shown in the note, not in the actual)", () => {
     expect(dc).toContain("floralsArtificial += Number(fc.totalArtificial) || 0;");
     expect(dc).toContain("const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;");
     expect(dc).toContain("const effFlorals = floralsWithMandi(florals);");
@@ -136,11 +136,18 @@ describe("wired into Deal Check, Studio and IMS", () => {
 });
 
 describe("floral actual sum (Kamal Guest numbers)", () => {
-  // Mirror of floralsWithMandi in DealCheckOverlay: mandi replaces only the real part of the planned florals.
-  const floralsWithMandi = (actualMandi, artificial, planned) => (actualMandi > 0 ? actualMandi + Math.min(artificial, planned) : planned);
-  it("Ops mandi ₹71,730 + artificial ₹53,981 against planned ₹1,34,640", () => {
-    expect(floralsWithMandi(71730, 53981, 134640)).toBe(125711);
-    expect(floralsWithMandi(0, 53981, 134640)).toBe(134640);
+  // Mirror of floralsWithMandi in DealCheckOverlay: once mandi is logged it is the whole Florals actual - the artificial
+  // flowers from our own stock are not carried in (owner 2026-12-21: "Artificial hata do", actual = Ops data only).
+  const floralsWithMandi = (actualMandi, planned) => (actualMandi > 0 ? actualMandi : planned);
+  it("Ops mandi ₹71,730 is the Florals actual; artificial ₹53,981 is not added; planned ₹1,34,640 stands in until mandi", () => {
+    expect(floralsWithMandi(71730, 134640)).toBe(71730);
+    expect(floralsWithMandi(0, 134640)).toBe(134640);
+  });
+  it("Deal Check no longer adds the artificial part to the mandi actual", () => {
+    const dc = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/DealCheckOverlay.jsx"), "utf8").replace(/\r\n/g, "\n");
+    expect(dc).toContain("const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi : plannedFlorals);");
+    expect(dc).not.toContain("actualMandi + Math.min(floralsArtificial");
+    expect(dc).toContain("(own stock) not counted");
   });
 });
 
