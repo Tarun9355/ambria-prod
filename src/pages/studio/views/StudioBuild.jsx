@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
 import ExitHold from "../../../components/ui/ExitHold.jsx";
+import useExitHold from "../../../components/ui/useExitHold.js";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
@@ -2244,6 +2245,20 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const [leftRailOpen, setLeftRailOpen] = useState(() => {
     try { return !window.matchMedia("(max-width: 900px)").matches; } catch { return true; }
   });
+  // The Photo Filters panel used to appear / vanish in one frame while the whole build column jumped ~400px sideways with it.
+  // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 340ms exit; railMotion tags the root for ~480ms after
+  // a toggle so index.css can slide the panel and the build column (a transform slide - the layout itself changes at once).
+  const railHold = useExitHold(leftRailOpen, 380);
+  const railShown = !!railHold.held, railClosing = railHold.closing;
+  const prevRailOpen = useRef(leftRailOpen);
+  const [railMotion, setRailMotion] = useState(null);
+  useLayoutEffect(() => {
+    if (prevRailOpen.current === leftRailOpen) return undefined;
+    prevRailOpen.current = leftRailOpen;
+    setRailMotion(leftRailOpen ? "open" : "close");
+    const t = setTimeout(() => setRailMotion(null), 700);
+    return () => clearTimeout(t);
+  }, [leftRailOpen]);
   // Auto-fold the YOUR EVENT rail, once, the moment a client with an EXISTING build loads — a
   // returning session already carries real work to review, and the intake sidebar (client name,
   // demand badge, filters) is for STARTING a build, not something worth stealing width from a
@@ -3290,7 +3305,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Wider than S.main's 1200px cap, which left ~350px of dead gutter either side on a desktop
   // monitor and pushed the filter rail far off the left edge. Matches the Browse page.
   return (
-  <div className={leftRailOpen?"bd-view":"bd-view bd-folded"} style={{...S.main,maxWidth:1800}}
+  <div className={railShown?"bd-view":"bd-view bd-folded"} data-rail-motion={railMotion||undefined} style={{...S.main,maxWidth:1800}}
     data-past-locked={pastLocked ? "" : undefined}
     onKeyDownCapture={pastLocked ? blockPastLockedInput : undefined} onPasteCapture={pastLocked ? blockPastLockedInput : undefined}
     onDropCapture={pastLocked ? blockPastLockedInput : undefined} onCutCapture={pastLocked ? blockPastLockedInput : undefined}>
@@ -3524,7 +3539,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* Flower Palette + Fabric Palette dropdown rows. The chosen row keeps its own inline tint (data-on), so hover only
    lights the others, and the colour dot grows a touch so the row reads as the one being pointed at. */
 /* the two palette pills: lift a ring on hover (scale stays in the list so the press spring from index.css still animates) */
-.pal-pill{transition:scale .3s var(--ease-spring),border-color .15s ease,box-shadow .2s ease}
+.pal-pill{transition:scale .42s var(--ease-spring),border-color .15s ease,box-shadow .2s ease}
 .pal-pill:hover{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}22}
 @media (prefers-reduced-motion: reduce){.pal-pill{transition:none}}
 .fp-opt{transition:background .12s ease,color .12s ease}
@@ -3544,6 +3559,24 @@ export default function StudioBuild({ ctx: ctxIn }) {
    is not enough width for both a column of filters and a column of work.
    The desktop scrim never renders (display:none) — there is nothing behind the panel there. */
 .bd-scrim{display:none}
+/* ── PANEL SLIDE ── (index.css has the spring). Only while the root carries data-rail-motion, so a first load / step change
+   never animates; transform + opacity only. The shadow keeps its own translateX(9px) and .55 opacity at the end of its slide. */
+@keyframes bd-rail-in { from { transform: translateX(-56px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-out { from { transform: none; opacity: 1; } to { transform: translateX(-56px); opacity: 0; } }
+@keyframes bd-shadow-in { from { transform: translateX(-47px); opacity: 0; } to { transform: translateX(9px); opacity: .55; } }
+@keyframes bd-shadow-out { from { transform: translateX(9px); opacity: .55; } to { transform: translateX(-47px); opacity: 0; } }
+@keyframes bd-col-open { from { transform: translateX(calc(-1 * (var(--sb-pw) + 30px))); opacity: .55; } to { transform: none; opacity: 1; } }
+@keyframes bd-col-close { from { transform: translateX(calc(var(--sb-pw) + 30px)); opacity: .55; } to { transform: none; opacity: 1; } }
+.bd-view[data-rail-motion="open"] .bd-rail-l, .bd-view[data-rail-motion="open"] .bd-rail-edge { animation: bd-rail-in 600ms var(--ease-spring) both; }
+.bd-view[data-rail-motion="open"] .bd-rail-shadow { animation: bd-shadow-in 600ms var(--ease-spring) both; }
+.bd-view[data-rail-motion="open"] .bd-col { animation: bd-col-open 600ms var(--ease-spring) both; }
+.bd-view[data-rail-motion] .bd-rail-l.bd-closing, .bd-view[data-rail-motion] .bd-rail-edge.bd-closing { animation: bd-rail-out 340ms var(--ease-out) both; pointer-events: none; }
+.bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 340ms var(--ease-out) both; }
+.bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 600ms var(--ease-spring) both; }
+.bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
+@media (prefers-reduced-motion: reduce) {
+  .bd-view[data-rail-motion] .bd-rail-l, .bd-view[data-rail-motion] .bd-rail-edge, .bd-view[data-rail-motion] .bd-rail-shadow, .bd-view[data-rail-motion] .bd-col { animation: none !important; }
+}
 /* ── THE ▦ GRID SIZES ITSELF ──
    A fixed 8 columns is the same trap as a fixed panel width: right at one screen size, wrong at
    every other, and it needed a breakpoint per size to paper over. auto-fill with a floor lets the
@@ -3608,7 +3641,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @media (max-width:620px){
   .ph-grid:not(.ph-grid-wide){grid-template-columns:minmax(0,1fr) !important}
 }
-.sec-tile{transition:transform .34s var(--ease-spring), box-shadow .2s ease, border-color .18s ease}
+.sec-tile{transition:transform .46s var(--ease-spring), box-shadow .2s ease, border-color .18s ease}
 .sec-tile:hover{transform:translateY(-2px);border-color:${accent} !important;
   box-shadow:${isDark?"0 10px 22px -12px rgba(0,0,0,0.7)":"0 10px 22px -12px rgba(26,26,46,0.22)"}}
 .sec-tile:active{transform:translateY(0) scale(0.97);transition-duration:.1s,.2s,.18s}
@@ -3721,7 +3754,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* The caption is the click target — the image above it opens the preview instead — so it gets the
    hover. [data-sel="0"] keeps it off an already-selected card, whose green fill should not be
    replaced by a gold one. !important because the resting background is an inline style. */
-.ph-tile[data-sel="1"]{animation:ui-select-pop .46s var(--ease-spring)}
+.ph-tile[data-sel="1"]{animation:ui-select-pop .62s var(--ease-spring)}
 .ph-sel{transition:background .15s ease}
 .ph-sel[data-sel="0"]:hover{background:${isDark?"rgba(201,169,110,0.1)":"rgba(201,169,110,0.09)"} !important}
    so that paging twice the same way restarts the animation; a React key would remount the images. */
@@ -3819,11 +3852,11 @@ undefined
     {/* Tablet and phone only (display:none above 840). Once the panel overlays the build, it needs
         a way out that is not the Hide button behind it, and the page behind needs to read as parked
         rather than as competing. */}
-    {leftRailOpen && <div className="bd-scrim" onClick={()=>setLeftRailOpen(false)} aria-hidden="true"/>}
-    {leftRailOpen && <div className="bd-rail-shadow" aria-hidden="true">
+    {railShown && <div className={railClosing?"bd-scrim bd-closing":"bd-scrim"} onClick={()=>setLeftRailOpen(false)} aria-hidden="true"/>}
+    {railShown && <div className={railClosing?"bd-rail-shadow bd-closing":"bd-rail-shadow"} aria-hidden="true">
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false"><path d={BD_CURVE} fill="#0B0B16"/></svg>
     </div>}
-    {leftRailOpen && <div className="bd-rail-edge" aria-hidden="true">
+    {railShown && <div className={railClosing?"bd-rail-edge bd-closing":"bd-rail-edge"} aria-hidden="true">
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false">
         <defs>
           <linearGradient id="bdEdgeGold" x1="0" y1="0" x2="0" y2="1">
@@ -3965,8 +3998,8 @@ undefined
         there. z-index 1 lifts the column above the fixed wash, which sits at 0. */}
     <div className="bd-layout" style={{display:"flex",gap:leftRailOpen||rightRailOpen?22:12,alignItems:"flex-start",
       marginLeft:leftRailOpen?"calc(var(--sb-pw) + 30px)":0,position:"relative",zIndex:1}}>
-      {leftRailOpen
-        ? <div ref={railRef} className="bd-rail bd-rail-l" style={{flexShrink:0,alignSelf:"flex-start"}}>
+      {railShown
+        ? <div ref={railRef} className={railClosing?"bd-rail bd-rail-l bd-closing":"bd-rail bd-rail-l"} style={{flexShrink:0,alignSelf:"flex-start"}}>
             {/* The curve and the photograph, exactly as Browse draws them. */}
             <svg width="0" height="0" style={{position:"absolute",pointerEvents:"none"}} aria-hidden="true" focusable="false">
               <defs><clipPath id="bdBrandCurve" clipPathUnits="objectBoundingBox"><path d={BD_CURVE}/></clipPath></defs>
@@ -4277,7 +4310,7 @@ undefined
             </div>{/* .bd-rail-scroll */}
           </div>
         : railTab("left","Photo filters",<IconSliders size={14}/>)}
-      <div style={{flex:1,minWidth:0}}>
+      <div className="bd-col" style={{flex:1,minWidth:0}}>
 
     {/* ═══ FABRIC PALETTE ═══ Brought back as a deliberately narrow control: this sets fn.fnPalette,
         which Deal Check's Truss tab (DCTrussTab.jsx) reads for its anchor colours when auto-filling
@@ -4381,9 +4414,9 @@ undefined
             <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
               {curColors.length===0?"Custom":curColors.length<=2?curColors.map(c=>c.name).join(", "):`${curColors[0].name} +${curColors.length-1} more`}
             </span>
-            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .3s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .42s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
           </div>
-          <ExitHold value={fabricPaletteOpen} ms={170}>{(fpOpen, closing)=>fpOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
+          <ExitHold value={fabricPaletteOpen} ms={230}>{(fpOpen, closing)=>fpOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
             <SmoothInput data-view-input="" autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
@@ -4484,9 +4517,9 @@ undefined
                   fontSize:11,fontWeight:600,color:curColors.length?textP:textS}}>
                 {curHex&&dot(curHex)}
                 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
-                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .3s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .42s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
               </div>
-              <ExitHold value={flowerPaletteOpen} ms={170}>{(flOpen, closing)=>flOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
+              <ExitHold value={flowerPaletteOpen} ms={230}>{(flOpen, closing)=>flOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
                 background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:6}}>
                 {FLOWER_PALETTES.map(([name,hex])=>{
                   const on = curColors.some(c=>c.name===name);
