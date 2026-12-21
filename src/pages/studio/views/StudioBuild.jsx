@@ -2,6 +2,7 @@ import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo } from 
 import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
+import ExitHold from "../../../components/ui/ExitHold.jsx";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
@@ -3582,8 +3583,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .sec-tile{transition:transform .14s ease, box-shadow .2s ease, border-color .18s ease}
 .sec-tile:hover{transform:translateY(-2px);border-color:${accent} !important;
   box-shadow:${isDark?"0 10px 22px -12px rgba(0,0,0,0.7)":"0 10px 22px -12px rgba(26,26,46,0.22)"}}
+.sec-tile:active{transform:translateY(0) scale(0.985)}
 .sec-tile[data-on="1"]{box-shadow:${isDark?"0 8px 18px -12px rgba(0,0,0,0.7)":"0 8px 18px -12px rgba(26,26,46,0.2)"}}
-@media (prefers-reduced-motion: reduce){.sec-tile{transition:none}.sec-tile:hover{transform:none}}
+@media (prefers-reduced-motion: reduce){.sec-tile{transition:none}.sec-tile:hover,.sec-tile:active{transform:none}}
 /* ═══ ELEMENT CARD GRID ═══
    4 across with the side rails open, 6 with them folded. The count is set rather than derived from
    a minimum width, because auto-fill gave only 3 whenever the column sat just under the threshold for
@@ -5439,7 +5441,7 @@ undefined
               nothing about the add-element search or Rate Card pricing actually needs one. A custom
               zone always gets the real editor; every read inside already defaults with `|| []`. */}
           {zoneSection[k]==="elements"&&((zoneElements[k] || customZones.some(cz=>cz.id===k)) ? (
-            <div>
+            <div className="ui-reveal-soft">
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
                 {(()=>{
                   // Combined-source label — Installations can have several photos feeding one
@@ -6248,7 +6250,7 @@ undefined
               persistence plumbing (mirrors Library's ManageLibrary.jsx). Linking a print row to an
               inventory element is optional, not required — a print isn't always for something
               already in Inventory (e.g. a custom banner/backdrop graphic). */}
-          {zoneSection[k]==="print"&&<div style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
+          {zoneSection[k]==="print"&&<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{fontSize:11.5,fontWeight:600,color:"#0369A1",display:"flex",alignItems:"center",gap:6}}><IconPrinter size={12}/>Print</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
@@ -6460,7 +6462,7 @@ undefined
             // whatever this function's Fabric Palette happens to tag. Same stock source the Fabric
             // Palette control's own colour picker reads (fabricColourInfo, above), scoped to masking.
             const maskingColourOptions=azSort([...new Set((structRates?.trussInv?.maskingStock||[]).map(s=>String(s?.colour||"").trim()).filter(Boolean))]);
-            return(<div style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
+            return(<div key={zoneSection[k]} className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
               {/* The "Zone Structure" header row is gone. Its label named a panel you had already
                   opened, and its Truss + Platform + Carpet breakdown and roll-up restated what the
                   truss and floor cards below print on their own headers. Same reason the "Includes"
@@ -7123,7 +7125,7 @@ undefined
         Add Production/Buying Item modal, which also triggers openAvailModal via ctx. */}
 
     {/* ═══ FULL-SCREEN PHOTO LIGHTBOX — tap any zone photo; ‹ › or arrow keys walk the set ═══ */}
-    {lightbox && (()=>{
+    <ExitHold value={lightbox}>{(lightbox, closing) => lightbox && (()=>{
       const items = lightbox.items || [];
       const cur = items[lightbox.idx] || {};
       const many = items.length > 1;
@@ -7140,7 +7142,7 @@ undefined
       // then competes only with that ancestor, not with the rail outside it. Rendering at the
       // body removes the ancestor from the question altogether.
       return createPortal((
-      <div className="ui-overlay-in" onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
+      <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
         <span onClick={()=>setLightbox(null)} style={{position:"absolute",top:16,right:20,fontSize:30,lineHeight:1,color:"#fff",cursor:"pointer",fontWeight:300}}>×</span>
         {many&&<span title="Previous (←)" aria-label="Previous photo" onClick={e=>{e.stopPropagation();lightboxStep(-1);}} style={navBtn("left")}>{"‹"}</span>}
         {many&&<span title="Next (→)" aria-label="Next photo" onClick={e=>{e.stopPropagation();lightboxStep(1);}} style={navBtn("right")}>{"›"}</span>}
@@ -7164,12 +7166,12 @@ undefined
           {many&&<span style={{fontWeight:400,opacity:0.75}}>{lightbox.idx+1} / {items.length}</span>}
         </div>
       </div>), document.body);
-    })()}
+    })()}</ExitHold>
 
     {/* ═══ MANDI VARIANT PICKER — same visual language as the Availability Checker: a grid of
         photo cards instead of a plain <select>, so picking a flower colour/variant looks and
         feels like picking a specific stock item. ═══ */}
-    {kitPicker && (()=>{
+    <ExitHold value={kitPicker}>{(kitPicker, closing) => kitPicker && (()=>{
       const {k,idx}=kitPicker;
       const el=(zoneElements[k]||[])[idx];
       const item=el?.invId?(imsInventory||[]).find(i=>i.id===el.invId):null;
@@ -7221,8 +7223,8 @@ undefined
       const groups=[];pool.forEach(p=>{const g=groups[groups.length-1];if(g&&g.item.id===p.item.id)g.kits.push(p.kit);else groups.push({item:p.item,kits:[p.kit]});});
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
       return createPortal((
-        <div className="ui-overlay-in" onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div className="ui-pop-in" role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
                 <div style={{fontSize:14.5,fontWeight:700,color:textP}}>{editing?`✎ Customise kit - ${item?.name||"Kit"}`:`⇄ Exchange kit - ${item?.subCat||item?.name||"Kit"}`}</div>
@@ -7327,10 +7329,10 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
+    })()}</ExitHold>
     {/* "🌸 + Add flowers": every IMS Mandi flower except the greens, one per card, 2x the mandi rate in the flower's own unit.
         A flower with several colours opens its variant picker straight after, as Jaimala's card does. */}
-    {flowerPicker && (()=>{
+    <ExitHold value={flowerPicker}>{(flowerPicker, closing) => flowerPicker && (()=>{
       const {k,idx}=flowerPicker;
       const mandiStatus=studioMandi?.status||"ok";
       const mandiCat=liveMandiCatalogue;
@@ -7345,8 +7347,8 @@ undefined
       const close=()=>{setFlowerPicker(null);setFlowerPickQ("");setFlowerPickCat("");};
       const pick=(m)=>{ close(); placeFlowerPick(k,idx,m); };
       return createPortal((
-        <div className="ui-overlay-in" onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className="ui-pop-in" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP,flex:1,minWidth:0}}>🌸 {idx==null?"Which flower?":`Change flower${curEl?.name?` (now ${curEl.name})`:""}`}</div>
               <SmoothInput autoFocus value={flowerPickQ} onChange={e=>setFlowerPickQ(e.target.value)} placeholder="Search flowers…"
@@ -7420,8 +7422,8 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
-    {mandiVariantPicker && (()=>{
+    })()}</ExitHold>
+    <ExitHold value={mandiVariantPicker}>{(mandiVariantPicker, closing) => mandiVariantPicker && (()=>{
       const {k,idx,mandiId}=mandiVariantPicker;
       const mandiCat=liveMandiCatalogue;
       const parent=mandiCat.find(m=>m.id===mandiId);
@@ -7434,8 +7436,8 @@ undefined
         setMandiVariantPicker(null);
       };
       return createPortal((
-        <div className="ui-overlay-in" onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className="ui-pop-in" onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div className={(closing?"ui-pop-out":"ui-pop-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP}}>🌸 Which {parent?.name||"flower"} variant?</div>
               <button onClick={()=>setMandiVariantPicker(null)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:14.5,cursor:"pointer"}}>✕</button>
@@ -7477,7 +7479,7 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
+    })()}</ExitHold>
       </div>{/* /right column */}
       {PRICING_TILE&&pricingReady&&(
         <button type="button" className="bd-est-pill" aria-label={`Live estimate ${fmt(shownTotal)} - show the full estimate`}
