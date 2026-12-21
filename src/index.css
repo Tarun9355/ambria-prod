@@ -86,6 +86,18 @@ html, body {
 .ui-reveal-soft { animation: ui-reveal-soft 460ms var(--ease-spring) backwards; transform-origin: 50% 0; }
 /* starts at 0.4, not 0: a tile swap unmounts the old panel at once, so a panel that begins invisible read as a blank flash between the two */
 @keyframes ui-reveal-soft { from { opacity: 0.4; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+/* ...and where the browser can animate to height:auto (Chrome 129+), the panel GROWS open too: without it everything below a
+   tile jumped down by the panel's whole height in one frame - "click karke ekdum fast lagta hai". A second animation, ease-out with
+   no overshoot, so the page below never bounces. overflow is clipped only while it grows (dropdowns inside stay usable after). */
+@supports (interpolate-size: allow-keywords) {
+  :root { interpolate-size: allow-keywords; }
+  .ui-reveal-soft { animation: ui-reveal-soft 460ms var(--ease-spring) backwards, ui-reveal-grow 520ms var(--ease-out) backwards; }
+  @keyframes ui-reveal-grow {
+    from { height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; overflow: hidden; }
+    99.9% { overflow: hidden; }
+    to { overflow: visible; }
+  }
+}
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 520ms var(--ease-spring) both; }
@@ -119,7 +131,7 @@ html, body {
   .ui-pop-in, .ui-reveal-in { animation-name: ui-fade-in; animation-duration: 100ms; }
   .ui-pop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-overlay-in, .ui-overlay-out { animation-duration: 100ms; }
-  .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation-name: ui-fade-in; animation-duration: 100ms; }
+  .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation: ui-fade-in 100ms both; }
   .ui-drop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-hover-grow, .ui-hover-grow:hover { transition: none; transform: none; }
   :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button):active { scale: 1; }

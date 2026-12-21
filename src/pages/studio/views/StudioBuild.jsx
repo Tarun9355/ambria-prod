@@ -3641,7 +3641,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @media (max-width:620px){
   .ph-grid:not(.ph-grid-wide){grid-template-columns:minmax(0,1fr) !important}
 }
-.sec-tile{transition:transform .46s var(--ease-spring), box-shadow .2s ease, border-color .18s ease}
+.sec-tile{transition:transform .46s var(--ease-spring), box-shadow .3s ease, border-color .3s ease, background-color .3s ease}
+/* the tile's own label / amount / icon colour follow the highlight smoothly instead of snapping when it opens */
+.sec-tile :where(div,span){transition:color .3s ease}
 .sec-tile:hover{transform:translateY(-2px);border-color:${accent} !important;
   box-shadow:${isDark?"0 10px 22px -12px rgba(0,0,0,0.7)":"0 10px 22px -12px rgba(26,26,46,0.22)"}}
 .sec-tile:active{transform:translateY(0) scale(0.97);transition-duration:.1s,.2s,.18s}
