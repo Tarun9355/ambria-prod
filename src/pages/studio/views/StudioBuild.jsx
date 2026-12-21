@@ -2246,9 +2246,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
     try { return !window.matchMedia("(max-width: 900px)").matches; } catch { return true; }
   });
   // The Photo Filters panel used to appear / vanish in one frame while the whole build column jumped ~400px sideways with it.
-  // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 340ms exit; railMotion tags the root for ~480ms after
+  // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 240ms exit; railMotion tags the root for ~480ms after
   // a toggle so index.css can slide the panel and the build column (a transform slide - the layout itself changes at once).
-  const railHold = useExitHold(leftRailOpen, 380);
+  const railHold = useExitHold(leftRailOpen, 290);
   const railShown = !!railHold.held, railClosing = railHold.closing;
   const prevRailOpen = useRef(leftRailOpen);
   const [railMotion, setRailMotion] = useState(null);
@@ -2256,7 +2256,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     if (prevRailOpen.current === leftRailOpen) return undefined;
     prevRailOpen.current = leftRailOpen;
     setRailMotion(leftRailOpen ? "open" : "close");
-    const t = setTimeout(() => setRailMotion(null), 700);
+    const t = setTimeout(() => setRailMotion(null), 520);
     return () => clearTimeout(t);
   }, [leftRailOpen]);
   // Auto-fold the YOUR EVENT rail, once, the moment a client with an EXISTING build loads — a
@@ -3561,18 +3561,18 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .bd-scrim{display:none}
 /* ── PANEL SLIDE ── (index.css has the spring). Only while the root carries data-rail-motion, so a first load / step change
    never animates; transform + opacity only. The shadow keeps its own translateX(9px) and .55 opacity at the end of its slide. */
-@keyframes bd-rail-in { from { transform: translateX(-56px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes bd-rail-out { from { transform: none; opacity: 1; } to { transform: translateX(-56px); opacity: 0; } }
-@keyframes bd-shadow-in { from { transform: translateX(-47px); opacity: 0; } to { transform: translateX(9px); opacity: .55; } }
-@keyframes bd-shadow-out { from { transform: translateX(9px); opacity: .55; } to { transform: translateX(-47px); opacity: 0; } }
-@keyframes bd-col-open { from { transform: translateX(calc(-1 * (var(--sb-pw) + 30px))); opacity: .55; } to { transform: none; opacity: 1; } }
-@keyframes bd-col-close { from { transform: translateX(calc(var(--sb-pw) + 30px)); opacity: .55; } to { transform: none; opacity: 1; } }
-.bd-view[data-rail-motion="open"] .bd-rail-l, .bd-view[data-rail-motion="open"] .bd-rail-edge { animation: bd-rail-in 600ms var(--ease-spring) both; }
-.bd-view[data-rail-motion="open"] .bd-rail-shadow { animation: bd-shadow-in 600ms var(--ease-spring) both; }
-.bd-view[data-rail-motion="open"] .bd-col { animation: bd-col-open 600ms var(--ease-spring) both; }
-.bd-view[data-rail-motion] .bd-rail-l.bd-closing, .bd-view[data-rail-motion] .bd-rail-edge.bd-closing { animation: bd-rail-out 340ms var(--ease-out) both; pointer-events: none; }
-.bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 340ms var(--ease-out) both; }
-.bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 600ms var(--ease-spring) both; }
+@keyframes bd-rail-in { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-out { from { transform: none; opacity: 1; } to { transform: translateX(-28px); opacity: 0; } }
+@keyframes bd-shadow-in { from { transform: translateX(-19px); opacity: 0; } to { transform: translateX(9px); opacity: .55; } }
+@keyframes bd-shadow-out { from { transform: translateX(9px); opacity: .55; } to { transform: translateX(-19px); opacity: 0; } }
+@keyframes bd-col-open { from { opacity: .8; } to { opacity: 1; } }
+@keyframes bd-col-close { from { opacity: .8; } to { opacity: 1; } }
+.bd-view[data-rail-motion="open"] .bd-rail-l, .bd-view[data-rail-motion="open"] .bd-rail-edge { animation: bd-rail-in 380ms var(--ease-drawer) both; }
+.bd-view[data-rail-motion="open"] .bd-rail-shadow { animation: bd-shadow-in 380ms var(--ease-drawer) both; }
+.bd-view[data-rail-motion="open"] .bd-col { animation: bd-col-open 320ms var(--ease-out) both; }
+.bd-view[data-rail-motion] .bd-rail-l.bd-closing, .bd-view[data-rail-motion] .bd-rail-edge.bd-closing { animation: bd-rail-out 240ms var(--ease-out) both; pointer-events: none; }
+.bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 240ms var(--ease-out) both; }
+.bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 320ms var(--ease-out) both; }
 .bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
 @media (prefers-reduced-motion: reduce) {
   .bd-view[data-rail-motion] .bd-rail-l, .bd-view[data-rail-motion] .bd-rail-edge, .bd-view[data-rail-motion] .bd-rail-shadow, .bd-view[data-rail-motion] .bd-col { animation: none !important; }

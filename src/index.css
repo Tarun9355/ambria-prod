@@ -117,16 +117,16 @@ html, body {
 .ui-pop-out { animation: ui-pop-out 240ms var(--ease-out) both; pointer-events: none; }
 /* PRESS — a button gives a little under the finger and springs back (iOS-style). `scale` is its own property, so it never
    fights an inline `transform` (a centred translate, a rotate). Opted in per surface: Build's page (.bd-view) and the
-   modals that carry .ui-press-scope. Zone cards already press with their own rule (.zone-row button:active), so they are left out
+   modals that carry .ui-press-scope. Zone cards already press with their own rule (.zone-row button:active), so they are left out - and so is the Photo Filters / estimate rail (.bd-rail), where a springy press on every full-width row read as the panel shaking
    rather than compressed twice. :where() keeps the transition at zero specificity - any transition a button already has wins. */
-:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button):active { scale: 0.96; }
-:where(:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button)) { transition: scale 420ms var(--ease-spring); }
+:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button):active { scale: 0.96; }
+:where(:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button)) { transition: scale 420ms var(--ease-spring); }
 /* The same give for the clickable chips, pills and cards that are a <div>/<span> with onClick and an inline cursor:pointer
    (Build has well over a hundred). Only the innermost one: an element that holds a button, an input or another clickable
    is skipped, or pressing a small control inside a big row would squash the whole row. The cards that already have their own
    hover/press (.ph-tile, .sec-tile, .ph-sel) are left to those. React writes the inline style as "cursor: pointer" (with a space). */
-:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile):not(:has(button, input, select, textarea, [style*="cursor: pointer"])):active { scale: 0.97; }
-:where(:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile)) { transition: scale 420ms var(--ease-spring); }
+:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile, .bd-rail *):not(:has(button, input, select, textarea, [style*="cursor: pointer"])):active { scale: 0.97; }
+:where(:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile, .bd-rail *)) { transition: scale 420ms var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) {
   .ui-pop-in, .ui-reveal-in { animation-name: ui-fade-in; animation-duration: 100ms; }
   .ui-pop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
@@ -134,10 +134,10 @@ html, body {
   .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation: ui-fade-in 100ms both; }
   .ui-drop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-hover-grow, .ui-hover-grow:hover { transition: none; transform: none; }
-  :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button):active { scale: 1; }
-  :where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile):active { scale: 1 !important; }
-  :where(:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile)) { transition: none; }
-  :where(:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button)) { transition: none; }
+  :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button):active { scale: 1; }
+  :where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile, .bd-rail *):active { scale: 1 !important; }
+  :where(:where(.bd-view, .ui-press-scope) :is(div, span, label)[style*="cursor: pointer"]:not(.ph-tile, .ph-sel, .sec-tile, .bd-rail *)) { transition: none; }
+  :where(:where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button)) { transition: none; }
 }
 
 /* Always keep the scrollbar's space. Several screens (Studio's Event Info / Summary, Deal Check,
