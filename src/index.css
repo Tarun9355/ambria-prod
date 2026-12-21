@@ -89,7 +89,10 @@ html, body {
 /* ...and where the browser can animate to height:auto (Chrome 129+), the panel GROWS open too: without it everything below a
    tile jumped down by the panel's whole height in one frame - "click karke ekdum fast lagta hai". A second animation, ease-out with
    no overshoot, so the page below never bounces. overflow is clipped only while it grows (dropdowns inside stay usable after). */
+/* Mouse / trackpad screens only: growing a height re-lays-out the whole page on every frame, which a touch tablet's CPU may not
+   hold at 60fps with a long build - there the panel keeps the fade + settle and only the height jump stays. */
 @supports (interpolate-size: allow-keywords) {
+@media (hover: hover) and (pointer: fine) {
   :root { interpolate-size: allow-keywords; }
   .ui-reveal-soft { animation: ui-reveal-soft 460ms var(--ease-spring) backwards, ui-reveal-grow 520ms var(--ease-out) backwards; }
   @keyframes ui-reveal-grow {
@@ -97,6 +100,7 @@ html, body {
     99.9% { overflow: hidden; }
     to { overflow: visible; }
   }
+}
 }
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }

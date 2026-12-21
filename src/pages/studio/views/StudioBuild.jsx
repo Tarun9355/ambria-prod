@@ -2269,7 +2269,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     const was = colLeftBefore.current;
     colLeftBefore.current = null;
     const col = document.querySelector(".bd-col");
-    if (was != null && col && col.animate && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    if (was != null && col && col.animate && window.CSS && window.CSS.supports && window.CSS.supports("overflow", "clip") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
       const d = was - col.getBoundingClientRect().left;
       if (Math.abs(d) > 2) {
         col.animate(
@@ -7622,7 +7622,7 @@ undefined
         : <>
             {/* the leaving copy of the rail: out of the layout (fixed, at the spot it was) so the tab beside it can already be in place */}
             {rightClosing&&rightRailRect.current&&<div className="bd-rail bd-rail-r bd-rail-ghost bd-rail-r-out" aria-hidden="true"
-              style={{"--gx":rightRailRect.current.left+"px","--gy":rightRailRect.current.top+"px","--gw":rightRailRect.current.width+"px"}}>{PRICING_TILE}</div>}
+              style={{"--gx":rightRailRect.current.left+"px","--gy":rightRailRect.current.top+"px","--gw":rightRailRect.current.width+"px"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>}
             <div className="bd-tab-in" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>
           </>)}
     </div>{/* /two-column shell */}
