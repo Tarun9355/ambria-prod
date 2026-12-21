@@ -2290,6 +2290,18 @@ export default function DealCheckOverlay({ ctx }) {
           const opsExpByDept = {};
           // Mandi rows are the Florals line and Conveyance & Cartage rows the Transport line (effTransport above), so neither is an on-site expense too.
           (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          // What each department ACTUALLY SPENT, worked out exactly the way IMS Planning's Dept Ops "Actual cost" card is (owner ask
+          // 2026-12-21: "jo planning mai hai wahi dikhne chaiye deal check mai bhi"): that department's Ops rows (already homed -
+          // Conveyance & Cartage under Transport, mandi under Floral), the expense rows typed in Dept Ops, and for Floral the mandi
+          // list only while Ops has no mandi row (DepartmentOpsTab's mandiSpend). Logged spend only - rental, crew, truss and fabric
+          // are not in it; the cost lines above (deptActual) stay the full cost the margin is worked out on.
+          const spentByDept = {};
+          DEPTS.forEach(d => {
+            const ops = (dcOpsExpenses || []).filter(e => e?.department === d).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const typed = (Array.isArray(aDeptOps?.[d]?.expenses) ? aDeptOps[d].expenses : []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const mandiList = d === "Floral" && !(opsMandiTotal > 0) ? (Number(aDeptOps?.Floral?.realMandi) || 0) : 0;
+            spentByDept[d] = { ops, typed, mandiList, total: ops + typed + mandiList, logged: ops > 0 || typed > 0 || mandiList > 0 };
+          });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
           (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e)) actualExpenses += Number(e.amount) || 0; });
@@ -2494,7 +2506,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6387,6 +6399,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const lateKey = "pl:latecharges";
                   const lateOpen = dcCollapsedFnBlocks[lateKey] !== undefined ? dcCollapsedFnBlocks[lateKey] : true;
                   const toggleLate = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [lateKey]: !lateOpen }));
+                  // Actually spent per department - the same figure IMS Planning's Dept Ops "Actual cost" card shows (spentByDept).
+                  const spentAll = dcCostRollup.spentByDept || {};
+                  const spentRows = plDepts.map((d) => ({ d, s: spentAll[d] })).filter((r) => r.s && (r.s.logged || (plDept[r.d]?.total || 0) > 0));
+                  const spentTotal = spentRows.reduce((t, r) => t + (r.s.logged ? r.s.total : 0), 0);
+                  const spentLogged = spentRows.filter((r) => r.s.logged).length;
+                  const spentKey = "pl:spent";
+                  const spentOpen = dcCollapsedFnBlocks[spentKey] !== undefined ? dcCollapsedFnBlocks[spentKey] : true;
+                  const toggleSpent = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [spentKey]: !spentOpen }));
+                  const SPENT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   const profitKey = "pl:profit";
                   const profitOpen = dcCollapsedFnBlocks[profitKey] !== undefined ? dcCollapsedFnBlocks[profitKey] : true;
                   const toggleProfit = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [profitKey]: !profitOpen }));
@@ -6494,6 +6515,48 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           </div>}
                         </div>
                       </div>
+
+                      {/* ── ACTUALLY SPENT, AS IN PLANNING ── One line per department with the exact figure IMS Planning's Dept Ops
+                          "Actual cost" card shows (owner ask 2026-12-21), so the two screens never disagree. Logged spend only; the
+                          breakdown above is the full cost. */}
+                      {spentRows.length > 0 && (
+                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
+                        <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: "#2563EB" }} />
+                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                          <div onClick={toggleSpent} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px", cursor: "pointer", borderBottom: spentOpen ? `1px solid ${HAIRLINE}` : "none" }}>
+                            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#E8EEFC" }}>🧾</span>
+                            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                              <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Actually spent · as in Planning</div>
+                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>The same "Actual cost" each department shows in IMS Planning → Dept Ops: Ops expenses, expenses typed there, and the mandi list while Ops has no mandi. Rental, crew, truss and fabric are not in it.</div>
+                            </div>
+                            <div style={{ textAlign: "right", flexShrink: 0 }}>
+                              <div style={{ fontSize: 17, fontWeight: 750, color: spentLogged ? INK : INK_3, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</div>
+                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>{spentLogged ? `${spentLogged} of ${spentRows.length} dept${spentRows.length === 1 ? "" : "s"} logged` : "nothing logged yet"}</div>
+                            </div>
+                            <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: spentOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
+                          </div>
+                          {spentOpen && <div style={{ padding: "10px 15px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
+                            {spentRows.map(({ d, s: sp }) => {
+                              const parts = [sp.ops > 0 && `Ops ${fmt(sp.ops)}`, sp.typed > 0 && `typed in Dept Ops ${fmt(sp.typed)}`, sp.mandiList > 0 && `mandi list ${fmt(sp.mandiList)}`].filter(Boolean);
+                              return (
+                                <div key={d} className="dc2-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 9 }}>
+                                  <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{SPENT_ICON[d] || "🏦"}</span>
+                                  <span style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                                    <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{d}</span>
+                                    {parts.length > 1 && <span style={{ fontSize: 10.5, color: INK_3 }}>{parts.join(" + ")}</span>}
+                                  </span>
+                                  <span style={{ flexShrink: 0, textAlign: "right", fontSize: 13, fontWeight: 650, color: sp.logged ? INK : INK_3, ...NUM }}>{sp.logged ? fmt(sp.total) : "Not logged yet"}</span>
+                                </div>
+                              );
+                            })}
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
+                              <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Actually spent</span>
+                              <span style={{ fontSize: 14, fontWeight: 750, color: spentLogged ? INK : INK_3, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</span>
+                            </div>
+                          </div>}
+                        </div>
+                      </div>
+                      )}
 
                       {/* ── NET PROFITABILITY ── Same card the GYV & Buffer tab shows, set against
                           actual cost instead of the live/smart-quote figure — this tab is a

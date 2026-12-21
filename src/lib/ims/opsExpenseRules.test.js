@@ -179,3 +179,32 @@ describe("Entertainment never reaches Decor (owner 2026-12-21)", () => {
     expect(rows.map((r) => r.allocationId)).toEqual([3, 4, 5]);
   });
 });
+
+describe("Deal Check 'Actually spent' = IMS Planning's Actual cost (owner ask 2026-12-21)", () => {
+  const src = (p) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r\n/g, "\n");
+  const dc = src("../../pages/studio/dealcheck/DealCheckOverlay.jsx");
+  const ims = src("../../pages/ims/DepartmentOpsTab.jsx");
+  it("IMS still works Actual cost out as mandi list (no Ops mandi) + typed + Ops rows", () => {
+    expect(ims).toContain('const mandiSpend = dept === "Floral" && !(opsMandiTotal > 0) ? mandiGrandTotal : 0;');
+    expect(ims).toContain("const actualCost = mandiSpend + expenseTotal;");
+    expect(ims).toContain("const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0) + opsExpenseTotal;");
+  });
+  it("Deal Check adds up the same three parts per department and shows them", () => {
+    expect(dc).toContain("const ops = (dcOpsExpenses || []).filter(e => e?.department === d).reduce(");
+    expect(dc).toContain("const typed = (Array.isArray(aDeptOps?.[d]?.expenses) ? aDeptOps[d].expenses : []).reduce(");
+    expect(dc).toContain('const mandiList = d === "Floral" && !(opsMandiTotal > 0) ? (Number(aDeptOps?.Floral?.realMandi) || 0) : 0;');
+    expect(dc).toContain("Actually spent · as in Planning");
+  });
+  // Mirror of both: Kamal's Transport after the Entertainment filter = conveyance ₹55,200 + police ₹800.
+  it("Kamal Transport: ₹56,000 on both screens", () => {
+    const rows = rehomeOpsExpenses([
+      { category: "Conveyance & Cartage", department: "Lighting", amount: 30000 },
+      { category: "Conveyance & Cartage", department: "Floral", amount: 25200 },
+      { category: "Police Expenses", department: "Transport", amount: 800 },
+      { category: "Casual Labour Expenses", department: "Lighting", amount: 5600 },
+    ]);
+    const spent = (d) => rows.filter((e) => e.department === d).reduce((t, e) => t + e.amount, 0);
+    expect(spent("Transport")).toBe(56000);
+    expect(spent("Lighting")).toBe(5600);
+  });
+});
