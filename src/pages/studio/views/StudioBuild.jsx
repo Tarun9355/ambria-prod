@@ -5655,7 +5655,9 @@ undefined
                     {!(elLooseRowsOf(zoneConfig[k]).length) && <button type="button"
                       onClick={()=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:setElLoose(p[k],[{kind:"liza",colour:"",qty:0}])}));setLooseOpenZones(p=>({...p,[k]:true}));}}
                       title="Add loose Liza, masking or curtains to this zone - billed with Truss & Masking"
-                      style={{fontSize:11,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:7,padding:"3px 9px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
+                      style={{fontSize:12,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:9,padding:"7px 12px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
+                    <span style={{position:"relative",display:"inline-flex",alignItems:"center"}}>
+                    <span aria-hidden="true" style={{position:"absolute",left:10,display:"flex",color:accent,pointerEvents:"none"}}><IconSearch size={13}/></span>
                     <SmoothInput value={zoneElSearch[k]||""}
                       onChange={e=>{
                         setZoneElSearch(p=>({...p,[k]:e.target.value}));
@@ -5663,13 +5665,14 @@ undefined
                         const openUp=window.innerHeight-r.bottom<POP+8 && r.top>POP+8;
                         setAddElPos({key:k,openUp,top:openUp?undefined:r.bottom+2,bottom:openUp?window.innerHeight-r.top+2:undefined,left:Math.max(8,r.right-320)});
                       }}
-                      placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"3px 8px",width:140,marginBottom:0}}
+                      placeholder="Add element..." aria-label="Add element" style={{...S.input,fontSize:12.5,fontWeight:500,padding:"7px 12px 7px 31px",width:240,maxWidth:"60vw",marginBottom:0,border:`1.5px solid ${accent}99`,borderRadius:9}}
                       onFocus={e=>{
                         setZoneElSearch(p=>({...p,[k]:""}));
                         const r=e.currentTarget.getBoundingClientRect(); const POP=340;
                         const openUp=window.innerHeight-r.bottom<POP+8 && r.top>POP+8;
                         setAddElPos({key:k,openUp,top:openUp?undefined:r.bottom+2,bottom:openUp?window.innerHeight-r.top+2:undefined,left:Math.max(8,r.right-320)});
                       }} />
+                    </span>
                     {(zoneElSearch[k]||"").length>=1&&(()=>{
                       const q=(zoneElSearch[k]||"").toLowerCase();
                       // A kit's own components (and a kit-inside-a-kit's grandchild components —
@@ -7233,7 +7236,7 @@ undefined
                 <div style={sectionBox}>
                   {secHead(<IconClipboard size={14}/>,"Element Breakdown","#7C3AED",
                     <div className="ael-widget" style={{position:"relative"}}>
-                      <SmoothInput value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"5px 9px",width:220,marginBottom:0}}/>
+                      <SmoothInput value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="Add element..." aria-label="Add element" style={{...S.input,fontSize:12.5,fontWeight:500,padding:"7px 12px",width:250,maxWidth:"60vw",marginBottom:0,border:`1.5px solid ${accent}99`,borderRadius:9}}/>
                       {q&&<div className="ael-widget" style={{position:"absolute",top:"100%",right:0,zIndex:20,width:320,maxHeight:300,overflowY:"auto",marginTop:2,background:cardBg,border:`1px solid ${border}`,borderRadius:8,boxShadow:"0 4px 16px rgba(0,0,0,0.2)"}}>
                         {addMatches.length===0&&<div style={{padding:"8px 10px",fontSize:11.5,color:textS}}>No matches</div>}
                         {addMatches.map(m=><div key={m.key} onClick={()=>{writeEls(list=>[...list,m.make()]);setZoneElSearch(prev=>({...prev,[zk]:""}));}}
