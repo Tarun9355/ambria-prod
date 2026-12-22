@@ -43,7 +43,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
     });
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   };
-  const selStyle = { fontSize: 13, padding: "7px 9px", borderRadius: 8, border: `1px solid ${border}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, width: "100%" };
+  const selStyle = { fontSize: 12.5, padding: "6px 10px", borderRadius: 9, border: `1px solid ${border}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, width: "100%" };
   return (
     <div>
       <div style={{ fontSize: 9, fontWeight: 700, color: textS, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -57,25 +57,26 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
           const rate = Number((rawRate === undefined || rawRate === null || rawRate === "") ? rates[meta.rateKey] : rawRate) || 0;
           const rowCost = (Number(row.qty) || 0) * rate;
           // flex + wrap, not a fixed grid: on a narrow screen the colour button drops to its own line instead of being crushed
-          return <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", padding: "8px", borderRadius: 8, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
+          return <div key={i} className="lfe-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px 10px", alignItems: "center", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
             {/* which fabric: three pills on the row's own line (the app's chips-over-dropdowns rule) - a native <select> showed a tiny, unstyled list */}
-            <div role="radiogroup" aria-label="Fabric" style={{ display: "flex", gap: 5, flex: "1 1 100%", flexWrap: "wrap" }}>
+            <div role="radiogroup" aria-label="Fabric" style={{ display: "inline-flex", gap: 2, padding: 3, borderRadius: 999, flex: "0 0 auto", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
               {LOOSE_FABRIC_KINDS.map((x) => {
                 const on = x.key === meta.key;
                 return <button key={x.key} type="button" role="radio" aria-checked={on} onClick={() => { if (!on) updRow(i, { kind: x.key, colour: "" }); }}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 6, height: 32, padding: "0 12px", borderRadius: 999, cursor: "pointer", fontSize: 13, fontWeight: on ? 700 : 500, fontFamily: "inherit",
-                    border: `1px solid ${on ? accent : border}`, background: on ? `${accent}1F` : "transparent", color: on ? accent : textP }}>
-                  <span aria-hidden="true" style={{ fontSize: 14, lineHeight: 1 }}>{x.emoji}</span>{x.label}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 5, height: 28, padding: "0 11px", borderRadius: 999, cursor: "pointer", fontSize: 12, fontWeight: on ? 700 : 500, fontFamily: "inherit", whiteSpace: "nowrap",
+                    border: `1px solid ${on ? accent : "transparent"}`, background: on ? (isDark ? "rgba(201,169,110,0.2)" : "#fff") : "transparent", color: on ? accent : textS,
+                    boxShadow: on ? "0 1px 3px rgba(26,26,46,0.12)" : "none", transition: "background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease, scale .42s var(--ease-spring, ease)" }}>
+                  <span aria-hidden="true" style={{ fontSize: 13, lineHeight: 1 }}>{x.emoji}</span>{x.label}
                 </button>;
               })}
             </div>
-            <div style={{ position: "relative", flex: "1 1 110px", minWidth: 110 }}>
+            <div style={{ position: "relative", flex: "1 1 150px", minWidth: 130, maxWidth: 280 }}>
               <button type="button" onClick={(e) => { setColourQ(""); setPreview(null); if (colourMenu === i) { setColourMenu(null); return; } setMenuPos(placeMenu(e.currentTarget.getBoundingClientRect())); setColourMenu(i); }}
                 style={{ ...selStyle, display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: row.colour ? accent : textS, borderColor: row.colour ? accent : border }}>
                 {(() => { const sel = opts.find((c) => c.name === row.colour); return sel?.photo
                   ? <img src={thumbUrl(sel.photo, 14)} loading="lazy" decoding="async" alt="" style={{ width: 14, height: 14, borderRadius: 3, objectFit: "cover", flexShrink: 0, border: `1px solid ${border}` }} /> : null; })()}
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, textAlign: "left" }}>{row.colour || "— Colour —"}</span>
-                <span style={{ fontSize: 9, opacity: 0.6, flexShrink: 0 }}>▾</span>
+                <svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none" style={{ flexShrink: 0, opacity: 0.6 }}><path d="M2.5 4.5 6 8l3.5-3.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
               {colourMenu === i && menuPos && createPortal(<>
                 <div style={{ position: "fixed", inset: 0, zIndex: 9998 }} onClick={() => { setColourMenu(null); setPreview(null); }} />
@@ -110,24 +111,37 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
             </div>
             {/* applied as it is typed (no commitOn="blur"): the row's ₹ must follow the number on screen - a typed 10 that only counted after leaving the box showed ₹0 (owner report 2026-12-02) */}
             <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit placeholder="0"
-              style={{ ...S.input, width: 56, flex: "0 0 56px", padding: "7px 4px", fontSize: 13, fontWeight: 600, textAlign: "center", borderRadius: 8 }} />
-            <div style={{ display: "flex", alignItems: "center", gap: 7, marginLeft: "auto" }}>
-              <span style={{ fontSize: 11.5, color: textS }}>{meta.unit}</span>
+              style={{ ...S.input, width: 58, flex: "0 0 58px", padding: "6px 4px", fontSize: 12.5, fontWeight: 600, textAlign: "center", borderRadius: 9, marginBottom: 0 }} />
+            <span style={{ fontSize: 11.5, color: textS, marginLeft: -4 }}>{meta.unit}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
               {showCosts && (() => {
                 // qty with no rate behind it is not a free item: say the rate is missing instead of a quiet ₹0 (IMS Admin → Fabric Stock sets it)
                 const noRate = !free && (Number(row.qty) || 0) > 0 && !(rate > 0);
                 return noRate
                   ? <span title={`No ${useNew ? "New" : "Old"}-stock rate for ${meta.label} is set (IMS Admin → Planning → Fabric Stock → ${meta.label} → ${useNew ? "New" : "Old"}-stock rental), so this bills ₹0`}
                       style={{ fontSize: 10, fontWeight: 700, color: "#B45309", background: "#FEF3C7", borderRadius: 5, padding: "1px 5px", whiteSpace: "nowrap" }}>⚠ rate not set</span>
-                  : <span style={{ fontSize: 13, fontWeight: 600, color: textP, minWidth: 44, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>;
+                  : <span style={{ fontSize: 13, fontWeight: 700, color: textP, minWidth: 48, textAlign: "right" }}>{fmt(free ? 0 : rowCost)}</span>;
               })()}
-              <button type="button" onClick={() => delRow(i)} title="Remove" aria-label="Remove this loose fabric row" style={{ cursor: "pointer", color: "#E11D48", fontSize: 15, fontWeight: 700, lineHeight: 1, background: "transparent", border: "none", padding: "6px" }}>✕</button>
+              <button type="button" className="lfe-del" onClick={() => delRow(i)} title="Remove" aria-label="Remove this loose fabric row" style={{ cursor: "pointer", color: "#E11D48", fontSize: 12, fontWeight: 700, lineHeight: 1, background: "transparent", border: "1px solid transparent", width: 28, height: 28, minHeight: 28, borderRadius: 8, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>✕</button>
             </div>
           </div>;
         })}
       </div>}
-      <button type="button" onClick={addRow}
-        style={{ fontSize: 10.5, fontWeight: 600, color: accent, background: "transparent", border: `1px dashed ${accent}80`, borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}>+ Add loose fabric</button>
+      <button type="button" className="lfe-add" onClick={addRow}
+        style={{ fontSize: 11.5, fontWeight: 600, color: accent, background: "transparent", border: `1px dashed ${accent}80`, borderRadius: 9, padding: "6px 12px", cursor: "pointer", fontFamily: "inherit" }}>+ Add loose fabric</button>
+      <style>{`
+.lfe-row{transition:border-color .2s ease, box-shadow .22s ease}
+.lfe-del{transition:background-color .2s ease, border-color .2s ease, scale .42s var(--ease-spring, ease)}
+.lfe-add{transition:background-color .2s ease, border-color .2s ease, scale .42s var(--ease-spring, ease)}
+.lfe-del:active,.lfe-add:active{scale:.94}
+.lfe-del:focus-visible,.lfe-add:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+@media (hover: hover) and (pointer: fine){
+  .lfe-row:hover{border-color:${accent}66 !important}
+  .lfe-del:hover{background:rgba(225,29,72,0.1) !important;border-color:rgba(225,29,72,0.35) !important}
+  .lfe-add:hover{background:${accent}14 !important;border-style:solid !important}
+}
+@media (prefers-reduced-motion: reduce){.lfe-row,.lfe-del,.lfe-add{transition:none}.lfe-del:active,.lfe-add:active{scale:1}}
+`}</style>
     </div>
   );
 }
