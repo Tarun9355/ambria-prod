@@ -114,6 +114,7 @@ const IV = {
 // Money and counts are read down a column and compared, so they need fixed-width digits.
 const NUM = { fontVariantNumeric: "tabular-nums" };
 import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../../lib/ims/constants";
+import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
@@ -2314,6 +2315,22 @@ export default function DealCheckOverlay({ ctx }) {
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
           (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e)) actualExpenses += Number(e.amount) || 0; });
+          // A department's crew cost exactly as IMS Planning → Dept Ops works it out: the same buildDeptCrew (lib/ims/deptCrew)
+          // over the event order's synced crew snapshot (dcEoActuals, expanded so its crew traces are back) + the head's edits.
+          // deptMpReconciled skips Planning's function-driven per-shift defaults, the setup shift and the edit-basis check, so Deal
+          // Check read a different crew than Planning shows (owner check 2026-12-22, Kamal 00342: Tenting ₹72,750 here vs ₹84,300
+          // in Planning). Falls back to deptMpReconciled on the live plan when the order has no snapshot yet (never synced).
+          const crewSel = dcEoActuals?.manpowerDetail && Object.keys(dcEoActuals.manpowerDetail).length
+            ? { deptOps: aDeptOps, functionsDetail: dcEoActuals.functionsDetail || [], manpowerDetail: dcEoActuals.manpowerDetail, manpowerPlan: dcEoActuals.manpowerPlan || [] }
+            : null;
+          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
+          const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
+          const planningCrewCost = (d, dd) => {
+            if (crewSel) {
+              try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
+            }
+            return deptMpReconciled(manpowerDetail[d], dd);
+          };
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
@@ -2322,10 +2339,11 @@ export default function DealCheckOverlay({ ctx }) {
           let anyMpEdited = false;
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d]; if (!dd) return;
-            const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length);
+            // mpWinCount (a per-shift crew count) is a crew edit too - IMS Planning's own mpEdited counts it; without it a head who only changed shift counts (Kamal Floral / Structure) never reached the P&L (owner check 2026-12-22).
+            const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length);
             if (!edited) return;
             anyMpEdited = true;
-            mpDelta += (deptMpReconciled(manpowerDetail[d], dd) - (dept[d]?.manpower || 0));
+            mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));
           });
           // ── Per-department actuals (Deal Check → P&L tab) ── Same reconciliation as mpDelta
           // above, just kept broken out by department instead of collapsed into one deal-wide
@@ -2354,8 +2372,8 @@ export default function DealCheckOverlay({ ctx }) {
             // Planned genset sits in Lighting (dept.power), so the Ops genset bill replaces it there.
             const realPower = d === "Lighting" ? opsGensetTotal : 0;
             const powerActual = realPower > 0 ? realPower : planned.power;
-            const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length)));
-            const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd) : planned.manpower;
+            const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
+            const mpCost = mpEdited ? planningCrewCost(d, dd) : planned.manpower;
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
@@ -2376,6 +2394,18 @@ export default function DealCheckOverlay({ ctx }) {
           // silently dropping a real, already-billed cost from the GYV tab's and P&L's own
           // deal-wide Net profitability (QA agent catch, 2026-12-01).
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
+          // What the Department Income panel shows: the same income, but with each department's manpower as
+          // IMS Planning works it out (planningCrewCost - head edits and Planning's own per-shift defaults)
+          // instead of the Studio plan, so a department's income here equals IMS Dept Ops' Total income card
+          // (owner 2026-12-22, Kamal 00342: Tenting ₹1,48,452 here vs ₹1,87,002 in Planning, all of it crew).
+          // Display only: the IMS sync (buildDeptSnapshot) still sends `dept`, which IMS re-bases on its own
+          // live crew. The P&L bills Planning's crew only for a department whose crew was edited (deptActual).
+          const deptIncomeShown = {};
+          DEPTS.forEach(d => {
+            const p = dept[d] || {};
+            const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].manpower : (p.manpower || 0));
+            deptIncomeShown[d] = { ...p, manpower: mp, planManpower: p.manpower || 0, total: (p.total || 0) - (p.manpower || 0) + mp };
+          });
           const effManpower = manpower + mpDelta;
           const hasActuals = actualMandi > 0 || opsConveyanceTotal > 0 || opsGensetTotal > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
           const effFlorals = floralsWithMandi(florals);
@@ -2518,7 +2548,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6761,7 +6791,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     </div>
                   );
                 })() : dcActiveTab === "depts" ? (() => {
-                  const dd = dcCostRollup.dept || {};
+                  const dd = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {}; // manpower as IMS Planning has it (owner 2026-12-22)
                   const depts = dcCostRollup.DEPTS || [];
                   const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
@@ -6769,7 +6799,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
                   const lines = [
                     ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                    ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                    ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
                     ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
                   ].filter(([, v]) => v > 0);
                   // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
@@ -6816,7 +6846,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                 click, so a salesperson mid-call with a department head can pull it up from
                 wherever they are in Deal Check. */}
             {dcDeptModalOpen && (() => {
-              const dd = dcCostRollup.dept || {};
+              const dd = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {}; // manpower as IMS Planning has it (owner 2026-12-22)
               const depts = dcCostRollup.DEPTS || [];
               const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
               const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
@@ -6824,7 +6854,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
               const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
               const lines = [
                 ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
                 ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
               ].filter(([, v]) => v > 0);
               // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
