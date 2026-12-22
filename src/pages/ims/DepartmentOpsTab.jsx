@@ -1135,6 +1135,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // DIFFERENT event (e.g. "fn:1" when this event only has one function) never sticks; the derived
   // activeMandiTabKey below falls back to the first real tab whenever this doesn't match one.
   const [mandiActiveTab, setMandiActiveTab] = useState(null);
+  // Floral real-shopping list can be folded away (owner 2026-12-22): open by default; when closed
+  // only its header and Total row stay, so the figure is still visible.
+  const [mandiListOpen, setMandiListOpen] = useState(true);
   // Open/closed state of a line's "How" and "how?" explainers. A kit's parts are no longer in here: they always show
   // (owner ask 2026-11-15) - every part is a separate piece to pull, load and dispatch.
   const [kitOpen, setKitOpen] = useState({});
@@ -7782,12 +7785,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <div className="bg-white border border-emerald-100 rounded-lg overflow-x-auto">
                         <div className="min-w-[544px]">
                         <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 py-2 bg-emerald-100/60 text-[10px] font-semibold text-emerald-900 uppercase tracking-wide items-center">
-                          <span className="flex items-center gap-2">🌸 Flower
+                          <span className="flex items-center gap-2">
+                            <button type="button" onClick={() => setMandiListOpen(o => !o)} aria-expanded={mandiListOpen}
+                              title={mandiListOpen ? "Collapse the flower list" : "Expand the flower list"}
+                              className="flex items-center gap-1.5 uppercase font-semibold tracking-wide rounded px-1 -mx-1 py-0.5 hover:bg-emerald-200/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                              <span aria-hidden="true" className={"inline-block text-emerald-700 transition-transform duration-200 motion-reduce:transition-none " + (mandiListOpen ? "rotate-90" : "")}>▸</span>
+                              🌸 Flower
+                            </button>
                             {seedMandi.length > 0 && <button onClick={resetMandi} title="Undo your edits — restore the system's original mandi plan from Deal Check" className="normal-case text-[10px] font-semibold text-emerald-700 border border-emerald-300 rounded px-1.5 py-0.5 hover:bg-emerald-200/60">↺ Reset to system plan</button>}
                           </span>
                           <span className="text-right w-28">Projected (plan)</span>
                           <span className="text-right w-[264px]">Real shopping</span>
                         </div>
+                        {mandiListOpen && <>
                         {/* Column labels for the two editable fields */}
                         <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 pt-1 text-[10px] text-emerald-700/70 uppercase tracking-wide">
                           <span></span><span className="w-28"></span>
@@ -7938,6 +7948,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             })}
                           </div>
                         )}
+                        </>}
                         {/* Artificial flowers/greens is NOT shown again here — it's already its own
                             line in the "Floral cost to source" summary card above. This real-shopping
                             list is scoped to real mandi purchases only, and so is its own Total row
