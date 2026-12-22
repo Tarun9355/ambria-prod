@@ -12,6 +12,7 @@ import AgencyFeeControl from "../../../components/studio/AgencyFeeControl.jsx";
 import { clampAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { SkRows } from "../../../components/studio/Skeleton.jsx";
 import VenueSearchSelect from "../../../components/studio/VenueSearchSelect.jsx";
+import ThemedSelect from "../../../components/studio/ThemedSelect.jsx";
 import { isPastFunction } from "../../../lib/studio/pastFunctionLock";
 import FnDateInput from "../../../components/studio/FnDateInput.jsx";
 import { sameVenueName } from "../../../lib/studio/venueSearch";
@@ -1096,7 +1097,7 @@ export default function StudioEventInfo({ ctx }) {
 .ei-status:hover .ei-status-detail{color:${isDark?"#FCA5A5":"#B91C1C"}}
 .ei-status.ei-status-ok:hover .ei-status-detail{color:${isDark?"#4ADE80":"#15803D"}}
 /* Fields react to the cursor too — border only, so the resting input design is untouched. */
-.ei-root input:hover:not(:disabled), .ei-root select:hover:not(:disabled){
+.ei-root input:hover:not(:disabled), .ei-root select:hover:not(:disabled), .ei-root .ts-trigger:hover:not(:disabled){
   border-color:${isDark?"rgba(201,169,110,0.45)":"rgba(201,169,110,0.5)"} !important}
 @supports (background: color-mix(in srgb, red 10%, transparent)){
   .ei-tint:hover:not(:disabled){background:color-mix(in srgb, currentColor 20%, transparent) !important}
@@ -1986,7 +1987,7 @@ export default function StudioEventInfo({ ctx }) {
                   </div>
                 </div>
                 <div className="ei-two" style={{gap:14,marginBottom:12}}>
-                  <div><div style={label}>Event Type <span style={{color:C.red}}>*</span></div><select value={f.type || ""} onChange={e => updateType(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select event type</option>{mergeUniqueCI(taxOr(taxonomy.eventType, FUNCTIONS), LMS_FUNCTION_TYPE_NAMES, f.type ? [f.type] : []).map(et => <option key={et} value={et}>{et}</option>)}</select></div>
+                  <div><div style={label}>Event Type <span style={{color:C.red}}>*</span></div><ThemedSelect ariaLabel="Event type" value={f.type || ""} onChange={updateType} triggerStyle={S.select} accent={accent} isDark={isDark} textP={textP} textM={textM} placeholder="Select event type" options={mergeUniqueCI(taxOr(taxonomy.eventType, FUNCTIONS), LMS_FUNCTION_TYPE_NAMES, f.type ? [f.type] : [])} /></div>
                   {/* Asterisked on every function, but only Function 1's is gated — same as Event
                       Type above it. Blocking on Functions 2+ would trap anyone who adds the next
                       function before the client has settled its date, which is the normal order. */}
@@ -2022,7 +2023,7 @@ export default function StudioEventInfo({ ctx }) {
                       );
                     })()}
                   </div>
-                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<select value={shiftForDropdown(f.shift)} onChange={e => updateShift(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select shift</option>{CLIENT_SHIFTS_DD.map(s => <option key={s} value={s}>{s}</option>)}{shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) && <option value={shiftForDropdown(f.shift)}>{shiftForDropdown(f.shift)}</option>}</select></div>
+                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<ThemedSelect ariaLabel="Shift" value={shiftForDropdown(f.shift)} onChange={updateShift} triggerStyle={S.select} accent={accent} isDark={isDark} textP={textP} textM={textM} placeholder="Select shift" options={shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) ? [...CLIENT_SHIFTS_DD, shiftForDropdown(f.shift)] : CLIENT_SHIFTS_DD} /></div>
                 </div>
                 {/* needsCustomVenueSetup (not venueVal === "Others") keeps this panel open through
                     autoPersistCustomVenue's own save — that write registers the typed NAME into the
