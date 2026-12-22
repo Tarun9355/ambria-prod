@@ -12,7 +12,7 @@ import useExitHold from "./useExitHold.js";
 //
 // Keep the child lazy (`isOpen && …`) so a closed panel costs nothing; the held copy is the one from the last open render, so it
 // still shows what the person was looking at. It is inert while it leaves (pointer-events: none in the CSS).
-// How long the leaving panel stays: as long as its animation. The height shrink (700ms, index.css) only runs on mouse / trackpad
+// How long the leaving panel stays: as long as its animation. The height shrink (540ms, index.css) only runs on mouse / trackpad
 // screens in a browser that can animate to height:auto. Everywhere else (touch tablets, a slow connection, reduced motion) there
 // is no shrink, and a panel that only faded would leave a blank white hole at full height before vanishing - so it simply goes
 // at once (0) and the next panel's own fade-in does the work.
@@ -21,7 +21,7 @@ function exitMs() {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
     if (document.documentElement.hasAttribute("data-lite")) return 0;   // slow connection (index.css :root[data-lite])
     const shrinks = window.matchMedia("(hover: hover) and (pointer: fine)").matches && window.CSS && window.CSS.supports && window.CSS.supports("interpolate-size", "allow-keywords");
-    return shrinks ? 720 : 0;
+    return shrinks ? 560 : 0;
   } catch { return 0; }
 }
 

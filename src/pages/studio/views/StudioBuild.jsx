@@ -1618,13 +1618,13 @@ export default function StudioBuild({ ctx: ctxIn }) {
       if (Math.abs(d) > 0.5) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
     };
     pin();
-    // The panels now ease open / shut over ~0.7s (PanelSlot + the reveal CSS), so the page above the header keeps changing height
+    // The panels now ease open / shut over ~0.55s (PanelSlot + the reveal CSS), so the page above the header keeps changing height
     // for that long: pin the header every frame until the motion is over, or until the person scrolls / types / taps themselves.
     let raf = 0, stopped = false;
     const t0 = performance.now();
     const stop = () => { stopped = true; cancelAnimationFrame(raf); };
     const tick = () => {
-      if (stopped || !a.el.isConnected || performance.now() - t0 > 900) return;
+      if (stopped || !a.el.isConnected || performance.now() - t0 > 700) return;
       pin();
       raf = requestAnimationFrame(tick);
     };
