@@ -3802,10 +3802,11 @@ export default function StudioBuild({ ctx: ctxIn }) {
    Element selectors, not classes: these controls are built inline all over the zone body, so
    scoping by tag under .zone-row reaches all of them at once. */
 .zone-row button,.zone-row select,.zone-row input,.zone-row span[title],.zone-row img{
-  transition:filter .15s ease, border-color .15s ease, box-shadow .16s ease, transform .13s ease}
+  transition:filter .2s ease, border-color .25s ease, background-color .25s ease, color .25s ease, box-shadow .22s ease, transform .24s var(--ease-out), scale .42s var(--ease-spring)}
 /* every button lifts and darkens slightly, whatever its own background is */
 .zone-row button:not(:disabled):hover{box-shadow:0 0 0 2px ${accent}66, 0 5px 12px -5px rgba(26,26,46,0.32) !important;transform:translateY(-1px);filter:brightness(1.03)}
-.zone-row button:not(:disabled):active{transform:translateY(0) scale(0.98)}
+/* press: the lift settles and the button gives (scale, its own property, so it springs back on release instead of snapping) */
+.zone-row button:not(:disabled):active{transform:translateY(0);scale:.95}
 .zone-row button:disabled{opacity:.55;cursor:not-allowed}
 /* fields warm their border so it is obvious which one is under the cursor */
 .zone-row select:hover,.zone-row input:hover:not(:disabled){border-color:${accent}88 !important}
@@ -3905,8 +3906,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
 undefined
 @media (prefers-reduced-motion: reduce){
   .zone-row button,.zone-row select,.zone-row input,.zone-row span[title],.zone-row img,.zone-upload{transition:none}
-  .zone-row button:not(:disabled):hover,.zone-row button:not(:disabled):active{transform:none}
+  .zone-row button:not(:disabled):hover,.zone-row button:not(:disabled):active{transform:none;scale:1}
   .zone-upload:hover,.zone-upload:active{transform:none}
+  .zr-switch,.zr-knob{transition:none !important}
 }
 /* mandi variant picker: the card under the pointer grows */
 @media (hover: hover) and (pointer: fine){
@@ -5158,7 +5160,7 @@ undefined
             </span>}
             {isOn&&!activeRepeatBacked&&zoneHasRepeat(zoneConfig[k],zoneElements[k])&&<button type="button" onClick={e=>{e.stopPropagation();clearZoneRepeat(k);}} title="Nothing is set up at this venue just before this function - no earlier function of this deal here, and no other event here the same or previous day. Ops loads it new, so it is priced as Fresh (no Repeat discount). Click to switch this zone back to Fresh." style={{fontSize:10,fontWeight:700,padding:"3px 8px",minHeight:24,borderRadius:10,border:"1px solid #DC2626",background:"#FEE2E2",color:"#991B1B",cursor:"pointer"}}>⚠ Repeat not possible · Set Fresh</button>}
             {isOn&&<span onClick={e=>{e.stopPropagation();toggleRepeat(k);}} title={isRepeat(k)?"Reusing an existing setup — discounted rental, no build labour":"New build this time — full rental + labour + transport"} style={{cursor:"pointer",fontSize:10,fontWeight:700,padding:"3px 9px",borderRadius:10,border:`1px solid ${isRepeat(k)?"#059669":border}`,background:isRepeat(k)?"#05966918":"transparent",color:isRepeat(k)?"#059669":textS}}><span style={{display:"inline-flex",alignItems:"center",gap:5}}>{isRepeat(k)?<IconRepeat size={11}/>:<IconSparkle size={11}/>}{isRepeat(k)?"Repeat":"Fresh"}</span></span>}
-            <div style={{width:44,height:26,borderRadius:13,background:isOn?"#444":"#D1D5DB",position:"relative",cursor:"pointer"}} onClick={e=>{e.stopPropagation();toggleEl(k);}}><div style={{width:22,height:22,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:isOn?20:2,transition:"left 0.2s",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/></div>
+            <div className="zr-switch" style={{width:44,height:26,borderRadius:13,background:isOn?"#444":"#D1D5DB",position:"relative",cursor:"pointer",transition:"background-color .3s ease"}} onClick={e=>{e.stopPropagation();toggleEl(k);}}><div className="zr-knob" style={{width:22,height:22,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:2,transform:isOn?"translateX(18px)":"none",transition:"transform .42s var(--ease-spring)",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/></div>
           </div>
         </div>
         {isOn&&<div style={{padding:"0 18px 16px"}}>
