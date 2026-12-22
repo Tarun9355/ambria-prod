@@ -2276,7 +2276,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const colLeftBefore = useRef(null);
   const setLeftRailOpen = useCallback((v) => {
     const c = typeof document !== "undefined" ? document.querySelector(".bd-col") : null;
-    colLeftBefore.current = c ? c.getBoundingClientRect().left : null;
+    // The right-hand rail / tab as well: on a screen wider than the content cap the whole content block re-centres when the panel
+    // comes or goes (see maxWidth on .bd-view), which moves that edge too.
+    const r = typeof document !== "undefined" ? document.querySelector(".bd-rail-r:not(.bd-rail-ghost), .bd-right-tab") : null;
+    colLeftBefore.current = c ? { col: c.getBoundingClientRect().left, right: r ? r.getBoundingClientRect().left : null } : null;
     setLeftRailOpenRaw(v);
   }, []);
   // The Photo Filters panel used to appear / vanish in one frame while the whole build column jumped ~400px sideways with it.
@@ -2294,15 +2297,19 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // in step with the panel. transform only, so the heavy column is laid out once, not on every frame.
     const was = colLeftBefore.current;
     colLeftBefore.current = null;
-    const col = document.querySelector(".bd-col");
-    if (was != null && col && col.animate && window.CSS && window.CSS.supports && window.CSS.supports("overflow", "clip") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-      const d = was - col.getBoundingClientRect().left;
-      if (Math.abs(d) > 2) {
-        col.animate(
-          [{ transform: `translateX(${d}px)` }, { transform: "none" }],
-          { duration: leftRailOpen ? 400 : 320, easing: leftRailOpen ? "cubic-bezier(0.32, 0.72, 0, 1)" : "cubic-bezier(0.23, 1, 0.32, 1)" }
-        );
-      }
+    if (was && window.CSS && window.CSS.supports && window.CSS.supports("overflow", "clip") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      const glide = (el, from) => {
+        if (from == null || !el || !el.animate) return;
+        const d = from - el.getBoundingClientRect().left;
+        if (Math.abs(d) > 2) {
+          el.animate(
+            [{ transform: `translateX(${d}px)` }, { transform: "none" }],
+            { duration: leftRailOpen ? 400 : 320, easing: leftRailOpen ? "cubic-bezier(0.32, 0.72, 0, 1)" : "cubic-bezier(0.23, 1, 0.32, 1)" }
+          );
+        }
+      };
+      glide(document.querySelector(".bd-col"), was.col);
+      glide(document.querySelector(".bd-rail-r:not(.bd-rail-ghost), .bd-right-tab"), was.right);
     }
     setRailMotion(leftRailOpen ? "open" : "close");
     const t = setTimeout(() => setRailMotion(null), 520);
@@ -3374,7 +3381,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Wider than S.main's 1200px cap, which left ~350px of dead gutter either side on a desktop
   // monitor and pushed the filter rail far off the left edge. Matches the Browse page.
   return (
-  <div className={railShown?"bd-view":"bd-view bd-folded"} data-rail-motion={railMotion||undefined} style={{...S.main,maxWidth:1800}}
+  <div className={railShown?"bd-view":"bd-view bd-folded"} data-rail-motion={railMotion||undefined} style={{...S.main,maxWidth:leftRailOpen?"calc(1800px + var(--sb-pw, 0px))":1800}}
     data-past-locked={pastLocked ? "" : undefined}
     onKeyDownCapture={pastLocked ? blockPastLockedInput : undefined} onPasteCapture={pastLocked ? blockPastLockedInput : undefined}
     onDropCapture={pastLocked ? blockPastLockedInput : undefined} onCutCapture={pastLocked ? blockPastLockedInput : undefined}>
@@ -7662,7 +7669,7 @@ undefined
             {/* the leaving copy of the rail: out of the layout (fixed, at the spot it was) so the tab beside it can already be in place */}
             {rightClosing&&rightRailRect.current&&<div className="bd-rail bd-rail-r bd-rail-ghost bd-rail-r-out" aria-hidden="true"
               style={{"--gx":rightRailRect.current.left+"px","--gy":rightRailRect.current.top+"px","--gw":rightRailRect.current.width+"px"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>}
-            <div className="bd-tab-in" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>
+            <div className="bd-tab-in bd-right-tab" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>
           </>)}
     </div>{/* /two-column shell */}
   </div>
