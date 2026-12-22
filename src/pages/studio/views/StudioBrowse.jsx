@@ -1,4 +1,4 @@
-import { Fragment, memo, useState, useRef, useEffect } from "react";
+import { Fragment, memo, useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import { IconCheck, IconChevron, IconCrown, IconSave, IconPlay,
   IconPalette, IconClipboard, IconSearch, IconCalendar } from "../../../components/icons.jsx";
@@ -10,6 +10,11 @@ import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
 import { prefetchImages } from "../../../lib/studio/prefetchImages.js";
 import CopyBuildModal from "../../../components/studio/CopyBuildModal.jsx";
 import { Sk, SkStyle } from "../../../components/studio/Skeleton.jsx";
+import useExitHold from "../../../components/ui/useExitHold.js";
+import ExitHold from "../../../components/ui/ExitHold.jsx";
+import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+
+const prefersReducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
 // The panel's right edge. Event Info's gesture, but a FLATTER waist — 0.90 rather than 0.80.
 // Event Info's panel holds a logo and nothing else, so it can afford to lose a fifth of its width
@@ -227,9 +232,48 @@ function StudioBrowse({ ctx }) {
   // ≤1180 block in browseCSS), and an overlay that is up before you ask for it hides the thing you
   // came to look at. Read once at mount rather than on every resize: this is a starting position,
   // not a binding — once you have opened or closed it, that choice stands.
-  const [filtersOpen, setFiltersOpen] = useState(() => {
+  const [filtersOpen, setFiltersOpenRaw] = useState(() => {
     try { return !window.matchMedia("(max-width: 1180px)").matches; } catch { return true; }
   });
+  // ── PANEL OPEN / CLOSE GLIDE ──
+  // The layout changes in ONE frame (margin-left on .sb-layout and the grid's width), so before this the whole video column jumped
+  // ~420px the moment Hide / Filters was pressed and the panel simply vanished. Same recipe as Build's Photo Filters: the panel stays
+  // mounted for its exit (railHold) and keeps its width through it (railW), and the column glides from where it was to where it is
+  // (FLIP, transform only). sb-view carries data-rail-motion for ~520ms after a toggle so the CSS animates only then - a first load
+  // or a step change never plays it.
+  const colBefore = useRef(null);
+  const railW = useRef(0);
+  const setFiltersOpen = useCallback((v) => {
+    const c = document.querySelector(".sb-col");
+    const r = document.querySelector(".sb-rail");
+    colBefore.current = c ? c.getBoundingClientRect().left : null;
+    if (r) railW.current = r.getBoundingClientRect().width;
+    setFiltersOpenRaw(v);
+  }, []);
+  const railHold = useExitHold(filtersOpen, prefersReducedMotion() ? 0 : 290);
+  const railShown = !!railHold.held, railClosing = railHold.closing;
+  const railPw = railClosing && railW.current ? { "--sb-pw": railW.current + "px" } : null; // the closing panel keeps its own width
+  const prevFiltersOpen = useRef(filtersOpen);
+  const [railMotion, setRailMotion] = useState(null);
+  useLayoutEffect(() => {
+    if (prevFiltersOpen.current === filtersOpen) return undefined;
+    prevFiltersOpen.current = filtersOpen;
+    const was = colBefore.current;
+    colBefore.current = null;
+    const el = document.querySelector(".sb-col");
+    if (was != null && el && el.animate && window.CSS && window.CSS.supports && window.CSS.supports("overflow", "clip") && !prefersReducedMotion()) {
+      const d = was - el.getBoundingClientRect().left;
+      if (Math.abs(d) > 2) {
+        el.animate(
+          [{ transform: `translateX(${d}px)` }, { transform: "none" }],
+          { duration: filtersOpen ? 400 : 320, easing: filtersOpen ? "cubic-bezier(0.32, 0.72, 0, 1)" : "cubic-bezier(0.23, 1, 0.32, 1)" }
+        );
+      }
+    }
+    setRailMotion(filtersOpen ? "open" : "close");
+    const t = setTimeout(() => setRailMotion(null), 520);
+    return () => clearTimeout(t);
+  }, [filtersOpen]);
   // My favourites, as a set — the tier pill on each card reads and writes this. favVideos is keyed
   // videoId → userId → true, so a favourite is per salesperson: mine and a colleague's are
   // independent, and browseVideos already floats them to the top of their group.
@@ -835,7 +879,6 @@ function StudioBrowse({ ctx }) {
     const browseCSS = `${filterCSS}/* ═══ VIDEO TILES ═══ The whole card responds as one object: it lifts, the thumbnail pushes in,
    and the play target grows — so it's obvious the tile (not just the button) is interactive.
    S.card already clips overflow, so the zoomed thumbnail stays inside the rounded corners. */
-.sb-card{transition:transform .2s ease, box-shadow .24s ease, border-color .24s ease}
 .sb-card:hover{transform:translateY(-6px);border-color:${accent} !important;
   box-shadow:${isDark
     ? "0 2px 4px rgba(0,0,0,0.5), 0 18px 34px -12px rgba(0,0,0,0.72), 0 40px 64px -28px rgba(0,0,0,0.6)"
@@ -861,38 +904,51 @@ function StudioBrowse({ ctx }) {
 /* ══ CARD ACTIONS ══
    A text link and an icon, so forty tiles are forty photographs rather than eighty buttons. The
    link's arrow travels on hover — the only motion it needs to read as clickable at this weight. */
-.sb-vc,.sb-icb,.sb-gate{transition:filter .16s ease, background .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .14s ease}
+.sb-vc,.sb-icb,.sb-gate{transition:filter .16s ease, background .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .2s var(--ease-out, ease), scale .42s var(--ease-spring, ease)}
 .sb-vc-arrow{transition:transform .18s ease}
 .sb-vc:hover .sb-vc-arrow{transform:translateX(4px)}
 .sb-icb:hover{border-color:${accent} !important;color:${accent} !important;
   background:${isDark?"rgba(201,169,110,0.14)":"#FCF7EC"} !important}
-.sb-icb:active{transform:scale(0.94)}
+.sb-icb:active{scale:.94}
+.sb-vc:active,.sb-gate:active{scale:.97}
 .sb-gate:hover{filter:brightness(0.97);box-shadow:0 8px 18px -8px rgba(124,58,237,0.5) !important}
 /* Hide, in the panel's top-right. Quiet until you go near it — it sits over a photograph and a
    solid control up there would compete with the logo. */
-.sb-hide-top{transition:background .16s ease, border-color .16s ease, color .16s ease}
+.sb-hide-top{transition:background .16s ease, border-color .16s ease, color .16s ease, scale .42s var(--ease-spring, ease)}
 .sb-hide-top:hover{background:rgba(0,0,0,0.62) !important;border-color:rgba(255,255,255,0.34) !important;
   color:#F5F1E7 !important}
-.sb-hide-top:active{transform:scale(0.96)}
+.sb-hide-top:active{scale:.96}
 /* ══ FIX TAGS ══
    Internal, on a screen that gets turned toward a client — so it appears on hover and nowhere
    else. Touch has no hover, so it stays put there (see the coarse-pointer block below), and
    keyboard focus brings it back for anyone who never uses a mouse. */
-.sb-fix{opacity:0;transition:opacity .18s ease, background .15s ease, border-color .15s ease}
+.sb-fix{opacity:0;transition:opacity .18s ease, background .15s ease, border-color .15s ease, scale .42s var(--ease-spring, ease)}
 .sb-card:hover .sb-fix,.sb-fix:focus-visible{opacity:1}
 .sb-fix:hover{background:rgba(0,0,0,0.78) !important;border-color:rgba(255,255,255,0.7) !important}
-.sb-fix:active{transform:scale(0.96)}
+.sb-fix:active{scale:.96}
 /* The featured banner's styles went with the banner itself — see the note where it used to be
    computed. .sb-hero-face stays: it is the display serif, and the page title and the section
    heading both still use it. */
 /* The session banner cards use .sb-rcard, which now lives in makeFilterUI so Build's reference
    banner shares one definition with it. Only the banner's ACTIONS are Browse-specific: the outline
    button tints with its OWN colour via currentColor, so one rule serves the amber and indigo card. */
-.sb-bnr-btn{transition:filter .16s ease, background .16s ease, box-shadow .18s ease, transform .14s ease}
+.sb-bnr-btn{transition:filter .16s ease, background .16s ease, box-shadow .18s ease, transform .2s var(--ease-out, ease), scale .42s var(--ease-spring, ease)}
 .sb-bnr-btn:hover{transform:translateY(-1px)}
 .sb-bnr-out:hover{background:color-mix(in srgb, currentColor 14%, transparent) !important}
 .sb-bnr-solid:hover{filter:brightness(1.10);box-shadow:0 7px 15px -9px rgba(0,0,0,0.6)}
-.sb-bnr-btn:active{transform:translateY(0) scale(0.97)}
+.sb-bnr-btn:active{transform:translateY(0);scale:.97}
+/* the card: it gives a touch under the finger (scale is its own property, so it springs back and never fights the hover lift) */
+.sb-card{transition:transform .2s ease, box-shadow .24s ease, border-color .24s ease, scale .42s var(--ease-spring, ease)}
+.sb-card:active{scale:.985}
+/* ── SAVED-BUILD ROWS (the "Past N saved builds" list in the panel) ── a row warms on hover; Resume / delete ease and give.
+   No scale on the rows themselves and none on the panel's own buttons - a springy press on full-width rows read as the panel shaking. */
+.sb-hrow{transition:background-color .2s ease}
+.sb-hrow:hover{background:rgba(201,169,110,0.16) !important}
+.sb-hact{transition:opacity .18s ease, color .18s ease, scale .42s var(--ease-spring, ease);display:inline-block}
+.sb-hact:hover{opacity:.78}
+.sb-hdel:hover{color:#E11D48 !important;opacity:1}
+.sb-hact:active{scale:.92}
+.sb-hact:focus-visible{outline:2px solid ${accent};outline-offset:2px;border-radius:4px}
 /* ══ TABLET ══
    The video grid is already auto-fill/minmax(260px), so it reflows on its own. What doesn't is the
    248px filter rail: at 820px it leaves ~550px for the grid, which is two cramped columns.
@@ -1190,6 +1246,21 @@ function StudioBrowse({ ctx }) {
    grid, which is the entire point of the control. Two classes deep so it beats the tablet
    breakpoints below, whichever order they land in. */
 .sb-view.sb-folded{--sb-pw:0px}
+/* ── PANEL SLIDE ── Only while sb-view carries data-rail-motion (~520ms after a Hide / Filters toggle), so a first load or a step
+   change never animates. transform + opacity only. The closing panel keeps its own width through the exit (inline --sb-pw) and is
+   inert, so nothing in a leaving panel can be clicked. The shadow keeps its translateX(9px) / .55 opacity at the end of its slide. */
+@keyframes sb-rail-in { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes sb-rail-out { from { transform: none; opacity: 1; } to { transform: translateX(-28px); opacity: 0; } }
+@keyframes sb-shadow-in { from { transform: translateX(-19px); opacity: 0; } to { transform: translateX(9px); opacity: .55; } }
+@keyframes sb-shadow-out { from { transform: translateX(9px); opacity: .55; } to { transform: translateX(-19px); opacity: 0; } }
+.sb-view[data-rail-motion="open"] .sb-rail, .sb-view[data-rail-motion="open"] .sb-rail-edge { animation: sb-rail-in 380ms var(--ease-drawer) backwards; }
+.sb-view[data-rail-motion="open"] .sb-rail-shadow { animation: sb-shadow-in 380ms var(--ease-drawer) backwards; }
+.sb-view[data-rail-motion] .sb-rail.sb-closing, .sb-view[data-rail-motion] .sb-rail-edge.sb-closing { animation: sb-rail-out 240ms var(--ease-out) both; pointer-events: none; }
+.sb-view[data-rail-motion] .sb-rail-shadow.sb-closing { animation: sb-shadow-out 240ms var(--ease-out) both; }
+.sb-view .sb-scrim.sb-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
+/* The video column glides sideways (FLIP in the layout effect); on a close it starts a few hundred px to the right of where it
+   ends, so clip that overhang for the glide - clip, not hidden: no scroll container is created, the fixed panel is untouched. */
+.sb-view[data-rail-motion] { overflow-x: clip; }
 /* ── TABLET, LANDSCAPE ──
    The panel stays a real side column here, which is what the reference shows and what the width
    affords. Only the proportions needed work: at a 260px card minimum an iPad's ~860px of content
@@ -1259,13 +1330,24 @@ function StudioBrowse({ ctx }) {
   .sb-pill,.sb-head,.sb-card,.sb-thumb,.sb-play,.sb-title,.sb-vc,.sb-icb,.sb-gate,.sb-rcard,.sb-bnr-btn,.sb-vc-arrow{transition:none}
   .sb-pill:hover,.sb-card:hover,.sb-icb:hover,.sb-pill:active,.sb-bnr-btn:hover,.sb-bnr-btn:active,.sb-rcard:hover{transform:none}
   .sb-card:hover .sb-thumb,.sb-card:hover .sb-play,.sb-vc:hover .sb-vc-arrow{transform:none}
-  .sb-head span[style*="rotate"]{transition:none}}
+  .sb-head span[style*="rotate"]{transition:none}
+  .sb-card:active,.sb-icb:active,.sb-vc:active,.sb-gate:active,.sb-hide-top:active,.sb-fix:active,.sb-bnr-btn:active,.sb-hact:active{scale:1}
+  .sb-hrow,.sb-hact{transition:none}
+  .sb-view[data-rail-motion] .sb-rail,.sb-view[data-rail-motion] .sb-rail-edge,.sb-view[data-rail-motion] .sb-rail-shadow{animation:none !important}}
+/* ── LITE MODE / TOUCH ── Save-Data or a slow link (html[data-lite], lib/liteMode.js) and finger-driven screens: the ground keeps its
+   colours but the drifting washes and bands stop, and the thumbnail zoom goes - decoration a weak GPU should not spend frames on. */
+:root[data-lite] .sb-wash span,:root[data-lite] .sb-band,:root[data-lite] .sb-wash-top{animation:none}
+:root[data-lite] .sb-card:hover .sb-thumb{transform:none}
+@media (pointer: coarse){
+  .sb-wash span,.sb-band{animation:none}
+  .sb-card:hover{transform:none}
+}
 `;
 
     return (
       // maxWidth was S.main's 1200, which left ~350px of dead gutter either side on a desktop
       // monitor and pushed the filter panel far off the left edge. Wider cap + a roomier sidebar.
-      <div className={filtersOpen?"sb-view":"sb-view sb-folded"} style={{...S.main,maxWidth:1800,display:"flex",flexDirection:"column",gap:0}}>
+      <div className={(filtersOpen?"sb-view":"sb-view sb-folded") + " ui-press-scope"} data-rail-motion={railMotion||undefined} style={{...S.main,maxWidth:1800,display:"flex",flexDirection:"column",gap:0}}>
         <style>{browseCSS}</style>
         {/* The page's own ground — see .sb-wash. Never receives a click. */}
         <div className="sb-wash" aria-hidden="true">
@@ -1316,8 +1398,8 @@ function StudioBrowse({ ctx }) {
         {/* Tablet only (display:none above 1180). The panel overlays the grid there, so it needs a
             way out that is not the Hide button behind it, and the page behind needs to read as
             parked rather than as competing. */}
-        {filtersOpen && <div className="sb-scrim" onClick={()=>setFiltersOpen(false)} aria-hidden="true"/>}
-        {filtersOpen && <div className="sb-rail-shadow" aria-hidden="true">
+        {railShown && <div className={railClosing?"sb-scrim sb-closing":"sb-scrim"} onClick={()=>setFiltersOpen(false)} aria-hidden="true"/>}
+        {railShown && <div className={railClosing?"sb-rail-shadow sb-closing":"sb-rail-shadow"} style={railPw||undefined} aria-hidden="true">
           <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false"><path d={SB_CURVE} fill="#0B0B16"/></svg>
         </div>}
         {/* ── THE GOLD EDGE ──
@@ -1327,7 +1409,7 @@ function StudioBrowse({ ctx }) {
             screen pixels instead, so the line stays even from top to bottom.
             The gradient is the light: faint at the ends, brightest through the middle where the
             curve turns, which is where a real bevel would catch. */}
-        {filtersOpen && <div className="sb-rail-edge" aria-hidden="true">
+        {railShown && <div className={railClosing?"sb-rail-edge sb-closing":"sb-rail-edge"} style={railPw||undefined} aria-hidden="true">
           <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false">
             <defs>
               <linearGradient id="sbEdgeGold" x1="0" y1="0" x2="0" y2="1">
@@ -1341,7 +1423,7 @@ function StudioBrowse({ ctx }) {
             <path d={SB_EDGE} fill="none" stroke="url(#sbEdgeGold)" strokeWidth="1.6" vectorEffect="non-scaling-stroke"/>
           </svg>
         </div>}
-        {filtersOpen && <div ref={railRef} className="sb-rail" style={{width:"var(--sb-pw)",flexShrink:0,position:"sticky",alignSelf:"flex-start",
+        {railShown && <div ref={railRef} className={railClosing?"sb-rail sb-closing":"sb-rail"} inert={railClosing||undefined} style={{...railPw,width:"var(--sb-pw)",flexShrink:0,position:"sticky",alignSelf:"flex-start",
           // Runs from the very top of the viewport to the bottom, and simply passes BEHIND the
           // header (z-index 40 against the header's 50). Its content is pushed clear with padding
           // instead. Starting it at railTop left a seam whenever the header's real height wasn't
@@ -1650,10 +1732,10 @@ function StudioBrowse({ ctx }) {
                     {/* Base icon points down — standard disclosure convention wants the opposite of
                         that at rest: closed points right (there's more this way), open points down
                         (revealed below), so closed rotates and open doesn't. */}
-                    <span style={{display:"inline-flex",transform:bannerHistoryOpen?"none":"rotate(-90deg)",transition:"transform 0.15s ease",color:textS}}><IconChevron size={10}/></span>
+                    <span style={{display:"inline-flex",transform:bannerHistoryOpen?"none":"rotate(-90deg)",transition:"transform .3s var(--ease-out, ease)",color:textS}}><IconChevron size={10}/></span>
                     <span style={{fontSize:10.5,fontWeight:600,color:textS}}>{_older ? "All" : "Past"} {histShown.length} saved build{histShown.length===1?"":"s"}{histEmpty>0?` · ${histEmpty} empty hidden`:""}</span>
                   </button>
-                  {bannerHistoryOpen && <div style={{padding:"0 8px 8px",display:"flex",flexDirection:"column",gap:3}}>
+                  <PanelSlot open={bannerHistoryOpen} shrinkMs={340}>{bannerHistoryOpen && <div className="sb-sec-body" style={{padding:"0 8px 8px",display:"flex",flexDirection:"column",gap:3}}>
                     {histShown.map((s,i) => {
                       // Same figure the card above resolves, against the function this row would
                       // actually resume into. It used to print s.total flat, which is why rows read
@@ -1675,7 +1757,7 @@ function StudioBrowse({ ctx }) {
                         return null;
                       })();
                       return (
-                      <div key={s.id||i} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"5px 7px",borderRadius:6,background:isDark?"rgba(255,255,255,0.03)":"#FAFAFB"}}>
+                      <div key={s.id||i} className="sb-hrow" style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,padding:"5px 7px",borderRadius:6,background:isDark?"rgba(255,255,255,0.03)":"#FAFAFB"}}>
                         <span style={{fontSize:10,color:textS,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
                           {/* Same rule as the card above: no figures until pricing has loaded, so the
                               list does not show one set of prices and then re-render with another. */}
@@ -1691,13 +1773,13 @@ function StudioBrowse({ ctx }) {
                               why this refuses rather than queuing. */}
                           {/* Same wait as the main button: not until the prices have settled. */}
                           {(() => { const hBusy = ctx.isFnSwitching || fnsLoadingAll || !priceSettled; return (
-                          <span role="button" tabIndex={0}
+                          <span role="button" tabIndex={0} className="sb-hact"
                             aria-disabled={hBusy ? "true" : undefined}
                             title={ctx.isFnSwitching ? "Still loading this function…" : fnsLoadingAll ? "Loading all functions…" : !priceSettled ? "Loading prices…" : "Resume this session"}
                             onClick={()=>{ if (hBusy) { showMsg(ctx.isFnSwitching ? "Still loading this function — try again in a moment" : fnsLoadingAll ? "All functions are still loading — one moment" : "Prices are still loading — one moment", "red"); return; } resumeSavedSession(s, hIdx ?? undefined); }}
                             style={{fontSize:9.5,fontWeight:700,color:accent,cursor:hBusy?"progress":"pointer",opacity:hBusy?0.5:1,whiteSpace:"nowrap"}}>↻ Resume</span>
                           ); })()}
-                          {s.id && <span onClick={()=>deleteSession(s.id)} title="Delete this session" style={{fontSize:11,color:textS,cursor:"pointer",lineHeight:1}}>✕</span>}
+                          {s.id && <span className="sb-hact sb-hdel" onClick={()=>deleteSession(s.id)} title="Delete this session" style={{fontSize:11,color:textS,cursor:"pointer",lineHeight:1}}>✕</span>}
                         </span>
                       </div>
                       );
@@ -1715,7 +1797,7 @@ function StudioBrowse({ ctx }) {
                         {olderLoading ? "Loading…" : "Load older sessions"}
                       </button>
                     )}
-                  </div>}
+                  </div>}</PanelSlot>
                 </div>
               )}
             </div>
@@ -1874,7 +1956,7 @@ function StudioBrowse({ ctx }) {
         </div>}
 
         {/* ═══ MAIN CONTENT — VIDEO CARDS ═══ */}
-        <div style={{flex:1,minWidth:0}}>
+        <div className="sb-col" style={{flex:1,minWidth:0}}>
           {/* ── PAGE TITLE ──
               The step used to open straight onto a search box and a count. It is the moment a
               salesperson turns the screen toward a client, so it gets a title that says what the
@@ -1989,11 +2071,11 @@ function StudioBrowse({ ctx }) {
             const pinnedBlock = pinned.length>0 && <>
               <button type="button" onClick={()=>setFavRecentOpen(v=>!v)} aria-expanded={favRecentOpen}
                 style={{display:"flex",alignItems:"center",gap:7,border:"none",background:"transparent",cursor:"pointer",padding:0,textAlign:"left"}}>
-                <span style={{display:"inline-flex",transform:favRecentOpen?"none":"rotate(-90deg)",transition:"transform 0.15s ease",color:pageGold}}><IconChevron size={11}/></span>
+                <span style={{display:"inline-flex",transform:favRecentOpen?"none":"rotate(-90deg)",transition:"transform .3s var(--ease-out, ease)",color:pageGold}}><IconChevron size={11}/></span>
                 {heading(favN&&recentN?"Favourites & recently viewed":favN?"Your favourites":"Recently viewed",
                   [favN?`${favN} favourite${favN===1?"":"s"}`:"", recentN?`${recentN} recently viewed`:""].filter(Boolean).join(" · "))}
               </button>
-              {favRecentOpen && <div className="sb-grid" style={grid}>{pinned.map(v=><Fragment key={v.id}>{VideoCard({v})}</Fragment>)}</div>}
+              <PanelSlot open={favRecentOpen} shrinkMs={340}>{favRecentOpen && <div className="sb-grid sb-sec-body" style={grid}>{pinned.map(v=><Fragment key={v.id}>{VideoCard({v})}</Fragment>)}</div>}</PanelSlot>
               {restPage.length>0&&rule}
             </>;
             if (!preferred.length || (!otherVenues.length && !noVenue.length)) return <>{pinnedBlock}{restPage.length>0&&<div className="sb-grid" style={grid}>{restPage.map(v=><Fragment key={v.id}>{VideoCard({v})}</Fragment>)}</div>}</>;
@@ -2042,7 +2124,7 @@ function StudioBrowse({ ctx }) {
         {/* ═══ FIX TAXONOMY — lightweight salesperson-facing correction modal ═══
             Edits write straight to ytVideoTags (same store Manage's editor and every
             filter/seeding path reads), so a fix here applies everywhere the video shows up. */}
-        {taxFixVid && (() => {
+        <ExitHold value={taxFixVid} ms={240}>{(taxHeld, taxClosing) => taxHeld && ((taxFixVid) => {
           const vid = allVideos.find(x => x.id === taxFixVid);
           const tag = ytVideoTags[taxFixVid] || {};
           const fnArr = Array.isArray(tag.fn) ? tag.fn : (tag.fn ? [tag.fn] : []);
@@ -2055,8 +2137,8 @@ function StudioBrowse({ ctx }) {
           const chipRow = { display: "flex", flexWrap: "wrap", gap: 5 };
           const chip = (label, on, onClick) => <span key={label} onClick={onClick} style={{ padding: "4px 10px", borderRadius: 8, fontSize: 11, cursor: "pointer", fontWeight: on ? 700 : 500, background: on ? accent : "transparent", color: on ? (isDark ? "#1a1a2e" : "#fff") : textS, border: `1px solid ${on ? accent : border}` }}>{label}</span>;
           return (
-            <div onClick={() => setTaxFixVid(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
-              <div onClick={e => e.stopPropagation()} style={{ background: cardBg, borderRadius: 16, width: "100%", maxWidth: 520, maxHeight: "85vh", overflowY: "auto", border: `1px solid ${border}`, padding: "20px 22px" }}>
+            <div className={taxClosing ? "ui-overlay-out" : "ui-overlay-in"} inert={taxClosing || undefined} onClick={() => setTaxFixVid(null)} style={{ position: "fixed", inset: 0, zIndex: 10000, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+              <div className={(taxClosing ? "ui-pop-out" : "ui-spring-in") + " ui-press-scope"} onClick={e => e.stopPropagation()} style={{ background: cardBg, borderRadius: 16, width: "100%", maxWidth: 520, maxHeight: "85vh", overflowY: "auto", border: `1px solid ${border}`, padding: "20px 22px" }}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 4 }}>
                   <div style={{ fontSize: 15, fontWeight: 700, color: textP }}>Fix taxonomy — {vid?.title || "Video"}</div>
                   <button onClick={() => setTaxFixVid(null)} style={{ border: "none", background: "transparent", color: textS, fontSize: 16, cursor: "pointer" }}>✕</button>
@@ -2117,7 +2199,7 @@ function StudioBrowse({ ctx }) {
               </div>
             </div>
           );
-        })()}
+        })(taxHeld)}</ExitHold>
       </div>
     );
 }
