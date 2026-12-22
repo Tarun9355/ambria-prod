@@ -5,6 +5,7 @@ import NumField from "../../../components/ui/NumField.jsx";
 import ExitHold from "../../../components/ui/ExitHold.jsx";
 import useExitHold from "../../../components/ui/useExitHold.js";
 import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+import ThemedSelect from "../../../components/studio/ThemedSelect.jsx";
 import ClientNoteField from "../../../components/studio/ClientNoteField.jsx";
 import { withViewTransition } from "../../../lib/viewTransition.js";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
@@ -6750,12 +6751,13 @@ undefined
         showMsg(`✓ ${name} added`,"green");
         setTimeout(()=>document.getElementById(`zone-${id}`)?.scrollIntoView({behavior:"smooth",block:"center"}),80);
       };
-      return <div style={{borderRadius:12,border:`2px dashed ${border}`,padding:"10px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:8}}>
-        <select value={newCzSrc} onChange={e=>{setNewCzSrc(e.target.value); if(e.target.value!==OTHER) setNewCzOtherName("");}} style={{width:190,padding:"8px 10px",borderRadius:9,border:`1px solid ${border}`,background:"#fff",color:"#111827",fontSize:12.5,fontWeight:600,cursor:"pointer",flexShrink:0}}>
-          <option value="" style={{color:"#111827",background:"#fff"}}>Choose a zone…</option>
-          {zoneKeys.map(zk=><option key={zk} value={zk} style={{color:"#111827",background:"#fff"}}>{zoneLabelsD[zk]?.label||zk}</option>)}
-          <option value={OTHER} style={{color:"#111827",background:"#fff"}}>Other — type a name…</option>
-        </select>
+      return <div style={{borderRadius:14,border:`1.5px dashed ${accent}88`,background:isDark?"rgba(201,169,110,0.04)":"#FFFCF4",padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <div style={{width:220,flexShrink:0}}>
+          <ThemedSelect ariaLabel="Zone to add" value={newCzSrc} onChange={v=>{setNewCzSrc(v); if(v!==OTHER) setNewCzOtherName("");}}
+            options={[...zoneKeys.map(zk=>({value:zk,label:zoneLabelsD[zk]?.label||zk})),{value:OTHER,label:"Other — type a name…"}]}
+            placeholder="Choose a zone…" accent={accent} isDark={isDark} textP={textP} textM={textS}
+            triggerStyle={{...S.select,padding:"9px 12px",borderRadius:10,fontSize:12.5,fontWeight:600}}/>
+        </div>
         {isOther&&<SmoothInput autoFocus value={newCzOtherName} onChange={e=>setNewCzOtherName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addZone();}}
           placeholder="e.g. Gajra Counter, Artist Stage" style={{...S.input,flex:1,marginBottom:0,fontSize:12.5,minWidth:0}}/>}
         <button onClick={addZone}
