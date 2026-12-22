@@ -83,9 +83,13 @@ html, body {
 }
 /* a section body that opens in place (a Build tile's content). `backwards`, not `both`: the animation is gone once it
    has played, so a tall card is not left on its own compositor layer (blurred text, extra memory) for as long as it stays open */
-.ui-reveal-soft { animation: ui-reveal-soft 460ms var(--ease-spring) backwards; transform-origin: 50% 0; }
+.ui-reveal-soft { animation: ui-reveal-soft 620ms var(--ease-spring) backwards; transform-origin: 50% 0; }
 /* starts at 0.4, not 0: a tile swap unmounts the old panel at once, so a panel that begins invisible read as a blank flash between the two */
 @keyframes ui-reveal-soft { from { opacity: 0.4; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+/* a panel that leaves (components/ui/PanelSlot): fades and lifts a little; where the height animation above is on, it also shrinks.
+   Inert while it goes, so nothing in a vanishing panel can be clicked. */
+@keyframes ui-collapse-fade { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-8px); } }
+.ui-collapse-out { animation: ui-collapse-fade 380ms var(--ease-out) both; pointer-events: none; transform-origin: 50% 0; }
 /* ...and where the browser can animate to height:auto (Chrome 129+), the panel GROWS open too: without it everything below a
    tile jumped down by the panel's whole height in one frame - "click karke ekdum fast lagta hai". A second animation, ease-out with
    no overshoot, so the page below never bounces. overflow is clipped only while it grows (dropdowns inside stay usable after). */
@@ -94,11 +98,17 @@ html, body {
 @supports (interpolate-size: allow-keywords) {
 @media (hover: hover) and (pointer: fine) {
   :root { interpolate-size: allow-keywords; }
-  .ui-reveal-soft { animation: ui-reveal-soft 460ms var(--ease-spring) backwards, ui-reveal-grow 520ms var(--ease-out) backwards; }
+  .ui-reveal-soft { animation: ui-reveal-soft 620ms var(--ease-spring) backwards, ui-reveal-grow 700ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
   @keyframes ui-reveal-grow {
-    from { height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; overflow: hidden; }
+    from { height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; border-top-width: 0; border-bottom-width: 0; overflow: hidden; }
     99.9% { overflow: hidden; }
     to { overflow: visible; }
+  }
+  /* ...and it leaves the same way, same length and curve, so a swap (one tile's panel out, another's in) moves the page below by
+     the DIFFERENCE of the two heights, smoothly - not up by the old panel and back down by the new one. */
+  .ui-collapse-out { animation: ui-collapse-fade 380ms var(--ease-out) both, ui-collapse-shrink 700ms cubic-bezier(0.4, 0, 0.2, 1) both; overflow: hidden; }
+  @keyframes ui-collapse-shrink {
+    to { height: 0; padding-top: 0; padding-bottom: 0; margin-top: 0; margin-bottom: 0; border-top-width: 0; border-bottom-width: 0; }
   }
 }
 }
@@ -136,6 +146,7 @@ html, body {
   .ui-pop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-overlay-in, .ui-overlay-out { animation-duration: 100ms; }
   .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation: ui-fade-in 100ms both; }
+  .ui-collapse-out { animation: ui-fade-out 100ms both; }
   .ui-drop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-hover-grow, .ui-hover-grow:hover { transition: none; transform: none; }
   :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button):active { scale: 1; }

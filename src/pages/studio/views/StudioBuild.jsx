@@ -4,6 +4,7 @@ import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filte
 import NumField from "../../../components/ui/NumField.jsx";
 import ExitHold from "../../../components/ui/ExitHold.jsx";
 import useExitHold from "../../../components/ui/useExitHold.js";
+import PanelSlot from "../../../components/ui/PanelSlot.jsx";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
@@ -1609,11 +1610,28 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const detailsAnchor = useRef(null);
   useLayoutEffect(() => {
     const a = detailsAnchor.current;
-    if (!a) return;
+    if (!a) return undefined;
     detailsAnchor.current = null;
-    if (!a.el.isConnected) return;
-    const d = a.el.getBoundingClientRect().top - a.top;
-    if (Math.abs(d) > 1) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
+    if (!a.el.isConnected) return undefined;
+    const pin = () => {
+      const d = a.el.getBoundingClientRect().top - a.top;
+      if (Math.abs(d) > 0.5) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
+    };
+    pin();
+    // The panels now ease open / shut over ~0.7s (PanelSlot + the reveal CSS), so the page above the header keeps changing height
+    // for that long: pin the header every frame until the motion is over, or until the person scrolls / types / taps themselves.
+    let raf = 0, stopped = false;
+    const t0 = performance.now();
+    const stop = () => { stopped = true; cancelAnimationFrame(raf); };
+    const tick = () => {
+      if (stopped || !a.el.isConnected || performance.now() - t0 > 900) return;
+      pin();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const evs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    evs.forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }));
+    return () => { stop(); evs.forEach((e) => window.removeEventListener(e, stop)); };
   }, [zoneCollapsed]);
   // id → library item. The photo strip needs a master per tile (verified flag, filters), and doing
   // that as a linear find per tile is O(photos x library) every render.
@@ -5552,12 +5570,12 @@ undefined
 
 
           {/* ═══ ELEMENT CARD + ZONE STRUCTURE — hidden when the zone is collapsed ═══ */}
-          {showCosts&&!isCollapsed(k)&&<Fragment>
+          <Fragment>
 
           {/* ═══ FOUR SECTIONS ═══ Two per row. Details for one open below on click. ═══ */}
-          <div className="sec-grid ui-reveal-soft" id={`zone-sec-${k}`}>
+          <PanelSlot open={showCosts&&!isCollapsed(k)}>{showCosts&&!isCollapsed(k)&&<div className="sec-grid ui-reveal-soft" id={`zone-sec-${k}`}>
             {ZONE_SECTIONS.map(sec=>sectionTile(k,sec))}
-          </div>
+          </div>}</PanelSlot>
 
           {/* ═══ ELEMENT CARD PRICING — from selected photo ═══ */}
           {/* A custom zone (added via + Add Custom Zone below) has no library photo pool to seed an
@@ -5567,7 +5585,7 @@ undefined
               blocked a custom zone from adding anything at all until a photo existed — even though
               nothing about the add-element search or Rate Card pricing actually needs one. A custom
               zone always gets the real editor; every read inside already defaults with `|| []`. */}
-          {zoneSection[k]==="elements"&&((zoneElements[k] || customZones.some(cz=>cz.id===k)) ? (
+          <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="elements"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="elements"&&((zoneElements[k] || customZones.some(cz=>cz.id===k)) ? (
             <div className="ui-reveal-soft">
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
                 {(()=>{
@@ -6370,14 +6388,14 @@ undefined
               <div style={{fontSize:12.5,fontWeight:600,color:textP,display:"flex",alignItems:"center",gap:7}}><IconCamera size={12}/>Select a photo above to load element pricing</div>
               <div style={{fontSize:11.5,color:textS,marginTop:3,lineHeight:1.4}}>Pick a library photo with an element card — items, quantities, and Rate Card pricing will load automatically</div>
             </div>
-          ))}
+          ))}</PanelSlot>
 
           {/* Print — a print job (Flex/Vinyl/Sunboard etc.). Stored on zoneConfig[k].prints so it
               free-rides every existing zoneConfig save/load/copy path without needing its own
               persistence plumbing (mirrors Library's ManageLibrary.jsx). Linking a print row to an
               inventory element is optional, not required — a print isn't always for something
               already in Inventory (e.g. a custom banner/backdrop graphic). */}
-          {zoneSection[k]==="print"&&<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
+          <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="print"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="print"&&<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{fontSize:11.5,fontWeight:600,color:"#0369A1",display:"flex",alignItems:"center",gap:6}}><IconPrinter size={12}/>Print</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
@@ -6548,7 +6566,7 @@ undefined
               </div>
               );
             })()}
-          </div>}
+          </div>}</PanelSlot>
 
           {/* Zone structure — always visible, costs hidden behind toggle */}
           {/* No `zoneConfig[k] &&` guard: a zone that has never been touched has no config entry, and
@@ -6556,7 +6574,7 @@ undefined
               nothing at all. The form now opens blank on an empty object and the setters below
               create the entry on the first keystroke — calcStructCost already returns all-zero for
               an untouched config, and every field reads through `|| {}`. */}
-          {(zoneSection[k]==="truss"||zoneSection[k]==="platform")&&(()=>{
+          {(()=>{ const structPanel=(sec)=>{
             const zm=zoneMeta[k],zc=zoneConfig[k]||{},st=withPrintFlat(scaleStruct(calcStructCost(k,pxZc(zc),structRates,structDiscountFor(zc,aVenue))),k);
             const dl={L:"Depth",W:"Width",H:"Height",S:"Size"};
             const sZ=u=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...p[k],...u}}));};
@@ -6589,7 +6607,7 @@ undefined
             // whatever this function's Fabric Palette happens to tag. Same stock source the Fabric
             // Palette control's own colour picker reads (fabricColourInfo, above), scoped to masking.
             const maskingColourOptions=azSort([...new Set((structRates?.trussInv?.maskingStock||[]).map(s=>String(s?.colour||"").trim()).filter(Boolean))]);
-            return(<div key={zoneSection[k]} className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
+            return(<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
               {/* The "Zone Structure" header row is gone. Its label named a panel you had already
                   opened, and its Truss + Platform + Carpet breakdown and roll-up restated what the
                   truss and floor cards below print on their own headers. Same reason the "Includes"
@@ -6600,15 +6618,19 @@ undefined
                   preview (zoneTrussStandingDiscountDetail), now replaced for the guest by the flat 25%
                   st (scaleStruct(calcStructCost(...))) above already reflects; Deal Check's own
                   DCTrussTab still shows that detailed breakdown for its own purposes, unaffected. */}
-              {zoneSection[k]==="truss"&&<TrussStack S={S} customCeilingField={customCeilingField} k={k} zc={zc} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
+              {sec==="truss"&&<TrussStack S={S} customCeilingField={customCeilingField} k={k} zc={zc} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
                 customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={activeRepeatBacked&&repeatCatFor(zc,"truss")} trussRepeat={(activeRepeatBacked&&repeatCatFor(zc,"truss"))||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
               {/* ── PLATFORM + CARPET → then floor dims ── */}
-              {zoneSection[k]==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
+              {sec==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} imsInventory={imsInventory} scale={zoneScaleVal(k)} openAvailModal={openAvailModal} zoneKey={k} onCarpetAll={applyCarpetToAll} carpetShortOf={carpetShortOf} carpetRemainingOf={carpetRemainingOf} carpetReuse={carpetReuseNow()} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(zc,aVenue)?.platform?25:0}  carpetNewShare={structRates?.carpetNewShare} />}
             </div>);
-          })()}
-          </Fragment>}
+          };
+          return <>
+            <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="truss"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="truss"&&structPanel("truss")}</PanelSlot>
+            <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="platform"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="platform"&&structPanel("platform")}</PanelSlot>
+          </>; })()}
+          </Fragment>
 
           {/* §26.13 — Production/Buying custom items in this zone */}
           {!isCollapsed(k) && dcCustomItems.filter(ci => ci.fnIdx === (activeFnIdx||0) && ci.zoneKey === k).length > 0 && (
