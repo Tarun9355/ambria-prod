@@ -57,7 +57,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
           const rate = Number((rawRate === undefined || rawRate === null || rawRate === "") ? rates[meta.rateKey] : rawRate) || 0;
           const rowCost = (Number(row.qty) || 0) * rate;
           // flex + wrap, not a fixed grid: on a narrow screen the colour button drops to its own line instead of being crushed
-          return <div key={i} className="lfe-row" style={{ display: "flex", flexWrap: "wrap", gap: "8px 10px", alignItems: "center", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
+          return <div key={i} className="lfe-row" style={{ display: "flex", width: "fit-content", maxWidth: "100%", boxSizing: "border-box", flexWrap: "wrap", gap: "8px 10px", alignItems: "center", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
             {/* which fabric: three pills on the row's own line (the app's chips-over-dropdowns rule) - a native <select> showed a tiny, unstyled list */}
             <div role="radiogroup" aria-label="Fabric" style={{ display: "inline-flex", gap: 2, padding: 3, borderRadius: 999, flex: "0 0 auto", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
               {LOOSE_FABRIC_KINDS.map((x) => {
