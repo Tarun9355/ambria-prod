@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from "react";
+import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
@@ -1727,17 +1727,24 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // other active zone adopts too; an OFF zone is left alone since it has no details to show.
     const nextOpen = !isCollapsed(k);
     const allKeys = [...zoneKeys, ...customZones.map((cz) => cz.id)];
-    setZoneCollapsed((p) => {
-      const next = { ...p };
-      allKeys.forEach((zk) => { if (enabledEls[zk]) next[zk] = nextOpen; });
-      return next;
+    // A transition: the whole page re-renders for this (every zone opens or shuts), and the 2026-12-22 recording showed ~100ms of
+    // frozen frames between the click and the motion starting. As a transition React renders it in slices, the click stays
+    // responsive and the animation starts the moment the new tree is ready, instead of the main thread being held for it.
+    startTransition(() => {
+      setZoneCollapsed((p) => {
+        const next = { ...p };
+        allKeys.forEach((zk) => { if (enabledEls[zk]) next[zk] = nextOpen; });
+        return next;
+      });
     });
   };
   // Which of the four zone sections is open, per zone. Undefined = none, so a zone body starts
   // as four tiles and nothing else. The element card's collapse reads this too, so the tile and
   // the card header can never disagree about whether the list is showing.
   const [zoneSection, setZoneSection] = useState({});
-  const openZoneSection = (k, id) => setZoneSection((p) => ({ ...p, [k]: p[k] === id ? undefined : id }));
+  // A transition, like Details above: opening a tile mounts a big panel and re-renders the page, which froze ~100ms (2-3 frames)
+  // before the panel began to move. Rendered in slices instead, the page stays live and the motion starts when the tree is ready.
+  const openZoneSection = (k, id) => startTransition(() => setZoneSection((p) => ({ ...p, [k]: p[k] === id ? undefined : id })));
   const isElCardOpen = (k) => zoneSection[k] === "elements";
   const toggleElCard = (k) => openZoneSection(k, "elements");
   // A folded rail: a 38px strip on its own edge that brings the panel back. The label reads
