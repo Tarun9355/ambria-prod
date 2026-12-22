@@ -89,6 +89,23 @@ describe("P&L cost line 'how'", () => {
     expect(opsItemLabel({ label: "Tea for crew" })).toBe("Tea for crew");
   });
 
+  it("manpower: a department with nothing logged still bills its Planning crew (the line adds up to the Project cost footer)", () => {
+    const pa = { ...plActual, Fabric: { hasActuals: false, rental: 52120, manpower: 6000 } };
+    const pd = { ...plDept, Fabric: { rental: 52120, manpower: 4000 } };
+    const h = plCostHow("manpower", { ...ctx, plDept: pd, plActual: pa });
+    const fab = h.depts.find((r) => r.d === "Fabric");
+    expect(fab.actual).toBe(6000);
+    expect(fab.note).toBe("crew as in Planning");
+    const same = plCostHow("manpower", { ...ctx, plDept: pd, plActual: { ...pa, Fabric: { hasActuals: false, manpower: 4000 } } });
+    expect(same.depts.find((r) => r.d === "Fabric").note).toBe("nothing logged yet - planned used");
+  });
+
+  it("Deal Check's Manpower line takes every department's Planning crew, logged or not", () => {
+    const dc = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/DealCheckOverlay.jsx"), "utf8");
+    expect(dc).toContain('actual += (k === "manpower" && a) ? (a.manpower || 0) : a?.hasActuals ? (a[k] || 0) : pv;');
+    expect(dc).toContain(".filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);");
+  });
+
   it("Deal Check wires a how chip into every breakdown line", () => {
     const dc = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/DealCheckOverlay.jsx"), "utf8");
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");

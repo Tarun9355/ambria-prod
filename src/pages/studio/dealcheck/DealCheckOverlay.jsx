@@ -6385,7 +6385,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // A department with $0 planned cost but a real on-site expense or crew row (e.g.
                     // an unplanned truck a dept head still logged a bill for) must still show up, or
                     // its actual cost silently vanishes from this tab while the GYV tab still counts it.
-                    .filter((r) => r.planned > 0 || r.actual?.hasActuals);
+                    // A Planning crew on a department the Studio plan left at ₹0 is billed deal-wide too (mpDelta), so it shows here.
+                    .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);
                   const totIncome = rows.reduce((s, r) => s + r.income, 0);
                   const totPlanned = rows.reduce((s, r) => s + r.planned, 0);
                   const totActual = rows.reduce((s, r) => s + (r.actual?.total ?? r.planned), 0);
@@ -6434,7 +6435,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       const pv = plDept[d]?.[k] || 0;
                       const a = plActual[d];
                       planned += pv;
-                      actual += a?.hasActuals ? (a[k] || 0) : pv;
+                      // Crew is Planning's for every department, logged or not (deptActual.manpower, owner 2026-12-22) - the same
+                      // figure a.total (the Project cost footer) already carries, so the lines add up to the footer.
+                      actual += (k === "manpower" && a) ? (a.manpower || 0) : a?.hasActuals ? (a[k] || 0) : pv;
                     });
                     return { key: k, icon, label, planned, actual, delta: actual - planned };
                   }).filter((r) => r.planned > 0 || r.actual > 0);

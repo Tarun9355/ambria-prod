@@ -38,9 +38,12 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
       return { d, planned: 0, actual, note: "" };
     }
     const planned = Number(plDept[d]?.[key]) || 0;
-    const actual = a?.hasActuals ? (Number(a[key]) || 0) : planned;
+    // Crew is Planning's for every department, logged or not (deptActual.manpower) - the same rule as the P&L line.
+    const crewLine = key === "manpower" && !!a;
+    const actual = crewLine ? (Number(a.manpower) || 0) : a?.hasActuals ? (Number(a[key]) || 0) : planned;
     let note = "";
-    if (!a?.hasActuals) note = planned > 0 ? NOT_LOGGED : "";
+    if (crewLine && !a.hasActuals) note = Math.round(actual) === Math.round(planned) ? (planned > 0 ? NOT_LOGGED : "") : "crew as in Planning";
+    else if (!a?.hasActuals) note = planned > 0 ? NOT_LOGGED : "";
     else if (key === "rental") note = (Number(a.lateChargesTotal) || 0) > 0 ? `+ ${fmt(a.lateChargesTotal)} changed in the last 48 hours` : "no late changes";
     else if (key === "manpower") note = Math.round(actual) === Math.round(planned) ? "same as plan" : "crew as in Planning";
     else if (SAME_AS_PLAN.has(key)) note = "same as plan";
