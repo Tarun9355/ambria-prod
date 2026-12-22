@@ -57,9 +57,9 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
           const rate = Number((rawRate === undefined || rawRate === null || rawRate === "") ? rates[meta.rateKey] : rawRate) || 0;
           const rowCost = (Number(row.qty) || 0) * rate;
           // flex + wrap, not a fixed grid: on a narrow screen the colour button drops to its own line instead of being crushed
-          return <div key={i} className="lfe-row" style={{ display: "flex", width: "fit-content", maxWidth: "100%", boxSizing: "border-box", flexWrap: "wrap", gap: "8px 10px", alignItems: "center", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
+          return <div key={i} className="lfe-wrap"><div className="lfe-row" style={{ boxSizing: "border-box", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
             {/* which fabric: three pills on the row's own line (the app's chips-over-dropdowns rule) - a native <select> showed a tiny, unstyled list */}
-            <div role="radiogroup" aria-label="Fabric" style={{ display: "inline-flex", gap: 2, padding: 3, borderRadius: 999, flex: "0 0 auto", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
+            <div role="radiogroup" aria-label="Fabric" className="lfe-kind" style={{ display: "inline-flex", gap: 2, padding: 3, borderRadius: 999, justifySelf: "start", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
               {LOOSE_FABRIC_KINDS.map((x) => {
                 const on = x.key === meta.key;
                 return <button key={x.key} type="button" role="radio" aria-checked={on} onClick={() => { if (!on) updRow(i, { kind: x.key, colour: "" }); }}
@@ -70,7 +70,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
                 </button>;
               })}
             </div>
-            <div style={{ position: "relative", flex: "1 1 150px", minWidth: 130, maxWidth: 280 }}>
+            <div className="lfe-colour" style={{ position: "relative", minWidth: 0 }}>
               <button type="button" onClick={(e) => { setColourQ(""); setPreview(null); if (colourMenu === i) { setColourMenu(null); return; } setMenuPos(placeMenu(e.currentTarget.getBoundingClientRect())); setColourMenu(i); }}
                 style={{ ...selStyle, display: "flex", alignItems: "center", gap: 5, cursor: "pointer", color: row.colour ? accent : textS, borderColor: row.colour ? accent : border }}>
                 {(() => { const sel = opts.find((c) => c.name === row.colour); return sel?.photo
@@ -110,10 +110,12 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               </>, document.body)}
             </div>
             {/* applied as it is typed (no commitOn="blur"): the row's ₹ must follow the number on screen - a typed 10 that only counted after leaving the box showed ₹0 (owner report 2026-12-02) */}
+            <span className="lfe-qty" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit placeholder="0"
               style={{ ...S.input, width: 58, flex: "0 0 58px", padding: "6px 4px", fontSize: 12.5, fontWeight: 600, textAlign: "center", borderRadius: 9, marginBottom: 0 }} />
-            <span style={{ fontSize: 11.5, color: textS, marginLeft: -4 }}>{meta.unit}</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: 4, paddingLeft: 12, borderLeft: `1px solid ${border}` }}>
+            <span style={{ fontSize: 11.5, color: textS }}>{meta.unit}</span>
+            </span>
+            <div className="lfe-price" style={{ display: "flex", alignItems: "center", gap: 6 }}>
               {showCosts && (() => {
                 // qty with no rate behind it is not a free item: say the rate is missing instead of a quiet ₹0 (IMS Admin → Fabric Stock sets it)
                 const noRate = !free && (Number(row.qty) || 0) > 0 && !(rate > 0);
@@ -124,13 +126,23 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
               })()}
               <button type="button" className="lfe-del" onClick={() => delRow(i)} title="Remove" aria-label="Remove this loose fabric row" style={{ cursor: "pointer", color: "#E11D48", fontSize: 12, fontWeight: 700, lineHeight: 1, background: "transparent", border: "1px solid transparent", width: 28, height: 28, minHeight: 28, borderRadius: 8, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>✕</button>
             </div>
-          </div>;
+          </div></div>;
         })}
       </div>}
       <button type="button" className="lfe-add" onClick={addRow}
         style={{ fontSize: 11.5, fontWeight: 600, color: accent, background: "transparent", border: `1px dashed ${accent}80`, borderRadius: 9, padding: "6px 12px", cursor: "pointer", fontFamily: "inherit" }}>+ Add loose fabric</button>
       <style>{`
-.lfe-row{transition:border-color .2s ease, box-shadow .22s ease}
+.lfe-wrap{container-type:inline-size}
+.lfe-row{transition:border-color .2s ease, box-shadow .22s ease;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"kind price" "colour qty";gap:8px 10px;align-items:center;width:100%}
+.lfe-kind{grid-area:kind}
+.lfe-price{grid-area:price;justify-self:end}
+.lfe-colour{grid-area:colour}
+.lfe-qty{grid-area:qty}
+/* roomy: one line - kind, colour, qty, price; the price keeps its divider and the row hugs its content */
+@container (min-width: 660px){
+  .lfe-row{grid-template-columns:auto minmax(150px,280px) auto auto;grid-template-areas:"kind colour qty price";width:fit-content;max-width:100%}
+  .lfe-price{padding-left:12px;margin-left:4px;border-left:1px solid ${border}}
+}
 .lfe-del{transition:background-color .2s ease, border-color .2s ease, scale .42s var(--ease-spring, ease)}
 .lfe-add{transition:background-color .2s ease, border-color .2s ease, scale .42s var(--ease-spring, ease)}
 .lfe-del:active,.lfe-add:active{scale:.94}
