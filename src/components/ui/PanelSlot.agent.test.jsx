@@ -83,6 +83,14 @@ describe("PanelSlot", () => {
     expect(rt.out.props.className).toBe("sec-grid ui-reveal-soft");
   });
 
+  it("with no exit animation (ms 0: touch tablet, slow connection, reduced motion) a closed panel goes at once - no blank hole", () => {
+    rt.props = { open: false, ms: 0, children: false }; settle();
+    rt.props = { open: true, ms: 0, children: panel("truss") }; settle();
+    expect(rt.out).not.toBeNull();
+    rt.props = { open: false, ms: 0, children: false }; settle();
+    expect(rt.out).toBeNull();
+  });
+
   it("an open slot whose child is falsy renders nothing instead of crashing", () => {
     rt.props = { open: true, ms: 580, children: false }; settle();
     expect(rt.out).toBeNull();

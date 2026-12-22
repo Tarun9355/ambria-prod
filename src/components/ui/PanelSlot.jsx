@@ -12,19 +12,23 @@ import useExitHold from "./useExitHold.js";
 //
 // Keep the child lazy (`isOpen && …`) so a closed panel costs nothing; the held copy is the one from the last open render, so it
 // still shows what the person was looking at. It is inert while it leaves (pointer-events: none in the CSS).
-// How long the leaving panel has to stay: as long as its animation. The height shrink (700ms, index.css) only runs on mouse /
-// trackpad screens in a browser that can animate to height:auto; elsewhere it is the 380ms fade; with reduced motion, 100ms.
+// How long the leaving panel stays: as long as its animation. The height shrink (700ms, index.css) only runs on mouse / trackpad
+// screens in a browser that can animate to height:auto. Everywhere else (touch tablets, a slow connection, reduced motion) there
+// is no shrink, and a panel that only faded would leave a blank white hole at full height before vanishing - so it simply goes
+// at once (0) and the next panel's own fade-in does the work.
 function exitMs() {
   try {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 140;
-    if (document.documentElement.hasAttribute("data-lite")) return 260;   // slow connection: fade only (index.css :root[data-lite])
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
+    if (document.documentElement.hasAttribute("data-lite")) return 0;   // slow connection (index.css :root[data-lite])
     const shrinks = window.matchMedia("(hover: hover) and (pointer: fine)").matches && window.CSS && window.CSS.supports && window.CSS.supports("interpolate-size", "allow-keywords");
-    return shrinks ? 720 : 400;
-  } catch { return 400; }
+    return shrinks ? 720 : 0;
+  } catch { return 0; }
 }
 
 export default function PanelSlot({ open, ms, children }) {
-  const { held, closing } = useExitHold(open ? { c: children } : null, ms || exitMs());
+  const exitFor = ms === undefined ? exitMs() : ms;
+  const { held, closing } = useExitHold(open ? { c: children } : null, exitFor);
+  if (!open && exitFor === 0) return null;
   const c = held ? held.c : null;
   if (!isValidElement(c)) return null;
   if (!closing) return c;
