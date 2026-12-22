@@ -113,7 +113,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
             <NumField min={0} value={row.qty || ""} onCommit={(n) => updRow(i, { qty: n })} blankCommit placeholder="0"
               style={{ ...S.input, width: 58, flex: "0 0 58px", padding: "6px 4px", fontSize: 12.5, fontWeight: 600, textAlign: "center", borderRadius: 9, marginBottom: 0 }} />
             <span style={{ fontSize: 11.5, color: textS, marginLeft: -4 }}>{meta.unit}</span>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: 4, paddingLeft: 12, borderLeft: `1px solid ${border}` }}>
               {showCosts && (() => {
                 // qty with no rate behind it is not a free item: say the rate is missing instead of a quiet ₹0 (IMS Admin → Fabric Stock sets it)
                 const noRate = !free && (Number(row.qty) || 0) > 0 && !(rate > 0);
