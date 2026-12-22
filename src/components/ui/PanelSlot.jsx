@@ -16,17 +16,17 @@ import useExitHold from "./useExitHold.js";
 // screens in a browser that can animate to height:auto. Everywhere else (touch tablets, a slow connection, reduced motion) there
 // is no shrink, and a panel that only faded would leave a blank white hole at full height before vanishing - so it simply goes
 // at once (0) and the next panel's own fade-in does the work.
-function exitMs() {
+function exitMs(shrinkMs = 560) {
   try {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
     if (document.documentElement.hasAttribute("data-lite")) return 0;   // slow connection (index.css :root[data-lite])
     const shrinks = window.matchMedia("(hover: hover) and (pointer: fine)").matches && window.CSS && window.CSS.supports && window.CSS.supports("interpolate-size", "allow-keywords");
-    return shrinks ? 560 : 0;
+    return shrinks ? shrinkMs : 0;
   } catch { return 0; }
 }
 
-export default function PanelSlot({ open, ms, children }) {
-  const exitFor = ms === undefined ? exitMs() : ms;
+export default function PanelSlot({ open, ms, shrinkMs, children }) {
+  const exitFor = ms === undefined ? exitMs(shrinkMs) : ms;
   const { held, closing } = useExitHold(open ? { c: children } : null, exitFor);
   if (!open && exitFor === 0) return null;
   const c = held ? held.c : null;

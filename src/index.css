@@ -125,6 +125,22 @@ html, body {
    the browser's own cross-fade of old and new page is kept (it blends them so nothing dips or flashes). */
 .vt-soft::view-transition-group(root) { animation-duration: 340ms; }
 .vt-soft::view-transition-old(root), .vt-soft::view-transition-new(root) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+/* Filter panel sections (components/studio/filterUI Section): a calm open - fade, plus a height ease where that can run - and a
+   quick close that wipes the pills away. No spring, no slide: on the frosted rail anything bouncy reads as the rail shaking. */
+@keyframes sb-sec-in { from { opacity: 0; } to { opacity: 1; } }
+.sb-sec-body { animation: sb-sec-in 320ms var(--ease-out) backwards; }
+@supports (interpolate-size: allow-keywords) {
+@media (hover: hover) and (pointer: fine) {
+  .sb-sec-body { animation: sb-sec-in 320ms var(--ease-out) backwards, sb-sec-grow 380ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+  @keyframes sb-sec-grow {
+    from { height: 0; margin-top: 0; overflow: hidden; }
+    99.9% { overflow: hidden; }
+    to { overflow: visible; }
+  }
+  .sb-sec-body.ui-collapse-out { animation: ui-collapse-wipe 340ms cubic-bezier(0.4, 0, 0.2, 1) both, ui-collapse-shrink 340ms cubic-bezier(0.4, 0, 0.2, 1) both; overflow: hidden; }
+}
+}
+:root[data-lite] .sb-sec-body { animation: sb-sec-in 160ms ease backwards; }
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 520ms var(--ease-spring) both; }
@@ -160,6 +176,7 @@ html, body {
   .ui-overlay-in, .ui-overlay-out { animation-duration: 100ms; }
   .ui-reveal-soft, .ui-spring-in, .ui-drop-in { animation: ui-fade-in 100ms both; }
   .ui-collapse-out { animation: ui-fade-out 100ms both; }
+  .sb-sec-body { animation: none; }
   .ui-drop-out { animation-name: ui-fade-out; animation-duration: 100ms; }
   .ui-hover-grow, .ui-hover-grow:hover { transition: none; transform: none; }
   :where(.bd-view, .ui-press-scope) button:not(:disabled):not(.zone-row button, .bd-rail button):active { scale: 1; }

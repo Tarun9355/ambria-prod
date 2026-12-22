@@ -1,4 +1,5 @@
 import { useState, useLayoutEffect } from "react";
+import PanelSlot from "../ui/PanelSlot.jsx";
 import { IconCheck, IconChevron, IconSearch } from "../icons.jsx";
 
 // ═══ RAIL HEIGHT ═══ The filter rail is position:sticky with `top: stickyTop`, so it only sits
@@ -223,11 +224,13 @@ export function makeFilterUI({ isDark, accent, textP, S }) {
         {count > 0 && <span style={{marginLeft:"auto",flexShrink:0,fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:5,
           background:isDark?"rgba(201,169,110,0.18)":"#F6E7C8",color:gold,border:`1px solid ${accent}44`}}>{count}</span>}
         <span style={{marginLeft:count>0?0:"auto",flexShrink:0,display:"flex",color:textM,
-          transform:open?"rotate(180deg)":"none",transition:"transform 0.18s ease"}}><IconChevron size={13}/></span>
+          transform:open?"rotate(180deg)":"none",transition:"transform .3s var(--ease-out, ease)"}}><IconChevron size={13}/></span>
       </button>
       {/* Three equal columns. `minmax(0,1fr)` stops a long label from widening its column and
           throwing the grid off; `alignItems:stretch` (the default) equalises row heights. */}
-      {open && <div id={`sb-sec-${id}`} style={{display:"grid",gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gap:6,marginTop:9}}>{children}</div>}
+      {/* Opens and closes with a calm fade + height ease (index.css .sb-sec-body) - no spring, no slide: this panel sits on a
+          frosted rail and anything bouncy in it reads as the rail shaking. PanelSlot keeps the closing body for its exit. */}
+      <PanelSlot open={open} shrinkMs={340}>{open && <div id={`sb-sec-${id}`} className="sb-sec-body" style={{display:"grid",gridTemplateColumns:`repeat(${cols},minmax(0,1fr))`,gap:6,marginTop:9}}>{children}</div>}</PanelSlot>
     </div>
   );
 
