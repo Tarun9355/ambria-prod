@@ -114,7 +114,11 @@ const IV = {
 // Money and counts are read down a column and compared, so they need fixed-width digits.
 const NUM = { fontVariantNumeric: "tabular-nums" };
 import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../../lib/ims/constants";
-import PLCostHow from "./PLCostHow"; // P&L cost line "how" panel (owner 2026-12-22)
+import PLCostHow from "./PLCostHow";
+import FnSectionHead from "./FnSectionHead";
+// Tabs that show one function at a time and so offer "🗂️ All functions" in the sidebar (owner 2026-12-22: "sab tabs mai hona
+// chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
+const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
 import { plCostHow } from "../../../lib/studio/plCostHow";
 import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
@@ -3248,7 +3252,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     Production, Buying) already scopes to whichever function is selected below, so
                     this pill only needs to exist on the three tabs that used to ignore the
                     selection entirely and dump every function's numbers on screen at once. */}
-                {["inventory","manpower","transport","power"].includes(dcActiveTab) && (
+                {ALL_FNS_TABS.includes(dcActiveTab) && (
                   <button onClick={()=>setDcShowAllFns(true)} data-on={dcShowAllFns?"1":"0"}
                     style={{width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:10,marginBottom:6,cursor:dcShowAllFns?"default":"pointer",
                       border:dcShowAllFns?"1px solid transparent":`1px solid ${border}`,
@@ -3275,7 +3279,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     const byFnKey = BYFN_KEY[dcActiveTab] || null;
                     return fns.map((fn, fi) => {
                       const fnDecor = byFnKey ? (dcCostRollup.byFn?.[fi]?.[byFnKey] || 0) : null;
-                      const isActive = fi === activeFnIdx && !(dcShowAllFns && ["inventory","manpower","transport","power"].includes(dcActiveTab)); // a tab without the All view still marks its function
+                      const isActive = fi === activeFnIdx && !(dcShowAllFns && ALL_FNS_TABS.includes(dcActiveTab)); // a tab without the All view still marks its function
                       return (
                         // THE SELECTED FUNCTION IS INKED, NOT TINTED. A gold-tinted card next to plain
                         // ones told you which was chosen only if you compared them; the sidebar's whole
@@ -4988,13 +4992,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     <div style={{display:"flex",flexDirection:"column",gap:26}}>
                       {invFns.map((f, fi) => (
                         <section key={fi} aria-label={`Function ${fi + 1} inventory`}>
-                          {renderInvFn(fi, fi === 0, (
-                          <div style={{display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap",paddingBottom:8,marginTop:fi === 0 ? 6 : 0,borderBottom:"1px solid rgba(26,26,46,0.12)"}}>
-                            <span className="dc-title" style={{fontSize:22,color:"#1A1A2E",lineHeight:1.1}}>{f.fnType || `Function ${fi + 1}`}</span>
-                            <span className="dc-cap" style={{fontSize:10,color:"#1A1A2E",opacity:0.55,letterSpacing:1.3}}>{[f.fnDate, f.fnShift, f.fnVenue].filter(Boolean).join(" · ")}</span>
-                            <span className="dc-money" style={{marginLeft:"auto",fontSize:14,fontWeight:700,color:"#1A1A2E"}}>₹{Math.round(dcCostRollup.byFn?.[fi]?.rental || 0).toLocaleString("en-IN")}</span>
-                          </div>
-                          ))}
+                          {renderInvFn(fi, fi === 0, <FnSectionHead fn={f} fi={fi} first={fi === 0} amount={dcCostRollup.byFn?.[fi]?.rental || 0} />)}
                         </section>
                       ))}
                     </div>
@@ -5468,7 +5466,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     </div>
                   );
                 })() : (dcActiveTab === "production" || dcActiveTab === "buying") ? (() => {
-                  const fnIdx = activeFnIdx || 0;
+                  // One function's Production / Buying list; "🗂️ All functions" lists every function's (owner 2026-12-22).
+                  const renderCiFn = (fnIdx, isFirst = true) => { // isFirst: the whole-booking fabric / artificial-flower buys show once
                   const isP = dcActiveTab === "production";
                   const items = dcCustomItems.filter(c => c.fnIdx === fnIdx && c.type === dcActiveTab);
                   const fnForPrints = (collectAllFunctionData ? collectAllFunctionData() : [])[fnIdx];
@@ -5597,7 +5596,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               added to this tab's own `total`/`buyTotal`, so showing it can't double-bill
                               the client. No ✕: fixed by changing the fabric colour/stock in Truss or
                               Build, not by dismissing the card. */}
-                          {!isP && dcFabricBuy.lines.length > 0 && (
+                          {!isP && isFirst && dcFabricBuy.lines.length > 0 && (
                             <div style={{padding:"12px 15px 14px",borderTop:`1px solid ${HAIRLINE}`}}>
                               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
                                 <div style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>🧵 Fabric beyond stock</div>
@@ -5656,7 +5655,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               engine actually buys once the deal sells. The ₹ for these is already
                               inside the Florals tab's cost (a Mapping flower's artRate — see
                               floralCost.js's mapping branch), never added to this tab's own total. */}
-                          {!isP && dcArtFlowerBuy.lines.length > 0 && (
+                          {!isP && isFirst && dcArtFlowerBuy.lines.length > 0 && (
                             <div style={{padding:"12px 15px 14px",borderTop:`1px solid ${HAIRLINE}`}}>
                               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
                                 <div style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>🌸 Artificial flowers beyond stock</div>
@@ -5746,6 +5745,19 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           )}
                         </div>
                       </div>
+                    </div>
+                  );
+                  };
+                  const ciFns = collectAllFunctionData ? collectAllFunctionData() : [];
+                  if (!dcShowAllFns || ciFns.length < 2) return renderCiFn(activeFnIdx || 0);
+                  return (
+                    <div style={{display:"flex",flexDirection:"column",gap:26}}>
+                      {ciFns.map((f, fi) => (
+                        <section key={fi} aria-label={`Function ${fi + 1} ${dcActiveTab}`}>
+                          <FnSectionHead fn={f} fi={fi} first={fi === 0} />
+                          {renderCiFn(fi, fi === 0)}
+                        </section>
+                      ))}
                     </div>
                   );
                 })() : dcActiveTab === "status" ? (() => {
