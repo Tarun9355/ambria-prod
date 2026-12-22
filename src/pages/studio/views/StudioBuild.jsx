@@ -6775,15 +6775,13 @@ undefined
     {showCosts&&venue&&<div className="gs-banner" style={{background:"linear-gradient(135deg,#0F0F1A,#2d1b69)",borderRadius:16,padding:"20px 24px",color:"#fff",marginTop:24,position:"relative",overflow:"hidden",border:"1px solid rgba(201,169,110,0.28)",boxShadow:"0 18px 40px -22px rgba(21,18,42,0.7)"}}>
       <style>{`
 .gs-banner > *:not(svg){position:relative;z-index:1}
-.gs-row{transition:border-color .2s ease, background-color .2s ease}
 .gs-step{transition:background-color .2s ease, color .2s ease, opacity .2s ease, scale .42s var(--ease-spring, ease)}
 .gs-step:not(:disabled):active{scale:.9}
 .gs-step:focus-visible{outline:2px solid #C9A96E;outline-offset:2px}
 @media (hover: hover) and (pointer: fine){
-  .gs-row:hover{border-color:rgba(201,169,110,0.45) !important;background:rgba(255,255,255,0.07) !important}
   .gs-step:not(:disabled):hover{background:rgba(201,169,110,0.4) !important;color:#fff !important}
 }
-@media (prefers-reduced-motion: reduce){.gs-row,.gs-step{transition:none}.gs-step:not(:disabled):active{scale:1}}
+@media (prefers-reduced-motion: reduce){.gs-step{transition:none}.gs-step:not(:disabled):active{scale:1}}
 `}</style>
       {/* the heading bars' waves, held still, under the content */}
       <svg aria-hidden="true" focusable="false" viewBox="0 0 400 64" preserveAspectRatio="none"
@@ -6792,22 +6790,15 @@ undefined
         <path d="M0 50 C66 40 134 40 200 50 C266 60 334 60 400 50 L400 64 L0 64 Z" fill="#7C5CD6" fillOpacity=".3"/>
         <path d="M0 32 C66 20 134 20 200 32 C266 44 334 44 400 32 L400 64 L0 64 Z" fill="#D69E8C" fillOpacity=".12"/>
       </svg>
-      <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
-        <span aria-hidden="true" style={{display:"inline-flex",width:22,height:22,borderRadius:7,alignItems:"center",justifyContent:"center",background:"rgba(201,169,110,0.18)",border:"1px solid rgba(201,169,110,0.4)"}}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="#E4C88F"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>
-        </span>
-        <span style={{fontSize:10.5,fontWeight:700,letterSpacing:1.3,textTransform:"uppercase",color:"#E4C88F"}}>Power</span>
-        <span style={{fontSize:10.5,color:"rgba(245,241,231,0.55)"}}>gensets for this function · tap − / + to change</span>
-      </div>
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}><IconPlatform size={12}/> Decor (all zones)</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}><IconPlatform size={12}/> Decor (all zones)</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(totalCost())}</span>
       </div>}
       {/* Trucks and genset are two different things bought from two different rates —
           transportCalc has always kept truckTotal and gensetCost apart, they were merely being
           summed here. Showing one figure meant a venue's genset charge was invisible. */}
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}>Transport ({transportCalc.trucks} truck{transportCalc.trucks===1?"":"s"}{(transportCalc.breakdown||[]).some(b=>b.flat>0)?" + small prints":""})</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}>Transport ({transportCalc.trucks} truck{transportCalc.trucks===1?"":"s"}{(transportCalc.breakdown||[]).some(b=>b.flat>0)?" + small prints":""})</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(transportCalc.truckTotal)}</span>
       </div>}
       {/* Genset count is adjustable here rather than only in Event Info's custom-venue block,
@@ -6829,25 +6820,26 @@ undefined
           set: (n) => setGenset62(n === transportCalc.venueGenset62 ? null : n),
           note: genset62 !== null ? `venue default ${transportCalc.venueGenset62}` : "" },
       ].map((g, gi) => (
-        <div key={g.kva} className="gs-row" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:10,padding:"9px 12px",borderRadius:12,background:"rgba(255,255,255,0.045)",border:"1px solid rgba(255,255,255,0.12)"}}>
-          <span style={{fontSize:13.5,fontWeight:600,color:"#F5F1E7",display:"inline-flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
-            Genset {g.kva} KVA
-            <span style={{display:"inline-flex",alignItems:"center",gap:3,background:"rgba(255,255,255,0.08)",border:"1px solid rgba(255,255,255,0.14)",borderRadius:12,padding:3}}>
+        <div key={g.kva} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
+          <span style={{fontSize:13,fontWeight:600,color:"#E0E7FF",display:"inline-flex",alignItems:"center",gap:8}}>
+            {/* a fixed label width so the - 0 + steppers of the two sizes line up in one column */}
+            <span style={{display:"inline-block",minWidth:118}}>Genset {g.kva} KVA</span>
+            <span style={{display:"inline-flex",alignItems:"center",gap:2,background:"rgba(255,255,255,0.1)",borderRadius:8,padding:2}}>
               {[["−",-1],["+",1]].map(([sym,d],i)=>(
                 <Fragment key={sym}>
-                  {i===1&&<span style={{minWidth:28,textAlign:"center",fontSize:16,fontWeight:700,color:"#fff"}}>{g.count}</span>}
+                  {i===1&&<span style={{minWidth:20,textAlign:"center",fontSize:14,fontWeight:700,color:"#fff"}}>{g.count}</span>}
                   <button className="gs-step" aria-label={d<0?`One fewer ${g.kva} KVA genset`:`One more ${g.kva} KVA genset`}
                     onClick={()=>g.set(Math.max(0,(Number(g.count)||0)+d))}
                     disabled={d<0&&(Number(g.count)||0)<=0}
                     title={d<0?`One fewer ${g.kva} KVA genset`:`One more ${g.kva} KVA genset`}
-                    style={{width:28,height:28,minHeight:28,padding:0,lineHeight:1,borderRadius:9,border:"none",cursor:"pointer",
-                      background:"rgba(201,169,110,0.24)",color:"#F0DCB0",fontSize:16,fontWeight:700,
+                    style={{width:20,height:20,minHeight:20,padding:0,lineHeight:1,borderRadius:6,border:"none",cursor:"pointer",
+                      background:"rgba(255,255,255,0.16)",color:"#fff",fontSize:13,fontWeight:700,
                       opacity:(d<0&&(Number(g.count)||0)<=0)?0.35:1}}>{sym}</button>
                 </Fragment>
               ))}
             </span>
-            {rightRailOpen&&g.rate>0&&<span style={{fontSize:12,fontWeight:500,color:"rgba(245,241,231,0.7)"}}>× {fmt(g.rate*(Number(guestPriceMultiplier)||1))}</span>}
-            {g.note&&<span style={{fontSize:10.5,fontWeight:600,padding:"2px 8px",borderRadius:999,background:"rgba(201,169,110,0.16)",border:"1px solid rgba(201,169,110,0.35)",color:"#E4C88F"}}>{g.note}</span>}
+            {rightRailOpen&&g.rate>0&&<span style={{fontSize:12.5,fontWeight:500,color:"#C7D2FE"}}>× {fmt(g.rate*(Number(guestPriceMultiplier)||1))}</span>}
+            {g.note&&<span style={{fontSize:11,fontWeight:500,color:"#C7D2FE"}}>· {g.note}</span>}
           </span>
           {rightRailOpen&&<span style={{fontSize:14,fontWeight:600,opacity:(Number(g.count)||0)?1:0.45}}>{fmt((Number(g.count)||0)*g.rate*(Number(guestPriceMultiplier)||1))}</span>}
         </div>
@@ -6855,10 +6847,10 @@ undefined
       {/* The Design and Management Fee is in the Grand Total below (and on the Live Estimate) but had no line of its own
           here, so the lines above never added up to the total (owner report 2026-11-14). */}
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10,paddingBottom:10,borderBottom:"1px solid rgba(255,255,255,0.1)"}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}>Design and Management Fee</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}>Design and Management Fee</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(agencyFeeAmt)}</span>
       </div>}
-      {!rightRailOpen&&<div style={{height:6}}/>}
+      {!rightRailOpen&&<div style={{borderBottom:"1px solid rgba(255,255,255,0.1)",marginBottom:10}}/>}
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
         <span style={{fontSize:14,fontWeight:700,color:"#C9A96E"}}>Grand Total</span>
         {/* The page's OTHER grand total. Gated on pricingReady like the estimate tile — the same
