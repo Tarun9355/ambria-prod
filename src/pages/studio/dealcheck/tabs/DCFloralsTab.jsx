@@ -10,6 +10,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { parseFlowerPalette, autoSplitArtificialByPalette } from "../../../../lib/studio/pricing";
 import { thumbUrl, fitUrl } from "../../../../lib/studio/thumb.js";
+import FnSectionHead from "../FnSectionHead";
 import { computeFnFloralCost, effectiveColorPrefRows, mergeSwapRows } from "../../../../lib/studio/floralCost";
 import { convertFlowerQty, piecesPerUnit } from "../../../../lib/ims/flowerHelpers";
 import { freeKgOf } from "../../../../lib/studio/artStockFallback";
@@ -38,7 +39,7 @@ export default function DCFloralsTab({ ctx }) {
     // chrome / theme
     border, textS, textP, isDark,
     // build / fn state
-    activeFnIdx, collectAllFunctionData, rcItems,
+    activeFnIdx, dcShowAllFns, collectAllFunctionData, rcItems,
     // deal check data + pricing
     dealCheckData, floralRatio, resolveMandiFlower, imsField, imsInventory, dcInventoryCache, rcFloralModeByKey,
     // floral state
@@ -93,7 +94,9 @@ export default function DCFloralsTab({ ctx }) {
                   //   2. Artificial filler cost — blend (1 - realPct/100) × element rate
                   //   3. Per-element breakdown — what each element contributes
                   //   4. Grand total
-                  const fnIdx = activeFnIdx || 0;
+                  // One function's florals; "🗂️ All functions" lists every function's (owner 2026-12-22). Only the selected
+                  // function stays editable (fnIdx !== activeFnIdx is read-only below), as before.
+                  const renderFlFn = (fnIdx) => {
                   const fns = collectAllFunctionData ? collectAllFunctionData() : [];
                   const activeFn = fns[fnIdx];
                   if (!activeFn) return <div style={{padding:"50px 30px",textAlign:"center",color:"#1A1A2E",fontSize:13}}>No function selected.</div>;
@@ -1036,6 +1039,19 @@ export default function DCFloralsTab({ ctx }) {
                       })()}
                         </div>{/* ── right column ends ── */}
                       </div>{/* content layer */}
+                    </div>
+                  );
+                  };
+                  const flFns = collectAllFunctionData ? collectAllFunctionData() : [];
+                  if (!dcShowAllFns || flFns.length < 2) return renderFlFn(activeFnIdx || 0);
+                  return (
+                    <div style={{display:"flex",flexDirection:"column",gap:26}}>
+                      {flFns.map((f, fi) => (
+                        <section key={fi} aria-label={`Function ${fi + 1} florals`}>
+                          <FnSectionHead fn={f} fi={fi} first={fi === 0} />
+                          {renderFlFn(fi)}
+                        </section>
+                      ))}
                     </div>
                   );
       })()}
