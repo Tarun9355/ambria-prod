@@ -6456,6 +6456,11 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const lateKey = "pl:latecharges";
                   const lateOpen = dcCollapsedFnBlocks[lateKey] !== undefined ? dcCollapsedFnBlocks[lateKey] : true;
                   const toggleLate = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [lateKey]: !lateOpen }));
+                  // On-site expenses list: closed by default (owner 2026-12-22), header keeps the count + total.
+                  const expKey = "pl:onsiteexp";
+                  const expOpen = dcCollapsedFnBlocks[expKey] === true;
+                  const toggleExp = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [expKey]: !expOpen }));
+                  const expTotal = allExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
                   // Actually spent per department - the same figure IMS Planning's Dept Ops "Actual cost" card shows (spentByDept).
                   const spentAll = dcCostRollup.spentByDept || {};
                   const spentRows = plDepts.map((d) => ({ d, s: spentAll[d] })).filter((r) => r.s && (r.s.logged || (plDept[r.d]?.total || 0) > 0));
@@ -6574,8 +6579,12 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             )}
                             {allExpenses.length > 0 && (
                               <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
-                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>On-site expenses logged</div>
-                                {allExpenses.map((e, ei) => (
+                                <button type="button" onClick={toggleExp} aria-expanded={expOpen} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: 0, border: "none", background: "transparent", cursor: "pointer", textAlign: "left", font: "inherit", marginBottom: expOpen ? 6 : 0 }}>
+                                  <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, flex: "1 1 auto" }}>On-site expenses logged ({allExpenses.length})</span>
+                                  <span style={{ fontSize: 11, fontWeight: 650, color: INK_2, flexShrink: 0, ...NUM }}>{fmt(expTotal)}</span>
+                                  <span aria-hidden="true" style={{ fontSize: 10, color: INK_3, flexShrink: 0, display: "inline-block", transform: expOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
+                                </button>
+                                {expOpen && allExpenses.map((e, ei) => (
                                   <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
                                     <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}{e.loggedDept && e.loggedDept !== e.dept ? ` (logged under ${e.loggedDept})` : ""}</span>
                                     <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
