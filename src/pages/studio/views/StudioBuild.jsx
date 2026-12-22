@@ -3840,6 +3840,11 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .zone-row select:focus-visible,.zone-row input:focus-visible{outline:2px solid ${accent};outline-offset:1px}
 /* the icon actions are <span title=…> with inline tints — an outline reads on any of them */
 .zone-row span[title]:hover{box-shadow:0 0 0 2px ${accent}66 !important;border-radius:7px;filter:brightness(1.03)}
+/* the dashed Add note chip: gives under the finger and warms its dashed border (span[title] above already eases scale) */
+.zone-row .note-chip:hover{border-color:${accent}aa !important;color:${isDark?"#fff":"#1A1A2E"} !important}
+.zone-row .note-chip:active{scale:.96}
+.zone-row .note-chip:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+@media (prefers-reduced-motion: reduce){.zone-row .note-chip:active{scale:1}}
 /* photo tiles */
 .zone-row img:hover{filter:brightness(1.06)}
 /* ═══ PHOTO TILES ═══ The whole tile responds: it lifts, the border warms, and the photo
@@ -6702,8 +6707,8 @@ undefined
             </div>
           )}
           {/* ═══ CLIENT NOTES per element — hidden behind a small icon until opened (or if a note exists) ═══ */}
-          {(notesOpen[k] || elNotes[k]) ? (
-            <div style={{marginTop:10,background:elNotes[k]?(isDark?"rgba(201,169,110,0.06)":"#FFFDF7"):"transparent",borderRadius:10,padding:"10px 12px",border:`1px solid ${elNotes[k]?textP+"40":border}`}}>
+          <PanelSlot open={!!(notesOpen[k] || elNotes[k])}>{(notesOpen[k] || elNotes[k]) && (
+            <div className="ui-reveal-soft" style={{marginTop:10,background:elNotes[k]?(isDark?"rgba(201,169,110,0.06)":"#FFFDF7"):"transparent",borderRadius:10,padding:"10px 12px",border:`1px solid ${elNotes[k]?textP+"40":border}`}}>
               <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
                 <span style={{display:"flex",color:textS}}><IconNote size={12}/></span>
                 <span style={{fontSize:12,fontWeight:600,color:elNotes[k]?textP:textS}}>Client Notes</span>
@@ -6714,11 +6719,12 @@ undefined
                 placeholder={`e.g. "Remove couch from stage", "Use only white roses", "Client wants minimal lighting"...`}
                 style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#12121F":"#fff",color:textP,fontSize:12.5,outline:"none",resize:"vertical",minHeight:36,maxHeight:100,boxSizing:"border-box",fontFamily:"inherit"}}/>
             </div>
-          ) : (
-            <div style={{marginTop:10}}>
-              <span onClick={()=>setNotesOpen(p=>({...p,[k]:true}))} title="Add a client note (shows in the PPT)" style={{display:"inline-flex",alignItems:"center",gap:5,cursor:"pointer",fontSize:12,fontWeight:600,color:textS,padding:"4px 10px",borderRadius:8,border:`1px dashed ${border}`}}><IconNote size={11}/> Add note</span>
+          )}</PanelSlot>
+          <PanelSlot open={!(notesOpen[k] || elNotes[k])}>{!(notesOpen[k] || elNotes[k]) && (
+            <div className="ui-reveal-soft" style={{marginTop:10}}>
+              <span className="note-chip" role="button" tabIndex={0} onClick={()=>setNotesOpen(p=>({...p,[k]:true}))} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setNotesOpen(p=>({...p,[k]:true}));}}} title="Add a client note (shows in the PPT)" style={{display:"inline-flex",alignItems:"center",gap:5,cursor:"pointer",fontSize:12,fontWeight:600,color:textS,padding:"4px 10px",borderRadius:8,border:`1px dashed ${border}`}}><IconNote size={11}/> Add note</span>
             </div>
-          )}
+          )}</PanelSlot>
 
         </div>}
       </div>);
