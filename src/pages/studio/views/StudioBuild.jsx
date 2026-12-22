@@ -3648,15 +3648,16 @@ export default function StudioBuild({ ctx: ctxIn }) {
 .bd-view[data-rail-motion] { overflow-x: clip; }
 .bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
 /* Live Estimate rail <-> its folded tab. The rail slides in from the right edge and fades; the tab fades up where the rail was.
-   Mounted-only animations (the rail / tab mount on the toggle), so a first load never plays the rail one. */
+   Mounted-only animations (the rail / tab mount on the toggle), so a first load never plays the rail one. 'backwards', not 'both': once
+   it has played nothing stays filled, so the tall estimate rail is not left on its own compositor layer (soft text, extra memory). */
 @keyframes bd-rail-r-in { from { transform: translateX(26px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes bd-rail-r-out { from { transform: none; opacity: 1; } to { transform: translateX(26px); opacity: 0; } }
 @keyframes bd-rail-r-up-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes bd-rail-r-up-out { from { transform: none; opacity: 1; } to { transform: translateY(14px); opacity: 0; } }
 @keyframes bd-tab-in { from { transform: translateX(10px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
-.bd-rail-r.bd-rail-r-in { animation: bd-rail-r-in 380ms var(--ease-drawer) both; }
+.bd-rail-r.bd-rail-r-in { animation: bd-rail-r-in 380ms var(--ease-drawer) backwards; }
 .bd-rail-r.bd-rail-r-out { animation: bd-rail-r-out 240ms var(--ease-out) both; pointer-events: none; }
-.bd-tab-in { animation: bd-tab-in 320ms var(--ease-drawer) both; }
+.bd-tab-in { animation: bd-tab-in 320ms var(--ease-drawer) backwards; }
 /* The leaving rail: fixed at the spot it had, out of the layout. !important to beat the stacked-layout rules (static / 100% wide). */
 .bd-rail-r.bd-rail-ghost { position: fixed !important; left: var(--gx); top: var(--gy); width: var(--gw) !important; max-height: none !important; z-index: 39; margin: 0; }
 @media (max-width:1080px){
