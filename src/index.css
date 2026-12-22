@@ -121,6 +121,10 @@ html, body {
 :root[data-lite] .ui-reveal-soft { animation: ui-reveal-soft 320ms var(--ease-out) backwards; }
 :root[data-lite] .ui-collapse-out { animation: ui-collapse-fade 220ms var(--ease-out) both; overflow: visible; }
 :root[data-lite] .ph-tile[data-sel="1"] { animation: none; }
+/* View Transition used by lib/viewTransition.js (the Live Estimate rail changing the build column's width): only the timing is set here -
+   the browser's own cross-fade of old and new page is kept (it blends them so nothing dips or flashes). */
+.vt-soft::view-transition-group(root) { animation-duration: 340ms; }
+.vt-soft::view-transition-old(root), .vt-soft::view-transition-new(root) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 520ms var(--ease-spring) both; }

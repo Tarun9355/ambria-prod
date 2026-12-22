@@ -5,6 +5,7 @@ import NumField from "../../../components/ui/NumField.jsx";
 import ExitHold from "../../../components/ui/ExitHold.jsx";
 import useExitHold from "../../../components/ui/useExitHold.js";
 import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+import { withViewTransition } from "../../../lib/viewTransition.js";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
@@ -2329,12 +2330,18 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Where the rail sat on screen the moment before it was hidden: the exiting copy is drawn there (fixed) while the folded tab is
   // already in the layout, so the tab never disappears for the length of the exit.
   const rightRailRect = useRef(null);
-  const setRightRailOpen = useCallback((v) => {
+  const setRightRailOpen = useCallback((v, instant) => {
     if (!v) {
       const r = typeof document !== "undefined" ? document.querySelector(".bd-rail-r:not(.bd-rail-ghost)") : null;
       rightRailRect.current = r ? r.getBoundingClientRect() : null;
     }
-    setRightRailOpenRaw(v);
+    // The rail trades its width with the build column in one frame (every tile re-wraps): dissolve old -> new instead of a jump.
+    // Not when stacked under the build (<= 1080px: the rail takes no width from the column there), nor when the caller needs the
+    // rail in the DOM on the very next frame (the Estimate pill scrolls to it).
+    let stacked = false;
+    try { stacked = window.matchMedia("(max-width: 1080px)").matches; } catch { /* no matchMedia */ }
+    if (instant || stacked) setRightRailOpenRaw(v);
+    else withViewTransition(() => setRightRailOpenRaw(v));
   }, []);
   // The estimate rail and its folded tab swap places with a short slide/fade instead of a hard cut: the rail is held mounted
   // for its exit (useExitHold) as a fixed ghost while the tab is already in place. transform + opacity only.
@@ -7639,7 +7646,7 @@ undefined
       </div>{/* /right column */}
       {PRICING_TILE&&pricingReady&&(
         <button type="button" className="bd-est-pill" aria-label={`Live estimate ${fmt(shownTotal)} - show the full estimate`}
-          onClick={()=>{ setRightRailOpen(true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
+          onClick={()=>{ setRightRailOpen(true, true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
           style={{position:"fixed",left:16,bottom:16,zIndex:40,alignItems:"center",gap:8,minHeight:44,padding:"0 16px",borderRadius:22,border:`1px solid ${accent}66`,
             background:isDark?"rgba(20,20,34,0.94)":"rgba(255,253,247,0.96)",color:textP,boxShadow:"0 8px 24px -8px rgba(26,26,46,0.35)",cursor:"pointer",
             fontSize:13,fontWeight:700,fontVariantNumeric:"tabular-nums",backdropFilter:"blur(6px)",WebkitBackdropFilter:"blur(6px)",touchAction:"manipulation"}}>
