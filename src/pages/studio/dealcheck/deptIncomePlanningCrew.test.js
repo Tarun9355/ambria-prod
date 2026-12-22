@@ -27,10 +27,12 @@ describe("Department Income panel uses the Planning crew", () => {
   it("the rollup builds deptIncomeShown from deptActual's manpower and returns it", () => {
     expect(dc).toContain("const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].manpower : (p.manpower || 0));");
     expect(dc).toContain("mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));");
-    expect(dc).toContain("const mpCost = mpEdited ? planningCrewCost(d, dd) : planned.manpower;");
+    expect(dc).toContain("const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower;");
+    // P&L: every department billed at the Planning crew once the snapshot is there, edited or not (owner 2026-12-22)
+    expect(dc).toMatch(/if \(crewSel\) \{\n\s+mpDelta \+= \(planningCrewCost\(d, dd\) - \(dept\[d\]\?\.manpower \|\| 0\)\);/);
     expect(dc).toContain("buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings");
     // a per-shift crew count is a crew edit (IMS counts it), in both the deal-wide delta and per-department actuals
-    expect(dc.split("(dd.mpWinCount && Object.keys(dd.mpWinCount).length)").length - 1).toBe(2);
+    expect(dc.split("(dd.mpWinCount && Object.keys(dd.mpWinCount).length)").length - 1).toBe(3);
     // the order Deal Check reads its crew snapshot from is expanded first (traces are stored once - lib/eoCompact)
     const app = readFileSync(resolve(__dirname, "../StudioApp.jsx"), "utf8");
     expect(app).toContain("const d = expandEoData(data?.data); setDcEoActuals(d ? {");

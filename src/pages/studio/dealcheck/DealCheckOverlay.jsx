@@ -2338,7 +2338,17 @@ export default function DealCheckOverlay({ ctx }) {
           // `mpEdited` already uses, just rolled up to the whole deal instead of one department.
           let anyMpEdited = false;
           DEPTS.forEach(d => {
-            const dd = aDeptOps?.[d]; if (!dd) return;
+            const dd = aDeptOps?.[d];
+            // With the order's crew snapshot, every department's crew is billed as Planning works it out - edited or not (owner
+            // 2026-12-22: "han P&L mein bhi planning wala crew le lo"; Kamal Floral ₹20,860 Studio plan vs ₹29,860 in Planning,
+            // nobody edited it - Planning's per-shift defaults put more crew on than the Studio plan did). Only used once the deal has
+            // actuals (effGrand = hasActuals ? grandActual : grand), so a deal before its event keeps the projected total.
+            if (crewSel) {
+              mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));
+              if (dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length))) anyMpEdited = true;
+              return;
+            }
+            if (!dd) return;
             // mpWinCount (a per-shift crew count) is a crew edit too - IMS Planning's own mpEdited counts it; without it a head who only changed shift counts (Kamal Floral / Structure) never reached the P&L (owner check 2026-12-22).
             const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length);
             if (!edited) return;
@@ -2373,7 +2383,7 @@ export default function DealCheckOverlay({ ctx }) {
             const realPower = d === "Lighting" ? opsGensetTotal : 0;
             const powerActual = realPower > 0 ? realPower : planned.power;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
-            const mpCost = mpEdited ? planningCrewCost(d, dd) : planned.manpower;
+            const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower; // Planning's crew whenever the snapshot is there (owner 2026-12-22)
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
@@ -2399,7 +2409,7 @@ export default function DealCheckOverlay({ ctx }) {
           // instead of the Studio plan, so a department's income here equals IMS Dept Ops' Total income card
           // (owner 2026-12-22, Kamal 00342: Tenting ₹1,48,452 here vs ₹1,87,002 in Planning, all of it crew).
           // Display only: the IMS sync (buildDeptSnapshot) still sends `dept`, which IMS re-bases on its own
-          // live crew. The P&L bills Planning's crew only for a department whose crew was edited (deptActual).
+          // live crew. The P&L bills the same Planning crew (deptActual / mpDelta).
           const deptIncomeShown = {};
           DEPTS.forEach(d => {
             const p = dept[d] || {};
