@@ -752,8 +752,8 @@ function StudioBrowse({ ctx }) {
     // over the candle photograph (PANEL_BG), where a 6% film let the bright candles show straight
     // through and the section labels (VENUE, TIER, …) washed out against them. A dark, mostly
     // opaque ground keeps the photo as warm depth at the edges while the list itself stays legible.
-    const pFilterCard = "rgba(16,13,22,0.74)";
-    const pTextS  = "rgba(245,241,231,0.62)";
+    const pFilterCard = "rgba(14,11,20,0.88)";
+    const pTextS  = "rgba(245,241,231,0.8)";
     // ═══ GOLD, ON THE PAGE ═══
     // The kit's `gold` is #D9BE86 because it was asked for the DARK skin — correct inside the ink
     // panel, and far too pale the moment it is used on the cream page, where it sits at roughly 2:1
@@ -1155,7 +1155,7 @@ function StudioBrowse({ ctx }) {
 /* The kit's 8%-white section rules were drawn for a solid dark card. On a pale pane they vanish and
    the six sections run together as one list. Only the colour is touched — the last section sets
    border-style:none inline, so it stays borderless. */
-.sb-rail .sb-panel .sb-scroll > div{border-bottom-color:rgba(255,255,255,0.13) !important}
+.sb-rail .sb-panel .sb-scroll > div{border-bottom-color:rgba(255,255,255,0.2) !important}
 /* The small cards that share the rail — the session banner and its history — get the same
    treatment at a lighter weight, so the panel holds one family of surfaces rather than three.
    PAINTED GLASS, NOT SAMPLED GLASS. These two used to carry their own backdrop-filter. A

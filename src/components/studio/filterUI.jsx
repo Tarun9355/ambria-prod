@@ -216,15 +216,15 @@ export function makeFilterUI({ isDark, accent, textP, S }) {
         aria-expanded={open} aria-controls={`sb-sec-${id}`}
         style={{width:"calc(100% + 24px)",boxSizing:"border-box",display:"flex",alignItems:"center",gap:7,padding:"9px 12px",margin:"0 -12px",
           border:"none",background:"transparent",borderRadius:10,cursor:"pointer",textAlign:"left"}}>
-        <span onClick={onDotClick ? (e) => { e.stopPropagation(); onDotClick(); } : undefined}
+        <span className="sb-head-dot" onClick={onDotClick ? (e) => { e.stopPropagation(); onDotClick(); } : undefined}
           title={dotTitle}
           style={{width:onDotClick?7:4,height:onDotClick?7:4,borderRadius:"50%",flexShrink:0,cursor:onDotClick?"pointer":"inherit",
           background: dotActive ? accent : (count ? accent : (isDark ? "rgba(255,255,255,0.18)" : "rgba(26,26,46,0.16)")),
           boxShadow: dotActive ? `0 0 0 2px ${accent}33` : "none"}}/>
-        <span style={{fontSize:10,fontWeight:700,color:count?gold:textM,textTransform:"uppercase",letterSpacing:0.9,flexShrink:0}}>{label}</span>
+        <span className={count ? "sb-head-label sb-head-on" : "sb-head-label"} style={{fontSize:10,fontWeight:700,color:count?gold:textM,textTransform:"uppercase",letterSpacing:0.9,flexShrink:0}}>{label}</span>
         {count > 0 && <span style={{marginLeft:"auto",flexShrink:0,fontSize:9,fontWeight:700,padding:"1px 6px",borderRadius:5,
           background:isDark?"rgba(201,169,110,0.18)":"#F6E7C8",color:gold,border:`1px solid ${accent}44`}}>{count}</span>}
-        <span style={{marginLeft:count>0?0:"auto",flexShrink:0,display:"flex",color:textM,
+        <span className="sb-head-chev" style={{marginLeft:count>0?0:"auto",flexShrink:0,display:"flex",color:textM,
           transform:open?"rotate(180deg)":"none",transition:"transform .3s var(--ease-out, ease)"}}><IconChevron size={13}/></span>
       </button>
       {/* Three equal columns. `minmax(0,1fr)` stops a long label from widening its column and
@@ -292,6 +292,11 @@ export function makeFilterUI({ isDark, accent, textP, S }) {
 .sb-search:hover{border-color:${isDark?"rgba(201,169,110,0.55)":"rgba(201,169,110,0.7)"}}
 .sb-search:focus{border-color:${accent}}
 .sb-head:focus-visible{outline:2px solid ${accent};outline-offset:1px}
+/* ── SECTION HEADS ON THE DARK PHOTO RAIL ── Browse's and Build's panels sit over the candle photograph. The kit's secondary grey
+   (#A6ADC0, ~6:1 on plain ink) drops well below that once warm bokeh shows through the glass, so the labels and chevrons
+   go to the page's ivory ink there. A section with a selection keeps its gold label and count chip. */
+.sb-rail .sb-head-label:not(.sb-head-on),.bd-rail .sb-head-label:not(.sb-head-on){color:#F5F1E7 !important;font-size:10.5px !important;letter-spacing:1px !important}
+.sb-rail .sb-head-chev,.bd-rail .sb-head-chev{color:rgba(245,241,231,0.82) !important}
 .sb-panel{transition:box-shadow .24s ease}
 .sb-panel:hover{box-shadow:${isDark
   ? "0 2px 4px rgba(0,0,0,0.5), 0 18px 36px -14px rgba(0,0,0,0.7)"
