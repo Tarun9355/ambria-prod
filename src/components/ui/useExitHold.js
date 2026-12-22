@@ -14,6 +14,6 @@ export default function useExitHold(value, ms = 250) {
     return () => clearTimeout(t);
   }, [value, ms]);
   if (value) last.current = value;
-  const closing = !value && !gone && !!last.current;
+  const closing = ms > 0 && !value && !gone && !!last.current;   // ms 0 = no exit animation: gone at once
   return { held: value || (closing ? last.current : null), closing };
 }

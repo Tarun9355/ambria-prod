@@ -16,7 +16,16 @@ import useExitHold from "./useExitHold.js";
 // screens in a browser that can animate to height:auto. Everywhere else (touch tablets, a slow connection, reduced motion) there
 // is no shrink, and a panel that only faded would leave a blank white hole at full height before vanishing - so it simply goes
 // at once (0) and the next panel's own fade-in does the work.
+// Cached for a second: every PanelSlot on the page asks on every render, and these media queries do not change that fast.
+let cache = { t: 0, key: -1, v: 0 };
 function exitMs(shrinkMs = 560) {
+  const now = typeof performance !== "undefined" ? performance.now() : 0;
+  if (cache.key === shrinkMs && now - cache.t < 1000) return cache.v;
+  const v = computeExitMs(shrinkMs);
+  cache = { t: now, key: shrinkMs, v };
+  return v;
+}
+function computeExitMs(shrinkMs) {
   try {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 0;
     if (document.documentElement.hasAttribute("data-lite")) return 0;   // slow connection (index.css :root[data-lite])
@@ -33,5 +42,5 @@ export default function PanelSlot({ open, ms, shrinkMs, children }) {
   if (!isValidElement(c)) return null;
   if (!closing) return c;
   const cls = String(c.props.className || "").replace(/\bui-reveal-soft\b/g, "").replace(/\s+/g, " ").trim();
-  return cloneElement(c, { className: (cls ? cls + " " : "") + "ui-collapse-out", "aria-hidden": true });
+  return cloneElement(c, { className: (cls ? cls + " " : "") + "ui-collapse-out", inert: true });
 }

@@ -19,6 +19,7 @@ export function withViewTransition(update, cls = "vt-soft") {
   try {
     const vt = document.startViewTransition(() => { flushSync(update); });
     vt.finished.then(done, done);
+    if (vt.ready && vt.ready.catch) vt.ready.catch(() => {});   // a transition skipped by a newer one rejects 'ready' - not an error
   } catch {
     done();
     update();

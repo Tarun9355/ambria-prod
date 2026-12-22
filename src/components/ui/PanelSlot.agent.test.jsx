@@ -54,16 +54,16 @@ describe("PanelSlot", () => {
   it("while open it hands back the child untouched (its own reveal animation plays)", () => {
     render(false); render(true);
     expect(rt.out.props.className).toBe("sec-grid ui-reveal-soft");
-    expect(rt.out.props["aria-hidden"]).toBeUndefined();
+    expect(rt.out.props.inert).toBeUndefined();
     expect(rt.out.props.children).toBe("truss");
   });
 
-  it("on close it keeps the LAST panel, drops the reveal class, adds ui-collapse-out and hides it from assistive tech", () => {
+  it("on close it keeps the LAST panel, drops the reveal class, adds ui-collapse-out and makes it inert (no focus, no clicks, hidden from assistive tech)", () => {
     render(false); render(true, "elements"); render(false);
     expect(rt.out).not.toBeNull();
     expect(rt.out.props.children).toBe("elements");
     expect(rt.out.props.className).toBe("sec-grid ui-collapse-out");
-    expect(rt.out.props["aria-hidden"]).toBe(true);
+    expect(rt.out.props.inert).toBe(true);
     expect(rt.out.props.id).toBe("p");
   });
 

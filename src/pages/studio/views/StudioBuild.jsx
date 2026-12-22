@@ -1399,6 +1399,9 @@ function LightboxPhoto({ src, alt, style }) {
   );
 }
 
+// Reduced motion: the rails / panels do not animate, so they must not be held on screen for an exit either.
+const prefersReducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+
 export default function StudioBuild({ ctx: ctxIn }) {
   // ── A FUNCTION THAT IS OVER: BUILD IS VIEW-ONLY ── (owner ask 2026-12-15, lib/studio/buildPastLock.js) On a booked deal, a
   // function whose date has passed can no longer be changed here - every ctx function that writes the deal is swapped for a
@@ -1613,7 +1616,11 @@ export default function StudioBuild({ ctx: ctxIn }) {
     const a = detailsAnchor.current;
     if (!a) return undefined;
     detailsAnchor.current = null;
+    a.off();
     if (!a.el.isConnected) return undefined;
+    // Scrolled between the click and the commit: the person has already moved the page themselves - leave it alone rather than
+    // snapping the header back to where it was at the click.
+    if (a.moved) return undefined;
     const pin = () => {
       const d = a.el.getBoundingClientRect().top - a.top;
       if (Math.abs(d) > 0.5) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
@@ -1718,7 +1725,18 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // The scroll-to-zone effect that lived here is gone with its only caller. It was local to this
   // file and nothing else referenced it, so it was dead once Details stopped scrolling.
   const toggleZoneCollapse = (k, anchorEl) => {
-    if (anchorEl?.getBoundingClientRect) detailsAnchor.current = { el: anchorEl, top: anchorEl.getBoundingClientRect().top };
+    if (anchorEl?.getBoundingClientRect) {
+      if (detailsAnchor.current?.off) detailsAnchor.current.off();
+      // `moved` flips if the person scrolls / touches / types between this click and the commit (a transition, so that gap can be
+      // 100ms+): then the pin below must not snap the header back. Wheel / touch / key only - the browser's own scroll anchoring
+      // does not fire them.
+      const a = { el: anchorEl, top: anchorEl.getBoundingClientRect().top, moved: false, off: null };
+      const mark = () => { a.moved = true; };
+      const evs = ["wheel", "touchstart", "keydown"];
+      evs.forEach((e) => window.addEventListener(e, mark, { passive: true, once: true }));
+      a.off = () => evs.forEach((e) => window.removeEventListener(e, mark));
+      detailsAnchor.current = a;
+    }
     // Expanding used to scroll the page to the zone. The zone header you just clicked is already
     // where you are looking, so the jump moved you away from it rather than towards it — it read
     // as the page navigating somewhere. Details now just opens in place.
@@ -1726,13 +1744,15 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // one — comparing costs across a dozen zones meant clicking "Details" a dozen times for the
     // same thing every time. The clicked zone's own NEXT state (open vs closed) is what every
     // other active zone adopts too; an OFF zone is left alone since it has no details to show.
-    const nextOpen = !isCollapsed(k);
     const allKeys = [...zoneKeys, ...customZones.map((cz) => cz.id)];
     // A transition: the whole page re-renders for this (every zone opens or shuts), and the 2026-12-22 recording showed ~100ms of
     // frozen frames between the click and the motion starting. As a transition React renders it in slices, the click stays
     // responsive and the animation starts the moment the new tree is ready, instead of the main thread being held for it.
     startTransition(() => {
       setZoneCollapsed((p) => {
+        // Worked out from the state the update is applied to, not the one rendered at click time: with the commit a few
+        // frames behind (this is a transition), a quick second click must see the first one's result and toggle back.
+        const nextOpen = p[k] === false;   // the stored flag is "collapsed": an expanded zone (false) is about to become collapsed (true)
         const next = { ...p };
         allKeys.forEach((zk) => { if (enabledEls[zk]) next[zk] = nextOpen; });
         return next;
@@ -2286,7 +2306,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 240ms exit; railMotion tags the root for ~480ms after
   // a toggle so the CSS can slide the panel; the build column glides via the FLIP in the layout effect below (the layout itself
   // changes at once, which the 2026-12-21 recording showed as the column jumping ~180px a frame before / after the panel).
-  const railHold = useExitHold(leftRailOpen, 290);
+  const railHold = useExitHold(leftRailOpen, prefersReducedMotion() ? 0 : 290);
   const railShown = !!railHold.held, railClosing = railHold.closing;
   const prevRailOpen = useRef(leftRailOpen);
   const [railMotion, setRailMotion] = useState(null);
@@ -2352,7 +2372,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   }, []);
   // The estimate rail and its folded tab swap places with a short slide/fade instead of a hard cut: the rail is held mounted
   // for its exit (useExitHold) as a fixed ghost while the tab is already in place. transform + opacity only.
-  const rightHold = useExitHold(rightRailOpen, 260);
+  const rightHold = useExitHold(rightRailOpen, prefersReducedMotion() ? 0 : 260);
   const rightClosing = rightHold.closing;
   // Element cards widen as each rail folds: 4 with both open, 6 with neither. A kit row spans
   // about half the grid, so it is derived rather than hardcoded against a fixed column count.
@@ -3616,7 +3636,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
    lights the others, and the colour dot grows a touch so the row reads as the one being pointed at. */
 /* the two palette pills: lift a ring on hover (scale stays in the list so the press spring from index.css still animates) */
 .pal-pill{transition:scale .42s var(--ease-spring),border-color .15s ease,box-shadow .2s ease}
-.pal-pill:hover{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}22}
+@media (hover:hover){.pal-pill:hover{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}22}}
 @media (prefers-reduced-motion: reduce){.pal-pill{transition:none}}
 .fp-opt{transition:background .12s ease,color .12s ease}
 .fp-opt > span:first-child{transition:transform .12s ease}
@@ -7315,7 +7335,7 @@ undefined
       // then competes only with that ancestor, not with the rail outside it. Rendering at the
       // body removes the ancestor from the question altogether.
       return createPortal((
-      <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
+      <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
         <span onClick={()=>setLightbox(null)} style={{position:"absolute",top:16,right:20,fontSize:30,lineHeight:1,color:"#fff",cursor:"pointer",fontWeight:300}}>×</span>
         {many&&<span title="Previous (←)" aria-label="Previous photo" onClick={e=>{e.stopPropagation();lightboxStep(-1);}} style={navBtn("left")}>{"‹"}</span>}
         {many&&<span title="Next (→)" aria-label="Next photo" onClick={e=>{e.stopPropagation();lightboxStep(1);}} style={navBtn("right")}>{"›"}</span>}
@@ -7396,7 +7416,7 @@ undefined
       const groups=[];pool.forEach(p=>{const g=groups[groups.length-1];if(g&&g.item.id===p.item.id)g.kits.push(p.kit);else groups.push({item:p.item,kits:[p.kit]});});
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
       return createPortal((
-        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
           <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
@@ -7520,7 +7540,7 @@ undefined
       const close=()=>{setFlowerPicker(null);setFlowerPickQ("");setFlowerPickCat("");};
       const pick=(m)=>{ close(); placeFlowerPick(k,idx,m); };
       return createPortal((
-        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
           <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP,flex:1,minWidth:0}}>🌸 {idx==null?"Which flower?":`Change flower${curEl?.name?` (now ${curEl.name})`:""}`}</div>
@@ -7609,7 +7629,7 @@ undefined
         setMandiVariantPicker(null);
       };
       return createPortal((
-        <div className={closing?"ui-overlay-out":"ui-overlay-in"} onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
           <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP}}>🌸 Which {parent?.name||"flower"} variant?</div>
