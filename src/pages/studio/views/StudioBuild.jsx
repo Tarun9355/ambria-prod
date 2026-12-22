@@ -5,6 +5,7 @@ import NumField from "../../../components/ui/NumField.jsx";
 import ExitHold from "../../../components/ui/ExitHold.jsx";
 import useExitHold from "../../../components/ui/useExitHold.js";
 import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+import ClientNoteField from "../../../components/studio/ClientNoteField.jsx";
 import { withViewTransition } from "../../../lib/viewTransition.js";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
@@ -2076,7 +2077,6 @@ export default function StudioBuild({ ctx: ctxIn }) {
       {showCosts && total > 0 && <span style={{color:textP,fontWeight:700}}>{fmt(total)}</span>}
     </span>;
   };
-  const [notesOpen, setNotesOpen] = useState({}); // per-zone: reveal the client-note field (else a small icon)
   // Per-zone photo-strip scroll containers, keyed by zone key — lets us scroll a strip back to
   // the start after picking a photo (it gets pinned to the front, but the scroll position doesn't
   // otherwise follow it there).
@@ -6709,25 +6709,8 @@ undefined
               })}
             </div>
           )}
-          {/* ═══ CLIENT NOTES per element — hidden behind a small icon until opened (or if a note exists) ═══ */}
-          <PanelSlot open={!!(notesOpen[k] || elNotes[k])}>{(notesOpen[k] || elNotes[k]) && (
-            <div className="ui-reveal-soft" style={{marginTop:10,background:elNotes[k]?(isDark?"rgba(201,169,110,0.06)":"#FFFDF7"):"transparent",borderRadius:10,padding:"10px 12px",border:`1px solid ${elNotes[k]?textP+"40":border}`}}>
-              <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
-                <span style={{display:"flex",color:textS}}><IconNote size={12}/></span>
-                <span style={{fontSize:12,fontWeight:600,color:elNotes[k]?textP:textS}}>Client Notes</span>
-                {elNotes[k]&&<span style={{fontSize:11,padding:"1px 6px",borderRadius:4,background:isDark?"rgba(255,255,255,0.06)":"#F0F0F0",color:textS}}>Will appear in PPT</span>}
-                {!elNotes[k]&&<span onClick={()=>setNotesOpen(p=>({...p,[k]:false}))} title="Close" style={{marginLeft:"auto",cursor:"pointer",color:textS,fontSize:14,lineHeight:1}}>×</span>}
-              </div>
-              <SmoothTextarea autoFocus={!!notesOpen[k]&&!elNotes[k]} value={elNotes[k]||""} onChange={e=>setElNotes(p=>({...p,[k]:e.target.value}))}
-                placeholder={`e.g. "Remove couch from stage", "Use only white roses", "Client wants minimal lighting"...`}
-                style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#12121F":"#fff",color:textP,fontSize:12.5,outline:"none",resize:"vertical",minHeight:36,maxHeight:100,boxSizing:"border-box",fontFamily:"inherit"}}/>
-            </div>
-          )}</PanelSlot>
-          <PanelSlot open={!(notesOpen[k] || elNotes[k])}>{!(notesOpen[k] || elNotes[k]) && (
-            <div className="ui-reveal-soft" style={{marginTop:10}}>
-              <span className="note-chip" role="button" tabIndex={0} onClick={()=>setNotesOpen(p=>({...p,[k]:true}))} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setNotesOpen(p=>({...p,[k]:true}));}}} title="Add a client note (shows in the PPT)" style={{display:"inline-flex",alignItems:"center",gap:5,cursor:"pointer",fontSize:12,fontWeight:600,color:textS,padding:"4px 10px",borderRadius:8,border:`1px dashed ${border}`}}><IconNote size={11}/> Add note</span>
-            </div>
-          )}</PanelSlot>
+          {/* ═══ CLIENT NOTES per element — a chip until opened (or if a note exists); its own component so opening it does not re-render Build ═══ */}
+          <ClientNoteField note={elNotes[k]} onChange={v=>setElNotes(p=>({...p,[k]:v}))} isDark={isDark} border={border} textP={textP} textS={textS}/>
 
         </div>}
       </div>);
