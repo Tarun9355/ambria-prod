@@ -223,3 +223,7 @@ input[type="number"]::-webkit-outer-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
+
+/* A full-screen modal that sets data-modal-open on <html> (Copy a build ...): the page behind it is not looked at, so its ambient
+   loops (the drifting washes, colour bands and head waves) pause - that churn under a scrolling list is what made it stutter. */
+:root[data-modal-open] :is(.sb-wash span, .sb-band, .sb-wash-top, .ei-wash span, .ei-band, .ei-wave, .ei-glow) { animation-play-state: paused !important; }

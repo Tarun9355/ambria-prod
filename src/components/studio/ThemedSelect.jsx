@@ -31,7 +31,7 @@ export function typeaheadIndex(opts, typed, from) {
   return -1;
 }
 
-export default function ThemedSelect({ value, onChange, options, placeholder = "Select", triggerStyle, accent = "#C9A96E", isDark = false, textP, textM, ariaLabel, disabled = false }) {
+export default function ThemedSelect({ value, onChange, options, placeholder = "Select", triggerStyle, accent = "#C9A96E", isDark = false, textP, textM, ariaLabel, disabled = false, zIndex = 5000 }) {
   const uid = useId();
   const opts = useMemo(() => optionList(options), [options]);
   const selIdx = opts.findIndex((o) => o.value === value);
@@ -148,7 +148,7 @@ export default function ThemedSelect({ value, onChange, options, placeholder = "
           aria-label={ariaLabel}
           className={closing ? "ui-drop-out" : "ui-drop-in"}
           inert={closing || undefined}
-          style={{ position: "fixed", left: b.left, width: b.width, ...pos, maxHeight: maxH, overflowY: "auto", overscrollBehavior: "contain", zIndex: 5000, background: bg, border: `1px solid ${line}`, borderRadius: 12, padding: 5, transformOrigin: flip ? "24px 100%" : "24px 0", boxShadow: isDark ? "0 2px 4px rgba(0,0,0,0.5), 0 18px 40px -10px rgba(0,0,0,0.75)" : "0 2px 4px rgba(26,26,46,0.08), 0 18px 40px -12px rgba(26,26,46,0.32)", scrollbarWidth: "thin", scrollbarColor: `${accent}88 transparent` }}
+          style={{ position: "fixed", left: b.left, width: b.width, ...pos, maxHeight: maxH, overflowY: "auto", overscrollBehavior: "contain", zIndex, background: bg, border: `1px solid ${line}`, borderRadius: 12, padding: 5, transformOrigin: flip ? "24px 100%" : "24px 0", boxShadow: isDark ? "0 2px 4px rgba(0,0,0,0.5), 0 18px 40px -10px rgba(0,0,0,0.75)" : "0 2px 4px rgba(26,26,46,0.08), 0 18px 40px -12px rgba(26,26,46,0.32)", scrollbarWidth: "thin", scrollbarColor: `${accent}88 transparent` }}
         >
           {opts.map((o, i) => {
             const picked = i === selIdx;

@@ -1,7 +1,10 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef, useDeferredValue } from "react";
 import { fnSnapHasData } from "../../lib/studio/sessionData";
 import { CLIENT_SHIFTS_DD } from "../../lib/studio/taxonomy";
 import { isPastFunction, localToday } from "../../lib/studio/pastFunctionLock";
+import { IconSearch, IconChevron } from "../icons.jsx";
+import VenueSearchSelect from "./VenueSearchSelect.jsx";
+import ThemedSelect from "./ThemedSelect.jsx";
 
 // "Copy a build from an existing client" — lets a salesperson search for any other deal, pick one
 // or more of ITS functions (each one individually, not the whole deal), and drop that function's
@@ -13,6 +16,15 @@ import { isPastFunction, localToday } from "../../lib/studio/pastFunctionLock";
 // A function's build lives at `client.sessions[0].fnSnapshots[idx]`, exactly the shape
 // restoreBuildState expects; its label/date/venue/shift/pax metadata lives in `client.functions[idx]`
 // (both arrays share the same index — fn 1 is index 0, "extra" functions are index 1+).
+//
+// Look: the same ink head bar with gold on it as Event Info's cards, a serif title, a search field with its icon,
+// client rows with an initial tile and a function-count pill, and the same themed dropdowns the rest of Studio uses.
+//
+// Scrolling: the list is the only thing that scrolls (overscroll-behavior: contain so a wheel at its end never drags the
+// page behind), the page behind is locked and its ambient animation paused while this is open (that churn under a
+// scrolling list is what made it stutter), and the hover is CSS - not a style write on every row the pointer crosses.
+const EXIT_MS = 220;
+
 export default function CopyBuildModal({
   clientLedger, activeClientId, currentVenue, currentFnType,
   allInhouseGroups = [], allOutdoorDB = [],
@@ -20,9 +32,41 @@ export default function CopyBuildModal({
   onCopy, onClose,
 }) {
   const [q, setQ] = useState("");
+  const dq = useDeferredValue(q); // typing stays instant; the list catches up a beat later
   const [pickedClientId, setPickedClientId] = useState(null);
   // fnIdx -> { date, venue } for the function(s) ticked on the currently-open client
   const [picks, setPicks] = useState({});
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef(null);
+
+  const close = () => {
+    if (closing) return;
+    setClosing(true);
+    closeTimer.current = setTimeout(onClose, EXIT_MS);
+  };
+  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  // Esc closes; the page behind neither scrolls nor animates while this is up.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    document.addEventListener("keydown", onKey);
+    const root = document.documentElement;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    root.setAttribute("data-modal-open", "1");
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+      root.removeAttribute("data-modal-open");
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ink = isDark ? "#E8EBF2" : "#14141F";
+  const gold = isDark ? "#D9BE86" : "#8A6A2F";
+  const muted = isDark ? "#A6ADC0" : "#5A6076";
+  const hair = isDark ? "rgba(255,255,255,0.1)" : "rgba(26,26,46,0.1)";
+  const field = isDark ? "#12121F" : "#fff";
+  const wash = isDark ? "rgba(201,169,110,0.12)" : "#FBF4E6";
+  const headFill = isDark ? "linear-gradient(180deg,#17142B,#100E1F)" : "linear-gradient(180deg,#221C42 0%,#15122A 100%)";
 
   // Real venue names only (the same in-house/outdoor catalog Event Info's own venue dropdown
   // offers) — "venue" used to be a flat text field here, free to typo or drift from what's
@@ -32,9 +76,14 @@ export default function CopyBuildModal({
   // catalog still needs to show up as something, not silently blank — same "Others" sentinel +
   // side text field Event Info itself falls back to for a not-yet-listed venue.
   const venueFilled = (p) => !!(p?.venue && (p.venue !== "Others" || (p.venueOther || "").trim()));
+  const venueGroups = useMemo(() => [
+    ...allInhouseGroups.map((g) => ({ label: `Ambria ${g.parent}`, items: g.subVenues.map((sv) => ({ value: sv, label: sv })) })),
+    { label: "Empanelled Outside Venues", items: allOutdoorDB.filter((v) => v.empanelled).map((v) => ({ value: v.name, label: v.name, badge: "★" })) },
+    { label: "Other Outside Venues", items: allOutdoorDB.filter((v) => !v.empanelled).map((v) => ({ value: v.name, label: v.name })) },
+  ].filter((g) => g.items.length > 0), [allInhouseGroups, allOutdoorDB]);
 
   const candidates = useMemo(() => {
-    const tokens = q.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const tokens = dq.toLowerCase().trim().split(/\s+/).filter(Boolean);
     return (clientLedger || [])
       .filter((c) => c.id !== activeClientId && (c.sessions?.length || 0) > 0)
       .filter((c) => {
@@ -43,7 +92,7 @@ export default function CopyBuildModal({
         return tokens.every((t) => hay.includes(t));
       })
       .slice(0, 40);
-  }, [clientLedger, activeClientId, q]);
+  }, [clientLedger, activeClientId, dq]);
 
   const pickedClient = pickedClientId ? (clientLedger || []).find((c) => c.id === pickedClientId) : null;
   const session = pickedClient?.sessions?.[0] || null;
@@ -80,7 +129,7 @@ export default function CopyBuildModal({
   const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift));
 
   const doCopy = () => {
-    if (!session || !allFilled) return;
+    if (closing || !session || !allFilled) return;
     let intoCurrent = null;
     const newItems = [];
     pickedIdxs.sort((a, b) => a - b).forEach((idx) => {
@@ -100,46 +149,98 @@ export default function CopyBuildModal({
       });
     });
     onCopy({ intoCurrent, newItems });
-    onClose();
+    close();
   };
 
   const fmtDate = (d) => { if (!d) return "—"; try { return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }); } catch { return d; } };
+  const initial = (name) => (String(name || "?").trim()[0] || "?").toUpperCase();
+  const fieldBase = { width: "100%", boxSizing: "border-box", padding: "9px 12px", borderRadius: 10, background: field, color: textP || ink, fontSize: 12.5, outline: "none", fontFamily: "inherit" };
+  const eyebrow = { fontSize: 9.5, fontWeight: 700, letterSpacing: 1.1, textTransform: "uppercase", color: muted, marginBottom: 5 };
+
+  const css = `
+.cbm-row{transition:border-color .2s ease, background-color .2s ease, box-shadow .22s ease, scale .42s var(--ease-spring, ease)}
+.cbm-row:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+.cbm-x,.cbm-back{transition:background-color .2s ease, border-color .2s ease, color .2s ease, scale .42s var(--ease-spring, ease)}
+.cbm-x:active,.cbm-back:active{scale:.92}
+.cbm-x:focus-visible,.cbm-back:focus-visible,.cbm-search:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+.cbm-search{transition:border-color .2s ease, box-shadow .22s ease}
+.cbm-search:focus{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}33}
+.cbm-input{transition:border-color .2s ease, box-shadow .22s ease}
+.cbm-input:focus{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}33;outline:none}
+.cbm-btn{transition:background-color .2s ease, filter .18s ease, box-shadow .2s ease, scale .42s var(--ease-spring, ease)}
+.cbm-btn:not(:disabled):active{scale:.97}
+.cbm-btn:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+@media (hover: hover) and (pointer: fine){
+  .cbm-row:hover{border-color:${accent} !important;background:${wash} !important;box-shadow:0 10px 22px -14px rgba(26,26,46,0.45)}
+  .cbm-x:hover,.cbm-back:hover{background:rgba(255,255,255,0.14) !important;border-color:rgba(255,255,255,0.4) !important;color:#fff !important}
+  .cbm-btn:not(:disabled):hover{filter:brightness(1.06)}
+}
+.cbm-list{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:${accent}88 transparent}
+@media (prefers-reduced-motion: reduce){
+  .cbm-row,.cbm-x,.cbm-back,.cbm-btn,.cbm-search,.cbm-input{transition:none}
+  .cbm-x:active,.cbm-back:active,.cbm-btn:not(:disabled):active{scale:1}
+}`;
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 10500, background: "rgba(10,10,20,0.85)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ width: "min(640px, 100%)", maxHeight: "85vh", background: isDark ? "#0F0F1A" : "#fff", borderRadius: 14, border: `1px solid ${border}`, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-        <div style={{ padding: "14px 18px", borderBottom: `1px solid ${border}`, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: textP, display: "flex", alignItems: "center", gap: 8 }}>
-            {pickedClient && <span onClick={back} title="Back to search" style={{ cursor: "pointer", color: textS, fontSize: 16 }}>‹</span>}
-            📋 {pickedClient ? `Copy from ${pickedClient.name}` : "Copy a build from another client"}
+    <div className={closing ? "ui-overlay-out" : "ui-overlay-in"} inert={closing || undefined} onClick={close}
+      style={{ position: "fixed", inset: 0, zIndex: 10500, background: "rgba(10,10,20,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <style>{css}</style>
+      <div role="dialog" aria-modal="true" aria-label="Copy a build from another client"
+        className={(closing ? "ui-pop-out" : "ui-spring-in") + " ui-press-scope"} onClick={(e) => e.stopPropagation()}
+        style={{ width: "min(660px, 100%)", maxHeight: "86vh", background: isDark ? "#0F0F1A" : "#FFFEFB", borderRadius: 18, border: `1px solid ${accent}55`, display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 30px 80px -20px rgba(0,0,0,0.7)" }}>
+        {/* ink head with the gold on it, as on Event Info's cards */}
+        <div style={{ background: headFill, borderBottom: `1px solid ${accent}38`, padding: "16px 20px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+          {pickedClient && (
+            <button type="button" className="cbm-back" onClick={back} aria-label="Back to search"
+              style={{ width: 32, height: 32, borderRadius: 10, border: "1px solid rgba(255,255,255,0.2)", background: "transparent", color: "rgba(245,241,231,0.85)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <span style={{ display: "flex", transform: "rotate(90deg)" }}><IconChevron size={14} /></span>
+            </button>
+          )}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontFamily: "'Playfair Display',Georgia,serif", fontSize: 17, fontWeight: 600, color: "#F5F1E7", letterSpacing: 0.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {pickedClient ? `Copy from ${pickedClient.name || "client"}` : "Copy a build from another client"}
+            </div>
+            <div style={{ fontSize: 10.5, color: "rgba(201,169,110,0.85)", marginTop: 3 }}>
+              {pickedClient ? "Tick the functions to bring over" : "Pick a deal that already has a saved build"}
+            </div>
           </div>
-          <button onClick={onClose} style={{ padding: "6px 10px", borderRadius: 6, border: `1px solid ${border}`, background: "transparent", color: textS, fontSize: 13, cursor: "pointer" }}>✕</button>
+          <button type="button" className="cbm-x" onClick={close} aria-label="Close"
+            style={{ width: 32, height: 32, borderRadius: 10, border: "1px solid rgba(255,255,255,0.2)", background: "transparent", color: "rgba(245,241,231,0.85)", cursor: "pointer", fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>✕</button>
         </div>
 
         {!pickedClient ? (
           <>
-            <div style={{ padding: "10px 18px" }}>
-              <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Search by client name, phone or venue…"
-                style={{ width: "100%", padding: "8px 10px", borderRadius: 8, border: `1px solid ${border}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 12 }} />
+            <div style={{ padding: "14px 20px 10px", flexShrink: 0 }}>
+              <div style={{ position: "relative" }}>
+                <span aria-hidden="true" style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", display: "flex", color: muted, pointerEvents: "none" }}><IconSearch size={14} /></span>
+                <input className="cbm-search" value={q} onChange={(e) => setQ(e.target.value)} autoFocus placeholder="Search by client name, phone or venue…"
+                  style={{ ...fieldBase, paddingLeft: 36, border: `1px solid ${hair}` }} />
+              </div>
+              <div style={{ fontSize: 10.5, color: muted, marginTop: 8 }}>
+                {candidates.length === 0 ? "No matches" : `${candidates.length}${candidates.length === 40 ? "+" : ""} deal${candidates.length === 1 ? "" : "s"} with a saved build`}
+              </div>
             </div>
-            <div style={{ padding: "0 18px 16px", overflowY: "auto", flex: 1 }}>
+            <div className="cbm-list" style={{ padding: "2px 20px 18px", flex: 1, minHeight: 0 }}>
               {candidates.length === 0 ? (
-                <div style={{ padding: "24px 10px", textAlign: "center", color: textS, fontSize: 11, borderRadius: 8, border: `1px dashed ${border}` }}>
+                <div style={{ padding: "28px 10px", textAlign: "center", color: muted, fontSize: 12, borderRadius: 12, border: `1px dashed ${hair}` }}>
                   No matching deals with a saved build.
                 </div>
               ) : candidates.map((c) => {
                 const nFns = Math.max(1, (c.functions || []).length);
                 return (
-                  <div key={c.id} onClick={() => openClient(c)}
-                    style={{ padding: "9px 11px", borderRadius: 9, cursor: "pointer", border: `1px solid ${border}`, marginBottom: 7, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}
-                    onMouseEnter={(e) => { e.currentTarget.style.borderColor = accent; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.borderColor = border; }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 600, color: textP, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name || "—"}</div>
-                      <div style={{ fontSize: 10.5, color: textS, marginTop: 2 }}>{c.venue || "—"} · {fmtDate(c.eventDate)}</div>
-                    </div>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: accent, flexShrink: 0, padding: "3px 8px", borderRadius: 999, border: `1px solid ${accent}55` }}>
-                      {nFns} fn{nFns === 1 ? "" : "s"}
+                  <div key={c.id} className="cbm-item" style={{ marginBottom: 8 }}>
+                    <div className="cbm-row" role="button" tabIndex={0} onClick={() => openClient(c)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openClient(c); } }}
+                      style={{ padding: "10px 12px", borderRadius: 12, cursor: "pointer", border: `1px solid ${hair}`, background: cardBg || field, display: "flex", alignItems: "center", gap: 12 }}>
+                      <div aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Playfair Display',Georgia,serif", fontSize: 15, fontWeight: 600, color: gold, background: wash, border: `1px solid ${accent}44` }}>{initial(c.name)}</div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: textP || ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name || "—"}</div>
+                        <div style={{ fontSize: 11, color: muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.venue || "—"} · {fmtDate(c.eventDate)}</div>
+                      </div>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: gold, flexShrink: 0, padding: "3px 9px", borderRadius: 999, border: `1px solid ${accent}55`, background: wash }}>
+                        {nFns} fn{nFns === 1 ? "" : "s"}
+                      </div>
+                      <span aria-hidden="true" style={{ display: "flex", color: muted, transform: "rotate(-90deg)", flexShrink: 0 }}><IconChevron size={12} /></span>
                     </div>
                   </div>
                 );
@@ -148,8 +249,8 @@ export default function CopyBuildModal({
           </>
         ) : (
           <>
-            <div style={{ padding: "0 18px 16px", overflowY: "auto", flex: 1 }}>
-              <div style={{ fontSize: 10.5, color: textS, margin: "12px 0 8px" }}>Tick the function(s) to copy — only the zones/elements get copied, give each one its own date, venue and shift for this deal.</div>
+            <div className="cbm-list" style={{ padding: "0 20px 16px", flex: 1, minHeight: 0 }}>
+              <div style={{ fontSize: 11.5, color: muted, margin: "14px 0 10px", lineHeight: 1.5 }}>Only the zones and elements get copied. Give each function its own date, venue and shift for this deal.</div>
               {fns.map((f, idx) => {
                 const build = session?.fnSnapshots?.[idx];
                 const hasData = fnSnapHasData(build);
@@ -158,21 +259,26 @@ export default function CopyBuildModal({
                 const label = (f.type && String(f.type).trim()) || `Function ${idx + 1}`;
                 const sameType = isSameType(idx);
                 const claimsCurrent = checked && idx === claimedIdx;
+                const p = picks[idx];
                 return (
-                  <div key={idx} style={{ borderRadius: 9, border: `1px solid ${checked ? accent : border}`, marginBottom: 8, overflow: "hidden" }}>
-                    <div onClick={() => hasData && togglePick(idx)}
-                      style={{ padding: "9px 11px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, cursor: hasData ? "pointer" : "not-allowed", opacity: hasData ? 1 : 0.45 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0 }}>
-                        <span style={{ width: 16, height: 16, borderRadius: 4, flexShrink: 0, border: `1.5px solid ${checked ? accent : textS}`, background: checked ? accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: "#1a1a2e", fontWeight: 800 }}>{checked ? "✓" : ""}</span>
+                  <div key={idx} style={{ borderRadius: 12, border: `1px solid ${checked ? accent : hair}`, background: checked ? wash : (cardBg || field), marginBottom: 9, overflow: "hidden", transition: "border-color .2s ease, background-color .2s ease" }}>
+                    <div className={hasData ? "cbm-row" : undefined} role="checkbox" aria-checked={checked} aria-disabled={!hasData} tabIndex={hasData ? 0 : -1}
+                      onClick={() => hasData && togglePick(idx)}
+                      onKeyDown={(e) => { if (hasData && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); togglePick(idx); } }}
+                      style={{ padding: "11px 12px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, cursor: hasData ? "pointer" : "not-allowed", opacity: hasData ? 1 : 0.5, border: "none" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                        <span aria-hidden="true" style={{ width: 18, height: 18, borderRadius: 6, flexShrink: 0, border: `1.5px solid ${checked ? accent : muted}`, background: checked ? accent : "transparent", display: "flex", alignItems: "center", justifyContent: "center", transition: "background-color .2s ease, border-color .2s ease" }}>
+                          {checked && <svg width="11" height="11" viewBox="0 0 13 13" fill="none"><path d="M2.5 6.8 5.3 9.5 10.5 3.8" stroke="#1a1a2e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                        </span>
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontSize: 12, fontWeight: 600, color: textP, display: "flex", alignItems: "center", gap: 6 }}>
+                          <div style={{ fontSize: 13, fontWeight: 600, color: textP || ink, display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
                             {label}
-                            {sameType && <span style={{ fontSize: 9, fontWeight: 700, padding: "1px 6px", borderRadius: 999, background: isDark ? "rgba(16,185,129,0.18)" : "rgba(5,150,105,0.1)", color: "#059669" }}>Same type as this session</span>}
+                            {sameType && <span style={{ fontSize: 9.5, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: isDark ? "rgba(16,185,129,0.18)" : "rgba(5,150,105,0.1)", color: "#059669" }}>Same type as this session</span>}
                           </div>
-                          <div style={{ fontSize: 10, color: textS }}>{fmtDate(f.date)}{f.shift ? ` · ${f.shift}` : ""} · {f.venue || "—"}</div>
+                          <div style={{ fontSize: 11, color: muted, marginTop: 2 }}>{fmtDate(f.date)}{f.shift ? ` · ${f.shift}` : ""} · {f.venue || "—"}</div>
                         </div>
                       </div>
-                      <div style={{ fontSize: 10.5, fontWeight: 700, color: hasData ? "#059669" : textS, flexShrink: 0 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: hasData ? "#059669" : muted, flexShrink: 0, textAlign: "right" }}>
                         {hasData ? (totalInfo ? `₹${Math.round(totalInfo.total).toLocaleString("en-IN")}${totalInfo.tier ? ` · ${totalInfo.tier}` : ""}` : "has a build") : "no build saved"}
                       </div>
                     </div>
@@ -181,43 +287,50 @@ export default function CopyBuildModal({
                         same-type pick (or any different-type one) still needs its own date/venue,
                         since only one ticked function can land in the slot already open here. */}
                     {claimsCurrent ? (
-                      <div style={{ padding: "0 11px 10px", fontSize: 10.5, color: "#059669" }}>
+                      <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 41px", fontSize: 11, color: "#059669", lineHeight: 1.5 }}>
                         ↳ Loads directly into this session — keeps its current date, venue and shift. No new function is created.
                       </div>
                     ) : checked && (
-                      <div style={{ padding: "0 11px 10px", display: "flex", gap: 8 }}>
-                        <input type="date" min={localToday()} value={picks[idx].date} onChange={(e) => setPickField(idx, "date", e.target.value)}
-                          title={isPastFunction(picks[idx].date) ? "Past dates can't be picked" : undefined}
-                          style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].date && !isPastFunction(picks[idx].date) ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
-                        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
-                          <select value={picks[idx].venue} onChange={(e) => setPickField(idx, "venue", e.target.value)}
-                            style={{ width: "100%", padding: "6px 8px", borderRadius: 7, border: `1px solid ${venueFilled(picks[idx]) ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }}>
-                            <option value="">Select venue</option>
-                            {allInhouseGroups.map((g) => <optgroup key={g.parent} label={`Ambria ${g.parent}`}>{g.subVenues.map((sv) => <option key={sv} value={sv}>{sv}</option>)}</optgroup>)}
-                            {allOutdoorDB.filter((v) => v.empanelled).length > 0 && <optgroup label="Empanelled Outside Venues">{allOutdoorDB.filter((v) => v.empanelled).map((v) => <option key={v.name} value={v.name}>{v.name} ★</option>)}</optgroup>}
-                            {allOutdoorDB.filter((v) => !v.empanelled).length > 0 && <optgroup label="Other Outside Venues">{allOutdoorDB.filter((v) => !v.empanelled).map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}</optgroup>}
-                            <option value="Others">Others (type custom)</option>
-                          </select>
-                          {picks[idx].venue === "Others" && (
-                            <input value={picks[idx].venueOther || ""} onChange={(e) => setPickField(idx, "venueOther", e.target.value)} placeholder="Venue name"
-                              style={{ width: "100%", padding: "6px 8px", borderRadius: 7, border: `1px solid ${(picks[idx].venueOther || "").trim() ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }} />
+                      <div className="ui-reveal-soft" style={{ padding: "2px 12px 14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                        <div>
+                          <div style={eyebrow}>Date <span style={{ color: "#DC2626" }}>*</span></div>
+                          <input className="cbm-input" type="date" min={localToday()} value={p.date} onChange={(e) => setPickField(idx, "date", e.target.value)}
+                            title={isPastFunction(p.date) ? "Past dates can't be picked" : undefined}
+                            style={{ ...fieldBase, border: `1px solid ${p.date && !isPastFunction(p.date) ? hair : "#F87171"}` }} />
+                        </div>
+                        <div>
+                          <div style={eyebrow}>Shift <span style={{ color: "#DC2626" }}>*</span></div>
+                          <ThemedSelect ariaLabel="Shift" value={p.shift || ""} onChange={(v) => setPickField(idx, "shift", v)} options={CLIENT_SHIFTS_DD}
+                            placeholder="Select shift" zIndex={11000} accent={accent} isDark={isDark} textP={textP} textM={muted}
+                            triggerStyle={{ ...fieldBase, border: `1px solid ${p.shift ? hair : "#F87171"}` }} />
+                        </div>
+                        <div style={{ gridColumn: "1 / -1" }}>
+                          <div style={eyebrow}>Venue <span style={{ color: "#DC2626" }}>*</span></div>
+                          <VenueSearchSelect
+                            value={p.venue} valueLabel={p.venue === "Others" ? "Others (type custom)" : p.venue}
+                            groups={venueGroups} zIndex={11000} accent={accent} isDark={isDark} textP={textP} textM={muted}
+                            inputStyle={{ ...fieldBase, border: `1px solid ${venueFilled(p) ? hair : "#F87171"}` }}
+                            onPick={(v) => setPickField(idx, "venue", v)}
+                            onOther={() => setPicks((all) => ({ ...all, [idx]: { ...(all[idx] || {}), venue: "Others", venueOther: all[idx]?.venueOther || "" } }))}
+                          />
+                          {p.venue === "Others" && (
+                            <input className="cbm-input" value={p.venueOther || ""} onChange={(e) => setPickField(idx, "venueOther", e.target.value)} placeholder="Venue name"
+                              style={{ ...fieldBase, marginTop: 8, border: `1px solid ${(p.venueOther || "").trim() ? hair : "#F87171"}` }} />
                           )}
                         </div>
-                        <select value={picks[idx].shift || ""} onChange={(e) => setPickField(idx, "shift", e.target.value)}
-                          style={{ flex: 1, padding: "6px 8px", borderRadius: 7, border: `1px solid ${picks[idx].shift ? border : "#F87171"}`, background: isDark ? "#1A1A2E" : "#fff", color: textP, fontSize: 11.5 }}>
-                          <option value="">Shift</option>
-                          {CLIENT_SHIFTS_DD.map((s) => <option key={s} value={s}>{s}</option>)}
-                        </select>
                       </div>
                     )}
                   </div>
                 );
               })}
             </div>
-            <div style={{ padding: "12px 18px", borderTop: `1px solid ${border}`, display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <button onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, border: `1px solid ${border}`, background: "transparent", color: textS, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
-              <button onClick={doCopy} disabled={!allFilled}
-                style={{ padding: "8px 16px", borderRadius: 8, border: "none", background: allFilled ? accent : border, color: allFilled ? "#1a1a2e" : textS, fontSize: 12, fontWeight: 700, cursor: allFilled ? "pointer" : "not-allowed" }}>
+            <div style={{ padding: "13px 20px", borderTop: `1px solid ${hair}`, display: "flex", alignItems: "center", gap: 10, flexShrink: 0, background: isDark ? "#0F0F1A" : "#FFFEFB" }}>
+              <div style={{ flex: 1, fontSize: 11, color: muted }}>
+                {pickedIdxs.length === 0 ? "Nothing ticked yet" : allFilled ? "Ready to copy" : "Fill the red fields to continue"}
+              </div>
+              <button type="button" className="cbm-btn" onClick={close} style={{ padding: "9px 16px", borderRadius: 10, border: `1px solid ${hair}`, background: "transparent", color: muted, fontSize: 12.5, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
+              <button type="button" className="cbm-btn" onClick={doCopy} disabled={!allFilled}
+                style={{ padding: "9px 20px", borderRadius: 10, border: "none", background: allFilled ? accent : hair, color: allFilled ? "#1a1a2e" : muted, fontSize: 12.5, fontWeight: 700, cursor: allFilled ? "pointer" : "not-allowed" }}>
                 Copy {pickedIdxs.length || ""} function{pickedIdxs.length === 1 ? "" : "s"}
               </button>
             </div>
