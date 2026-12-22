@@ -66,6 +66,11 @@ export default function CopyBuildModal({
   const hair = isDark ? "rgba(255,255,255,0.1)" : "rgba(26,26,46,0.1)";
   const field = isDark ? "#12121F" : "#fff";
   const wash = isDark ? "rgba(201,169,110,0.12)" : "#FBF4E6";
+  // The page's own wash colours (gold, violet, rose), held still and faint behind the list - static paint, so nothing repaints while it scrolls.
+  const ground = isDark ? "#0F0F1A" : "#FFFEFB";
+  const groundArt = isDark
+    ? "radial-gradient(60% 38% at 100% 0%, rgba(201,169,110,0.10), transparent 70%), radial-gradient(55% 42% at 0% 100%, rgba(124,92,214,0.13), transparent 70%), radial-gradient(40% 28% at 92% 100%, rgba(214,158,140,0.07), transparent 70%)"
+    : "radial-gradient(60% 38% at 100% 0%, rgba(201,169,110,0.20), transparent 70%), radial-gradient(55% 42% at 0% 100%, rgba(124,92,214,0.10), transparent 70%), radial-gradient(40% 28% at 92% 100%, rgba(214,158,140,0.14), transparent 70%)";
   const headFill = isDark ? "linear-gradient(180deg,#17142B,#100E1F)" : "linear-gradient(180deg,#221C42 0%,#15122A 100%)";
 
   // Real venue names only (the same in-house/outdoor catalog Event Info's own venue dropdown
@@ -175,6 +180,7 @@ export default function CopyBuildModal({
   .cbm-x:hover,.cbm-back:hover{background:rgba(255,255,255,0.14) !important;border-color:rgba(255,255,255,0.4) !important;color:#fff !important}
   .cbm-btn:not(:disabled):hover{filter:brightness(1.06)}
 }
+.cbm-head > *:not(svg){position:relative;z-index:1}
 .cbm-list{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:${accent}88 transparent}
 @media (prefers-reduced-motion: reduce){
   .cbm-row,.cbm-x,.cbm-back,.cbm-btn,.cbm-search,.cbm-input{transition:none}
@@ -187,9 +193,16 @@ export default function CopyBuildModal({
       <style>{css}</style>
       <div role="dialog" aria-modal="true" aria-label="Copy a build from another client"
         className={(closing ? "ui-pop-out" : "ui-spring-in") + " ui-press-scope"} onClick={(e) => e.stopPropagation()}
-        style={{ width: "min(660px, 100%)", maxHeight: "86vh", background: isDark ? "#0F0F1A" : "#FFFEFB", borderRadius: 18, border: `1px solid ${accent}55`, display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 30px 80px -20px rgba(0,0,0,0.7)" }}>
+        style={{ width: "min(660px, 100%)", maxHeight: "86vh", backgroundColor: ground, backgroundImage: groundArt, borderRadius: 18, border: `1px solid ${accent}55`, display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 30px 80px -20px rgba(0,0,0,0.7)" }}>
         {/* ink head with the gold on it, as on Event Info's cards */}
-        <div style={{ background: headFill, borderBottom: `1px solid ${accent}38`, padding: "16px 20px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+        <div className="cbm-head" style={{ background: headFill, borderBottom: `1px solid ${accent}38`, padding: "16px 20px", display: "flex", alignItems: "center", gap: 12, flexShrink: 0, position: "relative", overflow: "hidden" }}>
+          {/* the heading bars' drifting waves, held still: gold, violet and rose folds fading out under the title */}
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 400 64" preserveAspectRatio="none"
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", WebkitMaskImage: "linear-gradient(90deg,transparent 0%,transparent 30%,rgba(0,0,0,.55) 62%,#000 100%)", maskImage: "linear-gradient(90deg,transparent 0%,transparent 30%,rgba(0,0,0,.55) 62%,#000 100%)" }}>
+            <path d="M0 40 C66 29 134 29 200 40 C266 51 334 51 400 40 L400 64 L0 64 Z" fill={accent} fillOpacity=".18" />
+            <path d="M0 50 C66 40 134 40 200 50 C266 60 334 60 400 50 L400 64 L0 64 Z" fill="#7C5CD6" fillOpacity=".28" />
+            <path d="M0 32 C66 20 134 20 200 32 C266 44 334 44 400 32 L400 64 L0 64 Z" fill="#D69E8C" fillOpacity=".15" />
+          </svg>
           {pickedClient && (
             <button type="button" className="cbm-back" onClick={back} aria-label="Back to search"
               style={{ width: 32, height: 32, borderRadius: 10, border: "1px solid rgba(255,255,255,0.2)", background: "transparent", color: "rgba(245,241,231,0.85)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
@@ -324,7 +337,7 @@ export default function CopyBuildModal({
                 );
               })}
             </div>
-            <div style={{ padding: "13px 20px", borderTop: `1px solid ${hair}`, display: "flex", alignItems: "center", gap: 10, flexShrink: 0, background: isDark ? "#0F0F1A" : "#FFFEFB" }}>
+            <div style={{ padding: "13px 20px", borderTop: `1px solid ${hair}`, display: "flex", alignItems: "center", gap: 10, flexShrink: 0, background: isDark ? "rgba(15,15,26,0.82)" : "rgba(255,254,251,0.82)" }}>
               <div style={{ flex: 1, fontSize: 11, color: muted }}>
                 {pickedIdxs.length === 0 ? "Nothing ticked yet" : allFilled ? "Ready to copy" : "Fill the red fields to continue"}
               </div>
