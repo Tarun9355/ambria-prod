@@ -1155,6 +1155,7 @@ export default function StudioEventInfo({ ctx }) {
 @media (pointer: coarse){
   .ei-root button{min-height:34px}
   .ei-root input,.ei-root select{min-height:44px;font-size:16px}
+  .ei-root .ts-trigger{min-height:44px;font-size:16px}
   .ei-two{gap:16px}
 }
 @media (max-width: 640px){
