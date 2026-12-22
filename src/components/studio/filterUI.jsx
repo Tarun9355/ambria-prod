@@ -209,11 +209,12 @@ export function makeFilterUI({ isDark, accent, textP, S }) {
       borderBottom: last ? "none" : `1px solid ${hairline}` }}>
       {/* The negative margin matches the panel body's 16px padding less a 4px inset, so the hover
           fill reads as a full-width tile for the whole row rather than a band floating short of the
-          card edge; the taller padding gives it a tile's height. `width:auto` because those negative
-          margins already stretch it — width:100% would add 24px on top and overflow the panel. */}
+          card edge; the taller padding gives it a tile's height. The width is spelled out (100% + the two
+          12px bleeds): a <button> does not stretch to fill its row the way a div does, so with width:auto
+          it was only as wide as its label and the rest of the row did nothing when clicked. */}
       <button type="button" className="sb-head" onClick={onToggle}
         aria-expanded={open} aria-controls={`sb-sec-${id}`}
-        style={{width:"auto",display:"flex",alignItems:"center",gap:7,padding:"9px 12px",margin:"0 -12px",
+        style={{width:"calc(100% + 24px)",boxSizing:"border-box",display:"flex",alignItems:"center",gap:7,padding:"9px 12px",margin:"0 -12px",
           border:"none",background:"transparent",borderRadius:10,cursor:"pointer",textAlign:"left"}}>
         <span onClick={onDotClick ? (e) => { e.stopPropagation(); onDotClick(); } : undefined}
           title={dotTitle}
