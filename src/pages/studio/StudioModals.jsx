@@ -1761,6 +1761,7 @@ export default function StudioModals({ ctx }) {
         const initialAllocation = normalizePaintAllocation(el, baseColour);
         return (
           <AllocationPicker
+            isDark={isDark} accent={accent}
             open={true}
             onClose={() => setPaintPickerTarget(null)}
             elName={el.name}
@@ -1860,6 +1861,7 @@ export default function StudioModals({ ctx }) {
         };
         return (
           <AllocationPicker
+            isDark={isDark} accent={accent}
             open={true}
             onClose={() => setFabricPickerTarget(null)}
             elName={cfg.elName}
