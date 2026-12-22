@@ -13,6 +13,8 @@
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import { IconSparkle, IconExcelMark, IconCanvaMark, IconEye, IconRepeat } from "../../../components/icons.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
+import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+import useExitHold from "../../../components/ui/useExitHold.js";
 import { feePctOf } from "../../../lib/studio/agencyFee";
 import { localToday } from "../../../lib/studio/pastFunctionLock";
 import { LOGO_ASSET, logoCrop } from "../../../lib/studio/brand.js";
@@ -445,6 +447,8 @@ export default function StudioSummary({ ctx }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buildCombinedCostSheetData]);
   const [csOpenZones, setCsOpenZones] = useState({});
+  // The cost sheet stays mounted for its exit fade after csData is cleared (every close path just calls setCsData(null)).
+  const csHold = useExitHold(csData, 240);
   const toggleZoneCard = (key) => setCsOpenZones((o) => ({ ...o, [key]: !o[key] }));
   // The cost sheet is a fixed, full-screen panel, but the Studio page underneath stayed scrollable
   // — so the window showed TWO scrollbars, and a wheel that missed the panel scrolled the wrong
@@ -2441,11 +2445,11 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
    box-shadow rather than filter, which Safari composites less predictably on small elements. Nothing
    here uses backdrop-filter — the same reason as the panels: the wash behind them animates. */
 .cs-tb{-webkit-tap-highlight-color:transparent;
-  transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+  transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease,scale .3s var(--ease-spring)}
 .cs-tb:hover{transform:translateY(-1px)}
-.cs-tb:active{transform:translateY(0)}
+.cs-tb:active{transform:translateY(0);scale:.95}
 .cs-tb:focus-visible{outline:2px solid #A5B4FC;outline-offset:2px}
-.cs-tb[disabled]{transform:none}
+.cs-tb[disabled]{transform:none;scale:1}
 .cs-tb-excel:hover{background:#fff;border-color:rgba(15,23,42,0.24);
   box-shadow:0 7px 18px -8px rgba(15,23,42,0.45)}
 .cs-tb-ghost:hover{background:rgba(255,255,255,0.10);border-color:rgba(255,255,255,0.52)}
@@ -2454,8 +2458,21 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
 .cs-tb-x:hover{background:rgba(255,255,255,0.13);border-color:rgba(255,255,255,0.45)}
 @media (prefers-reduced-motion: reduce){
   .cs-tb{transition:background .16s ease,border-color .16s ease}
-  .cs-tb:hover,.cs-tb:active{transform:none}
+  .cs-tb:hover,.cs-tb:active{transform:none;scale:1}
 }
+/* The panes and zone cards settle in one after another when the sheet opens: a short rise and fade, staggered by --cs-i
+   (capped in the markup, so a long sheet is not still arriving a second later). Opacity and transform only; the hover lift on
+   the cards is a transform too, but this animation is gone (backwards fill) before anyone can hover. */
+@keyframes cs-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.cs-rise{animation:cs-rise .5s var(--ease-out) calc(var(--cs-i,0) * 55ms + 60ms) backwards}
+/* The chevron turns instead of swapping glyphs. */
+.cs-chev{display:inline-block;transition:rotate .3s var(--ease-out)}
+.cs-chev[data-open]{rotate:180deg}
+@media (prefers-reduced-motion: reduce){
+  .cs-rise{animation:none}
+  .cs-chev{transition:none}
+}
+:root[data-lite] .cs-rise{animation:none}
 /* ── RESPONSIVE: THE LABELS GO, THE ICONS STAY ──
    Five buttons plus the lockup and the guest do not fit a narrow window, and a flex row that cannot
    fit does not wrap by default — it squashes, and the pills turn into slivers with clipped text.
@@ -2725,9 +2742,9 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
    it, so an exported deck is untouched by any of this. */
 /* Zone card. The lift is what tells you it is pressable — the cards carry no button of their own,
    the whole card is the control. */
-.sm-zcard{transition:transform .16s ease, box-shadow .18s ease, border-color .16s ease}
+.sm-zcard{transition:transform .16s ease, box-shadow .18s ease, border-color .16s ease, scale .3s var(--ease-spring)}
 .sm-zcard:hover{transform:translateY(-2px);box-shadow:0 14px 26px -14px rgba(26,26,46,0.45)}
-.sm-zcard:active{transform:translateY(0) scale(.99)}
+.sm-zcard:active{transform:translateY(0);scale:.975}
 .sm-zcard:focus-visible{outline:2px solid ${accentText};outline-offset:2px}
 @media (max-width:840px){
   .sm-costgrid{font-size:11px !important}
@@ -2735,7 +2752,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
 }
 @media (prefers-reduced-motion: reduce){
   .sm-zcard{transition:none}
-  .sm-zcard:hover,.sm-zcard:active{transform:none}
+  .sm-zcard:hover,.sm-zcard:active{transform:none;scale:1}
 }
 @media (pointer: coarse){
   .sh-nav{min-height:38px}
@@ -3297,7 +3314,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
       )}
     </div>
 
-    {csData&&(()=>{
+    {csHold.held&&((csData)=>{
       const csUpdateQty=(fnIdx,zi,ii,newQty)=>{
         const d=JSON.parse(JSON.stringify(csData));
         const fnObj=d.functions[fnIdx];
@@ -3385,7 +3402,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
       // and around them. Every figure and every table sits on glass, so darkening it buys contrast for
       // the panes without touching the contrast of anything anyone has to read.
       return(
-      <div className="cs-overlay" style={{position:"fixed",inset:0,background:isDark?"#0A0A14":"#F5F3EE",zIndex:200,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+      <div className={"cs-overlay "+(csHold.closing?"ui-overlay-out":"ui-overlay-in")} inert={csHold.closing||undefined} style={{position:"fixed",inset:0,background:isDark?"#0A0A14":"#F5F3EE",zIndex:200,display:"flex",flexDirection:"column",overflow:"hidden"}}>
         {/* THE SAME GROUND AS EVERY OTHER SCREEN. This overlay was a flat fill — correct colour,
             nothing else — so opening the cost sheet dropped out of the app's world and into a plain
             document. The wash is the app's ground: the same drifting blobs, the same ripple bands,
@@ -3542,7 +3559,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
               before you reached anything. */}
           {/* Per-function blocks */}
           {csData.functions.map((fnObj,fi)=>(
-            <div key={fi} className="cs-glass" style={{borderRadius:14,marginBottom:20,overflow:"hidden"}}>
+            <div key={fi} className="cs-glass cs-rise" style={{"--cs-i":Math.min(fi,4),borderRadius:14,marginBottom:20,overflow:"hidden"}}>
               {/* Function header */}
               {/* Translucent, so the header belongs to the pane instead of being a solid lid on top
                   of it — in the reference the band and the glass are one surface and the wash keeps
@@ -3591,10 +3608,10 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                           close to clear the border IS the tile, and a grey line over a violet wash
                           reads as a smudge rather than an edge. Open still takes the gold, because
                           that is state and state should win. */}
-                      <div onClick={()=>toggleZoneCard(zKey)} className="sm-zcard cs-tile" role="button" tabIndex={0}
+                      <div onClick={()=>toggleZoneCard(zKey)} className="sm-zcard cs-tile cs-rise" role="button" tabIndex={0}
                         onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggleZoneCard(zKey);}}}
                         title={zOpen?"Hide the costing":"Show the costing"}
-                        style={{cursor:"pointer",borderRadius:12,overflow:"hidden",border:`1px solid ${zOpen?accentText:(isDark?"rgba(255,255,255,0.14)":"rgba(255,255,255,0.9)")}`}}>
+                        style={{"--cs-i":Math.min(zi+1,9),cursor:"pointer",borderRadius:12,overflow:"hidden",border:`1px solid ${zOpen?accentText:(isDark?"rgba(255,255,255,0.14)":"rgba(255,255,255,0.9)")}`}}>
                         {z.photo
                           ? <img src={fitUrl(z.photo, 600)} decoding="async" alt={z.label} style={{width:"100%",aspectRatio:"4 / 3",objectFit:"cover",display:"block",background:isDark?"#0A0A14":"#F3EFE9"}} onError={e=>{e.target.style.display="none"}}/>
                           : <div className="cs-tile-ph" style={{width:"100%",aspectRatio:"4 / 3",display:"flex",alignItems:"center",justifyContent:"center",fontSize:26,background:isDark?"#0A0A14":"#F3EFE9",color:textS}}>{z.icon||"📦"}</div>}
@@ -3602,12 +3619,12 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                             stack into a band of empty glass under every photograph. */}
                         <div style={{padding:"8px 4px 2px",display:"flex",alignItems:"center",gap:7}}>
                           <div style={{fontSize:13,fontWeight:700,minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{z.icon} {z.label}</div>
-                          <span style={{marginLeft:"auto",fontSize:10,color:textS,flexShrink:0}}>{zOpen?"▲":"▼"}</span>
+                          <span className="cs-chev" data-open={zOpen?"1":undefined} style={{marginLeft:"auto",fontSize:10,color:textS,flexShrink:0}}>{"▼"}</span>
                         </div>
                       </div>
                       {/* Full width, so the item table keeps the room it needs. Grid auto-placement
                           drops it onto the row under the card it belongs to. */}
-                      {zOpen&&<div style={{gridColumn:"1/-1",borderRadius:12,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.02)":"#FBFAF7",overflow:"hidden"}}>
+                      <PanelSlot open={zOpen} shrinkMs={340}>{zOpen&&<div className="sb-sec-body" style={{gridColumn:"1/-1",borderRadius:12,border:`1px solid ${border}`,background:isDark?"rgba(255,255,255,0.02)":"#FBFAF7",overflow:"hidden"}}>
                       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 18px",background:isDark?"rgba(201,169,110,0.04)":"#F9F7F3"}}>
                         <div><div style={{fontSize:14,fontWeight:700}}>{z.icon} {z.label}</div>{z.dimLabel&&<div style={{fontSize:11,color:textS,marginTop:2}}>{"📐"} {z.dimLabel}</div>}</div>
                         <div style={{fontSize:16,fontWeight:700,color:accentText}}>{fmt(z.zoneTotal)}</div>
@@ -3647,7 +3664,7 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                       </div>}
                       {/* Note */}
                       {z.note&&<div style={{padding:"0 18px 12px"}}><div style={{background:isDark?"rgba(201,169,110,0.06)":"#FFFDF7",borderRadius:8,padding:"8px 12px",fontSize:11,color:accentText}}>{"📝"} {z.note}</div></div>}
-                      </div>}
+                      </div>}</PanelSlot>
                     </Fragment>
                     );
                   })}
@@ -3667,6 +3684,6 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
           <div style={{textAlign:"center",fontSize:10,color:textS,padding:"8px 0 20px"}}>Edit quantities above — totals update live across all functions, and every export uses them.</div>
         </div>
       </div>);
-    })()}
+    })(csHold.held)}
   </>);
 }
