@@ -3844,7 +3844,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @keyframes phInR2{from{opacity:0;transform:translate3d(-26px,0,0)}to{opacity:1;transform:none}}
 /* Pages 2+ are fetched on first visit, so an image can pop in mid-slide. Fade it instead. */
 @keyframes phImgIn{from{opacity:0}to{opacity:1}}
-.ph-img{animation:phImgIn .34s ease}
+.ph-img{animation:phImgIn .34s ease;background:rgba(120,110,95,.12)}
 /* Pager buttons — the only controls on the page that had no feedback at all. */
 .ph-pg{transition:background .16s ease, border-color .16s ease, color .16s ease, transform .12s ease}
 .ph-pg:hover:not(:disabled){border-color:${accent} !important;color:${accent} !important;transform:translateY(-1px)}

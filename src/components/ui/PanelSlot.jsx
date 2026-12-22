@@ -17,6 +17,7 @@ import useExitHold from "./useExitHold.js";
 function exitMs() {
   try {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return 140;
+    if (document.documentElement.hasAttribute("data-lite")) return 260;   // slow connection: fade only (index.css :root[data-lite])
     const shrinks = window.matchMedia("(hover: hover) and (pointer: fine)").matches && window.CSS && window.CSS.supports && window.CSS.supports("interpolate-size", "allow-keywords");
     return shrinks ? 720 : 400;
   } catch { return 400; }

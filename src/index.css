@@ -112,6 +112,11 @@ html, body {
   }
 }
 }
+/* LITE (lib/liteMode.js: Save-Data, or a 3g-or-slower connection): photos are still arriving and being decoded, so skip the motion that
+   re-lays-out the page every frame (panel grow / shrink) and keep the cheap fades short. Higher specificity than the rules above. */
+:root[data-lite] .ui-reveal-soft { animation: ui-reveal-soft 320ms var(--ease-out) backwards; }
+:root[data-lite] .ui-collapse-out { animation: ui-collapse-fade 220ms var(--ease-out) both; overflow: visible; }
+:root[data-lite] .ph-tile[data-sel="1"] { animation: none; }
 /* a Build modal's panel: rises a little and settles with the spring (iOS sheet feel), 380ms */
 @keyframes ui-spring-in { from { opacity: 0; transform: translateY(18px) scale(0.93); } to { opacity: 1; transform: none; } }
 .ui-spring-in { animation: ui-spring-in 520ms var(--ease-spring) both; }
