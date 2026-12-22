@@ -5,7 +5,7 @@
 // bodies. The 7 large sub-tabs (inventory / truss / florals / manpower /
 // production / buying / transport) are placeholders pending later slices.
 // ═══════════════════════════════════════════════════════════════
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import NumField from "../../../components/ui/NumField.jsx";
 import { dealAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { floralPlanByFn, buildArtFlowerPlan } from "../../../lib/studio/floralCost";
@@ -114,6 +114,8 @@ const IV = {
 // Money and counts are read down a column and compared, so they need fixed-width digits.
 const NUM = { fontVariantNumeric: "tabular-nums" };
 import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../../lib/ims/constants";
+import PLCostHow from "./PLCostHow"; // P&L cost line "how" panel (owner 2026-12-22)
+import { plCostHow } from "../../../lib/studio/plCostHow";
 import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
@@ -6515,17 +6517,31 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 8px 4px" }}>
                               <span>Cost line</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
                             </div>
-                            {catTotals.map((r) => (
-                              <div key={r.key} className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
+                            {catTotals.map((r) => {
+                              // "how" under each line: where planned and actual come from, split by department, and the Ops bills
+                              // behind it (lib/studio/plCostHow; owner 2026-12-22). Closed by default, remembered like the card itself.
+                              const howKey = `pl:how:${r.key}`;
+                              const howOpen = dcCollapsedFnBlocks[howKey] === true;
+                              const toggleHow = (e) => { e.stopPropagation(); setDcCollapsedFnBlocks((prev) => ({ ...prev, [howKey]: !howOpen })); };
+                              return (
+                              <Fragment key={r.key}>
+                              <div className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
                                 <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                                   <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{r.icon}</span>
                                   <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{r.label}</span>
+                                  <button type="button" onClick={toggleHow} aria-expanded={howOpen} title={howOpen ? "Hide how this cost is worked out" : "Show how this cost is worked out"}
+                                    className="dc2-how" style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, border: `1px solid ${howOpen ? "#6F63A8" : TILE_BORDER}`, background: howOpen ? "#EBE8F4" : "transparent", color: "#6F63A8", fontSize: 10.5, fontWeight: 700, cursor: "pointer", lineHeight: 1.4 }}>
+                                    <span aria-hidden="true" style={{ display: "inline-block", fontSize: 8, transform: howOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
+                                  </button>
                                 </span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: anyActuals ? INK : INK_3, ...NUM }}>{fmt(r.actual)}</span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
                               </div>
-                            ))}
+                              {howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0, mandiSource: dcCostRollup.mandiSource || null, fmt })} />}
+                              </Fragment>
+                              );
+                            })}
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
                               <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Project cost</span>
                               <span style={{ textAlign: "right", fontSize: 14, fontWeight: 750, color: INK, ...NUM }}>{fmt(totPlanned)}</span>

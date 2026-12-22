@@ -107,6 +107,13 @@ export const DC_CSS = `
 .dc2-row:hover{background:#FFFFFF!important;border-color:#DED7CB!important;box-shadow:0 1px 2px rgba(36,30,53,.04),0 8px 18px -10px rgba(36,30,53,.16)!important}
 .dc2-ghost{transition:filter .14s ease,border-color .14s ease}
 .dc2-ghost:hover{filter:brightness(.97);border-color:#DED7CB!important}
+.dc2-how{transition:background .14s ease,border-color .14s ease,transform .12s ease}
+.dc2-how:hover{background:#EBE8F4!important;border-color:#6F63A8!important}
+.dc2-how:active{transform:scale(.96)}
+.dc2-how:focus-visible{outline:2px solid #6F63A8;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.dc2-how{transition:none}.dc2-how:active{transform:none}}
+.dc2-howbox{margin:2px 8px 8px 42px}
+@media (max-width:560px){.dc2-howbox{margin:2px 0 8px}.dc2-howgrid{grid-template-columns:minmax(0,1fr) 66px 66px 62px!important;gap:6px!important}}
 .dc2-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 @media (max-width:1040px){.dc2-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.dc2-sum{grid-template-columns:1fr}}
