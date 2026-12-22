@@ -3248,7 +3248,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     Production, Buying) already scopes to whichever function is selected below, so
                     this pill only needs to exist on the three tabs that used to ignore the
                     selection entirely and dump every function's numbers on screen at once. */}
-                {["manpower","transport","power"].includes(dcActiveTab) && (
+                {["inventory","manpower","transport","power"].includes(dcActiveTab) && (
                   <button onClick={()=>setDcShowAllFns(true)} data-on={dcShowAllFns?"1":"0"}
                     style={{width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:10,marginBottom:6,cursor:dcShowAllFns?"default":"pointer",
                       border:dcShowAllFns?"1px solid transparent":`1px solid ${border}`,
@@ -3275,7 +3275,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     const byFnKey = BYFN_KEY[dcActiveTab] || null;
                     return fns.map((fn, fi) => {
                       const fnDecor = byFnKey ? (dcCostRollup.byFn?.[fi]?.[byFnKey] || 0) : null;
-                      const isActive = fi === activeFnIdx && !dcShowAllFns;
+                      const isActive = fi === activeFnIdx && !(dcShowAllFns && ["inventory","manpower","transport","power"].includes(dcActiveTab)); // a tab without the All view still marks its function
                       return (
                         // THE SELECTED FUNCTION IS INKED, NOT TINTED. A gold-tinted card next to plain
                         // ones told you which was chosen only if you compared them; the sidebar's whole
@@ -3365,7 +3365,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   </div>
                 ) : dcActiveTab === "inventory" ? (() => {
                   // ═══ INVENTORY TAB BODY (Patch 4) — with Generate bar (Patch 6) ═══
-                  const fnIdx = activeFnIdx || 0;
+                  // One function's inventory. "🗂️ All functions" in the sidebar lists every function's one after another
+                  // (owner 2026-12-22); the Generate bar and the whole-event truck extras show once, on top.
+                  const renderInvFn = (fnIdx, isFirst, head = null) => {
                   const cardsByKey = dcCards[fnIdx] || {};
                   const allCardKeys = Object.keys(cardsByKey);
                   const totalCards = allCardKeys.length;
@@ -3582,8 +3584,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   if (totalCards === 0) {
                     return (
                       <div>
-                        {genBar}
-                        {truckExtrasPanel}
+                        {isFirst && genBar}
+                        {isFirst && truckExtrasPanel}
+                        {head}
                         <div style={{padding:"40px 30px",textAlign:"center",color:"#1A1A2E"}}>
                           <div style={{fontSize:38,marginBottom:14}}>📦</div>
                           <div style={{fontSize:15.5,fontWeight:600,color:"#1A1A2E",marginBottom:6}}>No inventory matched yet</div>
@@ -3600,8 +3603,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // rather than a stack of cards.
                   return (
                     <div style={{display:"flex",flexDirection:"column",gap:10}}>
-                      {genBar}
-                      {truckExtrasPanel}
+                      {isFirst && genBar}
+                      {isFirst && truckExtrasPanel}
+                      {head}
                       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
                         {/* A caption, set as one. At 13px full-ink it had the same presence as the zone
                             names below it, so the eye stopped here on the way to the actual list. Caps
@@ -4784,7 +4788,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   // while the total is built from another — rental is the base rate
                                   // (shown as the "× rate" reference below); lineTotal below is what
                                   // actually gets billed, Repeat/standing-adjusted like the rollup.
-                                  const rental = item ? effKitRental(item, activeFnIdx, null) : 0;
+                                  const rental = item ? effKitRental(item, fnIdx, null) : 0;
                                   const dims = item ? imsField.sizeText(item) : "";
                                   const sub = item ? imsField.subcategory(item) : "";
                                   // Hard cap: you can't block more than is available at this venue.
@@ -4975,6 +4979,24 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           </div>
                         );
                       })}
+                    </div>
+                  );
+                  };
+                  const invFns = collectAllFunctionData ? collectAllFunctionData() : [];
+                  if (!dcShowAllFns || invFns.length < 2) return renderInvFn(activeFnIdx || 0, true);
+                  return (
+                    <div style={{display:"flex",flexDirection:"column",gap:26}}>
+                      {invFns.map((f, fi) => (
+                        <section key={fi} aria-label={`Function ${fi + 1} inventory`}>
+                          {renderInvFn(fi, fi === 0, (
+                          <div style={{display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap",paddingBottom:8,marginTop:fi === 0 ? 6 : 0,borderBottom:"1px solid rgba(26,26,46,0.12)"}}>
+                            <span className="dc-title" style={{fontSize:22,color:"#1A1A2E",lineHeight:1.1}}>{f.fnType || `Function ${fi + 1}`}</span>
+                            <span className="dc-cap" style={{fontSize:10,color:"#1A1A2E",opacity:0.55,letterSpacing:1.3}}>{[f.fnDate, f.fnShift, f.fnVenue].filter(Boolean).join(" · ")}</span>
+                            <span className="dc-money" style={{marginLeft:"auto",fontSize:14,fontWeight:700,color:"#1A1A2E"}}>₹{Math.round(dcCostRollup.byFn?.[fi]?.rental || 0).toLocaleString("en-IN")}</span>
+                          </div>
+                          ))}
+                        </section>
+                      ))}
                     </div>
                   );
                 })() : dcActiveTab === "florals" ? (
