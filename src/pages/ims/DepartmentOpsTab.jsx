@@ -8,7 +8,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { splitTripLoad, tripLoadShown } from "../../lib/ims/tripLoadSplit";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
-import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
+import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
 import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates, fleetTrucksOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
@@ -47,7 +47,6 @@ import ChallanHistoryTab from "./ChallanHistoryTab.jsx"; // 📜 Challan History
 import { thumbUrl, fitUrl } from "../../lib/studio/thumb.js";
 import { swatchHexFor } from "../../lib/studio/colours";
 import PlanningSyncButton from "./PlanningSyncButton.jsx";
-import MinusOneSetupToggle from "./MinusOneSetupToggle.jsx";
 import FabricBlock from "./FabricBlock.jsx";
 import FixedVenueStockCard from "./FixedVenueStockCard.jsx";
 import PaintDeptView from "./PaintDeptView.jsx";
@@ -2346,8 +2345,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const phaseLbl = (d) => d.phase === "minusOne" ? "−1 setup" : d.phase === "dismantle" ? "+1 dismantle" : d.phase === "gap" ? "gap" : (d.date || "event");
   // Moved to lib/ims/helpers.js (aggregateEventManpower) so Deal Check's Manpower tab can show the
   // same ops-reconciled numbers — see its own comment for why.
-  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps);
-  const { eventLabourDihari, anyLabours } = eventLabourInfo(sel);
+  const mpFirstFnDate = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map(f => f?.date).filter(Boolean).map(d => String(d).slice(0, 10)).sort()[0] || null;
+  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps, mpFirstFnDate, settings?.defaultWindowsByPhase);
+  const { eventLabourDihari, anyLabours } = eventLabourInfo(sel, settings);
   const setEventLabourTotal = (val) => {
     if (!sel || !canEditPlanning) return;
     // Recompute from the freshest row inside the updater (`e`, not the render-time `sel`) — a
@@ -2356,7 +2356,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     setEventOrders(prev => prev.map(e => {
       if (e.id !== sel.id) return e;
       if (actualsLockState(e, settings, Date.now()).locked) return e;
-      const ops = eventLabourTotalDeptOps(e, val, authUser?.name);
+      const ops = eventLabourTotalDeptOps(e, val, authUser?.name, settings);
       return ops ? { ...e, deptOps: ops } : e;
     }));
   };
@@ -7520,8 +7520,23 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   wedged under the header. It explains how every figure below is arrived at, so
                   it is the thing to read before the rows — at 10px grey on grey it read as a
                   caption on the header and was skipped. */}
-              {/* −1 day early setup, set right here (owner ask 2026-12-13) - the same switch as Studio Deal Check → Manpower */}
-              {hasMpSnapshot && <div className="m-2.5 mb-0"><MinusOneSetupToggle eo={sel} /></div>}
+              {/* −1 day early setup, added here directly (owner ask 2026-12-23) - a blank row per crew
+                  type for the team to fill in by hand; unlike Studio's own dcMpIncludeMinusOne switch
+                  (Deal Check → Manpower), this never recomputes any day already on the plan - see
+                  deptCrew.js's toggleManualMinusOnePatch/buildDeptCrew for why the two aren't the same. */}
+              {hasMpSnapshot && (
+                <div className="m-2.5 mb-0">
+                  <button type="button" onClick={() => saveDept(toggleManualMinusOnePatch(crew))} disabled={!canEditPlanning || lock.locked}
+                    aria-pressed={!!deptData.mpManualMinusOne}
+                    title={lock.locked ? "Actuals are locked for this event" : "Add a blank −1 day setup row to each of this department's crew types below, for your team to fill in by hand — doesn't touch Studio or recalculate any other day."}
+                    className={"inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 min-h-[32px] text-[12.5px] font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50 disabled:cursor-not-allowed "
+                      + (deptData.mpManualMinusOne ? "border-amber-300 bg-amber-50 text-amber-800" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")}>
+                    <span aria-hidden="true" className={"inline-flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border text-[10px] leading-none "
+                      + (deptData.mpManualMinusOne ? "border-amber-500 bg-amber-500 text-white" : "border-gray-300 bg-white")}>{deptData.mpManualMinusOne ? "✓" : ""}</span>
+                    ⏮️ −1 day early setup (manual)
+                  </button>
+                </div>
+              )}
               {sel.mpPhases && (
                 <div className="m-2.5 mb-0 px-2.5 py-2 rounded-xl bg-gray-50 flex items-start gap-2 text-[11px] text-gray-600 leading-relaxed">
                   <span aria-hidden="true" className="shrink-0 text-sm leading-none mt-px">📅</span>

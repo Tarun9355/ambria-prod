@@ -2265,12 +2265,15 @@ export default function DealCheckOverlay({ ctx }) {
           // exactly ₹0 still counts as "has actuals" here — the same test deptActual's own per-dept
           // `mpEdited` already uses, just rolled up to the whole deal instead of one department.
           let anyMpEdited = false;
+          // So an IMS head's manual −1 day (deptOps[dept].mpManualMinusOne) counts here too — see
+          // withManualMinusOne's comment in lib/ims/helpers.js for why deptMpReconciled needs these.
+          const mpFirstFnDate = fns.map(f => f.fnDate).filter(Boolean).sort()[0] || null;
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d]; if (!dd) return;
-            const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length);
+            const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length);
             if (!edited) return;
             anyMpEdited = true;
-            mpDelta += (deptMpReconciled(manpowerDetail[d], dd) - (dept[d]?.manpower || 0));
+            mpDelta += (deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) - (dept[d]?.manpower || 0));
           });
           // ── Per-department actuals (Deal Check → P&L tab) ── Same reconciliation as mpDelta
           // above, just kept broken out by department instead of collapsed into one deal-wide
@@ -2294,8 +2297,8 @@ export default function DealCheckOverlay({ ctx }) {
             const planned = dept[d];
             const realMandi = d === "Floral" ? (Number(dd?.realMandi) || 0) : 0;
             const florals = realMandi > 0 ? realMandi : planned.florals;
-            const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (Array.isArray(dd.mp) && dd.mp.length)));
-            const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd) : planned.manpower;
+            const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
+            const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) : planned.manpower;
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];

@@ -205,7 +205,12 @@ export default function DCManpowerTab({ ctx }) {
                   // standing (which would just repeat the numbers already on screen above).
                   const opsDeptOps = dcEoActuals?.deptOps || null;
                   const opsMpEdited = !!(opsDeptOps && hasAnyMpEdits(opsDeptOps));
-                  const opsManpower = opsMpEdited ? aggregateEventManpower(manpowerDetail, opsDeptOps) : null;
+                  // mpFirstFnDate/defaultWindowsByPhase referenced inline here (defaultWindowsByPhase's
+                  // own named const isn't declared until below) so an IMS head's manual −1 day
+                  // (deptOps[dept].mpManualMinusOne) counts toward this panel's totals too — see
+                  // withManualMinusOne's comment in lib/ims/helpers.js.
+                  const mpFirstFnDate = fns.map(f => f?.fnDate).filter(Boolean).sort()[0] || null;
+                  const opsManpower = opsMpEdited ? aggregateEventManpower(manpowerDetail, opsDeptOps, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) : null;
 
                   // ── Settings (IMS Redis) ──────────────────────────────────
                   const dihariSchemes = dealCheckData?.dihariSchemes || {};
