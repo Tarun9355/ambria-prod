@@ -15,6 +15,6 @@ describe("a saved shift on Event Information's dropdown", () => {
     expect(shiftForDropdown("")).toBe("");
     expect(shiftForDropdown(null)).toBe("");
     const src = readFileSync(new URL("../../pages/studio/views/StudioEventInfo.jsx", import.meta.url), "utf8");
-    expect(src).toContain("<select value={shiftForDropdown(f.shift)}");
+    expect(src).toContain("<ThemedSelect ariaLabel=\"Shift\" value={shiftForDropdown(f.shift)}");
   });
 });

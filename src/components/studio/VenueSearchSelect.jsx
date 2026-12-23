@@ -10,7 +10,7 @@ import { searchVenues, sameVenueName } from "../../lib/studio/venueSearch";
 //   value    the picked venue's value ("" = none)             valueLabel  what the closed field shows for it
 //   onPick(value)                                             a venue from the list
 //   onOther(typedName)                                        the last row - "Others" / 'Add "xyz" as a new venue' - or omit for no such row
-export default function VenueSearchSelect({ value, valueLabel, groups, onPick, onOther, otherLabel = "Others (type custom)", placeholder = "Select venue", inputStyle, accent = "#C9A96E", isDark = false, textP, textM }) {
+export default function VenueSearchSelect({ value, valueLabel, groups, onPick, onOther, otherLabel = "Others (type custom)", placeholder = "Select venue", inputStyle, accent = "#C9A96E", isDark = false, textP, textM, zIndex = 5000 }) {
   const uid = useId();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -115,7 +115,7 @@ export default function VenueSearchSelect({ value, valueLabel, groups, onPick, o
           ref={panelRef}
           id={listId}
           role="listbox"
-          style={{ position: "fixed", left: box.left, width: box.width, ...panelPos, maxHeight: maxH, overflowY: "auto", zIndex: 5000, background: bg, border: `1px solid ${line}`, borderRadius: 10, boxShadow: "0 12px 32px -8px rgba(0,0,0,0.35)", padding: 4 }}
+          style={{ position: "fixed", left: box.left, width: box.width, ...panelPos, maxHeight: maxH, overflowY: "auto", zIndex, background: bg, border: `1px solid ${line}`, borderRadius: 10, boxShadow: "0 12px 32px -8px rgba(0,0,0,0.35)", padding: 4 }}
         >
           {rows.length === 1 && rows[0].kind === "other" && searching && (
             <div style={{ padding: "10px 12px 6px", fontSize: 12, color: muted }}>No venue matches "{q.trim()}"</div>

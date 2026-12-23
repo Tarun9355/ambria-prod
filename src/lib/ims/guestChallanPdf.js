@@ -18,11 +18,13 @@ export function guestChallanLines(rows) {
 export const guestChallanTotal = (rows) => guestChallanLines(rows).reduce((s, r) => s + r.amount, 0);
 
 /** What is still missing before the challan can be made ("" when ready). */
-export function guestChallanProblem({ guest, phone, date, venue, rows, driver, driverPhone, vehicle, senderPhone }) {
+export function guestChallanProblem({ guest, phone, date, shift, venue, rows, driver, driverPhone, vehicle, senderPhone }) {
   if (!String(guest || "").trim()) return "Enter the guest's name";
   const digits = String(phone || "").replace(/\D/g, "");
   if (digits.length !== 10) return "Enter a 10-digit phone number";
   if (!date) return "Pick the date";
+  // shift: required since the challan holds stock (owner ask 2026-12-18) - Lunch / Dinner decide what else that day can have it
+  if (shift !== undefined && !String(shift || "").trim()) return "Pick the shift (Morning / Lunch / Sundowner / Dinner)";
   // venue: required (owner ask 2026-12-15). Left undefined by an older caller = not asked for.
   if (venue !== undefined && !String(venue || "").trim()) return "Enter the venue";
   // truck details: required (owner ask 2026-12-15). Left undefined by an older caller = not asked for.
@@ -41,7 +43,7 @@ export function guestChallanProblem({ guest, phone, date, venue, rows, driver, d
 export const rs = (n) => "Rs. " + Math.round(Number(n) || 0).toLocaleString("en-IN");
 const dateText = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }) : "-");
 
-export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", driver = "", driverPhone = "", vehicle = "", senderPhone = "", rows, userName = "" }) {
+export async function downloadGuestChallanPdf({ guest, phone, date, shift = "", venue = "", driver = "", driverPhone = "", vehicle = "", senderPhone = "", rows, userName = "" }) {
   const lines = guestChallanLines(rows);
   const [{ jsPDF }] = await loadPdfLibs();
   const pdf = new jsPDF({ unit: "pt", format: "a4" });
@@ -68,7 +70,7 @@ export async function downloadGuestChallanPdf({ guest, phone, date, venue = "", 
   pdf.setFillColor(238, 236, 253); pdf.rect(M, y - 10, W - M * 2, 26, "F");
   pdf.setFillColor(79, 70, 229); pdf.rect(M, y - 10, 3, 26, "F");
   pdf.setFont("helvetica", "bold"); pdf.setFontSize(13); pdf.setTextColor(30, 27, 75);
-  pdf.text(`Guest: ${String(guest || "").trim() || "-"}  |  ${dateText(date)}`, M + 8, y + 5);
+  pdf.text(`Guest: ${String(guest || "").trim() || "-"}  |  ${dateText(date)}${String(shift || "").trim() ? ", " + String(shift).trim() : ""}`, M + 8, y + 5);
   y += 26;
   pdf.setTextColor(17); pdf.setFont("helvetica", "normal"); pdf.setFontSize(10);
   pdf.text(`Phone: ${String(phone || "").trim() || "______"}`, M, y);

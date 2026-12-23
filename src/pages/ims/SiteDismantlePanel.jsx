@@ -18,7 +18,7 @@ import SiteTransferTrucks, { TransferChallanHistory } from "./SiteTransferTrucks
 import { transferTrucksOf, transferReceiptOf, truckLines } from "../../lib/ims/transferTrucks";
 
 const DONE_TAB = "__routed";
-const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
 // progress in tenths, as literal classes (Tailwind only, no inline width)
 const BAR_W = ["w-0", "w-[10%]", "w-[20%]", "w-[30%]", "w-[40%]", "w-1/2", "w-[60%]", "w-[70%]", "w-[80%]", "w-[90%]", "w-full"];
 const CARD = "bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden";

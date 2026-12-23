@@ -5,6 +5,9 @@ import { AuthProvider } from "./lib/AuthContext";
 import App from "./App.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import "./index.css";
+import { installLiteMode } from "./lib/liteMode";
+
+installLiteMode();
 
 // Hidden planning-sweep run (IMS's "Sync planning" button loads Studio in an invisible frame at
 // #/studio?sweep=1). A same-origin frame shares sessionStorage with the page that opened it, and

@@ -246,7 +246,7 @@ describe("Studio wiring", () => {
     expect(live).not.toContain("artStock: fn.artStock");
     expect(dc).toContain("buildArtFlowerPlan(dcCostRollup.fns || [], fnFloralForIms)");
     expect(dc).toContain("floralPlanByFn(dcCostRollup.fns || [], fnFloralForIms)");
-    expect(dc).toContain("const fl = calcFnFloralSourcingCost(fn).grandTotal;"); // the on-screen rollup: the plain one
+    expect(dc).toContain("const fc = calcFnFloralSourcingCost(fn); const fl = fc.grandTotal;"); // the on-screen rollup: the plain one
     const tab = readFileSync(new URL("../../pages/studio/dealcheck/tabs/DCFloralsTab.jsx", import.meta.url), "utf8");
     expect(tab).not.toContain("floralStockOptsFor");
   });

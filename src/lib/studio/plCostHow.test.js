@@ -1,0 +1,114 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { plCostHow, opsItemLabel } from "./plCostHow";
+
+const fmt = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+
+// Kamal 00342 shapes (live, 2026-12-22): Ops rows are already homed (conveyance -> Transport, mandi -> Floral).
+const ops = [
+  { department: "Floral", loggedDept: "Floral", category: "Real Flower Mandi", description: "mandi", amount: 22800, date: "2026-11-30", loggedBy: "Ompal Sharma" },
+  { department: "Floral", loggedDept: "Floral", category: "Real Flower Mandi", description: "guldavari from local farm", amount: 5000, date: "2026-12-02", loggedBy: "Ompal Sharma" },
+  { department: "Transport", loggedDept: "Furniture", category: "Conveyance & Cartage", description: "6 gadi", amount: 11000, date: "2026-12-03", loggedBy: "Rajkumar (ADD)" },
+  { department: "Transport", loggedDept: "Floral", category: "Conveyance & Cartage", description: "auto", amount: 700, date: "2026-11-30", loggedBy: "Ompal Sharma" },
+  { department: "Lighting", loggedDept: "Lighting", category: "Rental Genset", description: "from SK genset", amount: 25125, date: "2026-12-07", loggedBy: "Ompal Sharma" },
+  { department: "Tenting", loggedDept: "Tenting", category: "Casual Labour Expenses", description: "truss labour", amount: 14600, date: "2026-12-18", loggedBy: "Ompal Sharma" },
+];
+const plDept = {
+  Floral: { rental: 93284, florals: 134640, manpower: 20860, transport: 0, power: 0 },
+  Tenting: { rental: 81645, truss: 21057, manpower: 45750 },
+  Transport: { transport: 176000 },
+  Lighting: { rental: 61780, power: 22000, manpower: 10200 },
+  Fabric: { rental: 52120 },
+};
+const plActual = {
+  Floral: { hasActuals: true, rental: 93284, florals: 27800, manpower: 29860, lateChargesTotal: 0, expenses: [], expenseTotal: 0 },
+  Tenting: { hasActuals: true, rental: 81645 + 30000, truss: 21057, manpower: 84300, lateChargesTotal: 30000, expenses: [ops[5]], expenseTotal: 14600 },
+  Transport: { hasActuals: true, transport: 11700, expenses: [], expenseTotal: 0 },
+  Lighting: { hasActuals: true, rental: 61780, power: 25125, manpower: 10200, expenses: [], expenseTotal: 0 },
+  Fabric: { hasActuals: false, rental: 52120 },
+};
+const ctx = { depts: ["Floral", "Tenting", "Transport", "Lighting", "Fabric"], plDept, plActual, opsRows: ops, artificial: 53981, mandiSource: "ops", fmt };
+
+describe("P&L cost line 'how'", () => {
+  it("florals: lists the Ops mandi bills, says they replace the plan and that artificial is not counted", () => {
+    const h = plCostHow("florals", ctx);
+    expect(h.items.map((i) => i.amount)).toEqual([22800, 5000]);
+    expect(h.itemsTotal).toBe(27800);
+    expect(h.depts.find((r) => r.d === "Floral").actual).toBe(27800); // bills add up to the line's actual
+    expect(h.lines.join(" ")).toMatch(/replace the planned florals \(₹1,34,640\)/);
+    expect(h.lines.join(" ")).toMatch(/Artificial flowers \(₹53,981\).*not counted/);
+  });
+
+  it("transport: every department's vehicle bills, with who logged them; police is pointed to On-site expenses", () => {
+    const h = plCostHow("transport", ctx);
+    expect(h.itemsTotal).toBe(11700);
+    expect(h.items[0].sub).toContain("logged by Furniture");
+    expect(h.items[1].label).toBe("Conveyance & Cartage"); // "auto" only repeats the category
+    expect(h.lines.join(" ")).toMatch(/Police expenses are not in this line/);
+  });
+
+  it("power: the genset bills", () => {
+    const h = plCostHow("power", ctx);
+    expect(h.itemsTotal).toBe(25125);
+    expect(h.depts).toEqual([{ d: "Lighting", planned: 22000, actual: 25125, note: "" }]);
+  });
+
+  it("manpower: per department Studio plan -> Planning crew, and says Ops casual labour is elsewhere", () => {
+    const h = plCostHow("manpower", ctx);
+    expect(h.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 45750, actual: 84300, note: "crew as in Planning" });
+    expect(h.depts.find((r) => r.d === "Lighting").note).toBe("same as plan");
+    expect(h.lines.join(" ")).toMatch(/Casual Labour\) is not in this line/);
+  });
+
+  it("rental: late changes named per department; a department with nothing logged uses its plan", () => {
+    const h = plCostHow("rental", ctx);
+    expect(h.depts.find((r) => r.d === "Tenting").note).toBe("+ ₹30,000 changed in the last 48 hours");
+    expect(h.depts.find((r) => r.d === "Fabric")).toEqual({ d: "Fabric", planned: 52120, actual: 52120, note: "nothing logged yet - planned used" });
+  });
+
+  it("truss is never logged after the event: actual = plan", () => {
+    const h = plCostHow("truss", ctx);
+    expect(h.lines[0]).toMatch(/actual is the planned figure/);
+    expect(h.depts).toEqual([{ d: "Tenting", planned: 21057, actual: 21057, note: "same as plan" }]);
+  });
+
+  it("on-site expenses: every logged expense with its department", () => {
+    const h = plCostHow("expenses", ctx);
+    expect(h.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600 }]);
+    expect(h.depts.find((r) => r.d === "Tenting").actual).toBe(14600);
+  });
+
+  it("no Ops bill yet: says the plan is used", () => {
+    expect(plCostHow("transport", { ...ctx, opsRows: [] }).lines[0]).toMatch(/planned trucks are used/);
+    expect(plCostHow("florals", { ...ctx, opsRows: [], mandiSource: null }).lines[0]).toMatch(/planned florals are used/);
+  });
+
+  it("labels: a description that only repeats the category falls back to the category", () => {
+    expect(opsItemLabel({ category: "Real Flower Mandi", description: "mandi" })).toBe("Real Flower Mandi");
+    expect(opsItemLabel({ label: "Tea for crew" })).toBe("Tea for crew");
+  });
+
+  it("manpower: a department with nothing logged still bills its Planning crew (the line adds up to the Project cost footer)", () => {
+    const pa = { ...plActual, Fabric: { hasActuals: false, rental: 52120, manpower: 6000 } };
+    const pd = { ...plDept, Fabric: { rental: 52120, manpower: 4000 } };
+    const h = plCostHow("manpower", { ...ctx, plDept: pd, plActual: pa });
+    const fab = h.depts.find((r) => r.d === "Fabric");
+    expect(fab.actual).toBe(6000);
+    expect(fab.note).toBe("crew as in Planning");
+    const same = plCostHow("manpower", { ...ctx, plDept: pd, plActual: { ...pa, Fabric: { hasActuals: false, manpower: 4000 } } });
+    expect(same.depts.find((r) => r.d === "Fabric").note).toBe("nothing logged yet - planned used");
+  });
+
+  it("Deal Check's Manpower line takes every department's Planning crew, logged or not", () => {
+    const dc = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/DealCheckOverlay.jsx"), "utf8");
+    expect(dc).toContain('actual += (k === "manpower" && a) ? (a.manpower || 0) : a?.hasActuals ? (a[k] || 0) : pv;');
+    expect(dc).toContain(".filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);");
+  });
+
+  it("Deal Check wires a how chip into every breakdown line", () => {
+    const dc = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/DealCheckOverlay.jsx"), "utf8");
+    expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
+    expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, {");
+  });
+});

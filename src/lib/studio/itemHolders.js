@@ -10,6 +10,7 @@
 import { eventDaySlot, entrySlotRanks, shiftDate } from "../ims/shiftWindows.js";
 import { competingNeighbours } from "../ims/fixedVenueSharing.js";
 import { isLiveBlockStatus } from "../ims/liveBlocks.js";
+import { isGuestChallanEntry, challanHolderLabel } from "../ims/guestChallanBlocks.js";
 
 const fnLabel = (f) => [f?.type || f?.name || f?.fnType || "", f?.shift || f?.fnShift || ""].filter(Boolean).join(" · ");
 
@@ -40,7 +41,10 @@ export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ow
   const own = new Set((ownIds || []).filter(Boolean));
   const eoById = new Map((eventOrders || []).map((e) => [e.id, e]));
   const rows = [];
+  const challans = new Map(); // a guest rental challan's hold (IMS) - not an event order; named by its guest, venue and shift
   const push = (rel, onDate, eventId, qty) => {
+    const gc = challans.get(eventId);
+    if (gc) { rows.push({ client: challanHolderLabel(gc), cancelled: false, salesperson: "", venue: gc.challanVenue || "", qty, date: onDate, rel, times: gc.challanShift || "" }); return; }
     const o = eoById.get(eventId) || null;
     const fd = (Array.isArray(o?.functionsDetail) ? o.functionsDetail : []).find((f) => String(f?.fnDate || f?.date || "") === onDate);
     rows.push({
@@ -55,6 +59,7 @@ export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ow
   const byEvent = new Map();
   (detailFor(date)?.[itemId] || []).forEach((b) => {
     if (!b || own.has(b.eventId) || !(Number(b.qty) > 0)) return;
+    if (isGuestChallanEntry(b)) challans.set(b.eventId, b);
     byEvent.set(b.eventId, (byEvent.get(b.eventId) || 0) + Number(b.qty));
   });
   [...byEvent.entries()].sort((a, b) => b[1] - a[1]).forEach(([id, q]) => push("same", date, id, q));
@@ -68,6 +73,7 @@ export function holdersOfItem({ itemId, date, detailFor, eventOrders, ownIds, ow
         if (o?.status === "cancelled") return;
         const slot = entrySlot(b, o, d);
         const competes = competingNeighbours({ prev: rel === "before" ? [{ qty: b.qty, slot }] : [], next: rel === "after" ? [{ qty: b.qty, slot }] : [], own: ownSlot, settings }).length > 0;
+        if (competes && isGuestChallanEntry(b)) challans.set(b.eventId, b);
         if (competes) perEvent.set(b.eventId, (perEvent.get(b.eventId) || 0) + Number(b.qty));
       });
       [...perEvent.entries()].sort((a, b) => b[1] - a[1]).forEach(([id, q]) => push(rel, d, id, q));

@@ -1,3 +1,4 @@
+import { withKitPartRepeatRemapped } from "./repeatPricing.js";
 // More than one kit for the same inventory item (owner ask: a Console Table or a Coffee Table dressed four different ways). The item's
 // own subItems stay its default kit - "Kit 1", what every element starts with and what the item is priced and blocked at - and the
 // other kits ride on the item as altKits: [{ id, name, subItems }] (the inventory row's flags JSONB, lib/inventory/adapter.js).
@@ -104,7 +105,8 @@ export function syncElementKit(el, item, lookup) {
   if (!kit) { const { kitOverrides: _o, kitId: _k, kitCustom: _c, kitLive: _l, kitFrom: _f, ...rest } = el; return { el: rest, removed: true }; }
   const parts = normKitParts(kit.subItems);
   if (JSON.stringify(parts) === JSON.stringify(el.kitOverrides)) return null;
-  return { el: { ...el, kitOverrides: parts }, removed: false };
+  // a part the IMS kit swapped takes its own Repeat / Fresh along (el.kitPartRepeat)
+  return { el: withKitPartRepeatRemapped({ ...el, kitOverrides: parts }, el.kitOverrides, parts), removed: false };
 }
 
 // The kit of the sub-category a parts list is exactly - a picked kit, not a hand edit - so the kit breakdown can name it ("Iron

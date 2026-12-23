@@ -19,6 +19,7 @@ export const PDF_HI = {
   "Transport": "ट्रांसपोर्ट",
   "Lighting": "लाइटिंग",
   "Fabric": "फ़ैब्रिक",
+  "Others": "अन्य",
   "Paint": "पेंट",
   "All departments": "सभी विभाग",
 
@@ -120,6 +121,7 @@ export const PDF_HI = {
   "Wall Masking": "वॉल मास्किंग",
   "Colour not picked": "रंग नहीं चुना",
   "Repeat": "रिपीट",
+  "Fresh": "फ्रेश",
   "FOC – leave at venue, do not pick up": "FOC – वेन्यू पर छोड़ें, न उठाएं",
   "FOC · {dept}": "FOC (फ्री) · {dept}",
   "Free of cost": "फ्री (FOC)",

@@ -68,6 +68,8 @@ Deno.serve(async (req) => {
   // pass should ever need to clear in one go.
   const body = await req.json().catch(() => ({}));
   const opsLinkBreaker = Number(body?.opsLinkBreaker) || undefined;
+  // relinkBreaker does the same for planLmsRelinks' lead -> contract pass (a one-off backlog clear).
+  const relinkBreaker = Number(body?.relinkBreaker) || undefined;
 
   let runId = null;
   try {
@@ -138,7 +140,7 @@ Deno.serve(async (req) => {
 
     const result = await runLmsRelinkPass({
       clients, eventOrders, decorContracts, decorLeads, knownMissingVerifiedIds,
-      patchClient, patchEventOrder, opsLinkBreaker,
+      patchClient, patchEventOrder, opsLinkBreaker, relinkBreaker,
     });
 
     const status = result.tripped ? "tripped" : (result.errors.length ? "partial" : "ok");

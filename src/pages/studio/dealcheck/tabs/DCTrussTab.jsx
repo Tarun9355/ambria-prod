@@ -12,7 +12,7 @@ export default function DCTrussTab({ ctx }) {
     // client + auth
     clientLedger, activeClientId, clientDate, authUser,
     // deal check state
-    activeFnIdx, trussAlloc, setTrussAlloc, dcAmendDiff, setDcAmendDiff, cancelledEoIds,
+    activeFnIdx, dcShowAllFns, trussAlloc, setTrussAlloc, dcAmendDiff, setDcAmendDiff, cancelledEoIds,
     dealCheckData, imsPaletteCatalogue, imsColourCatalogue, fabricOverflow,
     // build state writers
     setZoneConfig, setFnBuilds, setFabricPickerTarget,
@@ -442,7 +442,7 @@ export default function DCTrussTab({ ctx }) {
 
                       {/* ── Per-fn / per-zone cards ── */}
                       {previewsByFn.map(({ fn, previews }, fi) => {
-                        if (previews.length === 0 || fi !== (activeFnIdx || 0)) return null;
+                        if (previews.length === 0 || (!dcShowAllFns && fi !== (activeFnIdx || 0))) return null; // every function under "🗂️ All functions" (owner 2026-12-22)
                         // Function total, on the zone panel header rather than in a panel of its
                         // own. Same sum the old Truss Cost Total card showed — per-zone truss
                         // (which already carries batta) plus that zone's fabric rental — but the

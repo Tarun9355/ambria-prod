@@ -39,18 +39,35 @@ const OPS_EXPENSES_FN_URL = `${SUPABASE_URL}/functions/v1/ops-expenses`;
 // sub-type name) and `remarks` (raw free-text, null if none typed), unmerged. The endpoint also
 // passes through the full expense/expense-allocation record (allocationId, expenseId, vendor,
 // approval/payment trail, receipt paths, etc.) — only category/remarks are consumed here so far.
-export async function fetchOpsExpenses(contractNo, lmsDept, department) {
-  if (!contractNo) return [];
+// Departments never asked of Ambria Ops. Empty since 2026-12-19: Ops now returns every Decor allocation outside the 7 build
+// prefixes (ADD-Miscellaneous, ADD-Food, ADD-Conveyance, ...) as department "Others", and its department filter is an exact
+// match, so asking for "Others" returns only those rows, never the whole contract. (ADD-Conveyance & Cartage still counts under
+// Transport - opsExpenseHome below.)
+export const OPS_NO_CATEGORY = new Set([]);
+// Entertainment never reaches Decor (owner 2026-12-21: "entertainment ka data nahi aana chaiye isme"). Ops' endpoint also sends
+// the Decor-department lines it finds on a sibling contract of the same guest/date/venue - for Kamal (00342) that brought in
+// 14 lines (₹47,700) entered on his ENTERTAINMENT contract 00313. Ops is adding eventLmsDepartment (the department of the
+// contract the line's own event belongs to) to every row (Ops reply 2026-12-21); until it arrives this cannot tell, so those
+// lines still show. Venue siblings stay: an in-house function's decor costs are often entered on its Venue contract
+// (00589 / 00543). AEE-* sub-types are Entertainment expense types whatever department or contract they sit on.
+export const isEntertainmentLine = (e) =>
+  /entertainment/i.test(String(e?.eventLmsDepartment || "")) || /^\s*AEE\b/i.test(String(e?.expenseSubTypeName || ""));
+// opts.onFail: called when the request fails (this still returns [] - callers that show figures use it to say some Ops rows
+// did not load, instead of silently showing the plan; QA S-4 2026-12-23).
+export async function fetchOpsExpenses(contractNo, lmsDept, department, opts = {}) {
+  if (!contractNo || OPS_NO_CATEGORY.has(department)) return [];
   try {
     const url = new URL(OPS_EXPENSES_FN_URL);
     url.searchParams.set("contract_no", String(contractNo));
     if (lmsDept) url.searchParams.set("lms_department", lmsDept);
     if (department) url.searchParams.set("department", department);
     const r = await fetch(url.toString(), { headers: { Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY } });
-    if (!r.ok) return [];
+    if (!r.ok) { opts.onFail?.(); return []; }
     const data = await r.json();
-    return Array.isArray(data) ? data : [];
+    if (!Array.isArray(data)) { opts.onFail?.(); return []; }
+    return data.filter((e) => !isEntertainmentLine(e));
   } catch {
+    opts.onFail?.();
     return [];
   }
 }
@@ -74,11 +91,11 @@ export const opsExpensesKey = (contractTargets, department) =>
   JSON.stringify([(Array.isArray(contractTargets) ? contractTargets : [contractTargets]).filter((t) => t && t.no).map((t) => [String(t.no), t.lmsDept || ""]), department || ""]);
 export const peekOpsExpenses = (contractTargets, department) => opsCache.get(opsExpensesKey(contractTargets, department)) || null;
 
-export async function fetchOpsExpensesFor(contractTargets, department) {
+export async function fetchOpsExpensesFor(contractTargets, department, opts = {}) {
   const targets = (Array.isArray(contractTargets) ? contractTargets : [contractTargets])
     .filter((t) => t && t.no);
   if (!targets.length) return [];
-  const lists = await Promise.all(targets.map((t) => fetchOpsExpenses(t.no, t.lmsDept, department)));
+  const lists = await Promise.all(targets.map((t) => fetchOpsExpenses(t.no, t.lmsDept, department, opts)));
   const seen = new Set();
   const out = [];
   for (const row of lists.flat()) {
@@ -88,4 +105,58 @@ export async function fetchOpsExpensesFor(contractTargets, department) {
   }
   if (out.length) opsCache.set(opsExpensesKey(targets, department), out);
   return out;
+}
+
+// ─── Where an Ops expense counts (owner rules 2026-12-18) ─────────────────────
+// Ambria Ops tags each expense with the department that logged it. Two kinds belong to one
+// department whoever logged them:
+// - Conveyance & Cartage → Transport ("Conveyance ko Transport mein daalna hai" - yes).
+// - Flower mandi → Floral, and it IS the Floral mandi actual: the mandi spend comes from Ops,
+//   not from IMS Dept Ops' mandi lines ("mandi ka kharcha ... ops se"). It used to be counted
+//   twice in Deal Check's P&L: once as realMandi (IMS mandi lines) and again as an on-site expense.
+export const CONVEYANCE_DEPT = "Transport";
+export const MANDI_DEPT = "Floral";
+// Rental Transport is a vehicle bill too (owner 2026-12-23, QA S-3: Simran's ₹400 is the auto-allocated rest of truck bill 6746, the
+// other ₹35,100 of which is Conveyance & Cartage) - it counts on the Transport line, not as an on-site expense.
+export const isConveyanceExpense = (e) => /conveyance|cartage|rental transport/i.test(String(e?.category || ""));
+export const isMandiExpense = (e) => !isConveyanceExpense(e) && /mandi/i.test(String(e?.category || ""));
+// Rental Genset rows are the Power / genset actual in Deal Check (QA, P&L Defect - Kamal, 2026-12-21): they replace the planned
+// genset cost and are never also an on-site expense - the same rule as conveyance for Transport. They stay in the department
+// that logged them (Lighting), so IMS Dept Ops and the "Actually spent" card are unchanged.
+export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
+export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : loggedDept);
+// Rows tagged with the department they were fetched under → `department` is where they count,
+// `loggedDept` keeps who logged them (shown as "logged by …" when it differs).
+export const rehomeOpsExpenses = (rows) => (Array.isArray(rows) ? rows : []).map((r) => {
+  const loggedDept = r?.loggedDept || r?.department || "";
+  return { ...r, loggedDept, department: opsExpenseHome(r, loggedDept) };
+});
+const HOME_DEPTS = new Set([CONVEYANCE_DEPT, MANDI_DEPT]);
+// The departments whose rows can land in `dept`: its own, plus every department for the two homes.
+const sourceDeptsFor = (dept, allDepts) => (HOME_DEPTS.has(dept) ? (allDepts || []).filter((d) => !OPS_NO_CATEGORY.has(d)) : [dept]);
+const homedFor = (dept, lists) => {
+  const seen = new Set();
+  const out = [];
+  for (const row of rehomeOpsExpenses(lists.flat())) {
+    if (row.department !== dept) continue;
+    const key = row?.allocationId != null ? `alloc:${row.allocationId}` : null;
+    if (key) { if (seen.has(key)) continue; seen.add(key); }
+    out.push(row);
+  }
+  return out;
+};
+// One department's Ops expenses after the rules above (IMS Dept Ops shows one department at a time).
+export async function fetchOpsExpensesHomed(contractTargets, dept, allDepts) {
+  const src = sourceDeptsFor(dept, allDepts);
+  if (!src.includes(dept)) src.push(dept);
+  const lists = await Promise.all(src.map((d) => fetchOpsExpensesFor(contractTargets, d).then((rows) => rows.map((r) => ({ ...r, department: d })))));
+  return homedFor(dept, lists);
+}
+// Same from the session cache; null when nothing for it has been seen yet.
+export function peekOpsExpensesHomed(contractTargets, dept, allDepts) {
+  const src = sourceDeptsFor(dept, allDepts);
+  if (!src.includes(dept)) src.push(dept);
+  const peeks = src.map((d) => [d, peekOpsExpenses(contractTargets, d)]);
+  if (peeks.every(([, rows]) => !rows)) return null;
+  return homedFor(dept, peeks.map(([d, rows]) => (rows || []).map((r) => ({ ...r, department: d }))));
 }

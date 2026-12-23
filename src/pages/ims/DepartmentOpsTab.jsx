@@ -19,7 +19,7 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpensesFor, opsExpensesKey, peekOpsExpenses } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesHomed, opsExpensesKey, peekOpsExpensesHomed, isMandiExpense } from "../../lib/ims/opsExpenses";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
@@ -306,7 +306,7 @@ const DEPTS = SHARED_DEPTS;
 const PDF_LANG_KEY = "ims.deptOps.pdfLang";
 // Departments that share one PDF book: downloading any one of them gives the whole group's book (one crew, one file).
 const SHARED_BOOKS = [["Fabric", "Tenting"]];
-const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Paint: "🎨" };
+const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦", Paint: "🎨" };
 // DEPT_MP (primary manpower types per department) now lives in lib/ims/deptCrew.js, imported above
 // — the Site Supervisor page needs the exact same list per department, not a second copy of it.
 
@@ -1134,6 +1134,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // DIFFERENT event (e.g. "fn:1" when this event only has one function) never sticks; the derived
   // activeMandiTabKey below falls back to the first real tab whenever this doesn't match one.
   const [mandiActiveTab, setMandiActiveTab] = useState(null);
+  // Floral real-shopping list can be folded away (owner 2026-12-22): open by default; when closed
+  // only its header and Total row stay, so the figure is still visible.
+  const [mandiListOpen, setMandiListOpen] = useState(true);
   // Open/closed state of a line's "How" and "how?" explainers. A kit's parts are no longer in here: they always show
   // (owner ask 2026-11-15) - every part is a separate piece to pull, load and dispatch.
   const [kitOpen, setKitOpen] = useState({});
@@ -1888,8 +1891,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const opsTargets = opsContractNosFor(sel);
   const opsKey = (sel?.id || "") + "|" + opsExpensesKey(opsTargets, dept);
   const [opsState, setOpsState] = useState({ key: "", rows: [] });
-  const opsExpenses = opsState.key === opsKey ? opsState.rows : (peekOpsExpenses(opsTargets, dept) || NO_OPS_ROWS);
-  const opsLoading = opsState.key !== opsKey && !peekOpsExpenses(opsTargets, dept) && opsTargets.length > 0 && dept !== PAINT;
+  // Homed (lib/ims/opsExpenses): Transport also gets every department's Conveyance & Cartage, Floral every flower-mandi row,
+  // and those rows leave the department that logged them (owner rules 2026-12-18).
+  const opsPeek = opsState.key === opsKey ? null : peekOpsExpensesHomed(opsTargets, dept, DEPTS);
+  const opsExpenses = opsState.key === opsKey ? opsState.rows : (opsPeek || NO_OPS_ROWS);
+  const opsLoading = opsState.key !== opsKey && !opsPeek && opsTargets.length > 0 && dept !== PAINT;
   useEffect(() => {
     let cancelled = false;
     // For a venue-linked deal (in-house venues only), query BOTH the deal's own lmsLeadId and the
@@ -1900,10 +1906,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const contractNos = opsContractNosFor(sel);
     const key = (sel?.id || "") + "|" + opsExpensesKey(contractNos, dept);
     if (!contractNos.length || dept === PAINT) { setOpsState({ key, rows: [] }); return; }
-    fetchOpsExpensesFor(contractNos, dept).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
+    fetchOpsExpensesHomed(contractNos, dept, DEPTS).then((rows) => { if (!cancelled) setOpsState({ key, rows }); });
     return () => { cancelled = true; };
   }, [sel?.id, sel?.lmsLeadId, sel?.lmsDept, sel?.lmsOpsContractEntryNo, sel?.lmsOpsLinkedFrom, dept]);
   const opsExpenseTotal = opsExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  // Floral: the mandi spend comes from Ops when Ops has any mandi row (owner 2026-12-18: "ops se") - those rows are already in
+  // opsExpenseTotal, so the mandi list below is then not added again. No Ops mandi row yet → the mandi list still counts.
+  const opsMandiTotal = dept === "Floral" ? opsExpenses.filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0) : 0;
   // Ops' decor-dept Casual Labour vendors (lib/ims/opsVendors.js), for the Manpower split picker
   // below — fetched once per department (not per deal/dihari), since the list doesn't depend on
   // which event is open. Empty for PAINT (not one of Ops' 7 decor categories) or Transport (Ops
@@ -1994,6 +2003,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   (Array.isArray(deptInvSnap) ? deptInvSnap : []).forEach(x => { const k = String(x?.name || "").trim(); if (k) mpItemsNow[k] = (mpItemsNow[k] || 0) + (Number(x?.qty) || 0); });
   const mpSeen = deptData.mpSeen && typeof deptData.mpSeen === "object" ? deptData.mpSeen : null;
   const mpChanged = !!mpSeen?.sig && hasMpSnapshot && mpSeen.sig !== mpSnapSig;
+  // The alert's figures are Studio's crew plan (before → after) - not the Planning total on the card, which also bills each
+  // function's crew on a two-function day and the head's own edits. Labelled "Studio plan" with the change, so nobody reads
+  // "→ ₹28,056" as the card's ₹40,056 gone stale (QA P-3, Pradeep, owner 2026-12-23).
+  const mpDeltaLabel = (d) => (d > 0 ? "+" : d < 0 ? "−" : "±") + fmt(Math.abs(d));
   // What it was and what it is now, kept for the panel while it is open (the baseline moves on open).
   const [mpNote, setMpNote] = useState(null);
   useEffect(() => {
@@ -3582,7 +3595,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const hintTruckNow = truckSpaceHint ? eventTruckList.find(t => t.id === truckSpaceHint.id) : null;
   const hintStale = !!truckSpaceHint && (!hintTruckNow || truckRoomOf(hintTruckNow) == null);
   useEffect(() => { if (hintStale) setTruckSpaceHint(null); }, [hintStale]);
-  const DEPT_BAR = { Furniture: "bg-amber-500", Floral: "bg-pink-500", Structure: "bg-slate-500", Tenting: "bg-emerald-500", Transport: "bg-orange-500", Lighting: "bg-yellow-400", Fabric: "bg-violet-500" };
+  const DEPT_BAR = { Furniture: "bg-amber-500", Floral: "bg-pink-500", Structure: "bg-slate-500", Tenting: "bg-emerald-500", Transport: "bg-orange-500", Lighting: "bg-yellow-400", Fabric: "bg-violet-500", Others: "bg-gray-400" };
   // A short "Can be made" line on a challan says where its units come from - "600 = 500 in stock + 100 outsourced" - so the
   // challan does not read as if all 600 were ours or all made in-house. Empty for every other line.
   const challanSrcText = (it) => {
@@ -3915,7 +3928,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Actual spend logged by the head → exact P&L (mandi list + on-site expenses). Manpower is
   // tracked in its own Manpower plan card (mpCost, above) — folding it in here too double-counted
   // the same crew cost under two headings, so it's deliberately left out of Actuals.
-  const mandiSpend = dept === "Floral" ? mandiGrandTotal : 0; // every tab summed, not just the one open on screen
+  const mandiSpend = dept === "Floral" && !(opsMandiTotal > 0) ? mandiGrandTotal : 0; // every tab summed, not just the one open on screen; Ops mandi wins (opsMandiTotal)
   const actualCost = mandiSpend + expenseTotal;
   const hasActuals = mandiSpend > 0 || expenseTotal > 0;
 
@@ -5475,14 +5488,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
           56 rather than the bare 48: this sits inside a `flex items-center` row that adds a few
           pixels of its own above the control, which the raw height calculation does not see. */}
       <div className="w-fit max-w-full ml-auto -mt-14 sm:mt-0 sm:ml-0 sm:bg-white sm:rounded-xl sm:shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] sm:px-3 sm:py-2">
-      <div className="flex items-center gap-1.5">
+      {/* flex-wrap (owner screenshot 2026-12-19): with an event open, eight department chips + EN/हि + Download PDF + Export
+          Manpower Plan + Sync are wider than the page, and the chip strip was squeezed until Fabric showed as "🧵 |" and the
+          departments after it were cut off. Now the action group drops to its own line instead, and the chips never shrink. */}
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         {/* Scrolls sideways rather than wrapping to a second row: eight departments at a phone
             width would otherwise turn a one-line control into a four-line block. Bar hidden, as
             everywhere else on this page. min-w-0 so THIS part shrinks/scrolls first — without it,
             a flex child with no min-width never shrinks below its content size, so the department
             chips pushed the always-visible action group (below) off the right edge entirely, with
             the hidden scrollbar giving no sign anything was cut off (owner report, 2026-11-15). */}
-        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 sm:flex-wrap sm:overflow-visible [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {/* The eyebrow earns its place beside a row of chips, where the row needs naming. Beside
               a dropdown that already reads "🛋 Furniture" it is just a second label for the same
               thing, so it drops out on phone. */}
@@ -5660,7 +5676,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span aria-hidden="true">🧾</span>Guest challan
                         </button>
                       )}
-                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} eventOrders={eventOrders} settings={settings} authUser={authUser} />}
+                      {guestChallanOpen && <GuestChallanForm open onClose={() => setGuestChallanOpen(false)} inventory={inventory} eventOrders={eventOrders} settings={settings} authUser={authUser} blocks={blocks} applyBlocksRpc={applyBlocksRpc} canBlock={canEditPlanning} />}
                       <button onClick={() => { setPickDay(null); setPickMonth({ y: _now.getFullYear(), m: _now.getMonth() }); }}
                         className="px-3 h-9 rounded-full text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 transition">Today</button>
                       <button onClick={prev} title="Previous month" aria-label="Previous month"
@@ -6378,7 +6394,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   return { k: "carpet", icon: "🟥", title: "Carpet plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} floor{bad === 1 ? "" : "s"} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} floor${rows.length === 1 ? "" : "s"} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
-                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Changed since you last looked · {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)}</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
+                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked · Studio plan {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)} ({mpDeltaLabel(mpSnapCost - (Number(mpSeen.cost) || 0))})</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
                 { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
@@ -7447,7 +7463,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("mp")}>
               {mpNote && (
                 <div className="m-2.5 mb-0 px-3 py-2 rounded-xl bg-red-50 text-[12.5px] text-red-700 font-medium">
-                  ⚠ The crew plan changed since you last opened it — the deal was edited in Studio (an item added or removed, a rate or a multiplier): {fmt(mpNote.from)} → {fmt(mpNote.to)}. It is marked as seen now.
+                  ⚠ The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). Studio plan: {fmt(mpNote.from)} → {fmt(mpNote.to)} ({mpDeltaLabel(mpNote.to - mpNote.from)}). The crew below is costed the Planning way, so its total can differ. It is marked as seen now.
                   {mpNote.itemsKnown && (() => {
                     const ch = Object.entries(mpNote.byName || {});
                     if (!ch.length && !(mpNote.removed || []).length) return null;
@@ -7788,12 +7804,19 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <div className="bg-white border border-emerald-100 rounded-lg overflow-x-auto">
                         <div className="min-w-[544px]">
                         <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 py-2 bg-emerald-100/60 text-[10px] font-semibold text-emerald-900 uppercase tracking-wide items-center">
-                          <span className="flex items-center gap-2">🌸 Flower
+                          <span className="flex items-center gap-2">
+                            <button type="button" onClick={() => setMandiListOpen(o => !o)} aria-expanded={mandiListOpen}
+                              title={mandiListOpen ? "Collapse the flower list" : "Expand the flower list"}
+                              className="flex items-center gap-1.5 uppercase font-semibold tracking-wide rounded px-1 -mx-1 py-0.5 hover:bg-emerald-200/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+                              <span aria-hidden="true" className={"inline-block text-emerald-700 transition-transform duration-200 motion-reduce:transition-none " + (mandiListOpen ? "rotate-90" : "")}>▸</span>
+                              🌸 Flower
+                            </button>
                             {seedMandi.length > 0 && <button onClick={resetMandi} title="Undo your edits — restore the system's original mandi plan from Deal Check" className="normal-case text-[10px] font-semibold text-emerald-700 border border-emerald-300 rounded px-1.5 py-0.5 hover:bg-emerald-200/60">↺ Reset to system plan</button>}
                           </span>
                           <span className="text-right w-28">Projected (plan)</span>
                           <span className="text-right w-[264px]">Real shopping</span>
                         </div>
+                        {mandiListOpen && <>
                         {/* Column labels for the two editable fields */}
                         <div className="grid grid-cols-[1fr_auto_auto] gap-2 px-3 pt-1 text-[10px] text-emerald-700/70 uppercase tracking-wide">
                           <span></span><span className="w-28"></span>
@@ -7944,6 +7967,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             })}
                           </div>
                         )}
+                        </>}
                         {/* Artificial flowers/greens is NOT shown again here — it's already its own
                             line in the "Floral cost to source" summary card above. This real-shopping
                             list is scoped to real mandi purchases only, and so is its own Total row
@@ -8053,6 +8077,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 {opsExpenses.length > 0 && (
                   <>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500 pt-1">Synced from Ops</div>
+                    {opsMandiTotal > 0 && <div className="text-xs text-gray-500">Mandi spend is taken from Ops ({fmt(opsMandiTotal)}). The mandi list is not added to Actuals again.</div>}
                     {opsExpenses.map((ex, i) => (
                       <div key={"ops" + i} className="bg-blue-50/60 rounded-lg px-3 py-2 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">
@@ -8060,7 +8085,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-800">{fmt(Number(ex.amount) || 0)}</span>
                         </div>
                         {ex.remarks && <div className="text-sm text-gray-700 truncate" title={ex.remarks}>{ex.remarks}</div>}
-                        <div className="text-xs text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}</div>
+                        <div className="text-xs text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}{ex.loggedDept && ex.loggedDept !== dept ? ` · logged under ${ex.loggedDept}` : ""}</div>
                       </div>
                     ))}
                   </>

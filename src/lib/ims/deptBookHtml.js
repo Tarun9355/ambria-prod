@@ -810,6 +810,17 @@ export function buildDeptBookHtml(ctx, zoneLabels = {}, logos = {}, opts = {}) {
       // Only a Repeat set by hand on the item in Build (owner ask 2026-11-03) - not the zone's Elements chip nor the automatic
       // reuse from an earlier function, which marked most of a booking "Repeat" without anyone choosing it.
       if (el?.repeatOverride === true) out.push("♻ " + t("Repeat"));
+      // A kit's parts set ♻ / ✨ on their own in Build (el.kitPartRepeat) - named, so the team knows which parts stay and which
+      // come fresh. Only a part set the other way from its kit, and only one still in the kit.
+      const kpr = el?.kitPartRepeat && typeof el.kitPartRepeat === "object" ? el.kitPartRepeat : null;
+      if (kpr && inv) {
+        const kitRep = typeof el?.repeatOverride === "boolean" ? el.repeatOverride : repeatCatFor(fn?.zones?.[zk], "elements");
+        const inKit = new Set((Array.isArray(el?.kitOverrides) ? el.kitOverrides : (Array.isArray(inv.subItems) ? inv.subItems : [])).map((p) => String(p?.itemId || "")));
+        const partsSet = (v) => Object.keys(kpr).filter((id) => kpr[id] === v && v !== !!kitRep && inKit.has(String(id))).map((id) => invById.get(String(id))?.name || "").filter(Boolean);
+        const repP = partsSet(true), freshP = partsSet(false);
+        if (repP.length) out.push("♻ " + t("Repeat") + ": " + repP.join(", "));
+        if (freshP.length) out.push("✨ " + t("Fresh") + ": " + freshP.join(", "));
+      }
       const standing = inv ? standingQty(fvSettings, fn?.venue, inv.id) : 0;
       // short enough for one line of the card's value column (the long form wrapped and ran out of the card)
       if (standing > 0) out.push("📌 " + t("Fixed · {n} standing", { n: standing }));

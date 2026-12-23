@@ -192,3 +192,31 @@ describe("lateSwapShare - only the swapped-in part of a merged line", () => {
     expect(lateSwapShare({ qty: 0, total: 0 }, { qty: 5 })).toEqual({ qty: 0, of: 0, part: false, total: 0 });
   });
 });
+
+// Owner 2026-12-21 (Kamal, "haan fix kardo saare bugs"): a background re-sync weeks after the event billed ₹1,15,690 as late changes.
+describe("the window ends with the last function's day", () => {
+  const removed = (name, iso, by = "Tarun") => log({ requestedAt: at(iso), requestedBy: by, items: [{ name, change: "removed", from: 2, to: 0 }] });
+  it("a change on the last function's day still counts; one after it does not", () => {
+    const r = lateChangesOf({ sel, dept: "Furniture", inventory, amendRequests: [
+      removed("Chair", "2026-11-28T23:59:00"),
+      removed("Ivory Couple Couch 07", "2026-11-29T00:00:00"),
+      removed("Iron Wooden Cocktail Table", "2026-12-15T14:07:00"),
+    ] });
+    expect(r.charges.map((x) => x.name)).toEqual(["Chair"]);
+  });
+  it("a 'System (auto sync)' log inside the window still counts (it can be a real change found later)", () => {
+    const r = lateChangesOf({ sel, dept: "Furniture", inventory, amendRequests: [
+      removed("Chair", "2026-11-26T10:00:00", "System (auto sync)"),
+      removed("Ivory Couple Couch 07", "2026-11-30T11:00:00", "System (auto sync)"),
+    ] });
+    expect(r.charges.map((x) => x.name)).toEqual(["Chair"]);
+  });
+  it("lateChargesByDept (Deal Check's P&L) follows the same window", () => {
+    const by = lateChargesByDept({ sel, depts: ["Furniture"], inventory, amendRequests: [
+      removed("Chair", "2026-11-27T12:00:00"),
+      removed("Iron Wooden Cocktail Table", "2026-12-14T11:25:00", "System (auto sync)"),
+      removed("Ivory Couple Couch 07", "2026-12-14T11:25:00", "Ajay"),
+    ] });
+    expect(by.Furniture.total).toBe(100);
+  });
+});

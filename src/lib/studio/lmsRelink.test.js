@@ -60,11 +60,12 @@ describe("planLmsRelinks — out of scope, never touched", () => {
     expect(relinks).toEqual([]);
   });
 
-  it("a client not yet booked", () => {
+  it("a dead client", () => {
     const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
-    const clients = [client("CLI_1", { lmsLeadId: "01488", status: "ongoing" })];
-    const { relinks } = planLmsRelinks({ clients, decorContracts: contracts });
+    const clients = [client("CLI_1", { lmsLeadId: "01488", status: "dead" })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
     expect(relinks).toEqual([]);
+    expect(skipped).toEqual([]);
   });
 
   it("an id that is already a contract number — no-op", () => {
@@ -73,6 +74,108 @@ describe("planLmsRelinks — out of scope, never touched", () => {
     const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
     expect(relinks).toEqual([]);
     expect(skipped).toEqual([]);
+  });
+});
+
+describe("planLmsRelinks — an \"ongoing\" deal whose booking never landed (2026-12-19)", () => {
+  it("relinks an ongoing client on a lead number once a phone+date-matching contract exists (Lakshya 01214 -> 00490)", () => {
+    const contracts = [contract("00490", "7838331332", ["2026-11-22"])];
+    const clients = [client("CLI_1", { lmsLeadId: "01214", status: "ongoing", phone: "7838331332", functions: [{ date: "2026-11-22" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(skipped).toEqual([]);
+    expect(relinks).toEqual([{ clientId: "CLI_1", from: "01214", to: "00490" }]);
+  });
+
+  it("a client with no status at all counts as ongoing", () => {
+    const contracts = [contract("00477", "9871440883", ["2026-11-04"])];
+    const clients = [client("CLI_1", { lmsLeadId: "01488", status: undefined })];
+    const { relinks } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([{ clientId: "CLI_1", from: "01488", to: "00477" }]);
+  });
+
+  it("the phone+date match is still required — an ongoing client with no matching contract is skipped, not guessed", () => {
+    const contracts = [contract("00490", "7838331332", ["2026-11-23"])];
+    const clients = [client("CLI_1", { lmsLeadId: "01214", status: "ongoing", phone: "7838331332", functions: [{ date: "2026-11-22" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "no-match" }]);
+  });
+
+  it("an ongoing duplicate never takes a contract a booked deal already holds", () => {
+    const contracts = [contract("00543", "9717892459", ["2026-11-25"])];
+    const clients = [
+      client("CLI_BOOKED", { lmsLeadId: "00543", phone: "9717892459", functions: [{ date: "2026-11-25" }] }),
+      client("CLI_DUP", { lmsLeadId: "00958", status: "ongoing", phone: "9717892459", functions: [{ date: "2026-11-25" }] }),
+    ];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_DUP", reason: "contract-claimed" }]);
+  });
+
+  it("two copies of the same deal (booked + ongoing) on the same lead resolve to one contract — neither is written", () => {
+    const contracts = [contract("00543", "9717892459", ["2026-11-25"])];
+    const clients = [
+      client("CLI_A", { lmsLeadId: "00958", phone: "9717892459", functions: [{ date: "2026-11-25" }] }),
+      client("CLI_B", { lmsLeadId: "00958", status: "ongoing", phone: "9717892459", functions: [{ date: "2026-11-25" }] }),
+    ];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([]);
+    expect(skipped.map((s) => s.reason)).toEqual(["duplicate-target:00543", "duplicate-target:00543"]);
+  });
+});
+
+describe("planLmsRelinks — a verified contract cancelled / renumbered in LMS (2026-12-19)", () => {
+  it("missing on this run only — still a no-op (a transient partial sync must never move a correct link)", () => {
+    const contracts = [contract("00589", "8010101149", ["2026-12-01"])];
+    const clients = [client("CLI_1", { lmsLeadId: "00393", lmsContractVerifiedId: "00393", phone: "8010101149", functions: [{ date: "2026-12-01" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "verified-contract-missing" }]);
+  });
+
+  it("missing on a prior run too — relinked to the one phone+date-matching replacement (Karan Sachdeva 00393 -> 00589)", () => {
+    const contracts = [contract("00589", "8010101149", ["2026-12-01"])];
+    const clients = [client("CLI_1", { lmsLeadId: "00393", lmsContractVerifiedId: "00393", phone: "8010101149", functions: [{ date: "2026-12-01" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts, knownMissingVerifiedIds: ["00393"] });
+    expect(skipped).toEqual([]);
+    expect(relinks).toEqual([{ clientId: "CLI_1", from: "00393", to: "00589" }]);
+  });
+
+  it("an earlier auto-relink whose contract is later cancelled is replaced too, not treated as human-relinked", () => {
+    const contracts = [contract("00589", "8010101149", ["2026-12-01"])];
+    const clients = [client("CLI_1", {
+      lmsLeadId: "00393", lmsContractVerifiedId: "00393", lmsLeadEntryNo: "01100", lmsContractEntryNo: "00393",
+      phone: "8010101149", functions: [{ date: "2026-12-01" }],
+    })];
+    const { relinks } = planLmsRelinks({ clients, decorContracts: contracts, knownMissingVerifiedIds: ["00393"] });
+    expect(relinks).toEqual([{ clientId: "CLI_1", from: "00393", to: "00589" }]);
+  });
+
+  it("no replacement found — skipped with the reason saying why", () => {
+    const clients = [client("CLI_1", { lmsLeadId: "00393", lmsContractVerifiedId: "00393", phone: "8010101149", functions: [{ date: "2026-12-01" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: [], knownMissingVerifiedIds: ["00393"] });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "verified-contract-missing:no-match" }]);
+  });
+
+  it("two possible replacements — ambiguous, left alone", () => {
+    const contracts = [contract("00589", "8010101149", ["2026-12-01"]), contract("00590", "8010101149", ["2026-12-01"])];
+    const clients = [client("CLI_1", { lmsLeadId: "00393", lmsContractVerifiedId: "00393", phone: "8010101149", functions: [{ date: "2026-12-01" }] })];
+    const { relinks, skipped } = planLmsRelinks({ clients, decorContracts: contracts, knownMissingVerifiedIds: ["00393"] });
+    expect(relinks).toEqual([]);
+    expect(skipped).toEqual([{ clientId: "CLI_1", reason: "verified-contract-missing:ambiguous" }]);
+  });
+});
+
+describe("planLmsRelinks — circuitBreaker override", () => {
+  it("a higher one-off breaker lets a backlog bigger than the default through", () => {
+    const n = RELINK_CIRCUIT_BREAKER + 1;
+    const contracts = Array.from({ length: n }, (_, i) => contract(String(500 + i), String(9000000000 + i), ["2026-11-04"]));
+    const clients = Array.from({ length: n }, (_, i) => client("CLI_" + i, { lmsLeadId: String(1500 + i), phone: String(9000000000 + i) }));
+    expect(planLmsRelinks({ clients, decorContracts: contracts }).tripped).toBe(true);
+    const { relinks, tripped } = planLmsRelinks({ clients, decorContracts: contracts, circuitBreaker: n });
+    expect(tripped).toBeFalsy();
+    expect(relinks).toHaveLength(n);
   });
 });
 

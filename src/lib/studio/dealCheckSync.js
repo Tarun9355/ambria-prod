@@ -1,3 +1,4 @@
+import { withKitPartRepeatRemapped } from "./repeatPricing.js";
 // ═══ Sync Deal Check's own edits back into Build — ONGOING deals only ═══
 //
 // Deal Check (DealCheckOverlay.jsx) keeps its own parallel state — dcCards, dcKitEdits,
@@ -102,6 +103,8 @@ export function syncKitOverridesToBuild(zoneElements, parsed, comps, cardKey, ha
   } else {
     nextArr[parsed.idx] = { ...el, kitOverrides: comps, _dcSyncedCardKey: cardKey };
   }
+  // a part swapped in Deal Check takes its own Repeat / Fresh along (el.kitPartRepeat) - only when the list before is known here
+  if (!wantsReset && has) nextArr[parsed.idx] = withKitPartRepeatRemapped(nextArr[parsed.idx], el.kitOverrides, comps);
   return cloneZone(zoneElements, parsed.zoneKey, nextArr);
 }
 

@@ -9,7 +9,7 @@ import { actualsLockState, patchTouchesActuals } from "../../lib/ims/actualsLock
 import { hasTabPerm } from "../../lib/ims/tabAccess";
 import { crewDayFns } from "../../lib/ims/siteFunctionScope";
 
-const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
 const phaseLbl = (d) => d.phase === "minusOne" ? "−1 setup" : d.phase === "dismantle" ? "+1 dismantle" : d.phase === "gap" ? "gap" : (d.date || "event");
 // A day pill's label — "Today" wins over everything else; a plain event day gets a short date
 // ("4 Nov"), a setup/dismantle/gap day keeps its phase label (there's no single date that reads

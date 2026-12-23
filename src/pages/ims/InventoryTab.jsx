@@ -23,6 +23,7 @@ import { localToday } from "../../lib/studio/pastFunctionLock.js";
 import { effectiveBlockedTotal, collapseVenueShift } from "../../lib/ims/fixedVenueSharing";
 import { appendOp, shortfallsOf } from "../../lib/ims/blocksRpc";
 import { asksKgPerPiece, kgPerPieceOf } from "../../lib/studio/artStockFallback";
+import { challanHoldsOnDate } from "../../lib/ims/guestChallanBlocks.js";
 
 export default function InventoryTab({ inventory, setInventory, functions, setFunctions, categories, setCategories, settings, studio, rateCardCategories = [], authUser, eventOrders = [], blocks, applyBlocksRpc }) {
   const canAdd = hasIMSPerm(authUser, "inv_add");
@@ -475,6 +476,14 @@ Rules:
         const liveQty = live.found ? live.qty : (everReconciledThisDate ? 0 : qty);
         (byItemEntries[invId] = byItemEntries[invId] || []).push({ qty: liveQty, venueName, shift });
         (byItem[invId] = byItem[invId] || []).push({ name: [...new Set(names)].join(" + "), qty: liveQty });
+      });
+    });
+    // Guest rental challans (owner ask 2026-12-18, lib/ims/guestChallanBlocks): held straight in `blocks` with no function row, so they are
+    // read from there - a challan's stock reads blocked on its date, named in the hover like a deal.
+    Object.entries(readBlocks || {}).forEach(([invId, arr]) => {
+      challanHoldsOnDate(arr, availDate).forEach((h) => {
+        (byItemEntries[invId] = byItemEntries[invId] || []).push({ qty: h.qty, venueName: "", shift: "" });
+        (byItem[invId] = byItem[invId] || []).push({ name: `🧾 Guest challan · ${h.guest || "guest"}`, qty: h.qty });
       });
     });
     // Cross-deal total: different deals at the SAME Fixed Venue property, in a safe day/night shift
@@ -1915,8 +1924,18 @@ Rules:
                   </React.Fragment>;
                 });
               const visibleRows = rows.filter(Boolean);
-              if (visibleRows.length === 0) return <p className="text-sm text-gray-400 italic">{availDate && !selAllDates ? "Not blocked for any function on this date" : "Not blocked for any function"}</p>;
-              return visibleRows;
+              // Guest rental challans holding this item (owner ask 2026-12-18: "inventory mai bhi dikhe ki kahan block hai") - from `blocks`
+              const challanRows = challanHoldsOnDate(readBlocks[selItem.id], availDate && !selAllDates ? availDate : "").map((h) => (
+                <div key={h.id + "|" + h.date} className="flex items-center gap-3 py-2 border-b text-sm flex-wrap">
+                  <span className="font-medium">🧾 Guest challan</span><span className="text-gray-500">{h.date}</span>
+                  {h.shift && <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-800 ring-1 ring-amber-200">{h.shift}</span>}
+                  {h.guest && <span className="text-gray-700">{h.guest}</span>}
+                  {h.venue && <span className="text-gray-500 text-xs">{h.venue}</span>}
+                  <span className="ml-auto font-medium">×{h.qty}</span>
+                </div>
+              ));
+              if (visibleRows.length === 0 && !challanRows.length) return <p className="text-sm text-gray-400 italic">{availDate && !selAllDates ? "Not blocked for any function on this date" : "Not blocked for any function"}</p>;
+              return <>{visibleRows}{challanRows}</>;
             })()}
           </div>
           {(() => {

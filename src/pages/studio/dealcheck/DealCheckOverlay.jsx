@@ -5,7 +5,7 @@
 // bodies. The 7 large sub-tabs (inventory / truss / florals / manpower /
 // production / buying / transport) are placeholders pending later slices.
 // ═══════════════════════════════════════════════════════════════
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import NumField from "../../../components/ui/NumField.jsx";
 import { dealAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { floralPlanByFn, buildArtFlowerPlan } from "../../../lib/studio/floralCost";
@@ -34,6 +34,7 @@ import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderF
 import { tripsOf } from "../../../lib/ims/eventTrucks"; // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
+import { isMandiExpense, isConveyanceExpense, isGensetExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -113,6 +114,14 @@ const IV = {
 // Money and counts are read down a column and compared, so they need fixed-width digits.
 const NUM = { fontVariantNumeric: "tabular-nums" };
 import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../../lib/ims/constants";
+import PLCostHow from "./PLCostHow";
+import FnSectionHead from "./FnSectionHead";
+import OpsStatusNote from "./OpsStatusNote";
+// Tabs that show one function at a time and so offer "🗂️ All functions" in the sidebar (owner 2026-12-22: "sab tabs mai hona
+// chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
+const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
+import { plCostHow } from "../../../lib/studio/plCostHow";
+import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
@@ -130,6 +139,7 @@ import { findCrossFnReuseSource, computeFnInvQty, groupConsecutiveFns } from "..
 import { computePeopleRaw, computePeople, situationalFactorsFor, heavySayaMultFor as sharedHeavySayaMultFor, tentingZoneUsage, fabricBangaliZone } from "../../../lib/studio/manpowerCount";
 import { dcRentalCost } from "../../../lib/studio/repeatPricing.js";
 import { kitShortfallSplit } from "../../../lib/studio/kitShortfallSplit";
+import { kitPartRentalFn } from "../../../lib/studio/kitPartRepeat.js";
 import { kitRecipeParts } from "../../../lib/studio/kitRecipeParts";
 import { withSetupSlot } from "../../../lib/studio/dihariWindows.js";
 
@@ -284,7 +294,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Settings → Zones' own drag-ordered priority (Object.keys(zoneMeta), same list Build sorts by)
     zoneKeys, zoneLabelsD,
     // misc
-    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses, amendRequests,
+    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses, amendRequests,
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
@@ -431,6 +441,21 @@ export default function DealCheckOverlay({ ctx }) {
     // reused across days, which is exactly what isRepeatZone means (dcRentalCost keeps it gated on it).
     return dcRentalCost({ qty, baseRentalIn, dateMult, noDiscount: item.noRepeatDiscount === true, isRepeatZone, standingUnits: discUnits, fullStandingUnits, freshUnits, discountPct, subcatPct, crossFnReuseQty });
   };
+
+  // A kit card whose parts were set ♻ Repeat / ✨ Fresh one by one in Build (el.kitPartRepeat, owner ask 2026-12-18): the card's
+  // own Build element (only while it is still this kit) and the rental function kitShortfallSplit takes, splitting the kit's line
+  // so a flipped part is costed by its own setting - the same split Build bills the guest by (kitPartRepeatSplit).
+  const cardKitEl = (fnObj, ck, kitItem) => {
+    const parsed = parseCardKey(ck);
+    const zk = parsed?.zoneKey || String(ck || "").split("::")[1];
+    const el = zk && parsed?.idx != null ? fnObj?.zoneElements?.[zk]?.[parsed.idx] : null;
+    return el && kitItem && el.invId === kitItem.id ? el : null;
+  };
+  const kitCardRentalFn = (rep, venue, fnDate, fnIdx, ck, kitItem, fnObj) => kitPartRentalFn({
+    kitItem, parts: dcKitEdits?.[fnIdx]?.[ck], el: cardKitEl(fnObj, ck, kitItem), kitRepeat: rep, inventory: dcInventoryCache,
+    rental: (r, it, q, br, cf) => repeatAdjustedRental(r, venue, it, q, br, fnDate, cf),
+    partRate: (ci) => ((Array.isArray(ci.subItems) && ci.subItems.length) ? effKitRental(ci, fnIdx, null) : imsField.rentalCost(ci)),
+  });
 
   // One function's print jobs (Flex/Vinyl/Sunboard etc., zoneConfig[zk].prints) priced out — the
   // exact same read Build's own zone-header Print tile total uses. Shared by the Buying tab's own
@@ -794,6 +819,7 @@ export default function DealCheckOverlay({ ctx }) {
         const dcCostRollup = (() => {
           const fns = collectAllFunctionData ? collectAllFunctionData() : [];
           let rental = 0, florals = 0, transport = 0, manpower = 0, truss = 0, genset = 0, printCost = 0;
+          let floralsArtificial = 0; // the artificial (our own stock) part of florals - not in the actual once mandi is logged (owner 2026-12-21), shown in the Florals note
           // Per-function breakdown, one bucket per fn for every category that genuinely splits by
           // function — the FUNCTIONS sidebar reads this to show whichever amount matches the active
           // tab (truss cost while on Truss, transport while on Transport, etc.) instead of always
@@ -1023,7 +1049,7 @@ export default function DealCheckOverlay({ ctx }) {
                   availFor: (it) => combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, dcAvailable(it, fnBlocks, fi), availableAtVenue(_fvCfg, fn.fnVenue, it), dcOverlap(it, fi, fn.fnVenue, _fvCfg)),
                   crossFnTake,
                   costPctFor,
-                  repeatAdjustedRentalFn: (it, q, br, cf) => repeatAdjustedRental(_rep, fn.fnVenue, it, q, br, fn.fnDate, cf),
+                  repeatAdjustedRentalFn: kitCardRentalFn(_rep, fn.fnVenue, fn.fnDate, fi, ck, item, fn),
                   rentalRateFor: (it, ck2) => effKitRental(it, fi, ck2),
                   fnDate: fn.fnDate,
                 });
@@ -1054,7 +1080,8 @@ export default function DealCheckOverlay({ ctx }) {
                 // against the full originally-needed qty so no eligible credit is wasted.
                 const crossFnAvail = crossFnTake(item.id, qty);
                 reusedQty = crossFnAvail;
-                const ownedQty = Math.min(qty, available + crossFnAvail);
+                // Reuse is not extra stock: the date's free count (dcAvailable) already leaves this deal's own pieces out, so a sibling function's pieces that can stay are inside it - and ones another deal holds that day are not (owner report 2026-12-17, Pawan chawala: 8 consoles from Mehendi counted on 18 Dec while PANKAJ MALHAN held all 12). The reuse credit stays for the discount and the qty to load.
+                const ownedQty = Math.min(qty, available);
                 shortQty = Math.max(0, qty - ownedQty); // TRUE shortfall — genuinely nothing left to reuse; new units must be produced/bought
                 const ownedRental = repeatAdjustedRental(_rep, fn.fnVenue, item, ownedQty, baseR, fn.fnDate, crossFnAvail);
                 // Owner ask: a TRUE shortfall (new units genuinely being produced/purchased) bills at
@@ -1233,7 +1260,7 @@ export default function DealCheckOverlay({ ctx }) {
               const cur = frontierMap.get(invId) || 0;
               if (q > cur) frontierMap.set(invId, q);
             });
-            try { const fl = calcFnFloralSourcingCost(fn).grandTotal; florals += fl; byFn[fi].florals += fl; addD("Floral", "florals", fl); } catch {}
+            try { const fc = calcFnFloralSourcingCost(fn); const fl = fc.grandTotal; florals += fl; byFn[fi].florals += fl; addD("Floral", "florals", fl); floralsArtificial += Number(fc.totalArtificial) || 0; } catch {}
             // `genset` (used only for the Power tab's own nav-pill amount) reads gensetCostOurs —
             // OUR real cost — not gensetCost (client-billed), so the pill agrees with the Power
             // tab body it summarizes.
@@ -2248,17 +2275,63 @@ export default function DealCheckOverlay({ ctx }) {
           // ── ACTUALS overlay (entered by dept heads in IMS) → exact cost. Real mandi replaces the
           // projected florals; on-site expenses are added. Margin recomputes on the exact figure. ──
           const aDeptOps = dcEoActuals?.deptOps || {};
-          const actualMandi = Number(aDeptOps?.Floral?.realMandi) || 0;
+          // Mandi actual = the flower-mandi rows logged in Ambria Ops (owner 2026-12-18: "ops se"). IMS Dept Ops' mandi list
+          // (realMandi) only stands in while Ops has none. Before this both were added - realMandi on the Florals line AND the
+          // same Ops rows as an on-site expense (Kamal Guest: ₹72,832 + ₹71,730 for one mandi).
+          // Once mandi is logged it is the WHOLE Florals actual: the artificial flowers from our own stock (floralsArtificial) are
+          // no longer carried into it (owner 2026-12-21, QA P&L Defect - Kamal: "Artificial hata do" - the P&L actual comes from
+          // Ops data only). Until mandi is logged the planned florals, artificial included, stand in.
+          const opsMandiTotal = (dcOpsExpenses || []).filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);
+          const mandiSource = opsMandiTotal > 0 ? "ops" : actualMandi > 0 ? "ims" : null;
+          const floralsWithMandi = (plannedFlorals) => (actualMandi > 0 ? actualMandi : plannedFlorals);
+          // Transport actual = the Conveyance & Cartage rows logged in Ambria Ops (owner 2026-12-21, P&L Defect - Event Leak,
+          // defect 2: "han"). Before this the planned truck cost stayed on the Transport line as if it were the actual, AND the
+          // same trucks' Ops conveyance was added on top as an on-site expense - the trucks were counted twice. The planned
+          // trucks only stand in while Ops has none, the same way the mandi list stands in for Ops mandi above.
+          const opsConveyanceTotal = (dcOpsExpenses || []).filter(isConveyanceExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          const effTransport = opsConveyanceTotal > 0 ? opsConveyanceTotal : transport;
+          const transportSource = opsConveyanceTotal > 0 ? "ops" : null;
+          // Power actual = the Rental Genset rows logged in Ambria Ops (QA, P&L Defect - Kamal, 2026-12-21). The planned genset
+          // cost stayed on the Power line AND the same genset's Ops bill was added again as an on-site expense (Kamal: ₹22,000
+          // planned + ₹25,125 Ops). The planned figure only stands in while Ops has none - the Transport rule above.
+          const opsGensetTotal = (dcOpsExpenses || []).filter(isGensetExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;
+          const gensetSource = opsGensetTotal > 0 ? "ops" : null;
           // Real on-site spend from the separate Ambria Ops app (fuel/labour/vendor/mandi, with
           // receipts/approvals) — grouped by department so it folds into each department's own
           // actuals below, the same way the hand-typed IMS expense rows already do. Previously this
           // never reached Deal Check at all: IMS only pulled it in for its own on-screen display
           // (owner report 2026-12-04: "ops expenses not syncing to actuals").
           const opsExpByDept = {};
-          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          // Mandi rows are the Florals line, Conveyance & Cartage rows the Transport line (effTransport) and Rental Genset rows the
+          // Power line (effGenset), so none of them is an on-site expense too.
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          // What each department ACTUALLY SPENT, worked out exactly the way IMS Planning's Dept Ops "Actual cost" card is (owner ask
+          // 2026-12-21: "jo planning mai hai wahi dikhne chaiye deal check mai bhi"): that department's Ops rows (already homed -
+          // Conveyance & Cartage under Transport, mandi under Floral), the expense rows typed in Dept Ops, and for Floral the mandi
+          // list only while Ops has no mandi row (DepartmentOpsTab's mandiSpend). Logged spend only - rental, crew, truss and fabric
+          // are not in it; the cost lines above (deptActual) stay the full cost the margin is worked out on.
+          const spentByDept = {};
+          DEPTS.forEach(d => {
+            const ops = (dcOpsExpenses || []).filter(e => e?.department === d).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const typed = (Array.isArray(aDeptOps?.[d]?.expenses) ? aDeptOps[d].expenses : []).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+            const mandiList = d === "Floral" && !(opsMandiTotal > 0) ? (Number(aDeptOps?.Floral?.realMandi) || 0) : 0;
+            spentByDept[d] = { ops, typed, mandiList, total: ops + typed + mandiList, logged: ops > 0 || typed > 0 || mandiList > 0 };
+          });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
-          (dcOpsExpenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; });
+          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e)) actualExpenses += Number(e.amount) || 0; });
+          // A department's crew cost exactly as IMS Planning → Dept Ops works it out: the same buildDeptCrew (lib/ims/deptCrew)
+          // over the event order's synced crew snapshot (dcEoActuals, expanded so its crew traces are back) + the head's edits.
+          // deptMpReconciled skips Planning's function-driven per-shift defaults, the setup shift and the edit-basis check, so Deal
+          // Check read a different crew than Planning shows (owner check 2026-12-22, Kamal 00342: Tenting ₹72,750 here vs ₹84,300
+          // in Planning). Falls back to deptMpReconciled on the live plan when the order has no snapshot yet (never synced).
+          const crewSel = dcEoActuals?.manpowerDetail && Object.keys(dcEoActuals.manpowerDetail).length
+            ? { deptOps: aDeptOps, functionsDetail: dcEoActuals.functionsDetail || [], manpowerDetail: dcEoActuals.manpowerDetail, manpowerPlan: dcEoActuals.manpowerPlan || [] }
+            : null;
+          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
+          const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
@@ -2266,14 +2339,32 @@ export default function DealCheckOverlay({ ctx }) {
           // `mpEdited` already uses, just rolled up to the whole deal instead of one department.
           let anyMpEdited = false;
           // So an IMS head's manual −1 day (deptOps[dept].mpManualMinusOne) counts here too — see
-          // withManualMinusOne's comment in lib/ims/helpers.js for why deptMpReconciled needs these.
+          // withManualMinusOne's comment in lib/ims/helpers.js for why the deptMpReconciled fallback
+          // below needs these (buildDeptCrew, the crewSel path, already threads them through itself).
           const mpFirstFnDate = fns.map(f => f.fnDate).filter(Boolean).sort()[0] || null;
+          const planningCrewCost = (d, dd) => {
+            if (crewSel) {
+              try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
+            }
+            return deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase);
+          };
           DEPTS.forEach(d => {
-            const dd = aDeptOps?.[d]; if (!dd) return;
+            const dd = aDeptOps?.[d];
+            // With the order's crew snapshot, every department's crew is billed as Planning works it out - edited or not (owner
+            // 2026-12-22: "han P&L mein bhi planning wala crew le lo"; Kamal Floral ₹20,860 Studio plan vs ₹29,860 in Planning,
+            // nobody edited it - Planning's per-shift defaults put more crew on than the Studio plan did). Only used once the deal has
+            // actuals (effGrand = hasActuals ? grandActual : grand), so a deal before its event keeps the projected total.
+            if (crewSel) {
+              mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));
+              if (dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length))) anyMpEdited = true;
+              return;
+            }
+            if (!dd) return;
+            // mpWinCount (a per-shift crew count) is a crew edit too - IMS Planning's own mpEdited counts it; without it a head who only changed shift counts (Kamal Floral / Structure) never reached the P&L (owner check 2026-12-22).
             const edited = (dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length);
             if (!edited) return;
             anyMpEdited = true;
-            mpDelta += (deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) - (dept[d]?.manpower || 0));
+            mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));
           });
           // ── Per-department actuals (Deal Check → P&L tab) ── Same reconciliation as mpDelta
           // above, just kept broken out by department instead of collapsed into one deal-wide
@@ -2295,21 +2386,26 @@ export default function DealCheckOverlay({ ctx }) {
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d] || null;
             const planned = dept[d];
-            const realMandi = d === "Floral" ? (Number(dd?.realMandi) || 0) : 0;
-            const florals = realMandi > 0 ? realMandi : planned.florals;
+            const realMandi = d === "Floral" ? actualMandi : 0;
+            const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;
+            const realTransport = d === "Transport" ? opsConveyanceTotal : 0;
+            const transportActual = realTransport > 0 ? realTransport : planned.transport;
+            // Planned genset sits in Lighting (dept.power), so the Ops genset bill replaces it there.
+            const realPower = d === "Lighting" ? opsGensetTotal : 0;
+            const powerActual = realPower > 0 ? realPower : planned.power;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
-            const mpCost = mpEdited ? deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) : planned.manpower;
+            const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower; // Planning's crew whenever the snapshot is there (owner 2026-12-22)
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
-            const total = rentalActual + florals + planned.truss + planned.fabric + planned.transport + planned.power + mpCost + planned.production + planned.buying + expenseTotal;
+            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + mpCost + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
-              rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: planned.transport,
-              power: planned.power, manpower: mpCost, production: planned.production, buying: planned.buying,
+              rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
+              power: powerActual, manpower: mpCost, production: planned.production, buying: planned.buying,
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
-              hasActuals: realMandi > 0 || expenseTotal > 0 || mpEdited || lateChargesTotal > 0,
+              hasActuals: realMandi > 0 || realTransport > 0 || realPower > 0 || expenseTotal > 0 || mpEdited || lateChargesTotal > 0,
             };
           });
           // Rolled up across every department so the DEAL-WIDE actual cost (baseActual/grandActual
@@ -2319,9 +2415,21 @@ export default function DealCheckOverlay({ ctx }) {
           // silently dropping a real, already-billed cost from the GYV tab's and P&L's own
           // deal-wide Net profitability (QA agent catch, 2026-12-01).
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
+          // What the Department Income panel shows: the same income, but with each department's manpower as
+          // IMS Planning works it out (planningCrewCost - head edits and Planning's own per-shift defaults)
+          // instead of the Studio plan, so a department's income here equals IMS Dept Ops' Total income card
+          // (owner 2026-12-22, Kamal 00342: Tenting ₹1,48,452 here vs ₹1,87,002 in Planning, all of it crew).
+          // Display only: the IMS sync (buildDeptSnapshot) still sends `dept`, which IMS re-bases on its own
+          // live crew. The P&L bills the same Planning crew (deptActual / mpDelta).
+          const deptIncomeShown = {};
+          DEPTS.forEach(d => {
+            const p = dept[d] || {};
+            const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].manpower : (p.manpower || 0));
+            deptIncomeShown[d] = { ...p, manpower: mp, planManpower: p.manpower || 0, total: (p.total || 0) - (p.manpower || 0) + mp };
+          });
           const effManpower = manpower + mpDelta;
-          const hasActuals = actualMandi > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
-          const effFlorals = actualMandi > 0 ? actualMandi : florals;
+          const hasActuals = actualMandi > 0 || opsConveyanceTotal > 0 || opsGensetTotal > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
+          const effFlorals = floralsWithMandi(florals);
           // genset (our genset cost, the Power tab) is part of what the deal costs us - it was worked out for the Power tab's
           // pill only and left out of the total (owner report 2026-11-03: "power is not added in the overall cost"). It sits in
           // the Lighting department (dept.power), so the departments still add up to this base.
@@ -2336,7 +2444,7 @@ export default function DealCheckOverlay({ ctx }) {
             } catch { return 0; }
           })();
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
-          const baseActual = rental + effFlorals + transport + genset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
+          const baseActual = rental + effFlorals + effTransport + effGenset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
           const grand = base + Math.round(base * 0.05) + Math.round(base * 0.03);
@@ -2461,7 +2569,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual,
+            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -3062,8 +3170,10 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Per-tab cost, under each tab's own label — the bottom strip used to repeat these
                   // as a separate row of chips; the strip now only shows the overall Project Total,
                   // and a tab's own group total lives right on the tab itself instead.
-                  const { rental, transport, genset, truss, gyvFixed, bufferCost, hasActuals, effFlorals, mpDelta, effManpower, commissionTotal } = dcCostRollup;
+                  const { rental, genset, truss, gyvFixed, bufferCost, hasActuals, effFlorals, effTransport, mpDelta, effManpower, commissionTotal } = dcCostRollup;
                   const florals = hasActuals ? effFlorals : dcCostRollup.florals;
+                  const transport = hasActuals ? effTransport : dcCostRollup.transport;
+                  const power = hasActuals ? dcCostRollup.effGenset : genset;
                   const manpower = mpDelta ? effManpower : dcCostRollup.manpower;
                   // Print jobs are a Buying cost too (see printJobsForFn) but live on zoneConfig, not
                   // as a dcCustomItems row, so they were missing from this total entirely — the tab
@@ -3080,7 +3190,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const TAB_AMOUNTS = {
                     inventory: fmtTab(rental), truss: fmtTab(truss), florals: fmtTab(florals),
                     manpower: fmtTab(manpower), production: fmtTab(produceTotal), buying: fmtTab(buyTotal),
-                    transport: fmtTab(transport), power: fmtTab(genset),
+                    transport: fmtTab(transport), power: fmtTab(power),
                     commission: fmtTab(commissionTotal), gyv: fmtTab(gyvFixed + bufferCost),
                   };
                   return TABS.map(t => {
@@ -3147,7 +3257,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     Production, Buying) already scopes to whichever function is selected below, so
                     this pill only needs to exist on the three tabs that used to ignore the
                     selection entirely and dump every function's numbers on screen at once. */}
-                {["manpower","transport","power"].includes(dcActiveTab) && (
+                {ALL_FNS_TABS.includes(dcActiveTab) && (
                   <button onClick={()=>setDcShowAllFns(true)} data-on={dcShowAllFns?"1":"0"}
                     style={{width:"100%",textAlign:"left",padding:"9px 12px",borderRadius:10,marginBottom:6,cursor:dcShowAllFns?"default":"pointer",
                       border:dcShowAllFns?"1px solid transparent":`1px solid ${border}`,
@@ -3174,7 +3284,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     const byFnKey = BYFN_KEY[dcActiveTab] || null;
                     return fns.map((fn, fi) => {
                       const fnDecor = byFnKey ? (dcCostRollup.byFn?.[fi]?.[byFnKey] || 0) : null;
-                      const isActive = fi === activeFnIdx && !dcShowAllFns;
+                      const isActive = fi === activeFnIdx && !(dcShowAllFns && ALL_FNS_TABS.includes(dcActiveTab)); // a tab without the All view still marks its function
                       return (
                         // THE SELECTED FUNCTION IS INKED, NOT TINTED. A gold-tinted card next to plain
                         // ones told you which was chosen only if you compared them; the sidebar's whole
@@ -3255,6 +3365,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     immediately (reconcileSoldInventoryBlocks in StudioApp.jsx); department heads are
                     informed afterward, not gated beforehand — see the "Recent changes" panel in
                     IMS → Planning → Dept Ops instead of this now-removed panel. */}
+                {(dcActiveTab === "pl" || dcActiveTab === "gyv") && <OpsStatusNote status={dcOpsStatus} onRetry={refreshDcOpsExpenses} />}
                 {!activeTabDef.live ? (
                   <div style={{padding:"60px 30px",textAlign:"center",color:"#1A1A2E"}}>
                     <div style={{fontSize:42,marginBottom:14}}>{activeTabDef.icon}</div>
@@ -3264,7 +3375,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   </div>
                 ) : dcActiveTab === "inventory" ? (() => {
                   // ═══ INVENTORY TAB BODY (Patch 4) — with Generate bar (Patch 6) ═══
-                  const fnIdx = activeFnIdx || 0;
+                  // One function's inventory. "🗂️ All functions" in the sidebar lists every function's one after another
+                  // (owner 2026-12-22); the Generate bar and the whole-event truck extras show once, on top.
+                  const renderInvFn = (fnIdx, isFirst, head = null) => {
                   const cardsByKey = dcCards[fnIdx] || {};
                   const allCardKeys = Object.keys(cardsByKey);
                   const totalCards = allCardKeys.length;
@@ -3481,8 +3594,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   if (totalCards === 0) {
                     return (
                       <div>
-                        {genBar}
-                        {truckExtrasPanel}
+                        {isFirst && genBar}
+                        {isFirst && truckExtrasPanel}
+                        {head}
                         <div style={{padding:"40px 30px",textAlign:"center",color:"#1A1A2E"}}>
                           <div style={{fontSize:38,marginBottom:14}}>📦</div>
                           <div style={{fontSize:15.5,fontWeight:600,color:"#1A1A2E",marginBottom:6}}>No inventory matched yet</div>
@@ -3499,8 +3613,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // rather than a stack of cards.
                   return (
                     <div style={{display:"flex",flexDirection:"column",gap:10}}>
-                      {genBar}
-                      {truckExtrasPanel}
+                      {isFirst && genBar}
+                      {isFirst && truckExtrasPanel}
+                      {head}
                       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}>
                         {/* A caption, set as one. At 13px full-ink it had the same presence as the zone
                             names below it, so the eye stopped here on the way to the actual list. Caps
@@ -3626,7 +3741,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               availFor: (x) => combineAvailability(Number(x?.qty ?? x?.qtyOwned) || 0, dcAvailable(x, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgP, _fnVenueForRepeat, x), dcOverlap(x, fnIdx, _fnVenueForRepeat, _fvCfgP)),
                               crossFnTake: _crossFnTakePill,
                               costPctFor: _costPctFor,
-                              repeatAdjustedRentalFn: (x, q, br, cf) => repeatAdjustedRental(_rep, _fnVenueForRepeat, x, q, br, _fnDateForRepeat, cf),
+                              repeatAdjustedRentalFn: kitCardRentalFn(_rep, _fnVenueForRepeat, _fnDateForRepeat, fnIdx, c._cardKey, it, fns[fnIdx]),
                               rentalRateFor: (x, ck2) => effKitRental(x, fnIdx, ck2),
                               fnDate: _fnDateForRepeat,
                             });
@@ -3639,7 +3754,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           const _fvCfgPlain2 = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
                           const available = combineAvailability(Number(it?.qty ?? it?.qtyOwned) || 0, dcAvailable(it, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgPlain2, _fnVenueForRepeat, it), dcOverlap(it, fnIdx, _fnVenueForRepeat, _fvCfgPlain2));
                           const _crossFnAvail = _crossFnTakePill(it.id, qty);
-                          const ownedQty = Math.min(qty, available + _crossFnAvail);
+                          const ownedQty = Math.min(qty, available); // reuse is not extra stock - see the main rollup
                           const shortQty = Math.max(0, qty - ownedQty);
                           const shortRate = Math.max(baseR, (Number(it.cost) || 0) * (oosCostPctFor(it, _costPctFor, _fnDateForRepeat) / 100));
                           zoneRentalTotal += repeatAdjustedRental(_rep, _fnVenueForRepeat, it, ownedQty, baseR, _fnDateForRepeat, _crossFnAvail) + shortQty * shortRate;
@@ -4090,7 +4205,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                       availFor: (x) => combineAvailability(Number(x?.qty ?? x?.qtyOwned) || 0, dcAvailable(x, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgC, _venue, x), dcOverlap(x, fnIdx, _venue, _fvCfgC)),
                                       crossFnTake: _crossFnTakeCards,
                                       costPctFor: _kitCostPctForC,
-                                      repeatAdjustedRentalFn: (x, q, br, cf) => repeatAdjustedRental(_rep, _venue, x, q, br, _fnDateForRepeat, cf),
+                                      repeatAdjustedRentalFn: kitCardRentalFn(_rep, _venue, _fnDateForRepeat, fnIdx, card._cardKey, item, fns[fnIdx]),
                                       rentalRateFor: (x, ck2) => effKitRental(x, fnIdx, ck2),
                                       fnDate: _fnDateForRepeat,
                                     });
@@ -4099,7 +4214,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                     const _fvCfgPlain3 = { fixedVenues: dealCheckData?.fixedVenues || [], venueParents: dealCheckData?.venueParents || {} };
                                     const _cardAvail = combineAvailability(Number(item?.qty ?? item?.qtyOwned) || 0, dcAvailable(item, fnBlocksForChip, fnIdx), availableAtVenue(_fvCfgPlain3, _venue, item), dcOverlap(item, fnIdx, _venue, _fvCfgPlain3));
                                     const _cardCrossFn = _crossFnTakeCards(item.id, _cardQty);
-                                    const _cardOwnedQty = Math.min(_cardQty, _cardAvail + _cardCrossFn);
+                                    const _cardOwnedQty = Math.min(_cardQty, _cardAvail); // reuse is not extra stock - see the main rollup
                                     const _cardShortQty = Math.max(0, _cardQty - _cardOwnedQty);
                                     const _cardCostPctFor = (subcat) => { const key = String(subcat || "").trim().toLowerCase(); const row = (rcSubcatFactors || []).find(r => r?.id === key); const v = row ? Number(row.cost_percent) : undefined; return (typeof v === "number" && isFinite(v) && v >= 0) ? v : 100; };
                                     const _cardShortRate = Math.max(rental, (Number(item.cost) || 0) * (oosCostPctFor(item, _cardCostPctFor, _fnDateForRepeat) / 100));
@@ -4683,7 +4798,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   // while the total is built from another — rental is the base rate
                                   // (shown as the "× rate" reference below); lineTotal below is what
                                   // actually gets billed, Repeat/standing-adjusted like the rollup.
-                                  const rental = item ? effKitRental(item, activeFnIdx, null) : 0;
+                                  const rental = item ? effKitRental(item, fnIdx, null) : 0;
                                   const dims = item ? imsField.sizeText(item) : "";
                                   const sub = item ? imsField.subcategory(item) : "";
                                   // Hard cap: you can't block more than is available at this venue.
@@ -4876,6 +4991,18 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       })}
                     </div>
                   );
+                  };
+                  const invFns = collectAllFunctionData ? collectAllFunctionData() : [];
+                  if (!dcShowAllFns || invFns.length < 2) return renderInvFn(activeFnIdx || 0, true);
+                  return (
+                    <div style={{display:"flex",flexDirection:"column",gap:26}}>
+                      {invFns.map((f, fi) => (
+                        <section key={fi} aria-label={`Function ${fi + 1} inventory`}>
+                          {renderInvFn(fi, fi === 0, <FnSectionHead fn={f} fi={fi} first={fi === 0} amount={dcCostRollup.byFn?.[fi]?.rental || 0} />)}
+                        </section>
+                      ))}
+                    </div>
+                  );
                 })() : dcActiveTab === "florals" ? (
                   <DCFloralsTab ctx={ctx} />
                 ) : dcActiveTab === "manpower" ? (
@@ -4895,7 +5022,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Scoped to the selected function unless "All functions" is on — this used to
                   // always dump every function's trucks on screen no matter which one was selected.
                   const fns = dcShowAllFns ? allFns.map((fn,fi)=>({fn,fi})) : allFns.map((fn,fi)=>({fn,fi})).filter(x=>x.fi===(activeFnIdx||0));
-                  const DEPT_TRANSPORT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+                  const DEPT_TRANSPORT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   // IMS Settings → Sub-Categories' own top-level grouping (rate_card_categories.
                   // category_label, admin-set — e.g. "Console Table"/"Coffee Table"/"Pedestals" are
                   // filed under Florals there) is the source of truth for which department a
@@ -5345,7 +5472,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     </div>
                   );
                 })() : (dcActiveTab === "production" || dcActiveTab === "buying") ? (() => {
-                  const fnIdx = activeFnIdx || 0;
+                  // One function's Production / Buying list; "🗂️ All functions" lists every function's (owner 2026-12-22).
+                  const renderCiFn = (fnIdx, isFirst = true) => { // isFirst: the whole-booking fabric / artificial-flower buys show once
                   const isP = dcActiveTab === "production";
                   const items = dcCustomItems.filter(c => c.fnIdx === fnIdx && c.type === dcActiveTab);
                   const fnForPrints = (collectAllFunctionData ? collectAllFunctionData() : [])[fnIdx];
@@ -5474,7 +5602,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               added to this tab's own `total`/`buyTotal`, so showing it can't double-bill
                               the client. No ✕: fixed by changing the fabric colour/stock in Truss or
                               Build, not by dismissing the card. */}
-                          {!isP && dcFabricBuy.lines.length > 0 && (
+                          {!isP && isFirst && dcFabricBuy.lines.length > 0 && (
                             <div style={{padding:"12px 15px 14px",borderTop:`1px solid ${HAIRLINE}`}}>
                               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
                                 <div style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>🧵 Fabric beyond stock</div>
@@ -5533,7 +5661,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               engine actually buys once the deal sells. The ₹ for these is already
                               inside the Florals tab's cost (a Mapping flower's artRate — see
                               floralCost.js's mapping branch), never added to this tab's own total. */}
-                          {!isP && dcArtFlowerBuy.lines.length > 0 && (
+                          {!isP && isFirst && dcArtFlowerBuy.lines.length > 0 && (
                             <div style={{padding:"12px 15px 14px",borderTop:`1px solid ${HAIRLINE}`}}>
                               <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:6,flexWrap:"wrap"}}>
                                 <div style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>🌸 Artificial flowers beyond stock</div>
@@ -5623,6 +5751,19 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           )}
                         </div>
                       </div>
+                    </div>
+                  );
+                  };
+                  const ciFns = collectAllFunctionData ? collectAllFunctionData() : [];
+                  if (!dcShowAllFns || ciFns.length < 2) return renderCiFn(activeFnIdx || 0);
+                  return (
+                    <div style={{display:"flex",flexDirection:"column",gap:26}}>
+                      {ciFns.map((f, fi) => (
+                        <section key={fi} aria-label={`Function ${fi + 1} ${dcActiveTab}`}>
+                          <FnSectionHead fn={f} fi={fi} first={fi === 0} />
+                          {renderCiFn(fi, fi === 0)}
+                        </section>
+                      ))}
                     </div>
                   );
                 })() : dcActiveTab === "status" ? (() => {
@@ -5899,7 +6040,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   );
                 })() : dcActiveTab === "gyv" ? (() => {
                   // ═══ GYV FIXED & BUFFER COST TAB — reads from shared dcCostRollup ═══
-                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
+                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
                   const baseCost = hasActuals ? baseActual : baseProj;
                   // Project total = production cost + GYV/buffer + venue commission. Commission used
                   // to be excluded here (a "company-level payout" kept out of "what building this event
@@ -5918,11 +6059,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const rows = [
                     { icon: "📦", label: "Rental",     value: rental },
                     { icon: "🏗️", label: "Truss",      value: truss },
-                    { icon: "🌸", label: "Florals",    value: actualMandi > 0 ? actualMandi : florals,
+                    { icon: "🌸", label: "Florals",    value: effFlorals,
                       flag: actualMandi > 0 ? "actual" : null,
-                      note: actualMandi > 0 ? `actual mandi bill · projected ${fmt(projFlorals)}` : null },
-                    { icon: "🚚", label: "Transport",  value: transport },
-                    ...(genset > 0 ? [{ icon: "⚡", label: "Power", value: genset, note: "gensets, our cost" }] : []),
+                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${dcCostRollup.floralsArtificial > 0 ? ` · artificial ${fmt(dcCostRollup.floralsArtificial)} (own stock) not counted` : ""} · projected ${fmt(projFlorals)}` : null },
+                    { icon: "🚚", label: "Transport",  value: effTransport,
+                      flag: dcCostRollup.transportSource ? "actual" : null,
+                      note: dcCostRollup.transportSource ? `vehicle bills (Ops) · projected ${fmt(transport)}` : null },
+                    ...(dcCostRollup.effGenset > 0 ? [{ icon: "⚡", label: "Power", value: dcCostRollup.effGenset,
+                      flag: dcCostRollup.gensetSource ? "actual" : null,
+                      note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),
                     { icon: "👷", label: "Manpower",   value: mpDelta ? effManpower : manpower,
                       flag: mpDelta ? "adjusted" : null,
                       note: mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null },
@@ -6280,7 +6425,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // A department with $0 planned cost but a real on-site expense or crew row (e.g.
                     // an unplanned truck a dept head still logged a bill for) must still show up, or
                     // its actual cost silently vanishes from this tab while the GYV tab still counts it.
-                    .filter((r) => r.planned > 0 || r.actual?.hasActuals);
+                    // A Planning crew on a department the Studio plan left at ₹0 is billed deal-wide too (mpDelta), so it shows here.
+                    .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);
                   const totIncome = rows.reduce((s, r) => s + r.income, 0);
                   const totPlanned = rows.reduce((s, r) => s + r.planned, 0);
                   const totActual = rows.reduce((s, r) => s + (r.actual?.total ?? r.planned), 0);
@@ -6329,7 +6475,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       const pv = plDept[d]?.[k] || 0;
                       const a = plActual[d];
                       planned += pv;
-                      actual += a?.hasActuals ? (a[k] || 0) : pv;
+                      // Crew is Planning's for every department, logged or not (deptActual.manpower, owner 2026-12-22) - the same
+                      // figure a.total (the Project cost footer) already carries, so the lines add up to the footer.
+                      actual += (k === "manpower" && a) ? (a.manpower || 0) : a?.hasActuals ? (a[k] || 0) : pv;
                     });
                     return { key: k, icon, label, planned, actual, delta: actual - planned };
                   }).filter((r) => r.planned > 0 || r.actual > 0);
@@ -6351,6 +6499,20 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const lateKey = "pl:latecharges";
                   const lateOpen = dcCollapsedFnBlocks[lateKey] !== undefined ? dcCollapsedFnBlocks[lateKey] : true;
                   const toggleLate = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [lateKey]: !lateOpen }));
+                  // On-site expenses list: closed by default (owner 2026-12-22), header keeps the count + total.
+                  const expKey = "pl:onsiteexp";
+                  const expOpen = dcCollapsedFnBlocks[expKey] === true;
+                  const toggleExp = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [expKey]: !expOpen }));
+                  const expTotal = allExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+                  // Actually spent per department - the same figure IMS Planning's Dept Ops "Actual cost" card shows (spentByDept).
+                  const spentAll = dcCostRollup.spentByDept || {};
+                  const spentRows = plDepts.map((d) => ({ d, s: spentAll[d] })).filter((r) => r.s && (r.s.logged || (plDept[r.d]?.total || 0) > 0));
+                  const spentTotal = spentRows.reduce((t, r) => t + (r.s.logged ? r.s.total : 0), 0);
+                  const spentLogged = spentRows.filter((r) => r.s.logged).length;
+                  const spentKey = "pl:spent";
+                  const spentOpen = dcCollapsedFnBlocks[spentKey] !== undefined ? dcCollapsedFnBlocks[spentKey] : true;
+                  const toggleSpent = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [spentKey]: !spentOpen }));
+                  const SPENT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   const profitKey = "pl:profit";
                   const profitOpen = dcCollapsedFnBlocks[profitKey] !== undefined ? dcCollapsedFnBlocks[profitKey] : true;
                   const toggleProfit = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [profitKey]: !profitOpen }));
@@ -6403,17 +6565,31 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 8px 4px" }}>
                               <span>Cost line</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
                             </div>
-                            {catTotals.map((r) => (
-                              <div key={r.key} className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
+                            {catTotals.map((r) => {
+                              // "how" under each line: where planned and actual come from, split by department, and the Ops bills
+                              // behind it (lib/studio/plCostHow; owner 2026-12-22). Closed by default, remembered like the card itself.
+                              const howKey = `pl:how:${r.key}`;
+                              const howOpen = dcCollapsedFnBlocks[howKey] === true;
+                              const toggleHow = (e) => { e.stopPropagation(); setDcCollapsedFnBlocks((prev) => ({ ...prev, [howKey]: !howOpen })); };
+                              return (
+                              <Fragment key={r.key}>
+                              <div className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
                                 <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                                   <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{r.icon}</span>
                                   <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{r.label}</span>
+                                  <button type="button" onClick={toggleHow} aria-expanded={howOpen} title={howOpen ? "Hide how this cost is worked out" : "Show how this cost is worked out"}
+                                    className="dc2-how" style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, border: `1px solid ${howOpen ? "#6F63A8" : TILE_BORDER}`, background: howOpen ? "#EBE8F4" : "transparent", color: "#6F63A8", fontSize: 10.5, fontWeight: 700, cursor: "pointer", lineHeight: 1.4 }}>
+                                    <span aria-hidden="true" style={{ display: "inline-block", fontSize: 8, transform: howOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
+                                  </button>
                                 </span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: anyActuals ? INK : INK_3, ...NUM }}>{fmt(r.actual)}</span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
                               </div>
-                            ))}
+                              {howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0, mandiSource: dcCostRollup.mandiSource || null, fmt })} />}
+                              </Fragment>
+                              );
+                            })}
                             <div style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
                               <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Project cost</span>
                               <span style={{ textAlign: "right", fontSize: 14, fontWeight: 750, color: INK, ...NUM }}>{fmt(totPlanned)}</span>
@@ -6446,10 +6622,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             )}
                             {allExpenses.length > 0 && (
                               <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
-                                <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, marginBottom: 6 }}>On-site expenses logged</div>
-                                {allExpenses.map((e, ei) => (
+                                <button type="button" onClick={toggleExp} aria-expanded={expOpen} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: 0, border: "none", background: "transparent", cursor: "pointer", textAlign: "left", font: "inherit", marginBottom: expOpen ? 6 : 0 }}>
+                                  <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, flex: "1 1 auto" }}>On-site expenses logged ({allExpenses.length})</span>
+                                  <span style={{ fontSize: 11, fontWeight: 650, color: INK_2, flexShrink: 0, ...NUM }}>{fmt(expTotal)}</span>
+                                  <span aria-hidden="true" style={{ fontSize: 10, color: INK_3, flexShrink: 0, display: "inline-block", transform: expOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
+                                </button>
+                                {expOpen && allExpenses.map((e, ei) => (
                                   <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
-                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}</span>
+                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}{e.loggedDept && e.loggedDept !== e.dept ? ` (logged under ${e.loggedDept})` : ""}</span>
                                     <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
                                   </div>
                                 ))}
@@ -6458,6 +6638,48 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           </div>}
                         </div>
                       </div>
+
+                      {/* ── ACTUALLY SPENT, AS IN PLANNING ── One line per department with the exact figure IMS Planning's Dept Ops
+                          "Actual cost" card shows (owner ask 2026-12-21), so the two screens never disagree. Logged spend only; the
+                          breakdown above is the full cost. */}
+                      {spentRows.length > 0 && (
+                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
+                        <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: "#2563EB" }} />
+                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                          <div onClick={toggleSpent} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px", cursor: "pointer", borderBottom: spentOpen ? `1px solid ${HAIRLINE}` : "none" }}>
+                            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#E8EEFC" }}>🧾</span>
+                            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+                              <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Actually spent · as in Planning</div>
+                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>The same "Actual cost" each department shows in IMS Planning → Dept Ops: Ops expenses, expenses typed there, and the mandi list while Ops has no mandi. Rental, crew, truss and fabric are not in it.</div>
+                            </div>
+                            <div style={{ textAlign: "right", flexShrink: 0 }}>
+                              <div style={{ fontSize: 17, fontWeight: 750, color: spentLogged ? INK : INK_3, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</div>
+                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>{spentLogged ? `${spentLogged} of ${spentRows.length} dept${spentRows.length === 1 ? "" : "s"} logged` : "nothing logged yet"}</div>
+                            </div>
+                            <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: spentOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
+                          </div>
+                          {spentOpen && <div style={{ padding: "10px 15px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
+                            {spentRows.map(({ d, s: sp }) => {
+                              const parts = [sp.ops > 0 && `Ops ${fmt(sp.ops)}`, sp.typed > 0 && `typed in Dept Ops ${fmt(sp.typed)}`, sp.mandiList > 0 && `mandi list ${fmt(sp.mandiList)}`].filter(Boolean);
+                              return (
+                                <div key={d} className="dc2-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 9 }}>
+                                  <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{SPENT_ICON[d] || "🏦"}</span>
+                                  <span style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
+                                    <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{d}</span>
+                                    {parts.length > 1 && <span style={{ fontSize: 10.5, color: INK_3 }}>{parts.join(" + ")}</span>}
+                                  </span>
+                                  <span style={{ flexShrink: 0, textAlign: "right", fontSize: 13, fontWeight: 650, color: sp.logged ? INK : INK_3, ...NUM }}>{sp.logged ? fmt(sp.total) : "Not logged yet"}</span>
+                                </div>
+                              );
+                            })}
+                            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
+                              <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Actually spent</span>
+                              <span style={{ fontSize: 14, fontWeight: 750, color: spentLogged ? INK : INK_3, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</span>
+                            </div>
+                          </div>}
+                        </div>
+                      </div>
+                      )}
 
                       {/* ── NET PROFITABILITY ── Same card the GYV & Buffer tab shows, set against
                           actual cost instead of the live/smart-quote figure — this tab is a
@@ -6647,15 +6869,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     </div>
                   );
                 })() : dcActiveTab === "depts" ? (() => {
-                  const dd = dcCostRollup.dept || {};
+                  const dd = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {}; // manpower as IMS Planning has it (owner 2026-12-22)
                   const depts = dcCostRollup.DEPTS || [];
-                  const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+                  const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
                   const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
                   const grandAll = depts.reduce((s, d) => s + (dd[d]?.total || 0), 0);
                   const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
                   const lines = [
                     ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                    ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                    ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
                     ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
                   ].filter(([, v]) => v > 0);
                   // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
@@ -6702,15 +6924,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                 click, so a salesperson mid-call with a department head can pull it up from
                 wherever they are in Deal Check. */}
             {dcDeptModalOpen && (() => {
-              const dd = dcCostRollup.dept || {};
+              const dd = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {}; // manpower as IMS Planning has it (owner 2026-12-22)
               const depts = dcCostRollup.DEPTS || [];
-              const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+              const deptIcon = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
               const cur = dd[dcDept] || { rental: 0, florals: 0, truss: 0, fabric: 0, transport: 0, power: 0, manpower: 0, production: 0, buying: 0, total: 0 };
               const grandAll = depts.reduce((s, d) => s + (dd[d]?.total || 0), 0);
               const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
               const lines = [
                 ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
                 ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
               ].filter(([, v]) => v > 0);
               // Same hard block markSold/applyBookedChanges use (defense in depth — this push is

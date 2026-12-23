@@ -1,7 +1,13 @@
-import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
+import { Fragment, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback, startTransition } from "react";
 import { createPortal } from "react-dom";
 import { makeFilterUI, useRailMaxHeight } from "../../../components/studio/filterUI.jsx";
 import NumField from "../../../components/ui/NumField.jsx";
+import ExitHold from "../../../components/ui/ExitHold.jsx";
+import useExitHold from "../../../components/ui/useExitHold.js";
+import PanelSlot from "../../../components/ui/PanelSlot.jsx";
+import ThemedSelect from "../../../components/studio/ThemedSelect.jsx";
+import ClientNoteField from "../../../components/studio/ClientNoteField.jsx";
+import { withViewTransition } from "../../../lib/viewTransition.js";
 import { SmoothInput, SmoothTextarea } from "../../../components/ui/SmoothInput.jsx";
 import FabricColourPick from "../../../components/studio/FabricColourPick.jsx";
 import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
@@ -27,6 +33,8 @@ import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
 import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
+import { repeatOffZc, repeatOffEl, zoneHasRepeat } from "../../../lib/studio/repeatOff.js";
+import { withKitPartRepeatRemapped } from "../../../lib/studio/repeatPricing.js";
 import { resolveTrussConfig, trussInvForMaterial, nearestCleanSpans, nearestCleanHeights, trussPillarCount } from "../../../lib/studio/pricing";
 import { reservedTrussStockOnDate, skeletonMaterialKey } from "../../../lib/ims/trussEngine";
 import { liveAllocDateEntry } from "../../../lib/ims/liveStructAlloc";
@@ -1393,6 +1401,9 @@ function LightboxPhoto({ src, alt, style }) {
   );
 }
 
+// Reduced motion: the rails / panels do not animate, so they must not be held on screen for an exit either.
+const prefersReducedMotion = () => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
+
 export default function StudioBuild({ ctx: ctxIn }) {
   // ── A FUNCTION THAT IS OVER: BUILD IS VIEW-ONLY ── (owner ask 2026-12-15, lib/studio/buildPastLock.js) On a booked deal, a
   // function whose date has passed can no longer be changed here - every ctx function that writes the deal is swapped for a
@@ -1511,7 +1522,8 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const imsPlatformRatesPriced = structRates?.platformRates || imsPlatformRates;
   // Details & pricing are always shown now (the old global toggle is gone). Each zone is instead
   // independently collapsable via zoneCollapsed — collapsed = header + total only; expanded = full body.
-  const showCosts = true;
+  // ...except for a role without Studio → Design Studio's "View Pricing & Costs" (retest TC-1): no rates, totals or Live Estimate.
+  const showCosts = typeof ctxIn.hasPerm === "function" ? ctxIn.hasPerm("canViewPricing") : true;
   // A Fabric Palette colour no stock row has any more (deleted from IMS Fabric Stock, or an old pick like "PASTELS") is taken off
   // the deal's palettes, every function, once the stock has loaded - so it is not left active for Deal Check, Planning and the
   // Setup Book, and nobody has to hunt for a gone option to un-pick it (owner ask 2026-11-10). Earlier saves keep it as history.
@@ -1596,6 +1608,41 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const azSort = (arr) => [...(arr || [])].sort((a, b) => String(a).localeCompare(String(b)));
   // Default = collapsed: a zone is expanded ONLY when explicitly set to false.
   const isCollapsed = (k) => zoneCollapsed[k] !== false;
+  // "Details" opens / closes EVERY active zone at once, so the page above the clicked header grows or shrinks by hundreds of
+  // pixels in one frame and the header you just clicked jumped down (or up) the screen - "mujhe niche fek deta hai" (owner
+  // recording 2026-12-21). The click remembers where its own header was; once the new layout is in, the page is scrolled by the
+  // difference so that header stays exactly under the pointer. Reading the rect after the commit includes whatever the
+  // browser's own scroll anchoring already did, so the two never add up.
+  const detailsAnchor = useRef(null);
+  useLayoutEffect(() => {
+    const a = detailsAnchor.current;
+    if (!a) return undefined;
+    detailsAnchor.current = null;
+    a.off();
+    if (!a.el.isConnected) return undefined;
+    // Scrolled between the click and the commit: the person has already moved the page themselves - leave it alone rather than
+    // snapping the header back to where it was at the click.
+    if (a.moved) return undefined;
+    const pin = () => {
+      const d = a.el.getBoundingClientRect().top - a.top;
+      if (Math.abs(d) > 0.5) window.scrollTo({ top: window.scrollY + d, behavior: "instant" });
+    };
+    pin();
+    // The panels now ease open / shut over ~0.55s (PanelSlot + the reveal CSS), so the page above the header keeps changing height
+    // for that long: pin the header every frame until the motion is over, or until the person scrolls / types / taps themselves.
+    let raf = 0, stopped = false;
+    const t0 = performance.now();
+    const stop = () => { stopped = true; cancelAnimationFrame(raf); };
+    const tick = () => {
+      if (stopped || !a.el.isConnected || performance.now() - t0 > 700) return;
+      pin();
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const evs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    evs.forEach((e) => window.addEventListener(e, stop, { passive: true, once: true }));
+    return () => { stop(); evs.forEach((e) => window.removeEventListener(e, stop)); };
+  }, [zoneCollapsed]);
   // id → library item. The photo strip needs a master per tile (verified flag, filters), and doing
   // that as a linear find per tile is O(photos x library) every render.
   const libById = useMemo(() => new Map((libItems || []).map((i) => [i.id, i])), [libItems]);
@@ -1679,7 +1726,19 @@ export default function StudioBuild({ ctx: ctxIn }) {
   const textS = isDark ? "#A6ADC0" : "#5A6076";   // 6.4:1 on white
   // The scroll-to-zone effect that lived here is gone with its only caller. It was local to this
   // file and nothing else referenced it, so it was dead once Details stopped scrolling.
-  const toggleZoneCollapse = (k) => {
+  const toggleZoneCollapse = (k, anchorEl) => {
+    if (anchorEl?.getBoundingClientRect) {
+      if (detailsAnchor.current?.off) detailsAnchor.current.off();
+      // `moved` flips if the person scrolls / touches / types between this click and the commit (a transition, so that gap can be
+      // 100ms+): then the pin below must not snap the header back. Wheel / touch / key only - the browser's own scroll anchoring
+      // does not fire them.
+      const a = { el: anchorEl, top: anchorEl.getBoundingClientRect().top, moved: false, off: null };
+      const mark = () => { a.moved = true; };
+      const evs = ["wheel", "touchstart", "keydown"];
+      evs.forEach((e) => window.addEventListener(e, mark, { passive: true, once: true }));
+      a.off = () => evs.forEach((e) => window.removeEventListener(e, mark));
+      detailsAnchor.current = a;
+    }
     // Expanding used to scroll the page to the zone. The zone header you just clicked is already
     // where you are looking, so the jump moved you away from it rather than towards it — it read
     // as the page navigating somewhere. Details now just opens in place.
@@ -1687,25 +1746,34 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // one — comparing costs across a dozen zones meant clicking "Details" a dozen times for the
     // same thing every time. The clicked zone's own NEXT state (open vs closed) is what every
     // other active zone adopts too; an OFF zone is left alone since it has no details to show.
-    const nextOpen = !isCollapsed(k);
     const allKeys = [...zoneKeys, ...customZones.map((cz) => cz.id)];
-    setZoneCollapsed((p) => {
-      const next = { ...p };
-      allKeys.forEach((zk) => { if (enabledEls[zk]) next[zk] = nextOpen; });
-      return next;
+    // A transition: the whole page re-renders for this (every zone opens or shuts), and the 2026-12-22 recording showed ~100ms of
+    // frozen frames between the click and the motion starting. As a transition React renders it in slices, the click stays
+    // responsive and the animation starts the moment the new tree is ready, instead of the main thread being held for it.
+    startTransition(() => {
+      setZoneCollapsed((p) => {
+        // Worked out from the state the update is applied to, not the one rendered at click time: with the commit a few
+        // frames behind (this is a transition), a quick second click must see the first one's result and toggle back.
+        const nextOpen = p[k] === false;   // the stored flag is "collapsed": an expanded zone (false) is about to become collapsed (true)
+        const next = { ...p };
+        allKeys.forEach((zk) => { if (enabledEls[zk]) next[zk] = nextOpen; });
+        return next;
+      });
     });
   };
   // Which of the four zone sections is open, per zone. Undefined = none, so a zone body starts
   // as four tiles and nothing else. The element card's collapse reads this too, so the tile and
   // the card header can never disagree about whether the list is showing.
   const [zoneSection, setZoneSection] = useState({});
-  const openZoneSection = (k, id) => setZoneSection((p) => ({ ...p, [k]: p[k] === id ? undefined : id }));
+  // A transition, like Details above: opening a tile mounts a big panel and re-renders the page, which froze ~100ms (2-3 frames)
+  // before the panel began to move. Rendered in slices instead, the page stays live and the motion starts when the tree is ready.
+  const openZoneSection = (k, id) => startTransition(() => setZoneSection((p) => ({ ...p, [k]: p[k] === id ? undefined : id })));
   const isElCardOpen = (k) => zoneSection[k] === "elements";
   const toggleElCard = (k) => openZoneSection(k, "elements");
   // A folded rail: a 38px strip on its own edge that brings the panel back. The label reads
   // vertically so the strip stays narrow.
   const railTab = (side, label, icon) => (
-    <div className={`rail-tab rail-tab-${side}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
+    <div className={`rail-tab rail-tab-${side}${side==="left"?" bd-tab-in":""}`} role="button" tabIndex={0} aria-label={`Show ${label}`} onClick={()=>(side==="left"?setLeftRailOpen:setRightRailOpen)(true)} title={`Show ${label}`}
       onKeyDown={e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); e.currentTarget.click(); } }}
       style={{width:38,flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",cursor:"pointer",
         display:"flex",flexDirection:"column",alignItems:"center",gap:10,padding:"12px 0 14px",
@@ -1837,7 +1905,20 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // across them would have the first caller silently exhaust it for the rest.
   const crossFnPool = () => activeCrossFnReuseQty ? new Map(Object.entries(activeCrossFnReuseQty)) : null;
   const isRepeat = (k) => !!(zoneConfig[k] && zoneConfig[k].repeat);
-  const toggleRepeat = (k) => setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeat: !(p[k] && p[k].repeat) } }));
+  // ♻ Repeat needs a setup standing at this venue just before this function (activeRepeatBacked - an earlier function of this
+  // deal here, or another event here the same or previous day). With none, IMS loads everything new, so Repeat can't be switched
+  // on and an existing one is priced as Fresh (StudioApp repeatUnbackedFns; owner report 2026-12-17, PANKAJ MALHAN). Switching
+  // it OFF is always allowed.
+  const REPEAT_BLOCKED_MSG = "♻ Repeat isn't possible here - nothing is set up at this venue just before this function (no earlier function of this deal here, no other event here the same or previous day). Ops will load it new, so it stays Fresh.";
+  const repeatBlocked = () => { if (activeRepeatBacked) return false; showMsg?.(REPEAT_BLOCKED_MSG, "red"); return true; };
+  // The zone config Build's own cost previews price with - Repeat read as Fresh when nothing stands before this function.
+  const pxZc = (zc) => (activeRepeatBacked ? zc : repeatOffZc(zc));
+  const toggleRepeat = (k) => { if (!isRepeat(k) && repeatBlocked()) return; setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeat: !(p[k] && p[k].repeat) } })); };
+  // Everything on zone k back to Fresh: the zone toggle, each category chip, and any element's own Repeat chip.
+  const clearZoneRepeat = (k) => {
+    setZoneConfig(p => ({ ...p, [k]: repeatOffZc(p[k] || {}) }));
+    setZoneElements(p => (Array.isArray(p[k]) && p[k].some(e => repeatOffEl(e) !== e) ? { ...p, [k]: p[k].map(repeatOffEl) } : p));
+  };
   // Per-chip override (Elements/Truss & Masking/Platform/Print — the same `cat` ids ZONE_SECTIONS
   // uses). Deliberately does NOT touch the zone-wide `repeat` toggle above — that stays the shared
   // default every category falls back to (repeatCatFor) until a chip is individually flipped away
@@ -1863,7 +1944,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     setZoneElements((p) => ({ ...p, [k]: elems }));
     if (variants.length > 1) setMandiVariantPicker({ k, idx: at, mandiId: m.id });
   };
-  const toggleRepeatCat = (k, cat) => setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeatCats: { ...(p[k]?.repeatCats), [cat]: !isRepeatCat(k, cat) } } }));
+  const toggleRepeatCat = (k, cat) => (!isRepeatCat(k, cat) && repeatBlocked()) ? undefined : setZoneConfig(p => ({ ...p, [k]: { ...(p[k] || {}), repeatCats: { ...(p[k]?.repeatCats), [cat]: !isRepeatCat(k, cat) } } }));
   // ── ONE CARPET ACROSS THE FUNCTION ──
   // Every carpeted floor of this function in zone order (row 0 = the zone's own floor, then its
   // extra platforms), with its sqft. "Save to all" in the carpet picker puts one carpet on all of
@@ -1921,10 +2002,19 @@ export default function StudioBuild({ ctx: ctxIn }) {
     setActiveZones([]);
     setZoneConfig(prev => applyCarpetPrefsToAll(prev, { zoneKeys, enabled, picks: list, from: fromK != null ? { k: fromK, ri: fromRi || 0 } : null, takesStockPick, carpetOff: CARPET_OFF }));
   };
+  // The Truss, Platform and Print tiles of one zone all read the SAME structure cost, and every zone draws its four tiles on
+  // every render: it was priced three times per zone per render (the Details toggle opens every zone at once). Priced once per
+  // zone per render instead - the inputs cannot change inside one render, so each tile gets the identical object it got before
+  // (read-only: the tiles only read its fields).
+  const structCostOfRender = new Map();
   const sectionCost = (k, id) => {
     if (!showCosts) return 0;
     if (id === "elements") return calcElsCost(zoneElements[k], true, zoneConfig[k], {checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k}, aVenue);
-    const sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, zoneConfig[k], structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
+    let sc = structCostOfRender.get(k);
+    if (sc === undefined) {
+      sc = zoneConfig[k] ? withPrintFlat(scaleStruct(calcStructCost(k, pxZc(zoneConfig[k]), structRates, structDiscountFor(zoneConfig[k], aVenue))), k) : null;
+      structCostOfRender.set(k, sc);
+    }
     // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
     const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
     if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
@@ -1988,7 +2078,6 @@ export default function StudioBuild({ ctx: ctxIn }) {
       {showCosts && total > 0 && <span style={{color:textP,fontWeight:700}}>{fmt(total)}</span>}
     </span>;
   };
-  const [notesOpen, setNotesOpen] = useState({}); // per-zone: reveal the client-note field (else a small icon)
   // Per-zone photo-strip scroll containers, keyed by zone key — lets us scroll a strip back to
   // the start after picking a photo (it gets pinned to the front, but the scroll position doesn't
   // otherwise follow it there).
@@ -2004,7 +2093,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // (shortfall-adjusted), so "By zone" + "Zones subtotal" quietly failed to add up to the number
   // above them. Same reasoning as calcFunctionCost's — this is what makes Build's own totals agree
   // with themselves, and with Summary/Deal Check's.
-  const zoneTotal = (k) => calcElsCost(zoneElements[k],true,zoneConfig[k],{checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k},aVenue)+(zoneConfig[k]?withPrintFlat(scaleStruct(calcStructCost(k,zoneConfig[k],structRates,structDiscountFor(zoneConfig[k],aVenue))),k).total:0)+dcCustomItems.filter(c=>c.fnIdx===(activeFnIdx||0)&&c.zoneKey===k).reduce((acc,c)=>acc+(c.manualPrice||c.refPrice||0)*(Number(c.qty)||1),0);
+  const zoneTotal = (k) => calcElsCost(zoneElements[k],true,zoneConfig[k],{checkAvailability:true, crossFnReusePool: crossFnPool(), zoneKey: k},aVenue)+(zoneConfig[k]?withPrintFlat(scaleStruct(calcStructCost(k,pxZc(zoneConfig[k]),structRates,structDiscountFor(zoneConfig[k],aVenue))),k).total:0)+dcCustomItems.filter(c=>c.fnIdx===(activeFnIdx||0)&&c.zoneKey===k).reduce((acc,c)=>acc+(c.manualPrice||c.refPrice||0)*(Number(c.qty)||1),0);
   void textSRaw;
 
   // Photo-filter pill. Was 9px in a 2px-tall chip with `textS` (~3.1:1) when inactive — too small
@@ -2200,9 +2289,53 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // threshold exactly; the reasoning for that number is written there, beside the arithmetic it
   // comes out of. Read once at mount: this is a starting position, not a binding — once you have
   // opened or closed it, that choice stands.
-  const [leftRailOpen, setLeftRailOpen] = useState(() => {
+  const [leftRailOpen, setLeftRailOpenRaw] = useState(() => {
     try { return !window.matchMedia("(max-width: 900px)").matches; } catch { return true; }
   });
+  // Where the build column's left edge sat the instant before the toggle. The layout changes in ONE frame (margin-left on
+  // .bd-layout), so the layout effect below slides the column from there to its new place (FLIP) instead of letting it jump.
+  const colLeftBefore = useRef(null);
+  const setLeftRailOpen = useCallback((v) => {
+    const c = typeof document !== "undefined" ? document.querySelector(".bd-col") : null;
+    // The right-hand rail / tab as well: on a screen wider than the content cap the whole content block re-centres when the panel
+    // comes or goes (see maxWidth on .bd-view), which moves that edge too.
+    const r = typeof document !== "undefined" ? document.querySelector(".bd-rail-r:not(.bd-rail-ghost), .bd-right-tab") : null;
+    colLeftBefore.current = c ? { col: c.getBoundingClientRect().left, right: r ? r.getBoundingClientRect().left : null } : null;
+    setLeftRailOpenRaw(v);
+  }, []);
+  // The Photo Filters panel used to appear / vanish in one frame while the whole build column jumped ~400px sideways with it.
+  // railShown keeps the panel (and its shadow / edge / scrim) mounted for its 240ms exit; railMotion tags the root for ~480ms after
+  // a toggle so the CSS can slide the panel; the build column glides via the FLIP in the layout effect below (the layout itself
+  // changes at once, which the 2026-12-21 recording showed as the column jumping ~180px a frame before / after the panel).
+  const railHold = useExitHold(leftRailOpen, prefersReducedMotion() ? 0 : 290);
+  const railShown = !!railHold.held, railClosing = railHold.closing;
+  const prevRailOpen = useRef(leftRailOpen);
+  const [railMotion, setRailMotion] = useState(null);
+  useLayoutEffect(() => {
+    if (prevRailOpen.current === leftRailOpen) return undefined;
+    prevRailOpen.current = leftRailOpen;
+    // FLIP: the column is already at its new left edge here (before paint) - start it back where it was and let it glide in,
+    // in step with the panel. transform only, so the heavy column is laid out once, not on every frame.
+    const was = colLeftBefore.current;
+    colLeftBefore.current = null;
+    if (was && window.CSS && window.CSS.supports && window.CSS.supports("overflow", "clip") && !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      const glide = (el, from) => {
+        if (from == null || !el || !el.animate) return;
+        const d = from - el.getBoundingClientRect().left;
+        if (Math.abs(d) > 2) {
+          el.animate(
+            [{ transform: `translateX(${d}px)` }, { transform: "none" }],
+            { duration: leftRailOpen ? 400 : 320, easing: leftRailOpen ? "cubic-bezier(0.32, 0.72, 0, 1)" : "cubic-bezier(0.23, 1, 0.32, 1)" }
+          );
+        }
+      };
+      glide(document.querySelector(".bd-col"), was.col);
+      glide(document.querySelector(".bd-rail-r:not(.bd-rail-ghost), .bd-right-tab"), was.right);
+    }
+    setRailMotion(leftRailOpen ? "open" : "close");
+    const t = setTimeout(() => setRailMotion(null), 520);
+    return () => clearTimeout(t);
+  }, [leftRailOpen]);
   // Auto-fold the YOUR EVENT rail, once, the moment a client with an EXISTING build loads — a
   // returning session already carries real work to review, and the intake sidebar (client name,
   // demand badge, filters) is for STARTING a build, not something worth stealing width from a
@@ -2221,7 +2354,27 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Live Estimate starts folded — the build opens with every zone off and the total at ₹0, so on
   // arrival the rail is a column of zeroes taking width from the zones. Its tab on the right edge
   // brings it back the moment there is a number worth watching.
-  const [rightRailOpen, setRightRailOpen] = useState(false);
+  const [rightRailOpen, setRightRailOpenRaw] = useState(false);
+  // Where the rail sat on screen the moment before it was hidden: the exiting copy is drawn there (fixed) while the folded tab is
+  // already in the layout, so the tab never disappears for the length of the exit.
+  const rightRailRect = useRef(null);
+  const setRightRailOpen = useCallback((v, instant) => {
+    if (!v) {
+      const r = typeof document !== "undefined" ? document.querySelector(".bd-rail-r:not(.bd-rail-ghost)") : null;
+      rightRailRect.current = r ? r.getBoundingClientRect() : null;
+    }
+    // The rail trades its width with the build column in one frame (every tile re-wraps): dissolve old -> new instead of a jump.
+    // Not when stacked under the build (<= 1080px: the rail takes no width from the column there), nor when the caller needs the
+    // rail in the DOM on the very next frame (the Estimate pill scrolls to it).
+    let stacked = false;
+    try { stacked = window.matchMedia("(max-width: 1080px)").matches; } catch { /* no matchMedia */ }
+    if (instant || stacked) setRightRailOpenRaw(v);
+    else withViewTransition(() => setRightRailOpenRaw(v));
+  }, []);
+  // The estimate rail and its folded tab swap places with a short slide/fade instead of a hard cut: the rail is held mounted
+  // for its exit (useExitHold) as a fixed ghost while the tab is already in place. transform + opacity only.
+  const rightHold = useExitHold(rightRailOpen, prefersReducedMotion() ? 0 : 260);
+  const rightClosing = rightHold.closing;
   // Element cards widen as each rail folds: 4 with both open, 6 with neither. A kit row spans
   // about half the grid, so it is derived rather than hardcoded against a fixed column count.
   // Four, whatever the rails are doing. It used to be 4 + one per folded rail, on the reasoning that
@@ -2429,7 +2582,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     // Repeat only (owner ask 2026-11-17): the 25% is for a structure being REUSED - a Fresh truss / platform / print
     // is built new and bills full, Fixed Venue or not. A Fixed Venue still needs no client-discount checkbox for it
     // (Pratik, 2026-11-03); anywhere else the Repeat chip discounts only with the checkbox on.
-    const rep = (cat) => repeatCatFor(zc, cat);
+    const rep = (cat) => activeRepeatBacked && repeatCatFor(zc, cat); // a Repeat with nothing standing before it is Fresh (repeatBlocked)
     if (hideDiscountFromClient) return { truss: fv && rep("truss"), platform: fv && rep("platform"), print: fv && rep("print") };
     return { truss: rep("truss"), platform: rep("platform"), print: rep("print") };
   };
@@ -3249,7 +3402,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   // Wider than S.main's 1200px cap, which left ~350px of dead gutter either side on a desktop
   // monitor and pushed the filter rail far off the left edge. Matches the Browse page.
   return (
-  <div className={leftRailOpen?"bd-view":"bd-view bd-folded"} style={{...S.main,maxWidth:1800}}
+  <div className={railShown?"bd-view":"bd-view bd-folded"} data-rail-motion={railMotion||undefined} style={{...S.main,maxWidth:leftRailOpen?"calc(1800px + var(--sb-pw, 0px))":1800}}
     data-past-locked={pastLocked ? "" : undefined}
     onKeyDownCapture={pastLocked ? blockPastLockedInput : undefined} onPasteCapture={pastLocked ? blockPastLockedInput : undefined}
     onDropCapture={pastLocked ? blockPastLockedInput : undefined} onCutCapture={pastLocked ? blockPastLockedInput : undefined}>
@@ -3482,6 +3635,10 @@ export default function StudioBuild({ ctx: ctxIn }) {
    than squashing "Truss & Masking" into an ellipsis. */
 /* Flower Palette + Fabric Palette dropdown rows. The chosen row keeps its own inline tint (data-on), so hover only
    lights the others, and the colour dot grows a touch so the row reads as the one being pointed at. */
+/* the two palette pills: lift a ring on hover (scale stays in the list so the press spring from index.css still animates) */
+.pal-pill{transition:scale .42s var(--ease-spring),border-color .15s ease,box-shadow .2s ease}
+@media (hover:hover){.pal-pill:hover{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}22}}
+@media (prefers-reduced-motion: reduce){.pal-pill{transition:none}}
 .fp-opt{transition:background .12s ease,color .12s ease}
 .fp-opt > span:first-child{transition:transform .12s ease}
 .fp-opt:not([data-on="1"]):hover{background:rgba(201,169,110,0.12) !important}
@@ -3499,6 +3656,48 @@ export default function StudioBuild({ ctx: ctxIn }) {
    is not enough width for both a column of filters and a column of work.
    The desktop scrim never renders (display:none) — there is nothing behind the panel there. */
 .bd-scrim{display:none}
+/* ── PANEL SLIDE ── (index.css has the spring). Only while the root carries data-rail-motion, so a first load / step change
+   never animates; transform + opacity only. The shadow keeps its own translateX(9px) and .55 opacity at the end of its slide. */
+@keyframes bd-rail-in { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-out { from { transform: none; opacity: 1; } to { transform: translateX(-28px); opacity: 0; } }
+@keyframes bd-shadow-in { from { transform: translateX(-19px); opacity: 0; } to { transform: translateX(9px); opacity: .55; } }
+@keyframes bd-shadow-out { from { transform: translateX(9px); opacity: .55; } to { transform: translateX(-19px); opacity: 0; } }
+@keyframes bd-col-open { from { opacity: .8; } to { opacity: 1; } }
+@keyframes bd-col-close { from { opacity: .8; } to { opacity: 1; } }
+.bd-view[data-rail-motion="open"] .bd-rail-l, .bd-view[data-rail-motion="open"] .bd-rail-edge { animation: bd-rail-in 380ms var(--ease-drawer) both; }
+.bd-view[data-rail-motion="open"] .bd-rail-shadow { animation: bd-shadow-in 380ms var(--ease-drawer) both; }
+.bd-view[data-rail-motion="open"] .bd-col { animation: bd-col-open 320ms var(--ease-out) both; }
+.bd-view[data-rail-motion] .bd-rail-l.bd-closing, .bd-view[data-rail-motion] .bd-rail-edge.bd-closing { animation: bd-rail-out 240ms var(--ease-out) both; pointer-events: none; }
+.bd-view[data-rail-motion] .bd-rail-shadow.bd-closing { animation: bd-shadow-out 240ms var(--ease-out) both; }
+.bd-view[data-rail-motion="close"] .bd-col { animation: bd-col-close 320ms var(--ease-out) both; }
+/* While the build column glides (FLIP in the layout effect), on a close it starts d px to the right of where it ends - clip
+   that overhang so the page never grows a sideways scrollbar for those 320ms. clip, not hidden: no scroll container, so the
+   fixed panel and the sticky estimate rail are untouched. */
+.bd-view[data-rail-motion] { overflow-x: clip; }
+.bd-view .bd-scrim.bd-closing { pointer-events: none; opacity: 0; transition: opacity 260ms ease; }
+/* Live Estimate rail <-> its folded tab. The rail slides in from the right edge and fades; the tab fades up where the rail was.
+   Mounted-only animations (the rail / tab mount on the toggle), so a first load never plays the rail one. 'backwards', not 'both': once
+   it has played nothing stays filled, so the tall estimate rail is not left on its own compositor layer (soft text, extra memory). */
+@keyframes bd-rail-r-in { from { transform: translateX(26px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-r-out { from { transform: none; opacity: 1; } to { transform: translateX(26px); opacity: 0; } }
+@keyframes bd-rail-r-up-in { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes bd-rail-r-up-out { from { transform: none; opacity: 1; } to { transform: translateY(14px); opacity: 0; } }
+@keyframes bd-tab-in { from { transform: translateX(10px) scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+.bd-rail-r.bd-rail-r-in { animation: bd-rail-r-in 380ms var(--ease-drawer) backwards; }
+.bd-rail-r.bd-rail-r-out { animation: bd-rail-r-out 240ms var(--ease-out) both; pointer-events: none; }
+.bd-tab-in { animation: bd-tab-in 320ms var(--ease-drawer) backwards; }
+/* The leaving rail: fixed at the spot it had, out of the layout. !important to beat the stacked-layout rules (static / 100% wide). */
+.bd-rail-r.bd-rail-ghost { position: fixed !important; left: var(--gx); top: var(--gy); width: var(--gw) !important; max-height: none !important; z-index: 39; margin: 0; }
+@media (max-width:1080px){
+  .bd-rail-r.bd-rail-r-in { animation-name: bd-rail-r-up-in; }
+  .bd-rail-r.bd-rail-r-out { animation-name: bd-rail-r-up-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bd-rail-r.bd-rail-r-in, .bd-rail-r.bd-rail-r-out, .bd-tab-in { animation: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bd-view[data-rail-motion] .bd-rail-l,.bd-view[data-rail-motion] .bd-rail-edge, .bd-view[data-rail-motion] .bd-rail-shadow, .bd-view[data-rail-motion] .bd-col { animation: none !important; }
+}
 /* ── THE ▦ GRID SIZES ITSELF ──
    A fixed 8 columns is the same trap as a fixed panel width: right at one screen size, wrong at
    every other, and it needed a breakpoint per size to paper over. auto-fill with a floor lets the
@@ -3563,11 +3762,14 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @media (max-width:620px){
   .ph-grid:not(.ph-grid-wide){grid-template-columns:minmax(0,1fr) !important}
 }
-.sec-tile{transition:transform .14s ease, box-shadow .2s ease, border-color .18s ease}
+.sec-tile{transition:transform .46s var(--ease-spring), box-shadow .3s ease, border-color .3s ease, background-color .3s ease}
+/* the tile's own label / amount / icon colour follow the highlight smoothly instead of snapping when it opens */
+.sec-tile :where(div,span){transition:color .3s ease}
 .sec-tile:hover{transform:translateY(-2px);border-color:${accent} !important;
   box-shadow:${isDark?"0 10px 22px -12px rgba(0,0,0,0.7)":"0 10px 22px -12px rgba(26,26,46,0.22)"}}
+.sec-tile:active{transform:translateY(0) scale(0.97);transition-duration:.1s,.2s,.18s}
 .sec-tile[data-on="1"]{box-shadow:${isDark?"0 8px 18px -12px rgba(0,0,0,0.7)":"0 8px 18px -12px rgba(26,26,46,0.2)"}}
-@media (prefers-reduced-motion: reduce){.sec-tile{transition:none}.sec-tile:hover{transform:none}}
+@media (prefers-reduced-motion: reduce){.sec-tile{transition:none}.sec-tile:hover,.sec-tile:active{transform:none}}
 /* ═══ ELEMENT CARD GRID ═══
    4 across with the side rails open, 6 with them folded. The count is set rather than derived from
    a minimum width, because auto-fill gave only 3 whenever the column sat just under the threshold for
@@ -3628,16 +3830,22 @@ export default function StudioBuild({ ctx: ctxIn }) {
    Element selectors, not classes: these controls are built inline all over the zone body, so
    scoping by tag under .zone-row reaches all of them at once. */
 .zone-row button,.zone-row select,.zone-row input,.zone-row span[title],.zone-row img{
-  transition:filter .15s ease, border-color .15s ease, box-shadow .16s ease, transform .13s ease}
+  transition:filter .2s ease, border-color .25s ease, background-color .25s ease, color .25s ease, box-shadow .22s ease, transform .24s var(--ease-out), scale .42s var(--ease-spring)}
 /* every button lifts and darkens slightly, whatever its own background is */
 .zone-row button:not(:disabled):hover{box-shadow:0 0 0 2px ${accent}66, 0 5px 12px -5px rgba(26,26,46,0.32) !important;transform:translateY(-1px);filter:brightness(1.03)}
-.zone-row button:not(:disabled):active{transform:translateY(0) scale(0.98)}
+/* press: the lift settles and the button gives (scale, its own property, so it springs back on release instead of snapping) */
+.zone-row button:not(:disabled):active{transform:translateY(0);scale:.95}
 .zone-row button:disabled{opacity:.55;cursor:not-allowed}
 /* fields warm their border so it is obvious which one is under the cursor */
 .zone-row select:hover,.zone-row input:hover:not(:disabled){border-color:${accent}88 !important}
 .zone-row select:focus-visible,.zone-row input:focus-visible{outline:2px solid ${accent};outline-offset:1px}
 /* the icon actions are <span title=…> with inline tints — an outline reads on any of them */
 .zone-row span[title]:hover{box-shadow:0 0 0 2px ${accent}66 !important;border-radius:7px;filter:brightness(1.03)}
+/* the dashed Add note chip: gives under the finger and warms its dashed border (span[title] above already eases scale) */
+.zone-row .note-chip:hover{border-color:${accent}aa !important;color:${isDark?"#fff":"#1A1A2E"} !important}
+.zone-row .note-chip:active{scale:.96}
+.zone-row .note-chip:focus-visible{outline:2px solid ${accent};outline-offset:2px}
+@media (prefers-reduced-motion: reduce){.zone-row .note-chip:active{scale:1}}
 /* photo tiles */
 .zone-row img:hover{filter:brightness(1.06)}
 /* ═══ PHOTO TILES ═══ The whole tile responds: it lifts, the border warms, and the photo
@@ -3675,6 +3883,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 /* The caption is the click target — the image above it opens the preview instead — so it gets the
    hover. [data-sel="0"] keeps it off an already-selected card, whose green fill should not be
    replaced by a gold one. !important because the resting background is an inline style. */
+.ph-tile[data-sel="1"]{animation:ui-select-pop .62s var(--ease-spring)}
 .ph-sel{transition:background .15s ease}
 .ph-sel[data-sel="0"]:hover{background:${isDark?"rgba(201,169,110,0.1)":"rgba(201,169,110,0.09)"} !important}
    so that paging twice the same way restarts the animation; a React key would remount the images. */
@@ -3684,7 +3893,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
 @keyframes phInR2{from{opacity:0;transform:translate3d(-26px,0,0)}to{opacity:1;transform:none}}
 /* Pages 2+ are fetched on first visit, so an image can pop in mid-slide. Fade it instead. */
 @keyframes phImgIn{from{opacity:0}to{opacity:1}}
-.ph-img{animation:phImgIn .34s ease}
+.ph-img{animation:phImgIn .34s ease;background:rgba(120,110,95,.12)}
 /* Pager buttons — the only controls on the page that had no feedback at all. */
 .ph-pg{transition:background .16s ease, border-color .16s ease, color .16s ease, transform .12s ease}
 .ph-pg:hover:not(:disabled){border-color:${accent} !important;color:${accent} !important;transform:translateY(-1px)}
@@ -3697,6 +3906,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
   .ph-pg{transition:none}
   .ph-pg:hover:not(:disabled),.ph-pg:active:not(:disabled){transform:none}
   .ph-sel{transition:none}
+  .ph-tile[data-sel="1"]{animation:none}
 }
 /* the transition companion for the clickable-div ring (lost in an earlier bad edit) */
 .zone-row div[style*="cursor:pointer"]{transition:box-shadow .15s ease}
@@ -3729,8 +3939,9 @@ export default function StudioBuild({ ctx: ctxIn }) {
 undefined
 @media (prefers-reduced-motion: reduce){
   .zone-row button,.zone-row select,.zone-row input,.zone-row span[title],.zone-row img,.zone-upload{transition:none}
-  .zone-row button:not(:disabled):hover,.zone-row button:not(:disabled):active{transform:none}
+  .zone-row button:not(:disabled):hover,.zone-row button:not(:disabled):active{transform:none;scale:1}
   .zone-upload:hover,.zone-upload:active{transform:none}
+  .zr-switch,.zr-knob{transition:none !important}
 }
 /* mandi variant picker: the card under the pointer grows */
 @media (hover: hover) and (pointer: fine){
@@ -3771,11 +3982,11 @@ undefined
     {/* Tablet and phone only (display:none above 840). Once the panel overlays the build, it needs
         a way out that is not the Hide button behind it, and the page behind needs to read as parked
         rather than as competing. */}
-    {leftRailOpen && <div className="bd-scrim" onClick={()=>setLeftRailOpen(false)} aria-hidden="true"/>}
-    {leftRailOpen && <div className="bd-rail-shadow" aria-hidden="true">
+    {railShown && <div className={railClosing?"bd-scrim bd-closing":"bd-scrim"} onClick={()=>setLeftRailOpen(false)} aria-hidden="true"/>}
+    {railShown && <div className={railClosing?"bd-rail-shadow bd-closing":"bd-rail-shadow"} aria-hidden="true">
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false"><path d={BD_CURVE} fill="#0B0B16"/></svg>
     </div>}
-    {leftRailOpen && <div className="bd-rail-edge" aria-hidden="true">
+    {railShown && <div className={railClosing?"bd-rail-edge bd-closing":"bd-rail-edge"} aria-hidden="true">
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" focusable="false">
         <defs>
           <linearGradient id="bdEdgeGold" x1="0" y1="0" x2="0" y2="1">
@@ -3917,8 +4128,11 @@ undefined
         there. z-index 1 lifts the column above the fixed wash, which sits at 0. */}
     <div className="bd-layout" style={{display:"flex",gap:leftRailOpen||rightRailOpen?22:12,alignItems:"flex-start",
       marginLeft:leftRailOpen?"calc(var(--sb-pw) + 30px)":0,position:"relative",zIndex:1}}>
-      {leftRailOpen
-        ? <div ref={railRef} className="bd-rail bd-rail-l" style={{flexShrink:0,alignSelf:"flex-start"}}>
+      {/* The folded tab is in the layout from the INSTANT the panel starts closing (not after its exit), so the column only moves once
+          and the tab fades up while the fixed panel fades out over it - it used to vanish for the whole exit, then pop in and push the column again. */}
+      {!leftRailOpen && railTab("left","Photo filters",<IconSliders size={14}/>)}
+      {railShown
+        && <div ref={railRef} className={railClosing?"bd-rail bd-rail-l bd-closing":"bd-rail bd-rail-l"} style={{flexShrink:0,alignSelf:"flex-start"}}>
             {/* The curve and the photograph, exactly as Browse draws them. */}
             <svg width="0" height="0" style={{position:"absolute",pointerEvents:"none"}} aria-hidden="true" focusable="false">
               <defs><clipPath id="bdBrandCurve" clipPathUnits="objectBoundingBox"><path d={BD_CURVE}/></clipPath></defs>
@@ -4227,9 +4441,8 @@ undefined
       {BANNER_UPLOAD}
     </div>
             </div>{/* .bd-rail-scroll */}
-          </div>
-        : railTab("left","Photo filters",<IconSliders size={14}/>)}
-      <div style={{flex:1,minWidth:0}}>
+          </div>}
+      <div className="bd-col" style={{flex:1,minWidth:0}}>
 
     {/* ═══ FABRIC PALETTE ═══ Brought back as a deliberately narrow control: this sets fn.fnPalette,
         which Deal Check's Truss tab (DCTrussTab.jsx) reads for its anchor colours when auto-filling
@@ -4326,16 +4539,16 @@ undefined
         <span style={{fontSize:11.5,fontWeight:600,color:textP}}>Fabric Palette</span>
         <span title="Sets masking/drape colour allocation in Deal Check — doesn't affect the photo filters above" style={{fontSize:10,color:textS,cursor:"help"}}>ⓘ</span>
         <div style={{position:"relative"}}>
-          <div onClick={()=>setFabricPaletteOpen(o=>!o)} title="Click to change"
-            style={{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,
+          <div className="pal-pill" onClick={()=>setFabricPaletteOpen(o=>!o)} title="Click to change"
+            style={{userSelect:"none",display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,
               border:`1px solid ${fabricPaletteOpen?accent:border}`,background:cardBg,cursor:"pointer",
               fontSize:11,fontWeight:600,color:curColors.length===0?textS:textP,maxWidth:200}}>
             <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>
               {curColors.length===0?"Custom":curColors.length<=2?curColors.map(c=>c.name).join(", "):`${curColors[0].name} +${curColors.length-1} more`}
             </span>
-            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .15s ease",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+            <span style={{display:"inline-flex",transform:fabricPaletteOpen?"rotate(180deg)":"none",transition:"transform .42s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
           </div>
-          {fabricPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
+          <ExitHold value={fabricPaletteOpen} ms={230}>{(fpOpen, closing)=>fpOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:240,
             background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:8}}>
             <SmoothInput data-view-input="" autoFocus value={fabricPaletteQ} onChange={e=>setFabricPaletteQ(e.target.value)}
               placeholder="Search fabric colours…" style={{...S.input,fontSize:11,padding:"5px 8px",marginBottom:6,width:"100%"}}/>
@@ -4367,7 +4580,7 @@ undefined
               <span onClick={()=>setFabricColors([])} style={{fontSize:10.5,color:textS,cursor:"pointer"}}>Clear</span>
               <span onClick={()=>{setFabricPaletteQ("");setFabricPaletteOpen(false);}} style={{fontSize:10.5,fontWeight:700,color:accent,cursor:"pointer"}}>Done</span>
             </div>
-          </div>}
+          </div>}</ExitHold>
         </div>
         {/* ── FLOWER PALETTE ── The floral colour family for this function, beside the fabric one.
             Stored per function exactly like Fabric Palette: function 1 in clientFlowerPalette, every
@@ -4430,15 +4643,15 @@ undefined
             <span style={{display:"flex",color:accent,marginLeft:10}}><IconFlower size={13}/></span>
             <span style={{fontSize:11.5,fontWeight:600,color:textP}}>Flower Palette</span>
             <div style={{position:"relative"}}>
-              <div onClick={()=>setFlowerPaletteOpen(o=>!o)} title="Click to change"
-                style={{display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,maxWidth:200,
+              <div className="pal-pill" onClick={()=>setFlowerPaletteOpen(o=>!o)} title="Click to change"
+                style={{userSelect:"none",display:"inline-flex",alignItems:"center",gap:6,padding:"4px 10px",borderRadius:8,maxWidth:200,
                   border:`1px solid ${flowerPaletteOpen?accent:border}`,background:cardBg,cursor:"pointer",
                   fontSize:11,fontWeight:600,color:curColors.length?textP:textS}}>
                 {curHex&&dot(curHex)}
                 <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
-                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .15s ease",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
+                <span style={{display:"inline-flex",transform:flowerPaletteOpen?"rotate(180deg)":"none",transition:"transform .42s var(--ease-spring)",color:textS,flexShrink:0}}><IconChevron size={10}/></span>
               </div>
-              {flowerPaletteOpen&&<div style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
+              <ExitHold value={flowerPaletteOpen} ms={230}>{(flOpen, closing)=>flOpen&&<div className={closing?"ui-drop-out":"ui-drop-in"} style={{position:"absolute",top:"100%",left:0,zIndex:60,marginTop:4,width:190,
                 background:cardBg,border:`1px solid ${border}`,borderRadius:9,boxShadow:"0 6px 20px rgba(0,0,0,0.22)",padding:6}}>
                 {FLOWER_PALETTES.map(([name,hex])=>{
                   const on = curColors.some(c=>c.name===name);
@@ -4483,7 +4696,7 @@ undefined
                 </div>}
                 {curColors.length>0&&<div className="fp-clear" onClick={()=>setFlowerColors([])} style={{padding:"5px 9px",borderRadius:6,cursor:"pointer",fontSize:10.5,color:textS,borderTop:`1px solid ${border}`,marginTop:4}}>Clear</div>}
                 <div onClick={()=>setFlowerPaletteOpen(false)} style={{textAlign:"right",padding:"4px 9px 2px",fontSize:10.5,fontWeight:700,color:accent,cursor:"pointer"}}>Done</div>
-              </div>}
+              </div>}</ExitHold>
             </div>
           </>;
         })()}
@@ -4589,7 +4802,7 @@ undefined
           // master with one left over from an older, pre-strip save (review finding, 2026-11-13,
           // "L1"; foc added alongside it — equally "this item happens to already be at THIS venue
           // for THIS event", meaningless carried into a different deal's draft).
-          elements: JSON.parse(JSON.stringify(m.elements || [])).map(({ baseQty: _b, repeatOverride: _ro, foc: _fo, focAt: _fa, focBy: _fb, ...e }) => e),
+          elements: JSON.parse(JSON.stringify(m.elements || [])).map(({ baseQty: _b, repeatOverride: _ro, kitPartRepeat: _kpr, foc: _fo, focAt: _fa, focBy: _fb, ...e }) => e),
           cfg: { ...(ctx.buildZoneConfig?.(k, m.dims || {}) || {}), ...JSON.parse(JSON.stringify(withoutTrussFoc(m.zoneConfigByType?.[k] || {}))) },
         };
         setCorrectPhoto({ libId: selP.eventId, zoneKey: k, name: m.name || "", tags: mt, draft });
@@ -4877,7 +5090,7 @@ undefined
                 A true custom ("Other") zone gets one, though — nothing else marks its name as
                 salesperson-typed rather than an admin-curated zone type. */}
             {czSrc&&!czSrc.sourceType&&<span style={{fontSize:11,padding:"2px 8px",borderRadius:6,background:isDark?"rgba(255,255,255,0.06)":"#F0F0F0",color:textS,flexShrink:0}}>Custom</span>}
-            {isOn&&<span onClick={e=>{e.stopPropagation();toggleZoneCollapse(k);}} title={isCollapsed(k)?"Show details & pricing":"Hide details & pricing"} style={{display:"inline-flex",alignItems:"center",gap:4,cursor:"pointer",fontSize:10,fontWeight:600,color:isCollapsed(k)?textS:accent,padding:"3px 9px",borderRadius:9,border:`1px solid ${isCollapsed(k)?border:accent+"60"}`,background:isCollapsed(k)?"transparent":accent+"12",flexShrink:0,whiteSpace:"nowrap"}}><span style={{display:"inline-flex",transform:isCollapsed(k)?"rotate(-90deg)":"none",transition:"transform 0.18s ease"}}><IconChevron size={11}/></span>Details</span>}</div>
+            {isOn&&<span onClick={e=>{e.stopPropagation();toggleZoneCollapse(k,e.currentTarget);}} title={isCollapsed(k)?"Show details & pricing":"Hide details & pricing"} style={{display:"inline-flex",alignItems:"center",gap:4,cursor:"pointer",fontSize:10,fontWeight:600,color:isCollapsed(k)?textS:accent,padding:"3px 9px",borderRadius:9,border:`1px solid ${isCollapsed(k)?border:accent+"60"}`,background:isCollapsed(k)?"transparent":accent+"12",flexShrink:0,whiteSpace:"nowrap"}}><span style={{display:"inline-flex",transform:isCollapsed(k)?"rotate(-90deg)":"none",transition:"transform 0.18s ease"}}><IconChevron size={11}/></span>Details</span>}</div>
           <div style={{display:"flex",alignItems:"center",gap:12}}>
             {/* Zone total removed from the header. The Live Estimate rail already breaks the deal
                 down BY ZONE and is on screen the whole time, so this was the same figure in two
@@ -4978,9 +5191,9 @@ undefined
               <input type="number" min="1" step="1" value={scaleDraft[k] ?? String(zoneScaleVal(k))} onClick={e=>e.stopPropagation()} onChange={e=>{const v=e.target.value;setScaleDraft(p=>({...p,[k]:v}));}} onBlur={()=>commitScale(k)} onKeyDown={e=>{e.stopPropagation();if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){setScaleDraft(p=>{const n={...p};delete n[k];return n;});e.currentTarget.blur();}}} onFocus={e=>e.target.select()} style={{width:52,padding:"2px 3px",borderRadius:6,border:`1px solid ${border}`,background:cardBg,color:textP,fontSize:12,fontWeight:700,textAlign:"center",MozAppearance:"textfield"}} />
               {elSelectedPhoto[k]?.isLibrary&&<span onClick={e=>{e.stopPropagation();recalibrateZoneScale(k);}} title="Quantities look off for this scale? Re-derive them from the selected photo's recipe (fixes a stale count left over from an old save; discards manual qty edits in this zone)." style={{cursor:"pointer",color:accent,fontSize:11,padding:"1px 2px",lineHeight:1}}>↻</span>}
             </span>}
-            {isOn&&isRepeat(k)&&!activeRepeatBacked&&<span title="Nothing is set up at this venue just before this function - no earlier function of this deal here, and no other event here the same or previous day. Ops will load it as new." style={{fontSize:10,fontWeight:700,padding:"3px 8px",borderRadius:10,border:"1px solid #F59E0B",background:"#FEF3C7",color:"#92400E"}}>⚠ No setup here before</span>}
+            {isOn&&!activeRepeatBacked&&zoneHasRepeat(zoneConfig[k],zoneElements[k])&&<button type="button" onClick={e=>{e.stopPropagation();clearZoneRepeat(k);}} title="Nothing is set up at this venue just before this function - no earlier function of this deal here, and no other event here the same or previous day. Ops loads it new, so it is priced as Fresh (no Repeat discount). Click to switch this zone back to Fresh." style={{fontSize:10,fontWeight:700,padding:"3px 8px",minHeight:24,borderRadius:10,border:"1px solid #DC2626",background:"#FEE2E2",color:"#991B1B",cursor:"pointer"}}>⚠ Repeat not possible · Set Fresh</button>}
             {isOn&&<span onClick={e=>{e.stopPropagation();toggleRepeat(k);}} title={isRepeat(k)?"Reusing an existing setup — discounted rental, no build labour":"New build this time — full rental + labour + transport"} style={{cursor:"pointer",fontSize:10,fontWeight:700,padding:"3px 9px",borderRadius:10,border:`1px solid ${isRepeat(k)?"#059669":border}`,background:isRepeat(k)?"#05966918":"transparent",color:isRepeat(k)?"#059669":textS}}><span style={{display:"inline-flex",alignItems:"center",gap:5}}>{isRepeat(k)?<IconRepeat size={11}/>:<IconSparkle size={11}/>}{isRepeat(k)?"Repeat":"Fresh"}</span></span>}
-            <div style={{width:44,height:26,borderRadius:13,background:isOn?"#444":"#D1D5DB",position:"relative",cursor:"pointer"}} onClick={e=>{e.stopPropagation();toggleEl(k);}}><div style={{width:22,height:22,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:isOn?20:2,transition:"left 0.2s",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/></div>
+            <div className="zr-switch" style={{width:44,height:26,borderRadius:13,background:isOn?"#444":"#D1D5DB",position:"relative",cursor:"pointer",transition:"background-color .3s ease"}} onClick={e=>{e.stopPropagation();toggleEl(k);}}><div className="zr-knob" style={{width:22,height:22,borderRadius:"50%",background:"#fff",position:"absolute",top:2,left:2,transform:isOn?"translateX(18px)":"none",transition:"transform .42s var(--ease-spring)",boxShadow:"0 1px 3px rgba(0,0,0,0.15)"}}/></div>
           </div>
         </div>
         {isOn&&<div style={{padding:"0 18px 16px"}}>
@@ -5206,7 +5419,7 @@ undefined
                    swapped src (a blank, a reload, the fade-in again) — a flash across the whole
                    strip on every pick, worst on tablets. With the photo as the key the tiles move
                    instead and keep their loaded images. */
-                <div key={(ph.src || "") + "|" + (ph.eventId || "") || i} className="ph-tile" style={{flexShrink:0,width:"auto",minWidth:0,borderRadius:10,overflow:"hidden",
+                <div key={(ph.src || "") + "|" + (ph.eventId || "") || i} className="ph-tile" data-sel={isSelected?"1":"0"} style={{flexShrink:0,width:"auto",minWidth:0,borderRadius:10,overflow:"hidden",
                   display:"flex",flexDirection:"column",
                   border:isSelected?`3px solid #059669`:isSource?`2px solid #C9A96E`:`2px solid ${border}`,
                   cursor:"pointer",position:"relative",background:isSelected?(isDark?"#0D2818":"#ECFDF5"):cardBg,
@@ -5407,12 +5620,12 @@ undefined
 
 
           {/* ═══ ELEMENT CARD + ZONE STRUCTURE — hidden when the zone is collapsed ═══ */}
-          {showCosts&&!isCollapsed(k)&&<Fragment>
+          <Fragment>
 
           {/* ═══ FOUR SECTIONS ═══ Two per row. Details for one open below on click. ═══ */}
-          <div className="sec-grid" id={`zone-sec-${k}`}>
+          <PanelSlot open={showCosts&&!isCollapsed(k)}>{showCosts&&!isCollapsed(k)&&<div className="sec-grid ui-reveal-soft" id={`zone-sec-${k}`}>
             {ZONE_SECTIONS.map(sec=>sectionTile(k,sec))}
-          </div>
+          </div>}</PanelSlot>
 
           {/* ═══ ELEMENT CARD PRICING — from selected photo ═══ */}
           {/* A custom zone (added via + Add Custom Zone below) has no library photo pool to seed an
@@ -5422,8 +5635,8 @@ undefined
               blocked a custom zone from adding anything at all until a photo existed — even though
               nothing about the add-element search or Rate Card pricing actually needs one. A custom
               zone always gets the real editor; every read inside already defaults with `|| []`. */}
-          {zoneSection[k]==="elements"&&((zoneElements[k] || customZones.some(cz=>cz.id===k)) ? (
-            <div>
+          <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="elements"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="elements"&&((zoneElements[k] || customZones.some(cz=>cz.id===k)) ? (
+            <div className="ui-reveal-soft">
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
                 {(()=>{
                   // Combined-source label — Installations can have several photos feeding one
@@ -5443,7 +5656,9 @@ undefined
                     {!(elLooseRowsOf(zoneConfig[k]).length) && <button type="button"
                       onClick={()=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:setElLoose(p[k],[{kind:"liza",colour:"",qty:0}])}));setLooseOpenZones(p=>({...p,[k]:true}));}}
                       title="Add loose Liza, masking or curtains to this zone - billed with Truss & Masking"
-                      style={{fontSize:11,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:7,padding:"3px 9px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
+                      style={{fontSize:12,fontWeight:600,color:accent,background:"transparent",border:`1px dashed ${accent}80`,borderRadius:9,padding:"7px 12px",cursor:"pointer",whiteSpace:"nowrap",fontFamily:"inherit"}}>🧵 + Add loose fabric</button>}
+                    <span style={{position:"relative",display:"inline-flex",alignItems:"center"}}>
+                    <span aria-hidden="true" style={{position:"absolute",left:10,display:"flex",color:accent,pointerEvents:"none"}}><IconSearch size={13}/></span>
                     <SmoothInput value={zoneElSearch[k]||""}
                       onChange={e=>{
                         setZoneElSearch(p=>({...p,[k]:e.target.value}));
@@ -5451,13 +5666,14 @@ undefined
                         const openUp=window.innerHeight-r.bottom<POP+8 && r.top>POP+8;
                         setAddElPos({key:k,openUp,top:openUp?undefined:r.bottom+2,bottom:openUp?window.innerHeight-r.top+2:undefined,left:Math.max(8,r.right-320)});
                       }}
-                      placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"3px 8px",width:140,marginBottom:0}}
+                      placeholder="Add element..." aria-label="Add element" style={{...S.input,fontSize:12.5,fontWeight:500,padding:"7px 12px 7px 31px",width:240,maxWidth:"60vw",marginBottom:0,border:`1.5px solid ${accent}99`,borderRadius:9}}
                       onFocus={e=>{
                         setZoneElSearch(p=>({...p,[k]:""}));
                         const r=e.currentTarget.getBoundingClientRect(); const POP=340;
                         const openUp=window.innerHeight-r.bottom<POP+8 && r.top>POP+8;
                         setAddElPos({key:k,openUp,top:openUp?undefined:r.bottom+2,bottom:openUp?window.innerHeight-r.top+2:undefined,left:Math.max(8,r.right-320)});
                       }} />
+                    </span>
                     {(zoneElSearch[k]||"").length>=1&&(()=>{
                       const q=(zoneElSearch[k]||"").toLowerCase();
                       // A kit's own components (and a kit-inside-a-kit's grandchild components —
@@ -5833,6 +6049,9 @@ undefined
                             The .replace is a display-only patch on the shared priceInfo.warning string (StudioApp.jsx)
                             - that field itself, and every other screen reading it, is untouched; if its wording ever
                             changes upstream and the .replace stops matching, this just falls back to the raw text. */}
+                        {/* A "Can be made" item short on the date said nothing at all, so 18 of a 16-piece console went through looking fully in stock
+                            (owner report 2026-12-17). Not the red short - production makes these, priced at cost% - but the count is shown. */}
+                        {el.invId&&priceInfo.warning&&priceInfo.madeToOrder&&priceInfo.shortQty>0&&<span title={`${priceInfo.shortQty} of ${el.qty||0} not free in stock for this date - production makes them, priced at cost%.${priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:""}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(217,119,6,0.14)",color:"#B45309",fontWeight:700}}>⚠ {priceInfo.shortQty} short · to make</span>}
                         {el.invId&&priceInfo.warning&&!priceInfo.madeToOrder&&<span title={`${(priceInfo.warning||"").replace("out of stock for this date — pick an alternative","already added, but stock can't fully cover it for this date — may block Mark Sold unless resolved").replace("not free in stock for this date — priced at cost%","already added, but not free in stock for this date — priced at cost%")}${priceInfo.shortWhy?`\n\n${priceInfo.shortWhy}`:""}`} style={{fontSize:10,padding:"2px 6px",borderRadius:3,background:"rgba(239,68,68,0.15)",color:"#EF4444",fontWeight:700}}>{priceInfo.outOfStock?"⚠ not enough stock":"⚠ short"}</span>}
                         {/* Catalogue-deleted (migration 059) — a SEPARATE field from priceInfo.warning
                             (stock-shortfall only, unchanged above), so this never mislabels a deleted
@@ -5888,7 +6107,7 @@ undefined
                           const _repResolved = typeof el.repeatOverride === "boolean" ? el.repeatOverride : repeatCatFor(zoneConfig[k], "elements");
                           const _repManual = typeof el.repeatOverride === "boolean";
                           return (
-                            <span onClick={e => { e.stopPropagation(); const elems = [...(zoneElements[k] || [])]; const cur = elems[idx].repeatOverride; const next = cur === undefined ? true : cur === true ? false : undefined; elems[idx] = { ...elems[idx], repeatOverride: next }; setZoneElements(p => ({ ...p, [k]: elems })); }}
+                            <span onClick={e => { e.stopPropagation(); const elems = [...(zoneElements[k] || [])]; const cur = elems[idx].repeatOverride; const next = cur === undefined ? true : cur === true ? false : undefined; if (next === true && repeatBlocked()) return; elems[idx] = { ...elems[idx], repeatOverride: next }; setZoneElements(p => ({ ...p, [k]: elems })); }}
                               title={isFoc(el) ? `No effect while FOC — ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"}` : _repManual
                                 ? `Manually set: ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"} for just this element. Click to ${_repResolved ? "set Fresh" : "follow the zone default"}.`
                                 : `Following the zone/section default: ${_repResolved ? "Repeat (discounted)" : "Fresh (full price)"}. Click to override for just this element.`}
@@ -6139,7 +6358,13 @@ undefined
                     {isKit&&<KitComponentsEditor
                       item={invItem}
                       overrides={el.kitOverrides}
-                      onChange={(next)=>{const elems=[...(zoneElements[k]||[])];elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});setZoneElements(p=>({...p,[k]:elems}));
+                      // Each part ♻ Repeat / ✨ Fresh on its own (owner ask 2026-12-18) - el.kitPartRepeat { itemId: bool }; a part with no
+                      // entry follows the kit. Priced by repeatAdjustedLineCost (kitPartRepeatSplit) and loaded by IMS per part (atVenue).
+                      partRepeat={el.kitPartRepeat}
+                      kitRepeat={typeof el.repeatOverride==="boolean"?el.repeatOverride:repeatCatFor(zoneConfig[k],"elements")}
+                      partRepeatMuted={isFoc(el)}
+                      onTogglePartRepeat={(itemId)=>{const elems=[...(zoneElements[k]||[])];const cur=elems[idx];if(!cur)return;const kr=typeof cur.repeatOverride==="boolean"?cur.repeatOverride:repeatCatFor(zoneConfig[k],"elements");const map={...(cur.kitPartRepeat||{})};if(typeof map[itemId]==="boolean")delete map[itemId];else{if(!kr&&repeatBlocked())return;map[itemId]=!kr;}const {kitPartRepeat:_old,...rest}=cur;elems[idx]=Object.keys(map).length?{...rest,kitPartRepeat:map}:rest;setZoneElements(p=>({...p,[k]:elems}));}}
+                      onChange={(next)=>{const elems=[...(zoneElements[k]||[])];elems[idx]=markKitCustom(withKitPartRepeatRemapped({...elems[idx],kitOverrides:next},elems[idx].kitOverrides??invItem?.subItems,next??invItem?.subItems));setZoneElements(p=>({...p,[k]:elems}));
                         // Deal Check keeps its own copy of this kit's parts (dcKitEdits), seeded from
                         // Build only once, at its first Generate. It is what goes to IMS (Dept Ops'
                         // kit parts, the PDF's parts list) and what Deal Check writes BACK into Build —
@@ -6216,14 +6441,14 @@ undefined
               <div style={{fontSize:12.5,fontWeight:600,color:textP,display:"flex",alignItems:"center",gap:7}}><IconCamera size={12}/>Select a photo above to load element pricing</div>
               <div style={{fontSize:11.5,color:textS,marginTop:3,lineHeight:1.4}}>Pick a library photo with an element card — items, quantities, and Rate Card pricing will load automatically</div>
             </div>
-          ))}
+          ))}</PanelSlot>
 
           {/* Print — a print job (Flex/Vinyl/Sunboard etc.). Stored on zoneConfig[k].prints so it
               free-rides every existing zoneConfig save/load/copy path without needing its own
               persistence plumbing (mirrors Library's ManageLibrary.jsx). Linking a print row to an
               inventory element is optional, not required — a print isn't always for something
               already in Inventory (e.g. a custom banner/backdrop graphic). */}
-          {zoneSection[k]==="print"&&<div style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
+          <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="print"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="print"&&<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"9px 12px",marginBottom:10,border:`1px solid ${border}`}}>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
               <div style={{fontSize:11.5,fontWeight:600,color:"#0369A1",display:"flex",alignItems:"center",gap:6}}><IconPrinter size={12}/>Print</div>
               <div style={{display:"flex",gap:6,flexWrap:"wrap",justifyContent:"flex-end"}}>
@@ -6394,7 +6619,7 @@ undefined
               </div>
               );
             })()}
-          </div>}
+          </div>}</PanelSlot>
 
           {/* Zone structure — always visible, costs hidden behind toggle */}
           {/* No `zoneConfig[k] &&` guard: a zone that has never been touched has no config entry, and
@@ -6402,8 +6627,8 @@ undefined
               nothing at all. The form now opens blank on an empty object and the setters below
               create the entry on the first keystroke — calcStructCost already returns all-zero for
               an untouched config, and every field reads through `|| {}`. */}
-          {(zoneSection[k]==="truss"||zoneSection[k]==="platform")&&(()=>{
-            const zm=zoneMeta[k],zc=zoneConfig[k]||{},st=withPrintFlat(scaleStruct(calcStructCost(k,zc,structRates,structDiscountFor(zc,aVenue))),k);
+          {(()=>{ const structPanel=(sec)=>{
+            const zm=zoneMeta[k],zc=zoneConfig[k]||{},st=withPrintFlat(scaleStruct(calcStructCost(k,pxZc(zc),structRates,structDiscountFor(zc,aVenue))),k);
             const dl={L:"Depth",W:"Width",H:"Height",S:"Size"};
             const sZ=u=>{setActiveZones([]);setZoneConfig(p=>({...p,[k]:{...p[k],...u}}));};
             const sD=(d,v)=>{setActiveZones([]);setZoneConfig(p=>{const cur=p[k]||{};const dims={...(cur.dims||{}),[d]:parseFloat(v)||0};
@@ -6435,7 +6660,7 @@ undefined
             // whatever this function's Fabric Palette happens to tag. Same stock source the Fabric
             // Palette control's own colour picker reads (fabricColourInfo, above), scoped to masking.
             const maskingColourOptions=azSort([...new Set((structRates?.trussInv?.maskingStock||[]).map(s=>String(s?.colour||"").trim()).filter(Boolean))]);
-            return(<div style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
+            return(<div className="ui-reveal-soft" style={{background:isDark?"#12121F":"#F9F9F6",borderRadius:10,padding:"10px 14px",marginBottom:10,border:`1px solid ${border}`}}>
               {/* The "Zone Structure" header row is gone. Its label named a panel you had already
                   opened, and its Truss + Platform + Carpet breakdown and roll-up restated what the
                   truss and floor cards below print on their own headers. Same reason the "Includes"
@@ -6446,15 +6671,19 @@ undefined
                   preview (zoneTrussStandingDiscountDetail), now replaced for the guest by the flat 25%
                   st (scaleStruct(calcStructCost(...))) above already reflects; Deal Check's own
                   DCTrussTab still shows that detailed breakdown for its own purposes, unaffected. */}
-              {zoneSection[k]==="truss"&&<TrussStack S={S} customCeilingField={customCeilingField} k={k} zc={zc} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
+              {sec==="truss"&&<TrussStack S={S} customCeilingField={customCeilingField} k={k} zc={zc} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
-                customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(zc,"truss")} trussRepeat={repeatCatFor(zc,"truss")||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
+                customMaskingField={customMaskingField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={zoneScaleVal(k)} guestDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(zc,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={activeRepeatBacked&&repeatCatFor(zc,"truss")} trussRepeat={(activeRepeatBacked&&repeatCatFor(zc,"truss"))||!!structDiscountFor(zc,aVenue)?.truss} trussReserved={trussReserved} stockDateLabel={stockDateLabel} stockShortOf={(ri) => trussStockShort?.[`${activeFnIdx || 0}|${k}|${ri}`]} stockAltsOf={(ri) => trussShortAlternatives?.[`${activeFnIdx || 0}|${k}|${ri}`]} />}
               {/* ── PLATFORM + CARPET → then floor dims ── */}
-              {zoneSection[k]==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
+              {sec==="platform"&&<FloorStack structRates={structRates} S={S} zc={zc} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                 isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} imsInventory={imsInventory} scale={zoneScaleVal(k)} openAvailModal={openAvailModal} zoneKey={k} onCarpetAll={applyCarpetToAll} carpetShortOf={carpetShortOf} carpetRemainingOf={carpetRemainingOf} carpetReuse={carpetReuseNow()} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(zc,aVenue)?.platform?25:0}  carpetNewShare={structRates?.carpetNewShare} />}
             </div>);
-          })()}
-          </Fragment>}
+          };
+          return <>
+            <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="truss"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="truss"&&structPanel("truss")}</PanelSlot>
+            <PanelSlot open={showCosts&&!isCollapsed(k)&&zoneSection[k]==="platform"}>{showCosts&&!isCollapsed(k)&&zoneSection[k]==="platform"&&structPanel("platform")}</PanelSlot>
+          </>; })()}
+          </Fragment>
 
           {/* §26.13 — Production/Buying custom items in this zone */}
           {!isCollapsed(k) && dcCustomItems.filter(ci => ci.fnIdx === (activeFnIdx||0) && ci.zoneKey === k).length > 0 && (
@@ -6481,24 +6710,8 @@ undefined
               })}
             </div>
           )}
-          {/* ═══ CLIENT NOTES per element — hidden behind a small icon until opened (or if a note exists) ═══ */}
-          {(notesOpen[k] || elNotes[k]) ? (
-            <div style={{marginTop:10,background:elNotes[k]?(isDark?"rgba(201,169,110,0.06)":"#FFFDF7"):"transparent",borderRadius:10,padding:"10px 12px",border:`1px solid ${elNotes[k]?textP+"40":border}`}}>
-              <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4}}>
-                <span style={{display:"flex",color:textS}}><IconNote size={12}/></span>
-                <span style={{fontSize:12,fontWeight:600,color:elNotes[k]?textP:textS}}>Client Notes</span>
-                {elNotes[k]&&<span style={{fontSize:11,padding:"1px 6px",borderRadius:4,background:isDark?"rgba(255,255,255,0.06)":"#F0F0F0",color:textS}}>Will appear in PPT</span>}
-                {!elNotes[k]&&<span onClick={()=>setNotesOpen(p=>({...p,[k]:false}))} title="Close" style={{marginLeft:"auto",cursor:"pointer",color:textS,fontSize:14,lineHeight:1}}>×</span>}
-              </div>
-              <SmoothTextarea autoFocus={!!notesOpen[k]&&!elNotes[k]} value={elNotes[k]||""} onChange={e=>setElNotes(p=>({...p,[k]:e.target.value}))}
-                placeholder={`e.g. "Remove couch from stage", "Use only white roses", "Client wants minimal lighting"...`}
-                style={{width:"100%",padding:"8px 12px",borderRadius:8,border:`1px solid ${border}`,background:isDark?"#12121F":"#fff",color:textP,fontSize:12.5,outline:"none",resize:"vertical",minHeight:36,maxHeight:100,boxSizing:"border-box",fontFamily:"inherit"}}/>
-            </div>
-          ) : (
-            <div style={{marginTop:10}}>
-              <span onClick={()=>setNotesOpen(p=>({...p,[k]:true}))} title="Add a client note (shows in the PPT)" style={{display:"inline-flex",alignItems:"center",gap:5,cursor:"pointer",fontSize:12,fontWeight:600,color:textS,padding:"4px 10px",borderRadius:8,border:`1px dashed ${border}`}}><IconNote size={11}/> Add note</span>
-            </div>
-          )}
+          {/* ═══ CLIENT NOTES per element — a chip until opened (or if a note exists); its own component so opening it does not re-render Build ═══ */}
+          <ClientNoteField note={elNotes[k]} onChange={v=>setElNotes(p=>({...p,[k]:v}))} isDark={isDark} border={border} textP={textP} textS={textS}/>
 
         </div>}
       </div>);
@@ -6538,12 +6751,13 @@ undefined
         showMsg(`✓ ${name} added`,"green");
         setTimeout(()=>document.getElementById(`zone-${id}`)?.scrollIntoView({behavior:"smooth",block:"center"}),80);
       };
-      return <div style={{borderRadius:12,border:`2px dashed ${border}`,padding:"10px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:8}}>
-        <select value={newCzSrc} onChange={e=>{setNewCzSrc(e.target.value); if(e.target.value!==OTHER) setNewCzOtherName("");}} style={{width:190,padding:"8px 10px",borderRadius:9,border:`1px solid ${border}`,background:"#fff",color:"#111827",fontSize:12.5,fontWeight:600,cursor:"pointer",flexShrink:0}}>
-          <option value="" style={{color:"#111827",background:"#fff"}}>Choose a zone…</option>
-          {zoneKeys.map(zk=><option key={zk} value={zk} style={{color:"#111827",background:"#fff"}}>{zoneLabelsD[zk]?.label||zk}</option>)}
-          <option value={OTHER} style={{color:"#111827",background:"#fff"}}>Other — type a name…</option>
-        </select>
+      return <div style={{borderRadius:14,border:`1.5px dashed ${accent}88`,background:isDark?"rgba(201,169,110,0.04)":"#FFFCF4",padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+        <div style={{width:220,flexShrink:0}}>
+          <ThemedSelect ariaLabel="Zone to add" value={newCzSrc} onChange={v=>{setNewCzSrc(v); if(v!==OTHER) setNewCzOtherName("");}}
+            options={[...zoneKeys.map(zk=>({value:zk,label:zoneLabelsD[zk]?.label||zk})),{value:OTHER,label:"Other — type a name…"}]}
+            placeholder="Choose a zone…" accent={accent} isDark={isDark} textP={textP} textM={textS}
+            triggerStyle={{...S.select,padding:"9px 12px",borderRadius:10,fontSize:12.5,fontWeight:600}}/>
+        </div>
         {isOther&&<SmoothInput autoFocus value={newCzOtherName} onChange={e=>setNewCzOtherName(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")addZone();}}
           placeholder="e.g. Gajra Counter, Artist Stage" style={{...S.input,flex:1,marginBottom:0,fontSize:12.5,minWidth:0}}/>}
         <button onClick={addZone}
@@ -6560,16 +6774,33 @@ undefined
         (Decor, Transport, per-genset rate/cost, Grand Total) is the same numbers as the rail, so
         showing them with the rail closed would just be a second, unlabelled place pricing leaks
         to. Rail closed → this is a bare genset qty stepper; rail open → the full breakdown returns. */}
-    {showCosts&&venue&&<div style={{background:"linear-gradient(135deg,#0F0F1A,#2d1b69)",borderRadius:16,padding:"20px 24px",color:"#fff",marginTop:24}}>
+    {showCosts&&venue&&<div className="gs-banner" style={{background:"linear-gradient(135deg,#0F0F1A,#2d1b69)",borderRadius:16,padding:"20px 24px",color:"#fff",marginTop:24,position:"relative",overflow:"hidden",border:"1px solid rgba(201,169,110,0.28)",boxShadow:"0 18px 40px -22px rgba(21,18,42,0.7)"}}>
+      <style>{`
+.gs-banner > *:not(svg){position:relative;z-index:1}
+.gs-step{transition:background-color .2s ease, color .2s ease, opacity .2s ease, scale .42s var(--ease-spring, ease)}
+.gs-step:not(:disabled):active{scale:.9}
+.gs-step:focus-visible{outline:2px solid #C9A96E;outline-offset:2px}
+@media (hover: hover) and (pointer: fine){
+  .gs-step:not(:disabled):hover{background:rgba(201,169,110,0.4) !important;color:#fff !important}
+}
+@media (prefers-reduced-motion: reduce){.gs-step{transition:none}.gs-step:not(:disabled):active{scale:1}}
+`}</style>
+      {/* the heading bars' waves, held still, under the content */}
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 400 64" preserveAspectRatio="none"
+        style={{position:"absolute",left:0,right:0,bottom:0,width:"100%",height:70,pointerEvents:"none",WebkitMaskImage:"linear-gradient(90deg,transparent 0%,rgba(0,0,0,.5) 45%,#000 100%)",maskImage:"linear-gradient(90deg,transparent 0%,rgba(0,0,0,.5) 45%,#000 100%)"}}>
+        <path d="M0 40 C66 29 134 29 200 40 C266 51 334 51 400 40 L400 64 L0 64 Z" fill="#C9A96E" fillOpacity=".16"/>
+        <path d="M0 50 C66 40 134 40 200 50 C266 60 334 60 400 50 L400 64 L0 64 Z" fill="#7C5CD6" fillOpacity=".3"/>
+        <path d="M0 32 C66 20 134 20 200 32 C266 44 334 44 400 32 L400 64 L0 64 Z" fill="#D69E8C" fillOpacity=".12"/>
+      </svg>
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}><IconPlatform size={12}/> Decor (all zones)</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}><IconPlatform size={12}/> Decor (all zones)</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(totalCost())}</span>
       </div>}
       {/* Trucks and genset are two different things bought from two different rates —
           transportCalc has always kept truckTotal and gensetCost apart, they were merely being
           summed here. Showing one figure meant a venue's genset charge was invisible. */}
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}>Transport ({transportCalc.trucks} truck{transportCalc.trucks===1?"":"s"}{(transportCalc.breakdown||[]).some(b=>b.flat>0)?" + small prints":""})</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}>Transport ({transportCalc.trucks} truck{transportCalc.trucks===1?"":"s"}{(transportCalc.breakdown||[]).some(b=>b.flat>0)?" + small prints":""})</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(transportCalc.truckTotal)}</span>
       </div>}
       {/* Genset count is adjustable here rather than only in Event Info's custom-venue block,
@@ -6592,24 +6823,25 @@ undefined
           note: genset62 !== null ? `venue default ${transportCalc.venueGenset62}` : "" },
       ].map((g, gi) => (
         <div key={g.kva} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:10}}>
-          <span style={{fontSize:12,color:"#a5b4fc",display:"inline-flex",alignItems:"center",gap:8}}>
-            Genset {g.kva} KVA
-            <span style={{display:"inline-flex",alignItems:"center",gap:2,background:"rgba(255,255,255,0.08)",borderRadius:8,padding:2}}>
+          <span style={{fontSize:13,fontWeight:600,color:"#E0E7FF",display:"inline-flex",alignItems:"center",gap:8}}>
+            {/* a fixed label width so the - 0 + steppers of the two sizes line up in one column */}
+            <span style={{display:"inline-block",minWidth:118}}>Genset {g.kva} KVA</span>
+            <span style={{display:"inline-flex",alignItems:"center",gap:2,background:"rgba(255,255,255,0.1)",borderRadius:8,padding:2}}>
               {[["−",-1],["+",1]].map(([sym,d],i)=>(
                 <Fragment key={sym}>
-                  {i===1&&<span style={{minWidth:16,textAlign:"center",fontSize:12,fontWeight:700,color:"#fff"}}>{g.count}</span>}
-                  <button
+                  {i===1&&<span style={{minWidth:20,textAlign:"center",fontSize:14,fontWeight:700,color:"#fff"}}>{g.count}</span>}
+                  <button className="gs-step" aria-label={d<0?`One fewer ${g.kva} KVA genset`:`One more ${g.kva} KVA genset`}
                     onClick={()=>g.set(Math.max(0,(Number(g.count)||0)+d))}
                     disabled={d<0&&(Number(g.count)||0)<=0}
                     title={d<0?`One fewer ${g.kva} KVA genset`:`One more ${g.kva} KVA genset`}
-                    style={{width:18,height:18,lineHeight:1,borderRadius:5,border:"none",cursor:"pointer",
-                      background:"rgba(255,255,255,0.12)",color:"#fff",fontSize:12,fontWeight:700,
+                    style={{width:20,height:20,minHeight:20,padding:0,lineHeight:1,borderRadius:6,border:"none",cursor:"pointer",
+                      background:"rgba(255,255,255,0.16)",color:"#fff",fontSize:13,fontWeight:700,
                       opacity:(d<0&&(Number(g.count)||0)<=0)?0.35:1}}>{sym}</button>
                 </Fragment>
               ))}
             </span>
-            {rightRailOpen&&g.rate>0&&<span style={{opacity:0.75}}>× {fmt(g.rate*(Number(guestPriceMultiplier)||1))}</span>}
-            {g.note&&<span style={{fontSize:10,opacity:0.7}}>· {g.note}</span>}
+            {rightRailOpen&&g.rate>0&&<span style={{fontSize:12.5,fontWeight:500,color:"#C7D2FE"}}>× {fmt(g.rate*(Number(guestPriceMultiplier)||1))}</span>}
+            {g.note&&<span style={{fontSize:11,fontWeight:500,color:"#C7D2FE"}}>· {g.note}</span>}
           </span>
           {rightRailOpen&&<span style={{fontSize:14,fontWeight:600,opacity:(Number(g.count)||0)?1:0.45}}>{fmt((Number(g.count)||0)*g.rate*(Number(guestPriceMultiplier)||1))}</span>}
         </div>
@@ -6617,7 +6849,7 @@ undefined
       {/* The Design and Management Fee is in the Grand Total below (and on the Live Estimate) but had no line of its own
           here, so the lines above never added up to the total (owner report 2026-11-14). */}
       {rightRailOpen&&<div style={{display:"flex",justifyContent:"space-between",marginBottom:10,paddingBottom:10,borderBottom:"1px solid rgba(255,255,255,0.1)"}}>
-        <span style={{fontSize:12,color:"#a5b4fc"}}>Design and Management Fee</span>
+        <span style={{fontSize:13,color:"#C7D2FE"}}>Design and Management Fee</span>
         <span style={{fontSize:14,fontWeight:600}}>{fmt(agencyFeeAmt)}</span>
       </div>}
       {!rightRailOpen&&<div style={{borderBottom:"1px solid rgba(255,255,255,0.1)",marginBottom:10}}/>}
@@ -6694,7 +6926,7 @@ undefined
         // foc is the same class of leak: "this item happens to already be at THIS venue, left over
         // from THIS event" has nothing to do with the recipe and must never resurface as free for a
         // different client who later picks this same photo.
-        const elems=JSON.parse(JSON.stringify((ownsLive?(zoneElements[zk]||master?.elements):(correctPhoto.draft?.elsDirty?correctPhoto.draft.elements:master?.elements))||[])).map(({baseQty:_drop,repeatOverride:_ro,foc:_fo,focAt:_fa,focBy:_fb,...e})=>e);
+        const elems=JSON.parse(JSON.stringify((ownsLive?(zoneElements[zk]||master?.elements):(correctPhoto.draft?.elsDirty?correctPhoto.draft.elements:master?.elements))||[])).map(({baseQty:_drop,repeatOverride:_ro,kitPartRepeat:_kpr,foc:_fo,focAt:_fa,focBy:_fb,...e})=>e);
         // Save the FULL zone build spec — dimensions, truss, masking, plinth, carpet, prints,
         // materials, custom ceiling/masking items — everything the salesperson set on this zone, so
         // reselecting the photo restores it exactly. Deal-specific choices (repeat discount, quantity
@@ -6925,7 +7157,7 @@ undefined
                 else setCorrectPhoto(p=>({...p,draft:{...p.draft,cfg:fn(p.draft?.cfg||{}),cfgDirty:true}}));};
               const writeEls=(fn)=>{if(ownsLive)setZoneElements(p=>({...p,[zk]:fn(p[zk]||[])}));
                 else setCorrectPhoto(p=>({...p,draft:{...p.draft,elements:fn(p.draft?.elements||[]),elsDirty:true}}));};
-              const zm=zoneMeta[zk],st=withPrintFlat(scaleStruct(calcStructCost(zk,cfgCur,ownsLive?structRates:(structRatesBase||structRates),structDiscountFor(cfgCur,aVenue))),zk);
+              const zm=zoneMeta[zk],st=withPrintFlat(scaleStruct(calcStructCost(zk,ownsLive?pxZc(cfgCur):cfgCur,ownsLive?structRates:(structRatesBase||structRates),structDiscountFor(cfgCur,aVenue))),zk);
               const sZ=u=>writeCfg(cur=>({...cur,...u}));
               const sD=(d,v)=>writeCfg(cur=>{const dims={...(cur.dims||{}),[d]:parseFloat(v)||0};
                 const n=[dims.W||dims.S,dims.L,dims.H].filter(x=>(Number(x)||0)>0).length;const trT=n>=3?"box":n===2?"singleU":cur.trT;
@@ -7000,14 +7232,14 @@ undefined
                       catalog count either way. */}
                   <TrussStack S={S} customCeilingField={ownsLive?customCeilingField:noCustomField} k={zk} zc={cfgCur} zm={zm} st={st} sZ={sZ} sD={sD} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} textP={textP} textS={textS} accent={accent}
-                    customMaskingField={ownsLive?customMaskingField:noCustomField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={scaleFor} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={repeatCatFor(cfgCur,"truss")} trussRepeat={repeatCatFor(cfgCur,"truss")||!!structDiscountFor(cfgCur,aVenue)?.truss} trussReserved={ownsLive?trussReserved:undefined} stockDateLabel={ownsLive?stockDateLabel:""} />
+                    customMaskingField={ownsLive?customMaskingField:noCustomField} maskOpts={maskingOptions(imsMaskingRates)} trussRates={imsTrussRates} structRates={structRates} scale={scaleFor} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} guestFabricDiscPct={structDiscountFor(cfgCur,aVenue)?.truss?25:0} maskingColours={maskingColours} fabricPaletteColours={{liza:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"liza"),curtain:anchorsForPaletteByMaterial(imsPaletteCatalogue,activeFabricPaletteStr,"curtain")}} maskingColourOptions={maskingColourOptions} guestPriceMultiplier={guestPriceMultiplier} fabricChipRepeat={(!ownsLive||activeRepeatBacked)&&repeatCatFor(cfgCur,"truss")} trussRepeat={((!ownsLive||activeRepeatBacked)&&repeatCatFor(cfgCur,"truss"))||!!structDiscountFor(cfgCur,aVenue)?.truss} trussReserved={ownsLive?trussReserved:undefined} stockDateLabel={ownsLive?stockDateLabel:""} />
                   <FloorStack structRates={structRates} S={S} zc={cfgCur} zm={zm} st={st} sZ={sZ} sFD={sFD} fd={fd} fmt={fmt} showCosts={showCosts}
                     isDark={isDark} border={border} accent={accent} textP={textP} textS={textS} imsCarpetMaterials={imsCarpetMaterials} imsPlatformRates={imsPlatformRates} imsCarpetMaterialsPriced={imsCarpetMaterialsPriced} imsPlatformRatesPriced={imsPlatformRatesPriced} scale={scaleFor} openAvailModal={ownsLive?openAvailModal:undefined} zoneKey={zk} guestPriceMultiplier={guestPriceMultiplier} guestDiscPct={structDiscountFor(cfgCur,aVenue)?.platform?25:0}  carpetNewShare={ownsLive?structRates?.carpetNewShare:null} />
                 </div>
                 <div style={sectionBox}>
                   {secHead(<IconClipboard size={14}/>,"Element Breakdown","#7C3AED",
                     <div className="ael-widget" style={{position:"relative"}}>
-                      <SmoothInput value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="+ Add element..." style={{...S.input,fontSize:11.5,padding:"5px 9px",width:220,marginBottom:0}}/>
+                      <SmoothInput value={zoneElSearch[zk]||""} onChange={e=>setZoneElSearch(p=>({...p,[zk]:e.target.value}))} placeholder="Add element..." aria-label="Add element" style={{...S.input,fontSize:12.5,fontWeight:500,padding:"7px 12px",width:250,maxWidth:"60vw",marginBottom:0,border:`1.5px solid ${accent}99`,borderRadius:9}}/>
                       {q&&<div className="ael-widget" style={{position:"absolute",top:"100%",right:0,zIndex:20,width:320,maxHeight:300,overflowY:"auto",marginTop:2,background:cardBg,border:`1px solid ${border}`,borderRadius:8,boxShadow:"0 4px 16px rgba(0,0,0,0.2)"}}>
                         {addMatches.length===0&&<div style={{padding:"8px 10px",fontSize:11.5,color:textS}}>No matches</div>}
                         {addMatches.map(m=><div key={m.key} onClick={()=>{writeEls(list=>[...list,m.make()]);setZoneElSearch(prev=>({...prev,[zk]:""}));}}
@@ -7098,7 +7330,7 @@ undefined
         Add Production/Buying Item modal, which also triggers openAvailModal via ctx. */}
 
     {/* ═══ FULL-SCREEN PHOTO LIGHTBOX — tap any zone photo; ‹ › or arrow keys walk the set ═══ */}
-    {lightbox && (()=>{
+    <ExitHold value={lightbox}>{(lightbox, closing) => lightbox && (()=>{
       const items = lightbox.items || [];
       const cur = items[lightbox.idx] || {};
       const many = items.length > 1;
@@ -7115,7 +7347,7 @@ undefined
       // then competes only with that ancestor, not with the rail outside it. Rendering at the
       // body removes the ancestor from the question altogether.
       return createPortal((
-      <div className="ui-overlay-in" onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
+      <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={()=>setLightbox(null)} style={{position:"fixed",inset:0,zIndex:10001,background:"rgba(0,0,0,0.9)",display:"flex",alignItems:"center",justifyContent:"center",padding:24,cursor:"zoom-out"}}>
         <span onClick={()=>setLightbox(null)} style={{position:"absolute",top:16,right:20,fontSize:30,lineHeight:1,color:"#fff",cursor:"pointer",fontWeight:300}}>×</span>
         {many&&<span title="Previous (←)" aria-label="Previous photo" onClick={e=>{e.stopPropagation();lightboxStep(-1);}} style={navBtn("left")}>{"‹"}</span>}
         {many&&<span title="Next (→)" aria-label="Next photo" onClick={e=>{e.stopPropagation();lightboxStep(1);}} style={navBtn("right")}>{"›"}</span>}
@@ -7139,12 +7371,12 @@ undefined
           {many&&<span style={{fontWeight:400,opacity:0.75}}>{lightbox.idx+1} / {items.length}</span>}
         </div>
       </div>), document.body);
-    })()}
+    })()}</ExitHold>
 
     {/* ═══ MANDI VARIANT PICKER — same visual language as the Availability Checker: a grid of
         photo cards instead of a plain <select>, so picking a flower colour/variant looks and
         feels like picking a specific stock item. ═══ */}
-    {kitPicker && (()=>{
+    <ExitHold value={kitPicker}>{(kitPicker, closing) => kitPicker && (()=>{
       const {k,idx}=kitPicker;
       const el=(zoneElements[k]||[])[idx];
       const item=el?.invId?(imsInventory||[]).find(i=>i.id===el.invId):null;
@@ -7161,7 +7393,8 @@ undefined
       const pick=(fromItem,kitId)=>{
         if(curKit&&curKit.item.id===fromItem.id&&curKit.kit.id===kitId){close();return;}
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId){close();return;}
-        const next=elementWithKit(elems[idx],item,kitId,fromItem);
+        const withKit=elementWithKit(elems[idx],item,kitId,fromItem);
+        const next=withKitPartRepeatRemapped(withKit,elems[idx].kitOverrides??item.subItems,withKit.kitOverrides??item.subItems);
         elems[idx]=next;
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey){const ck=buildElCardKey(k,next.name||"",idx);const fi=activeFnIdx||0;const ov=Array.isArray(next.kitOverrides)?next.kitOverrides:null;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:ov}}));persistDcKitEditsNow?.(fi,ck,ov);}
@@ -7172,7 +7405,7 @@ undefined
       const useCustom=(c)=>{
         if(c.sig===ownSig){close();return;}
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId){close();return;}
-        const next=elementWithParts(elems[idx],c.parts);
+        const next=withKitPartRepeatRemapped(elementWithParts(elems[idx],c.parts),elems[idx].kitOverrides??item.subItems,c.parts);
         elems[idx]=next;
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey){const ck=buildElCardKey(k,next.name||"",idx);const fi=activeFnIdx||0;const ov=Array.isArray(next.kitOverrides)?next.kitOverrides:null;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:ov}}));persistDcKitEditsNow?.(fi,ck,ov);}
@@ -7187,7 +7420,7 @@ undefined
       const backToKits=()=>setKitPicker(p=>p?{...p,edit:false}:p);
       const setParts=(next)=>{
         const elems=[...(zoneElements[k]||[])]; if(!elems[idx]||elems[idx].invId!==el.invId) return;
-        elems[idx]=markKitCustom({...elems[idx],kitOverrides:next});
+        elems[idx]=markKitCustom(withKitPartRepeatRemapped({...elems[idx],kitOverrides:next},elems[idx].kitOverrides??item.subItems,next??item.subItems));
         setZoneElements(p=>({...p,[k]:elems}));
         if(setDcKitEdits&&buildElCardKey&&el.invId){const ck=buildElCardKey(k,el.name||"",idx);const fi=activeFnIdx||0;setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),[ck]:Array.isArray(next)?next:null}}));persistDcKitEditsNow?.(fi,ck,Array.isArray(next)?next:null);}
       };
@@ -7195,8 +7428,8 @@ undefined
       const groups=[];pool.forEach(p=>{const g=groups[groups.length-1];if(g&&g.item.id===p.item.id)g.kits.push(p.kit);else groups.push({item:p.item,kits:[p.kit]});});
       const partOf=(c)=>{if(c.patternId)return {name:"Flowers",photo:"",flower:true};const it=(imsInventory||[]).find(i=>i.id===c.itemId);return {name:it?.name||"Item",photo:it?(it.img||(Array.isArray(it.photoUrls)&&it.photoUrls[0])||""):""};};
       return createPortal((
-        <div className="ui-overlay-in" onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
-          <div className="ui-pop-in" role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} role="dialog" aria-label={`Kits of ${item?.name||"this item"}`} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape")close();}} style={{width:"min(1100px,100%)",maxHeight:"92vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
               <div style={{minWidth:0}}>
                 <div style={{fontSize:14.5,fontWeight:700,color:textP}}>{editing?`✎ Customise kit - ${item?.name||"Kit"}`:`⇄ Exchange kit - ${item?.subCat||item?.name||"Kit"}`}</div>
@@ -7301,10 +7534,10 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
+    })()}</ExitHold>
     {/* "🌸 + Add flowers": every IMS Mandi flower except the greens, one per card, 2x the mandi rate in the flower's own unit.
         A flower with several colours opens its variant picker straight after, as Jaimala's card does. */}
-    {flowerPicker && (()=>{
+    <ExitHold value={flowerPicker}>{(flowerPicker, closing) => flowerPicker && (()=>{
       const {k,idx}=flowerPicker;
       const mandiStatus=studioMandi?.status||"ok";
       const mandiCat=liveMandiCatalogue;
@@ -7319,8 +7552,8 @@ undefined
       const close=()=>{setFlowerPicker(null);setFlowerPickQ("");setFlowerPickCat("");};
       const pick=(m)=>{ close(); placeFlowerPick(k,idx,m); };
       return createPortal((
-        <div className="ui-overlay-in" onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className="ui-pop-in" onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={close} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();close();}}} role="dialog" aria-modal="true" aria-label="Choose a flower" style={{width:"min(720px,100%)",maxHeight:"84vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",gap:10}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP,flex:1,minWidth:0}}>🌸 {idx==null?"Which flower?":`Change flower${curEl?.name?` (now ${curEl.name})`:""}`}</div>
               <SmoothInput autoFocus value={flowerPickQ} onChange={e=>setFlowerPickQ(e.target.value)} placeholder="Search flowers…"
@@ -7394,8 +7627,8 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
-    {mandiVariantPicker && (()=>{
+    })()}</ExitHold>
+    <ExitHold value={mandiVariantPicker}>{(mandiVariantPicker, closing) => mandiVariantPicker && (()=>{
       const {k,idx,mandiId}=mandiVariantPicker;
       const mandiCat=liveMandiCatalogue;
       const parent=mandiCat.find(m=>m.id===mandiId);
@@ -7408,8 +7641,8 @@ undefined
         setMandiVariantPicker(null);
       };
       return createPortal((
-        <div className="ui-overlay-in" onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
-          <div className="ui-pop-in" onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        <div className={closing?"ui-overlay-out":"ui-overlay-in"} inert={closing||undefined} onClick={()=>setMandiVariantPicker(null)} style={{position:"fixed",inset:0,zIndex:10000,background:"rgba(10,10,20,0.75)",display:"flex",alignItems:"center",justifyContent:"center",padding:20}}>
+          <div className={(closing?"ui-pop-out":"ui-spring-in")+" ui-press-scope"} onClick={e=>e.stopPropagation()} style={{width:"min(640px,100%)",maxHeight:"82vh",background:isDark?"#15151f":"#fff",borderRadius:14,border:`1px solid ${border}`,display:"flex",flexDirection:"column",overflow:"hidden"}}>
             <div style={{padding:"14px 18px",borderBottom:`1px solid ${border}`,display:"flex",alignItems:"center",justifyContent:"space-between"}}>
               <div style={{fontSize:14.5,fontWeight:700,color:textP}}>🌸 Which {parent?.name||"flower"} variant?</div>
               <button onClick={()=>setMandiVariantPicker(null)} style={{padding:"6px 10px",borderRadius:6,border:`1px solid ${border}`,background:"transparent",color:textP,fontSize:14.5,cursor:"pointer"}}>✕</button>
@@ -7451,11 +7684,11 @@ undefined
           </div>
         </div>
       ), document.body);
-    })()}
+    })()}</ExitHold>
       </div>{/* /right column */}
       {PRICING_TILE&&pricingReady&&(
         <button type="button" className="bd-est-pill" aria-label={`Live estimate ${fmt(shownTotal)} - show the full estimate`}
-          onClick={()=>{ setRightRailOpen(true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
+          onClick={()=>{ setRightRailOpen(true, true); requestAnimationFrame(()=>document.querySelector(".bd-rail-r")?.scrollIntoView({behavior:"smooth",block:"start"})); }}
           style={{position:"fixed",left:16,bottom:16,zIndex:40,alignItems:"center",gap:8,minHeight:44,padding:"0 16px",borderRadius:22,border:`1px solid ${accent}66`,
             background:isDark?"rgba(20,20,34,0.94)":"rgba(255,253,247,0.96)",color:textP,boxShadow:"0 8px 24px -8px rgba(26,26,46,0.35)",cursor:"pointer",
             fontSize:13,fontWeight:700,fontVariantNumeric:"tabular-nums",backdropFilter:"blur(6px)",WebkitBackdropFilter:"blur(6px)",touchAction:"manipulation"}}>
@@ -7463,8 +7696,13 @@ undefined
         </button>
       )}
       {PRICING_TILE&&(rightRailOpen
-        ? <div className="bd-rail bd-rail-r" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
-        : <div style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>)}
+        ? <div className="bd-rail bd-rail-r bd-rail-r-in" style={{width:RAIL_W,flexShrink:0,position:"sticky",top:RAIL_TOP,alignSelf:"flex-start"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>
+        : <>
+            {/* the leaving copy of the rail: out of the layout (fixed, at the spot it was) so the tab beside it can already be in place */}
+            {rightClosing&&rightRailRect.current&&<div className="bd-rail bd-rail-r bd-rail-ghost bd-rail-r-out" aria-hidden="true"
+              style={{"--gx":rightRailRect.current.left+"px","--gy":rightRailRect.current.top+"px","--gw":rightRailRect.current.width+"px"}}>{PRICING_TILE}{jumpToBottomBtn(true)}</div>}
+            <div className="bd-tab-in bd-right-tab" style={{flexShrink:0,position:"sticky",top:70,alignSelf:"flex-start",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>{railTab("right","Live estimate",<IconBolt size={14}/>)}{jumpToBottomBtn(false)}</div>
+          </>)}
     </div>{/* /two-column shell */}
   </div>
   );

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, startTransition } from "react";
 import { taxOr, mergeUniqueCI, FUNCTIONS, CLIENT_SHIFTS_DD, shiftForDropdown } from "../../../lib/studio/taxonomy";
 import { LMS_FUNCTION_TYPE_NAMES } from "../../../lib/ims/lms";
 // The SAME test the save path stamps `has_data` with. Asking the question a second way here is how
@@ -12,6 +12,10 @@ import AgencyFeeControl from "../../../components/studio/AgencyFeeControl.jsx";
 import { clampAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { SkRows } from "../../../components/studio/Skeleton.jsx";
 import VenueSearchSelect from "../../../components/studio/VenueSearchSelect.jsx";
+import ThemedSelect from "../../../components/studio/ThemedSelect.jsx";
+import { SmoothInput } from "../../../components/ui/SmoothInput.jsx";
+import useExitHold from "../../../components/ui/useExitHold.js";
+import ExitHold from "../../../components/ui/ExitHold.jsx";
 import { isPastFunction } from "../../../lib/studio/pastFunctionLock";
 import FnDateInput from "../../../components/studio/FnDateInput.jsx";
 import { sameVenueName } from "../../../lib/studio/venueSearch";
@@ -70,11 +74,13 @@ const MOTES = [
 // ═══ REMOVE-FUNCTION CONFIRM ═══
 // In-app dialog replacing the native confirm() alert. Backdrop click and Esc both cancel;
 // Cancel holds initial focus, not Remove. Exported so it can be rendered/tested standalone.
-export function RemoveFunctionDialog({ snap, onCancel, onConfirm, S, sheet, hairline, textP, textM, isDark }) {
+export function RemoveFunctionDialog({ snap: snapIn, onCancel, onConfirm, S, sheet, hairline, textP, textM, isDark }) {
+  // Held through its fade-out so closing is not a cut; inert while fading so a second tap cannot fire Remove twice.
+  const { held: snap, closing } = useExitHold(snapIn, 240);
   if (!snap) return null;
   const hasDetail = snap.type || snap.date || snap.venue || snap.pax;
   return (
-    <div style={S.overlay} onClick={onCancel}>
+    <div className={closing ? "ui-overlay-out" : "ui-overlay-in"} inert={closing || undefined} style={S.overlay} onClick={onCancel}>
       <div
         role="dialog" aria-modal="true" aria-labelledby="ei-rm-title" aria-describedby="ei-rm-body"
         onClick={e => e.stopPropagation()}
@@ -188,6 +194,9 @@ export default function StudioEventInfo({ ctx }) {
   // read both names before their own `const` initialized — "Cannot access … before initialization"
   // on literally every render of this component (confirmed live, 2026-11-22, a full Studio crash).
   const [showMissingModal, setShowMissingModal] = useState(false);
+  // false until the page has painted once, so function cards only animate in on later changes, not on load.
+  const fnMotionRef = useRef(false);
+  useEffect(() => { fnMotionRef.current = true; }, []);
   // LMS leads and Studio clients default to "mine only" (see the salesperson filter below) —
   // this is the escape hatch for sitting in on a colleague's meeting. Resets to false each time
   // the component mounts fresh (not persisted), so nobody is silently stuck in "all" mode later.
@@ -928,7 +937,7 @@ export default function StudioEventInfo({ ctx }) {
    translateX rather than the left offset, so it stays on the compositor instead of laying the box
    out 60 times a second. */
 .ei-sheen{position:absolute;top:-20%;bottom:-20%;left:0;width:42%;z-index:4;pointer-events:none;
-  mix-blend-mode:screen;filter:blur(14px);
+  filter:blur(14px);
   background:linear-gradient(90deg,rgba(255,246,222,0) 0%,rgba(255,246,222,0.12) 38%,rgba(255,246,222,0.28) 50%,rgba(255,246,222,0.12) 62%,rgba(255,246,222,0) 100%);
   animation:eiSheen 9s ease-in-out infinite}
 @keyframes eiSheen{0%{transform:translateX(-120%) skewX(-12deg)}
@@ -1036,9 +1045,10 @@ export default function StudioEventInfo({ ctx }) {
 .ei-sheet:hover{box-shadow:${isDark
   ? "0 2px 4px rgba(0,0,0,0.72), 0 22px 42px -12px rgba(0,0,0,0.8), 0 52px 88px -30px rgba(0,0,0,0.92)"
   : "0 2px 4px rgba(26,26,46,0.14), 0 22px 42px -12px rgba(26,26,46,0.36), 0 50px 86px -28px rgba(26,26,46,0.5)"} !important}
-.ei-btn{transition:background .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .14s ease, filter .16s ease}
+.ei-btn{transition:background .16s ease, border-color .16s ease, color .16s ease, box-shadow .18s ease, transform .2s var(--ease-out, ease), filter .16s ease, scale .42s var(--ease-spring, ease)}
 .ei-btn:hover:not(:disabled){transform:translateY(-2px)}
-.ei-btn:active:not(:disabled){transform:translateY(0) scale(0.98)}
+/* press: the lift settles and the button gives; scale is its own property so it springs back on release */
+.ei-btn:active:not(:disabled){transform:translateY(0);scale:.97}
 .ei-btn:disabled{opacity:.55;cursor:not-allowed !important}
 .ei-btn:disabled:hover{transform:none}
 .ei-btn:focus-visible{outline:2px solid ${accent};outline-offset:2px}
@@ -1096,7 +1106,7 @@ export default function StudioEventInfo({ ctx }) {
 .ei-status:hover .ei-status-detail{color:${isDark?"#FCA5A5":"#B91C1C"}}
 .ei-status.ei-status-ok:hover .ei-status-detail{color:${isDark?"#4ADE80":"#15803D"}}
 /* Fields react to the cursor too — border only, so the resting input design is untouched. */
-.ei-root input:hover:not(:disabled), .ei-root select:hover:not(:disabled){
+.ei-root input:hover:not(:disabled), .ei-root select:hover:not(:disabled), .ei-root .ts-trigger:hover:not(:disabled){
   border-color:${isDark?"rgba(201,169,110,0.45)":"rgba(201,169,110,0.5)"} !important}
 @supports (background: color-mix(in srgb, red 10%, transparent)){
   .ei-tint:hover:not(:disabled){background:color-mix(in srgb, currentColor 20%, transparent) !important}
@@ -1145,6 +1155,7 @@ export default function StudioEventInfo({ ctx }) {
 @media (pointer: coarse){
   .ei-root button{min-height:34px}
   .ei-root input,.ei-root select{min-height:44px;font-size:16px}
+  .ei-root .ts-trigger{min-height:44px;font-size:16px}
   .ei-two{gap:16px}
 }
 @media (max-width: 640px){
@@ -1155,7 +1166,25 @@ export default function StudioEventInfo({ ctx }) {
   .ei-shell{padding:16px 15px 32px}
   .ei-two{grid-template-columns:1fr;gap:14px}
 }
+/* ── FIELDS ── they ease into hover / focus instead of snapping, and keyboard focus gets a gold ring
+   (the inputs carry outline:none inline, so without this there was no focus mark at all). */
+.ei-root input,.ei-root .ts-trigger{transition:border-color .22s ease, box-shadow .22s ease, background-color .22s ease}
+.ei-root input:focus:not(:disabled){border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}33}
+.ei-root .ts-trigger:focus-visible{border-color:${accent} !important;box-shadow:0 0 0 3px ${accent}33}
+/* ── LITE MODE / SMALL SCREENS ── Save-Data or a slow link (html[data-lite], see lib/liteMode.js) and phones / tablets
+   driven by a finger: the page keeps its colours but every ambient loop stops - the blurred washes, bands, panel
+   blobs, sheen, candle flicker and motes are pure decoration and are what a weak GPU spends its frame budget on. */
+:root[data-lite] .ei-wash span,:root[data-lite] .ei-glow,:root[data-lite] .ei-band,:root[data-lite] .ei-wave,
+:root[data-lite] .ei-blob-a,:root[data-lite] .ei-blob-b,:root[data-lite] .ei-ember,:root[data-lite] .ei-brand-img,
+:root[data-lite] .ei-wordmark,:root[data-lite] .ei-brand-rule{animation:none}
+:root[data-lite] .ei-sheen,:root[data-lite] .ei-mote{display:none}
+@media (pointer: coarse){
+  .ei-sheen,.ei-mote{display:none}
+  .ei-band,.ei-wave{will-change:auto}
+}
 @media (prefers-reduced-motion: reduce){
+  .ei-root input,.ei-root .ts-trigger{transition:none}
+  .ei-btn:active{scale:1}
   .ei-btn,.ei-row,.ei-sheet,.ei-head,.ei-fncard,.ei-status{transition:none}
   .ei-btn:hover,.ei-row:hover,.ei-btn:active{transform:none}
   /* The panel holds still: the photo's drift, the candle flicker, the sheen, the blobs, the
@@ -1505,7 +1534,7 @@ export default function StudioEventInfo({ ctx }) {
                   </div>
                 )}
                 <div className="ei-two" style={{marginBottom:18}}>
-                  <div><div style={label}>Guest Name <span style={{color:C.red}}>*</span></div><input value={clientName} onChange={e=>{setClientName(e.target.value);setClientSearch(e.target.value);}} placeholder="Full name" name="ambria-guest-name" autoComplete="off" data-lpignore="true" data-1p-ignore="true" style={S.input}/></div>
+                  <div><div style={label}>Guest Name <span style={{color:C.red}}>*</span></div><SmoothInput value={clientName} onChange={e=>{setClientName(e.target.value);setClientSearch(e.target.value);}} placeholder="Full name" name="ambria-guest-name" autoComplete="off" data-lpignore="true" data-1p-ignore="true" style={S.input}/></div>
                   <div>
                     <div style={label}>Phone <span style={{color:C.red}}>*</span></div>
                     <input value={clientPhone} onChange={onPhoneChange} inputMode="numeric" autoComplete="tel"
@@ -1896,7 +1925,7 @@ export default function StudioEventInfo({ ctx }) {
                   );
                   return <>{repToggle}{lmsBlock}{studioBlock}{stillSearching}</>;
                 })()}
-                <div><div style={label}>Bride &amp; Groom Name</div><input value={clientBrideGroom} onChange={e=>setClientBrideGroom(e.target.value)} placeholder="e.g. Rahul & Priya" name="ambria-bride-groom" autoComplete="off" data-lpignore="true" data-1p-ignore="true" style={S.input}/></div>
+                <div><div style={label}>Bride &amp; Groom Name</div><SmoothInput value={clientBrideGroom} onChange={e=>setClientBrideGroom(e.target.value)} placeholder="e.g. Rahul & Priya" name="ambria-bride-groom" autoComplete="off" data-lpignore="true" data-1p-ignore="true" style={S.input}/></div>
               </div>
             </div>
 
@@ -1925,6 +1954,8 @@ export default function StudioEventInfo({ ctx }) {
               : (extraFunctions[idx - 1] || {});
             const isExpanded = expandedFnIdx === idx;
             const isComplete = !!(f.type && f.date);
+            // Cards ease in when they APPEAR (Edit / Collapse swap, Add Another Function) but not on the page's first paint.
+            const reveal = fnMotionRef.current ? " ui-reveal-soft" : "";
             // Function 1 can go too, but only when there is another to promote into its slot.
             const canDelete = idx > 0 || extraFunctions.length > 0;
             const updateType = (v) => idx === 0 ? setFn(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], type: v}; return n; });
@@ -1944,7 +1975,7 @@ export default function StudioEventInfo({ ctx }) {
             // Collapsed summary row (shown when complete and not currently expanded)
             if (!isExpanded && isComplete) {
               return (
-                <div key={`fn-summary-${idx}`} className="ei-row ei-row-dark" style={{position:"relative",overflow:"hidden",padding:"12px 14px 12px 17px",borderRadius:12,border:`1px solid rgba(201,169,110,0.28)`,background:headFill,marginBottom:10,display:"flex",alignItems:"center",gap:12}}>
+                <div key={`fn-summary-${idx}`} className={"ei-row ei-row-dark" + reveal} style={{position:"relative",overflow:"hidden",padding:"12px 14px 12px 17px",borderRadius:12,border:`1px solid rgba(201,169,110,0.28)`,background:headFill,marginBottom:10,display:"flex",alignItems:"center",gap:12}}>
                   <div style={edgeBar}/>
                   <div style={fnBadgeDark}>{String(idx + 1).padStart(2, "0")}</div>
                   <div style={{flex:1,minWidth:0}}>
@@ -1956,7 +1987,7 @@ export default function StudioEventInfo({ ctx }) {
                       {f.pax && <span>👥 {f.pax} pax</span>}
                     </div>
                   </div>
-                  <button className="ei-btn ei-gold" onClick={() => setExpandedFnIdx(idx)} style={{fontSize:10,fontWeight:600,padding:"5px 11px",borderRadius:8,border:`1px solid ${accent}55`,background:"rgba(201,169,110,0.12)",color:accent,cursor:"pointer",whiteSpace:"nowrap"}}>✏️ Edit</button>
+                  <button className="ei-btn ei-gold" onClick={() => startTransition(() => setExpandedFnIdx(idx))} style={{fontSize:10,fontWeight:600,padding:"5px 11px",borderRadius:8,border:`1px solid ${accent}55`,background:"rgba(201,169,110,0.12)",color:accent,cursor:"pointer",whiteSpace:"nowrap"}}>✏️ Edit</button>
                   {canDelete && <button className="ei-btn ei-danger" onClick={doDelete} title="Remove function" style={{fontSize:11,padding:"5px 8px",borderRadius:8,border:`1px solid rgba(255,255,255,0.18)`,background:"transparent",color:"#FCA5A5",cursor:"pointer"}}>✕</button>}
                 </div>
               );
@@ -1964,7 +1995,7 @@ export default function StudioEventInfo({ ctx }) {
             // Expanded form view
             const venueVal = [...allInhouseVenues, "Others", ...allOutdoorDB.map(v => v.name)].includes(f.venue) ? f.venue : (f.venue ? "Others" : "");
             return (
-              <div key={`fn-form-${idx}`} className="ei-fncard" style={{position:"relative",overflow:"hidden",padding:"17px 19px 20px",borderRadius:14,border:`1px solid ${accent}2E`,background:isDark?"linear-gradient(180deg,rgba(201,169,110,0.055),rgba(201,169,110,0.02))":"linear-gradient(180deg,#FFFCF4,#fff 62%)",boxShadow:isDark?"none":`0 8px 24px -14px ${accent}99`,marginBottom:12}}>
+              <div key={`fn-form-${idx}`} className={"ei-fncard" + reveal} style={{position:"relative",overflow:"hidden",padding:"17px 19px 20px",borderRadius:14,border:`1px solid ${accent}2E`,background:isDark?"linear-gradient(180deg,rgba(201,169,110,0.055),rgba(201,169,110,0.02))":"linear-gradient(180deg,#FFFCF4,#fff 62%)",boxShadow:isDark?"none":`0 8px 24px -14px ${accent}99`,marginBottom:12}}>
                 <div style={edgeBar}/>
                 {/* Negative margins bleed the head to the card's edges — it's a filled bar spanning
                     the card, not a boxed row floating inside its padding. */}
@@ -1981,12 +2012,12 @@ export default function StudioEventInfo({ ctx }) {
                     </div>
                   </div>
                   <div style={{display:"flex",gap:6,flexShrink:0}}>
-                    {isComplete && <button className="ei-btn ei-ghost" onClick={() => setExpandedFnIdx(null)} style={{fontSize:10,fontWeight:600,padding:"5px 10px",borderRadius:8,border:`1px solid rgba(255,255,255,0.2)`,background:"transparent",color:"rgba(245,241,231,0.75)",cursor:"pointer"}}>Collapse</button>}
+                    {isComplete && <button className="ei-btn ei-ghost" onClick={() => startTransition(() => setExpandedFnIdx(null))} style={{fontSize:10,fontWeight:600,padding:"5px 10px",borderRadius:8,border:`1px solid rgba(255,255,255,0.2)`,background:"transparent",color:"rgba(245,241,231,0.75)",cursor:"pointer"}}>Collapse</button>}
                     {canDelete && <button className="ei-btn ei-danger" onClick={doDelete} style={{fontSize:10,fontWeight:600,padding:"5px 10px",borderRadius:8,border:`1px solid rgba(255,255,255,0.18)`,background:"transparent",color:"#FCA5A5",cursor:"pointer"}}>✕ Remove</button>}
                   </div>
                 </div>
                 <div className="ei-two" style={{gap:14,marginBottom:12}}>
-                  <div><div style={label}>Event Type <span style={{color:C.red}}>*</span></div><select value={f.type || ""} onChange={e => updateType(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select event type</option>{mergeUniqueCI(taxOr(taxonomy.eventType, FUNCTIONS), LMS_FUNCTION_TYPE_NAMES, f.type ? [f.type] : []).map(et => <option key={et} value={et}>{et}</option>)}</select></div>
+                  <div><div style={label}>Event Type <span style={{color:C.red}}>*</span></div><ThemedSelect ariaLabel="Event type" value={f.type || ""} onChange={updateType} triggerStyle={S.select} accent={accent} isDark={isDark} textP={textP} textM={textM} placeholder="Select event type" options={mergeUniqueCI(taxOr(taxonomy.eventType, FUNCTIONS), LMS_FUNCTION_TYPE_NAMES, f.type ? [f.type] : [])} /></div>
                   {/* Asterisked on every function, but only Function 1's is gated — same as Event
                       Type above it. Blocking on Functions 2+ would trap anyone who adds the next
                       function before the client has settled its date, which is the normal order. */}
@@ -2022,7 +2053,7 @@ export default function StudioEventInfo({ ctx }) {
                       );
                     })()}
                   </div>
-                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<select value={shiftForDropdown(f.shift)} onChange={e => updateShift(e.target.value)} style={{...S.select,width:"100%"}}><option value="">Select shift</option>{CLIENT_SHIFTS_DD.map(s => <option key={s} value={s}>{s}</option>)}{shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) && <option value={shiftForDropdown(f.shift)}>{shiftForDropdown(f.shift)}</option>}</select></div>
+                  <div><div style={label}>Shift <span style={{color:C.red}}>*</span></div>{/* a saved shift outside the four (an LMS / older deal's "Dinner", "Evening", "Brunch"...) is shown as the shift it means, else as itself - it read "Select shift" though the deal had one (owner report 2026-12-06) */}<ThemedSelect ariaLabel="Shift" value={shiftForDropdown(f.shift)} onChange={updateShift} triggerStyle={S.select} accent={accent} isDark={isDark} textP={textP} textM={textM} placeholder="Select shift" options={shiftForDropdown(f.shift) && !CLIENT_SHIFTS_DD.includes(shiftForDropdown(f.shift)) ? [...CLIENT_SHIFTS_DD, shiftForDropdown(f.shift)] : CLIENT_SHIFTS_DD} /></div>
                 </div>
                 {/* needsCustomVenueSetup (not venueVal === "Others") keeps this panel open through
                     autoPersistCustomVenue's own save — that write registers the typed NAME into the
@@ -2118,7 +2149,7 @@ export default function StudioEventInfo({ ctx }) {
                   </>
                   );
                 })()}
-                <div style={{maxWidth:200}}><div style={label}>Pax (Guests)</div><input type="number" value={f.pax || ""} onChange={e => updatePax(e.target.value)} placeholder="e.g. 500" style={S.input}/></div>
+                <div style={{maxWidth:200}}><div style={label}>Pax (Guests)</div><SmoothInput type="number" value={f.pax || ""} onChange={e => updatePax(e.target.value)} placeholder="e.g. 500" style={S.input}/></div>
                 {/* §23 Phase 2.9c — Palette is now auto-set from selected video's YT tag, no Event Info dropdown */}
               </div>
             );
@@ -2150,8 +2181,8 @@ export default function StudioEventInfo({ ctx }) {
         S={S} sheet={sheet} hairline={hairline} textP={textP} textM={textM} isDark={isDark}
       />
 
-      {showMissingModal && missing.length > 0 && (
-        <div style={S.overlay} onClick={() => setShowMissingModal(false)}>
+      <ExitHold value={showMissingModal && missing.length > 0 ? missing : null} ms={240}>{(missingHeld, missingClosing) => missingHeld && (
+        <div className={missingClosing ? "ui-overlay-out" : "ui-overlay-in"} inert={missingClosing || undefined} style={S.overlay} onClick={() => setShowMissingModal(false)}>
           <div
             role="dialog" aria-modal="true" aria-labelledby="ei-missing-title" aria-describedby="ei-missing-body"
             onClick={e => e.stopPropagation()}
@@ -2163,7 +2194,7 @@ export default function StudioEventInfo({ ctx }) {
                 Something here was never fully set up, so Build can't price it correctly yet. Fill in what's listed below, then Continue.
               </div>
               <div style={{marginTop:15,padding:"11px 13px",borderRadius:11,border:`1px solid ${hairline}`,background:isDark?"rgba(255,255,255,0.025)":"#FAFAFB",display:"flex",flexDirection:"column",gap:7}}>
-                {missing.map((m, i) => (
+                {missingHeld.map((m, i) => (
                   <div key={i} style={{display:"flex",alignItems:"center",gap:8,fontSize:12.5,color:textP,fontWeight:600}}>
                     <span style={{color:C.red,fontSize:16,lineHeight:1}}>•</span>{m}
                   </div>
@@ -2176,7 +2207,7 @@ export default function StudioEventInfo({ ctx }) {
             </div>
           </div>
         </div>
-      )}
+      )}</ExitHold>
     </div>
   );
 }

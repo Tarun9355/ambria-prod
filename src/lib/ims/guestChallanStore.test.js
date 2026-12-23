@@ -7,23 +7,23 @@ const { filterGuestChallans, guestChallanErrorText, guestChallanRecord, guestCha
 // Owner ask 2026-12-15: a History button in the guest challan - every challan made is kept, and deleted after 30 days.
 describe("guest challan history", () => {
   const form = {
-    guest: " Rohan ", phone: "9876543210", date: "2026-12-15", venue: "Manaktala › Alstonia",
+    guest: " Rohan ", phone: "9876543210", date: "2026-12-15", shift: "Lunch", venue: "Manaktala › Alstonia",
     driver: "Ramesh", driverPhone: "9811100000", vehicle: "DL01AB1234", senderPhone: "9811122233",
-    rows: [{ name: "Gold Chair", qty: "10", price: "150" }, { name: "", qty: "", price: "" }, { name: "Round Table", qty: "2", price: "1,200" }],
+    rows: [{ name: "Gold Chair", qty: "10", price: "150", itemId: "inv_chair" }, { name: "", qty: "", price: "", itemId: "" }, { name: "Round Table", qty: "2", price: "1,200" }],
   };
   it("the saved row: proper columns, only the lines that count, the total, who made it", () => {
     const r = guestChallanRecord(form, "Bhaskar", "gc_1");
     expect(r).toEqual({
-      id: "gc_1", guest: "Rohan", phone: "9876543210", challan_date: "2026-12-15", venue: "Manaktala › Alstonia",
+      id: "gc_1", guest: "Rohan", phone: "9876543210", challan_date: "2026-12-15", shift: "Lunch", venue: "Manaktala › Alstonia",
       driver: "Ramesh", driver_phone: "9811100000", vehicle: "DL01AB1234", sender_phone: "9811122233",
-      lines: [{ name: "Gold Chair", qty: 10, price: 150, amount: 1500 }, { name: "Round Table", qty: 2, price: 1200, amount: 2400 }],
+      lines: [{ name: "Gold Chair", qty: 10, price: 150, amount: 1500, itemId: "inv_chair" }, { name: "Round Table", qty: 2, price: 1200, amount: 2400 }],
       total: 3900, created_by: "Bhaskar",
     });
     expect(guestChallanRecord(form).id).toMatch(/^gc_/);
   });
   it("a saved row opens back into the form (and makes the same PDF again)", () => {
     const back = guestChallanFromRecord(guestChallanRecord(form, "Bhaskar", "gc_1"));
-    expect(back).toEqual({ ...form, guest: "Rohan", rows: [{ name: "Gold Chair", qty: 10, price: 150 }, { name: "Round Table", qty: 2, price: 1200 }] });
+    expect(back).toEqual({ ...form, guest: "Rohan", rows: [{ name: "Gold Chair", qty: 10, price: 150, itemId: "inv_chair" }, { name: "Round Table", qty: 2, price: 1200, itemId: "" }] });
   });
   it("only the last 30 days are listed, newest first", () => {
     const now = Date.parse("2026-12-15T12:00:00Z");

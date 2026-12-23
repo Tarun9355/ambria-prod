@@ -48,6 +48,16 @@ export default function UsersTab({ users, setUsers, addUser, settings, setSettin
   // Dynamic roles from settings (fallback to hardcoded ROLES)
   const dynamicRoles = Array.isArray(settings?.rolesList) ? settings.rolesList : ROLES;
   const roleCounts=dynamicRoles.reduce((acc,r)=>({ ...acc, [r]:users.filter(u=>u.role===r).length }),{});
+  // A role still held by someone can't be deleted (retest TC-23): deleting it only took the name off the list, so those users
+  // kept the role and its access, and a role name with no settings left falls back to the full default tab set. Move them to
+  // another role first. A role nobody holds goes with its Tab Access (roleTabs) and permissions (rolePerms).
+  const deleteRole=(r)=>{
+    const n=users.filter(u=>u.role===r).length;
+    if(n>0){ window.alert(`${n} user${n===1?"":"s"} still ${n===1?"has":"have"} the role "${r}". Move them to another role first, then delete it.`); return; }
+    if(!window.confirm(`Delete role "${r}"? Nobody has this role.`)) return;
+    setSettings(s=>{ const rt={...(s.roleTabs||{})}; delete rt[r]; const rp={...(s.rolePerms||{})}; delete rp[r]; return {...s, rolesList:(s.rolesList||ROLES).filter(x=>x!==r), roleTabs:rt, rolePerms:rp}; });
+    if(roleEditor===r) setRoleEditor(null);
+  };
   // Name / username / email / phone — a quick filter for the table below, purely local (no
   // persisted state, no effect on roleCounts above which still reflects the FULL roster).
   const q = userSearch.trim().toLowerCase();
@@ -164,7 +174,7 @@ export default function UsersTab({ users, setUsers, addUser, settings, setSettin
       <div className="grid grid-cols-4 gap-3">
         {dynamicRoles.map(r=>(
           <div key={r} className="bg-white border rounded-xl p-4 text-center relative group hover:border-indigo-300 transition-all">
-            {r !== "Admin" && canManageUsers && <button onClick={(e)=>{e.stopPropagation(); if(!window.confirm(`Delete role "${r}"? ${roleCounts[r]||0} users will need reassignment.`)) return; setSettings(s=>({...s, rolesList:(s.rolesList||ROLES).filter(x=>x!==r)})); if(roleEditor===r) setRoleEditor(null);}} className="absolute top-1 right-2 text-gray-300 hover:text-red-500 text-xs opacity-0 group-hover:opacity-100">✕</button>}
+            {r !== "Admin" && canManageUsers && <button onClick={(e)=>{e.stopPropagation(); deleteRole(r);}} className="absolute top-1 right-2 text-gray-300 hover:text-red-500 text-xs opacity-0 group-hover:opacity-100">✕</button>}
             <p className="text-2xl font-bold text-indigo-700">{roleCounts[r]||0}</p>
             {renameRole?.old === r ? (
               <div className="flex items-center gap-1 mt-1">

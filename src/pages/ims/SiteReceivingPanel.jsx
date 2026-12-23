@@ -151,7 +151,7 @@ function NoteField({ value, onCommit, placeholder, className }) {
 
 const TRIP_LABEL = { loading: "Loading", dispatched: "Dispatched", "at-site": "At site", returned: "Returned" };
 
-const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵" };
+const DEPT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
 
 // Receiving, as a flat list of ITEMS (owner ask 2026-11-24: a supervisor checking something in
 // thinks "where's my X", not "what's on truck 3") — each row carries its own truck/driver inline, with

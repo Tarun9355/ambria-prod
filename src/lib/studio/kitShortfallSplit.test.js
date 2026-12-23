@@ -35,12 +35,19 @@ describe("kitShortfallSplit — plain (non-kit) item", () => {
     expect(r.shortCost).toBe(400);
   });
 
-  it("cross-function reuse credit expands owned qty before shortfall is computed", () => {
+  it("cross-function reuse is not extra stock: only what is free on the date is owned (owner report 2026-12-17)", () => {
     const ctx = baseCtx({ availFor: () => 6, crossFnTake: () => 3 });
     const r = kitShortfallSplit(item, 10, null, ctx);
-    expect(r.ownedQty).toBe(9); // 6 stock + 3 cross-fn credit
-    expect(r.shortQty).toBe(1);
-    expect(r.shortCost).toBe(100); // 1 * 200 * 50%
+    expect(r.ownedQty).toBe(6); // the date's free count already holds any reused piece that can stay
+    expect(r.shortQty).toBe(4);
+    expect(r.shortCost).toBe(400); // 4 * 200 * 50%
+    expect(r.reusedQty).toBe(3); // still reported, for the discount and the qty to load
+  });
+  it("Pawan chawala: nothing free on the date means all short, whatever stood there the day before", () => {
+    const ctx = baseCtx({ availFor: () => 0, crossFnTake: () => 8 });
+    const r = kitShortfallSplit(item, 10, null, ctx);
+    expect(r.ownedQty).toBe(0);
+    expect(r.shortQty).toBe(10);
   });
 
   it("a discount applied only inside repeatAdjustedRentalFn never touches the shortfall cost", () => {
@@ -111,8 +118,8 @@ describe("kitShortfallSplit — kit with components", () => {
     const ctx = baseCtx({ inventoryCache, availFor: (it) => (it.id === "KIT" ? 2 : 0), crossFnTake: () => 3 });
     const r = kitShortfallSplit(kit, 5, null, ctx);
     expect(r.reusedQty).toBe(3); // the kit's own crossFnTake(item.id, qty) call, not a component's
-    expect(r.ownedQty).toBe(5); // 2 stock + 3 cross-fn credit = fully covered
-    expect(r.shortQty).toBe(0);
+    expect(r.ownedQty).toBe(2); // only the 2 free on the date - reuse is not extra stock
+    expect(r.shortQty).toBe(3);
   });
 
   it("an explicit Deal-Check component override replaces the kit's default recipe for the shortfall split", () => {
