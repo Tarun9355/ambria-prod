@@ -437,7 +437,13 @@ describe("3. activity log for the role", () => {
 describe("4b. mpSeen bookkeeping effect (runs when the Manpower plan is opened)", () => {
   const stale = () => crewEvent({ deptOps: { Floral: { mpSeen: { sig: "stale", cost: 1000, items: {}, at: 1 }, updatedBy: "Sunil", updatedAt: 111, changes: { mp: { at: 222, by: "Sunil" } } } } });
   const seenEffect = (effects) => effects.find((x) => String(x.fn).includes("setMpNote(null)"));
-  const alertOn = (html) => html.includes("Changed since you last looked");
+  const alertOn = (html) => html.includes("Deal changed since you last looked");
+  // QA P-3 (Pradeep, owner 2026-12-23): the alert's figures are Studio's plan, labelled so, with the change - never mistaken for the card's Planning total
+  it("labels the alert's figures as the Studio plan and shows the change", () => {
+    const html = mount(props(store0([stale()])), FSEL).html;
+    expect(html).toContain("Studio plan");
+    expect(html).toMatch(/\((\+|−|±)₹[\d,]+\)/);
+  });
   it("the tile is red for a stale signature (role and Department Head alike)", () => {
     expect(alertOn(mount(props(store0([stale()])), FSEL).html)).toBe(true);
     expect(alertOn(mount(props(store0([stale()]), { onsiteOnly: false, authUser: admin }), FSEL).html)).toBe(true);

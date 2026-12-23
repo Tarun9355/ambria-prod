@@ -2004,6 +2004,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   (Array.isArray(deptInvSnap) ? deptInvSnap : []).forEach(x => { const k = String(x?.name || "").trim(); if (k) mpItemsNow[k] = (mpItemsNow[k] || 0) + (Number(x?.qty) || 0); });
   const mpSeen = deptData.mpSeen && typeof deptData.mpSeen === "object" ? deptData.mpSeen : null;
   const mpChanged = !!mpSeen?.sig && hasMpSnapshot && mpSeen.sig !== mpSnapSig;
+  // The alert's figures are Studio's crew plan (before → after) - not the Planning total on the card, which also bills each
+  // function's crew on a two-function day and the head's own edits. Labelled "Studio plan" with the change, so nobody reads
+  // "→ ₹28,056" as the card's ₹40,056 gone stale (QA P-3, Pradeep, owner 2026-12-23).
+  const mpDeltaLabel = (d) => (d > 0 ? "+" : d < 0 ? "−" : "±") + fmt(Math.abs(d));
   // What it was and what it is now, kept for the panel while it is open (the baseline moves on open).
   const [mpNote, setMpNote] = useState(null);
   useEffect(() => {
@@ -6390,7 +6394,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   return { k: "carpet", icon: "🟥", title: "Carpet plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} floor{bad === 1 ? "" : "s"} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} floor${rows.length === 1 ? "" : "s"} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
-                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Changed since you last looked · {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)}</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
+                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked · Studio plan {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)} ({mpDeltaLabel(mpSnapCost - (Number(mpSeen.cost) || 0))})</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
                 { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
@@ -7459,7 +7463,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("mp")}>
               {mpNote && (
                 <div className="m-2.5 mb-0 px-3 py-2 rounded-xl bg-red-50 text-[12.5px] text-red-700 font-medium">
-                  ⚠ The crew plan changed since you last opened it — the deal was edited in Studio (an item added or removed, a rate or a multiplier): {fmt(mpNote.from)} → {fmt(mpNote.to)}. It is marked as seen now.
+                  ⚠ The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). Studio plan: {fmt(mpNote.from)} → {fmt(mpNote.to)} ({mpDeltaLabel(mpNote.to - mpNote.from)}). The crew below is costed the Planning way, so its total can differ. It is marked as seen now.
                   {mpNote.itemsKnown && (() => {
                     const ch = Object.entries(mpNote.byName || {});
                     if (!ch.length && !(mpNote.removed || []).length) return null;
