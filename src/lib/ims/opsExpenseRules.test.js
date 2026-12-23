@@ -258,3 +258,55 @@ describe("Deal Check 'Actually spent' = IMS Planning's Actual cost (owner ask 20
     expect(spent("Lighting")).toBe(5600);
   });
 });
+
+// QA S-3 (2026-12-23, owner "han dono kar do fix"): a Rental Transport bill (e.g. the ₹400 auto_default
+// share of expense 6746 "9 Bahar ki gadi") is a vehicle bill too - it counts on the Transport line with
+// the Conveyance & Cartage rows, not as an on-site expense of whoever logged it.
+describe("Rental Transport is a vehicle bill (QA S-3)", () => {
+  it("counts as conveyance and homes to Transport", () => {
+    expect(isConveyanceExpense({ category: "Rental Transport" })).toBe(true);
+    expect(isConveyanceExpense({ category: "TRN-Rental Transport" })).toBe(true);
+    expect(opsExpenseHome({ category: "Rental Transport" }, "Others")).toBe("Transport");
+    expect(rehomeOpsExpenses([{ category: "Rental Transport", amount: 400, department: "Others" }])[0])
+      .toMatchObject({ department: "Transport", loggedDept: "Others" });
+  });
+  it("does not pull in genset rentals or other rentals", () => {
+    expect(isConveyanceExpense({ category: "Rental Genset" })).toBe(false);
+    expect(isConveyanceExpense({ category: "Rental Furniture" })).toBe(false);
+    expect(opsExpenseHome({ category: "Rental Genset" }, "Lighting")).toBe("Lighting");
+  });
+});
+
+// QA S-4 (2026-12-23): a failed Ops request used to return [] silently, so Deal Check showed the plan and
+// read as a loss. fetchOpsExpenses now tells the caller through opts.onFail, and Deal Check says so.
+describe("fetchOpsExpenses reports a failed request (QA S-4)", () => {
+  it("calls onFail on a bad status, a non-list body or a network error - and not on success", async () => {
+    const onFail = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => [] })));
+    expect(await fetchOpsExpenses("00581", "Decor", "Floral", { onFail })).toEqual([]);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ error: "x" }) })));
+    expect(await fetchOpsExpenses("00581", "Decor", "Floral", { onFail })).toEqual([]);
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    expect(await fetchOpsExpenses("00581", "Decor", "Floral", { onFail })).toEqual([]);
+    expect(onFail).toHaveBeenCalledTimes(3);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => [{ allocationId: 1, amount: 10 }] })));
+    expect(await fetchOpsExpenses("00581", "Decor", "Floral", { onFail })).toHaveLength(1);
+    expect(onFail).toHaveBeenCalledTimes(3);
+  });
+  it("works without opts, as before", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => [] })));
+    expect(await fetchOpsExpenses("00581", "Decor", "Floral")).toEqual([]);
+  });
+  it("Studio tracks the status and Deal Check shows it on P&L and GYV with Retry", () => {
+    const rd = (p) => readFileSync(resolve(__dirname, p), "utf8").replace(/\r\n/g, "\n");
+    const app = rd("../../pages/studio/StudioApp.jsx");
+    const dc = rd("../../pages/studio/dealcheck/DealCheckOverlay.jsx");
+    const note = rd("../../pages/studio/dealcheck/OpsStatusNote.jsx");
+    expect(app).toContain('setDcOpsStatus("loading");');
+    expect(app).toContain("fetchOpsExpensesFor(contractNos, d, { onFail: () => { failed += 1; } })");
+    expect(app).toContain('setDcOpsStatus(failed ? "partial" : "ok");');
+    expect(app).toContain("dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses,");
+    expect(dc).toContain('{(dcActiveTab === "pl" || dcActiveTab === "gyv") && <OpsStatusNote status={dcOpsStatus} onRetry={refreshDcOpsExpenses} />}');
+    expect(note).toContain('if (status !== "loading" && status !== "partial") return null;');
+  });
+});

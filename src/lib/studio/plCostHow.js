@@ -87,7 +87,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
     const conv = opsRows.filter(isConveyanceExpense);
     if (conv.length) {
       lines = [
-        `Actual: the Conveyance & Cartage (vehicle) bills from Ambria Ops - every department's, counted once here (${conv.length} bill${conv.length === 1 ? "" : "s"}).`,
+        `Actual: the vehicle bills from Ambria Ops (Conveyance & Cartage, Rental Transport) - every department's, counted once here (${conv.length} bill${conv.length === 1 ? "" : "s"}).`,
         `They replace the planned trucks (${fmt(plannedAll)}); the plan is not added on top.`,
         "Police expenses are not in this line - they are under On-site expenses.",
       ];

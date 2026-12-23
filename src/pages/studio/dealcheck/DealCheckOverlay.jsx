@@ -116,6 +116,7 @@ const NUM = { fontVariantNumeric: "tabular-nums" };
 import { heavyExtraLabour, eventTimingMultFor, SIT_MULT_DEFAULTS } from "../../../lib/ims/constants";
 import PLCostHow from "./PLCostHow";
 import FnSectionHead from "./FnSectionHead";
+import OpsStatusNote from "./OpsStatusNote";
 // Tabs that show one function at a time and so offer "🗂️ All functions" in the sidebar (owner 2026-12-22: "sab tabs mai hona
 // chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
 const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
@@ -293,7 +294,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Settings → Zones' own drag-ordered priority (Object.keys(zoneMeta), same list Build sorts by)
     zoneKeys, zoneLabelsD,
     // misc
-    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses, amendRequests,
+    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses, amendRequests,
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
@@ -3360,6 +3361,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     immediately (reconcileSoldInventoryBlocks in StudioApp.jsx); department heads are
                     informed afterward, not gated beforehand — see the "Recent changes" panel in
                     IMS → Planning → Dept Ops instead of this now-removed panel. */}
+                {(dcActiveTab === "pl" || dcActiveTab === "gyv") && <OpsStatusNote status={dcOpsStatus} onRetry={refreshDcOpsExpenses} />}
                 {!activeTabDef.live ? (
                   <div style={{padding:"60px 30px",textAlign:"center",color:"#1A1A2E"}}>
                     <div style={{fontSize:42,marginBottom:14}}>{activeTabDef.icon}</div>
@@ -6058,7 +6060,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${dcCostRollup.floralsArtificial > 0 ? ` · artificial ${fmt(dcCostRollup.floralsArtificial)} (own stock) not counted` : ""} · projected ${fmt(projFlorals)}` : null },
                     { icon: "🚚", label: "Transport",  value: effTransport,
                       flag: dcCostRollup.transportSource ? "actual" : null,
-                      note: dcCostRollup.transportSource ? `conveyance & cartage (Ops) · projected ${fmt(transport)}` : null },
+                      note: dcCostRollup.transportSource ? `vehicle bills (Ops) · projected ${fmt(transport)}` : null },
                     ...(dcCostRollup.effGenset > 0 ? [{ icon: "⚡", label: "Power", value: dcCostRollup.effGenset,
                       flag: dcCostRollup.gensetSource ? "actual" : null,
                       note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),

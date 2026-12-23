@@ -52,7 +52,9 @@ export const OPS_NO_CATEGORY = new Set([]);
 // (00589 / 00543). AEE-* sub-types are Entertainment expense types whatever department or contract they sit on.
 export const isEntertainmentLine = (e) =>
   /entertainment/i.test(String(e?.eventLmsDepartment || "")) || /^\s*AEE\b/i.test(String(e?.expenseSubTypeName || ""));
-export async function fetchOpsExpenses(contractNo, lmsDept, department) {
+// opts.onFail: called when the request fails (this still returns [] - callers that show figures use it to say some Ops rows
+// did not load, instead of silently showing the plan; QA S-4 2026-12-23).
+export async function fetchOpsExpenses(contractNo, lmsDept, department, opts = {}) {
   if (!contractNo || OPS_NO_CATEGORY.has(department)) return [];
   try {
     const url = new URL(OPS_EXPENSES_FN_URL);
@@ -60,10 +62,12 @@ export async function fetchOpsExpenses(contractNo, lmsDept, department) {
     if (lmsDept) url.searchParams.set("lms_department", lmsDept);
     if (department) url.searchParams.set("department", department);
     const r = await fetch(url.toString(), { headers: { Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY } });
-    if (!r.ok) return [];
+    if (!r.ok) { opts.onFail?.(); return []; }
     const data = await r.json();
-    return Array.isArray(data) ? data.filter((e) => !isEntertainmentLine(e)) : [];
+    if (!Array.isArray(data)) { opts.onFail?.(); return []; }
+    return data.filter((e) => !isEntertainmentLine(e));
   } catch {
+    opts.onFail?.();
     return [];
   }
 }
@@ -87,11 +91,11 @@ export const opsExpensesKey = (contractTargets, department) =>
   JSON.stringify([(Array.isArray(contractTargets) ? contractTargets : [contractTargets]).filter((t) => t && t.no).map((t) => [String(t.no), t.lmsDept || ""]), department || ""]);
 export const peekOpsExpenses = (contractTargets, department) => opsCache.get(opsExpensesKey(contractTargets, department)) || null;
 
-export async function fetchOpsExpensesFor(contractTargets, department) {
+export async function fetchOpsExpensesFor(contractTargets, department, opts = {}) {
   const targets = (Array.isArray(contractTargets) ? contractTargets : [contractTargets])
     .filter((t) => t && t.no);
   if (!targets.length) return [];
-  const lists = await Promise.all(targets.map((t) => fetchOpsExpenses(t.no, t.lmsDept, department)));
+  const lists = await Promise.all(targets.map((t) => fetchOpsExpenses(t.no, t.lmsDept, department, opts)));
   const seen = new Set();
   const out = [];
   for (const row of lists.flat()) {
@@ -112,7 +116,9 @@ export async function fetchOpsExpensesFor(contractTargets, department) {
 //   twice in Deal Check's P&L: once as realMandi (IMS mandi lines) and again as an on-site expense.
 export const CONVEYANCE_DEPT = "Transport";
 export const MANDI_DEPT = "Floral";
-export const isConveyanceExpense = (e) => /conveyance|cartage/i.test(String(e?.category || ""));
+// Rental Transport is a vehicle bill too (owner 2026-12-23, QA S-3: Simran's ₹400 is the auto-allocated rest of truck bill 6746, the
+// other ₹35,100 of which is Conveyance & Cartage) - it counts on the Transport line, not as an on-site expense.
+export const isConveyanceExpense = (e) => /conveyance|cartage|rental transport/i.test(String(e?.category || ""));
 export const isMandiExpense = (e) => !isConveyanceExpense(e) && /mandi/i.test(String(e?.category || ""));
 // Rental Genset rows are the Power / genset actual in Deal Check (QA, P&L Defect - Kamal, 2026-12-21): they replace the planned
 // genset cost and are never also an on-site expense - the same rule as conveyance for Transport. They stay in the department

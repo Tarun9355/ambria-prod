@@ -5353,22 +5353,29 @@ export default function StudioApp() {
   // the PREVIOUS client's spend sitting in dcOpsExpenses (same race dcEoActuals already has, worse
   // here since this hop goes through an edge function into another Supabase project).
   const [dcOpsExpenses, setDcOpsExpenses] = useState([]);
+  // "loading" while the Ops rows are on their way, "partial" if a request failed (fetchOpsExpenses returns [] then), "ok" once all
+  // came back, "none" when the deal has no Ops contract. Deal Check says so on its P&L / GYV tabs: until the rows land, Florals,
+  // Transport and Power show the plan, which once read as a loss on a deal in profit (QA S-4, Simran, 2026-12-23).
+  const [dcOpsStatus, setDcOpsStatus] = useState("none");
   const dcOpsExpensesReqRef = useRef(0);
   const refreshDcOpsExpenses = useCallback(async () => {
     const reqId = ++dcOpsExpensesReqRef.current;
     setDcOpsExpenses([]);
+    setDcOpsStatus("loading");
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
     // Venue-linked deal (in-house venues only): query BOTH the deal's own lmsLeadId and the
     // auto-resolved sibling decor contract, each under its real LMS department — Ambria Ops' join
     // isn't decor-only, AND contract_no collides across Ops' own LMS departments, so the number
     // alone was never enough (see opsContractNosFor, regression review 2026-12-15).
     const contractNos = opsContractNosFor(eo);
-    if (!contractNos.length) return;
+    if (!contractNos.length) { setDcOpsStatus("none"); return; }
+    let failed = 0;
     const byDept = await Promise.all(OPS_DEPTS.map((d) =>
-      fetchOpsExpensesFor(contractNos, d).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
+      fetchOpsExpensesFor(contractNos, d, { onFail: () => { failed += 1; } }).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
     if (dcOpsExpensesReqRef.current !== reqId) return; // a newer request already landed — this one is stale
     // Conveyance & Cartage counts under Transport and flower mandi under Floral, whoever logged it (owner 2026-12-18).
     setDcOpsExpenses(rehomeOpsExpenses(byDept.flat()));
+    setDcOpsStatus(failed ? "partial" : "ok");
   }, [eventOrders, activeClientId, clientName]);
   const saveScanHistory = useCallback(async (nh) => { setScanHistory(nh); await reliableSave(SCAN_HIST_SK, JSON.stringify(nh), "Scan history"); }, []);
   // Merge-on-save — fetches the LATEST server copy right before writing, so a save from this tab
@@ -18111,7 +18118,7 @@ export default function StudioApp() {
     // pricing helpers
     rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, stockShareInfo, paletteColourStockFor, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
     calcPhotoCost, calcStructCost, calcFullEventCost, getFullCost, totalCost, transportCalc, grandTotal, lastSavedFnTotal, agencyFeeAmt, houseAgencyFeePct, carpetReuseHere, pricingReady,
-    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, refreshDcOpsExpenses,
+    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses,
     // deal check orchestration + persistence (overlay)
     openDealCheck, runDealCheckGenerate, getStudioAvailable, loadAvailability, reliableSave, DC_CACHE_SK,
     flushDcAutosaveRef,
