@@ -28,3 +28,19 @@ describe("IMS Dept Ops: real flowers are not income", () => {
     expect(src).not.toContain("planned buy · the real bills are in Actuals");
   });
 });
+
+// Owner ask 2026-12-24 ("price ke aage mention krdo"): the Inventory blocked tile's figure says beside it what of it is in the income
+// and what is not (late changes, truck extras, the list's extra over Deal Check's rental), so the tiles can be matched to Total income.
+describe("IMS Dept Ops: Inventory blocked names its parts beside the figure", () => {
+  const src = readFileSync(resolve(__dirname, "DepartmentOpsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
+  it("the tile carries a note built from the income's share, late changes, truck extras and the list's extra", () => {
+    expect(src).toContain("valueNote: onsiteOnly ? null : invTileNote()");
+    expect(src).toContain("invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal,");
+    expect(src).toContain("`${fmt(income.invInIncome)} in income`");
+    expect(src).toContain("late changes`");
+    expect(src).toContain("added on trucks`");
+    expect(src).toContain("not in Deal Check rental`");
+    expect(src).toContain("{t.valueNote && <span");
+    expect(src).toContain("{i ? \" · \" : \"\"}<span className=\"whitespace-nowrap\">{x}</span></Fragment>");
+  });
+});

@@ -4014,7 +4014,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // panel's render because two copies of this arithmetic would eventually disagree, and the one
   // thing worse than a missing breakdown is two breakdowns of the same department that differ.
   const income = useMemo(() => {
-    if (!deptIncome) return { shown: [], shownSum: 0, gap: 0, liveTotal: 0, pct: () => 0 };
+    if (!deptIncome) return { shown: [], shownSum: 0, gap: 0, liveTotal: 0, invInIncome: 0, pct: () => 0 };
     // fp (floralPlan) is a whole-EVENT floral sourcing plan, not scoped per department — only
     // show its real/artificial split under the Floral dept itself.
     const artTotal = (dept === "Floral" && fp.artificial) ? Math.round(fp.artificial.total) : 0;
@@ -4049,6 +4049,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       shownSum,
       gap: liveTotal - shownSum,
       liveTotal,
+      // what of the Inventory blocked tile the income counts: the rental + the artificial stock (the tile names the rest)
+      invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal,
       pct: (v) => (shownSum > 0 ? Math.round((v / shownSum) * 100) : 0),
     };
   }, [deptIncome, dept, fp, mpCost]);
@@ -6419,6 +6421,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 without opening anything at all. */}
             {(() => {
               const n = (v, s) => `${v} ${s}${v === 1 ? "" : "s"}`;
+              // Beside the Inventory blocked figure (owner ask 2026-12-24: "price ke aage mention krdo"): why it is more than the income's
+              // rental + artificial - late changes and truck extras are held and priced here but not billed, and a kit's parts listed
+              // under their own department as well (or any other list-vs-Deal-Check difference) show as the list's extra.
+              const invTileNote = () => {
+                if (!deptIncome) return null;
+                const extra = Math.round(invBlockedTotal - income.invInIncome);
+                const parts = [
+                  `${fmt(income.invInIncome)} in income`,
+                  lateChargesTotal > 0 && `+${fmt(lateChargesTotal)} late changes`,
+                  truckExtraTotal > 0 && `+${fmt(truckExtraTotal)} added on trucks`,
+                  extra > 0 ? `+${fmt(extra)} not in Deal Check rental` : extra < 0 ? `−${fmt(-extra)} under Deal Check rental` : null,
+                ].filter(Boolean);
+                // a list of parts: each is kept on one line where it is shown (a lone "+" was left at a line end on a narrow tile)
+                return parts.length > 1 ? parts : null;
+              };
               const tiles = [
                 dept === "Fabric" && elementPlanOf().rows.length > 0 && (() => {
                   // "Fabric plan": the overlay / cushion cover choices to decide
@@ -6427,7 +6444,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   const bad = rows.filter(r => r.status === "short").length;
                   return { k: "fabreq", icon: "🧵", title: "Fabric plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
-                { k: "inv", icon: "📦", title: "Inventory blocked", sub: n(invBase.length, "item") + " held" + (truckExtraRows.length ? ` · +${n(truckExtraRows.length, "item")} on trucks` : ""), value: fmt(invBlockedTotal + truckExtraTotal + lateChargesTotal), shortList: invShortItems, buyList: fabricBuy.lines },
+                { k: "inv", icon: "📦", title: "Inventory blocked", sub: n(invBase.length, "item") + " held" + (truckExtraRows.length ? ` · +${n(truckExtraRows.length, "item")} on trucks` : ""), value: fmt(invBlockedTotal + truckExtraTotal + lateChargesTotal), valueNote: onsiteOnly ? null : invTileNote(), shortList: invShortItems, buyList: fabricBuy.lines },
                 dept === "Tenting" && carpetPlanOf().rows.length > 0 && (() => {
                   const rows = carpetPlanOf().rows;
                   const decided = rows.filter(r => r.status === "decided").length;
@@ -6495,7 +6512,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       </div>
                       {/* Only tiles that HAVE a headline figure reserve room for one — an empty
                           line on the others would read as a number that failed to load. */}
-                      {t.value && <div className="mt-auto pt-3 text-[17px] leading-none font-semibold text-gray-900 tabular-nums tracking-tight">{t.value}</div>}
+                      {t.value && <div className="mt-auto pt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="text-[17px] leading-none font-semibold text-gray-900 tabular-nums tracking-tight">{t.value}</span>
+                        {t.valueNote && <span className="text-[10.5px] leading-snug text-gray-500 tabular-nums">{t.valueNote.map((x, i) => <Fragment key={i}>{i ? " · " : ""}<span className="whitespace-nowrap">{x}</span></Fragment>)}</span>}
+                      </div>}
                     </button>
                   ))}
                 </div>
