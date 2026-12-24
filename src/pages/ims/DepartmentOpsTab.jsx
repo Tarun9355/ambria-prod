@@ -8,7 +8,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { splitTripLoad, tripLoadShown } from "../../lib/ims/tripLoadSplit";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
-import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps } from "../../lib/ims/deptCrew";
+import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps, DEPT_MP } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
 import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates, fleetTrucksOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
@@ -1915,6 +1915,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Floral: the mandi spend comes from Ops when Ops has any mandi row (owner 2026-12-18: "ops se") - those rows are already in
   // opsExpenseTotal, so the mandi list below is then not added again. No Ops mandi row yet → the mandi list still counts.
   const opsMandiTotal = dept === "Floral" ? opsExpenses.filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0) : 0;
+  // A crew type whose Ops vendor category isn't simply the department that plans it. Fabric Bangali
+  // is one of TENTING's own crew types (DEPT_MP.Tenting), but Ambria Ops' vendor catalog still files
+  // Fabric Bangali vendors under its own "Fabric" category (DEPT_MP.Fabric has no manpower type of
+  // its own at all), so Tenting's vendor list needs both categories merged in or Fabric Bangali's own
+  // vendors never show up (owner report 2026-12-24: "fabric bengali as a manpower, but the list of
+  // vendors seen are only of type tenting").
+  const OPS_VENDOR_EXTRA_CATEGORY = { "Fabric Bangali": "Fabric" };
   // Ops' decor-dept Casual Labour vendors (lib/ims/opsVendors.js), for the Manpower split picker
   // below — fetched once per department (not per deal/dihari), since the list doesn't depend on
   // which event is open. Empty for PAINT (not one of Ops' 7 decor categories) or Transport (Ops
@@ -1923,7 +1930,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   useEffect(() => {
     let cancelled = false;
     if (dept === PAINT) { setOpsVendors([]); return; }
-    fetchOpsVendors(dept).then((rows) => { if (!cancelled) setOpsVendors(rows); });
+    const extraCats = [...new Set((DEPT_MP[dept] || []).map(t => OPS_VENDOR_EXTRA_CATEGORY[t]).filter(c => c && c !== dept))];
+    Promise.all([fetchOpsVendors(dept), ...extraCats.map(c => fetchOpsVendors(c))]).then((lists) => {
+      if (cancelled) return;
+      const seen = new Set();
+      const merged = lists.flat().filter((v) => { const k = v?.id ?? v?.name; if (!k || seen.has(k)) return false; seen.add(k); return true; });
+      setOpsVendors(merged);
+    });
     return () => { cancelled = true; };
   }, [dept]);
   const realMandi = deptData.realMandi || "";
