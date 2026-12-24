@@ -827,7 +827,7 @@ export default function DealCheckOverlay({ ctx }) {
           // tab (truss cost while on Truss, transport while on Transport, etc.) instead of always
           // showing rental. Manpower/commission/GYV-buffer have no clean per-function split (shared
           // crew across overlapping days, deal-wide fee/margin) so they're left out here on purpose.
-          const byFn = fns.map(() => ({ rental: 0, truss: 0, florals: 0, transport: 0, genset: 0, production: 0, buying: 0 }));
+          const byFn = fns.map(() => ({ rental: 0, truss: 0, florals: 0, transport: 0, genset: 0, production: 0, buying: 0, art: 0 }));
           // Unavailable-shortfall pricing: a matched card's qty beyond what's actually free in
           // stock for the event date bills at item.cost × this sub-category's cost% instead of
           // the rental rate (rate_card_categories.cost_percent, IMS-owned). Default 100 (full
@@ -1262,7 +1262,11 @@ export default function DealCheckOverlay({ ctx }) {
               const cur = frontierMap.get(invId) || 0;
               if (q > cur) frontierMap.set(invId, q);
             });
-            try { const fc = calcFnFloralSourcingCost(fn); const fl = fc.grandTotal; florals += fl; byFn[fi].florals += fl; addD("Floral", "florals", fl); floralsArtificial += Number(fc.totalArtificial) || 0; } catch {}
+            // Florals here are the real (mandi) flowers only; the artificial flowers are our own stock and count under Inventory - the
+            // tab pills, the FUNCTIONS sidebar and the P&L lines (Decor head's rule, QA RC-299, 2026-12-24). The department buckets
+            // (addD) are as before: what IMS gets per department did not change.
+            try { const fc = calcFnFloralSourcingCost(fn); const fl = fc.grandTotal; const art = Math.max(0, Math.min(fl, Number(fc.totalArtificial) || 0));
+              florals += fl - art; byFn[fi].florals += fl - art; rental += art; byFn[fi].rental += art; byFn[fi].art += art; addD("Floral", "florals", fl); floralsArtificial += art; } catch {}
             // `genset` (used only for the Power tab's own nav-pill amount) reads gensetCostOurs —
             // OUR real cost — not gensetCost (client-billed), so the pill agrees with the Power
             // tab body it summarizes.
@@ -2446,7 +2450,9 @@ export default function DealCheckOverlay({ ctx }) {
             } catch { return 0; }
           })();
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
-          const baseActual = rental + effFlorals + effTransport + effGenset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
+          // the artificial flowers sit in rental now (RC-299); once mandi is logged they are still not a cost (owner 2026-12-21)
+          const rentalActualAll = actualMandi > 0 ? rental - floralsArtificial : rental;
+          const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
           const grand = base + Math.round(base * 0.05) + Math.round(base * 0.03);
@@ -2571,7 +2577,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -3645,6 +3651,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               means this can't drift from either of those the way a second, independent
                               total would (see this whole file's history of exactly that bug). */}
                           <div title="This function's total rental" style={{fontSize:11,fontWeight:700,letterSpacing:0.6,color:accent,display:"inline-flex",alignItems:"center",gap:5,padding:"4px 9px",borderRadius:999,background:"rgba(201,169,110,0.14)",border:"1px solid rgba(201,169,110,0.3)"}}>₹{Math.round(dcCostRollup.byFn?.[fnIdx]?.rental || 0).toLocaleString("en-IN")} rental</div>
+                          {(dcCostRollup.byFn?.[fnIdx]?.art || 0) >= 1 && <div title="Artificial flowers and greens from our own stock - counted under Inventory, not Florals" style={{fontSize:11,fontWeight:600,color:"#9D174D",display:"inline-flex",alignItems:"center",gap:4,padding:"4px 9px",borderRadius:999,background:"#FCE7F3",border:"1px solid rgba(157,23,77,0.18)"}}>incl. 🌸 artificial ₹{Math.round(dcCostRollup.byFn[fnIdx].art).toLocaleString("en-IN")}</div>}
                           {dirtyCount>0
                             ? <div style={{fontSize:11,fontWeight:700,letterSpacing:0.6,color:"#E11D48",display:"inline-flex",alignItems:"center",gap:5,padding:"4px 9px",borderRadius:999,background:"rgba(225,29,72,0.10)",border:"1px solid rgba(225,29,72,0.22)"}}><span style={{fontSize:11,lineHeight:1}}>⚠</span>{dirtyCount} {dirtyCount===1?"issue":"issues"}</div>
                             : <div style={{fontSize:11,fontWeight:700,letterSpacing:0.6,color:"#059669",display:"inline-flex",alignItems:"center",gap:5,padding:"4px 9px",borderRadius:999,background:"rgba(16,185,129,0.10)",border:"1px solid rgba(16,185,129,0.22)"}}><span style={{fontSize:11,lineHeight:1}}>✓</span>All clean</div>}
@@ -6067,11 +6074,12 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // where a person or a real invoice overrode the system, which is exactly what GOLD
                   // means everywhere else in Deal Check.
                   const rows = [
-                    { icon: "📦", label: "Rental",     value: rental },
+                    { icon: "📦", label: "Rental",     value: hasActuals ? dcCostRollup.rentalActualAll : rental,
+                      note: dcCostRollup.floralsArtificial > 0 ? (hasActuals && actualMandi > 0 ? `artificial flowers ${fmt(dcCostRollup.floralsArtificial)} (own stock) not counted once mandi is logged · projected ${fmt(rental)}` : `incl. artificial flowers ${fmt(dcCostRollup.floralsArtificial)} (own stock)`) : null },
                     { icon: "🏗️", label: "Truss",      value: truss },
                     { icon: "🌸", label: "Florals",    value: effFlorals,
                       flag: actualMandi > 0 ? "actual" : null,
-                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"})${dcCostRollup.floralsArtificial > 0 ? ` · artificial ${fmt(dcCostRollup.floralsArtificial)} (own stock) not counted` : ""} · projected ${fmt(projFlorals)}` : null },
+                      note: actualMandi > 0 ? `mandi ${fmt(actualMandi)} (${dcCostRollup.mandiSource === "ops" ? "Ops" : "IMS"}) · projected ${fmt(projFlorals)}` : dcCostRollup.floralsArtificial > 0 ? "real flowers · artificial is under Rental" : null },
                     { icon: "🚚", label: "Transport",  value: effTransport,
                       flag: dcCostRollup.transportSource ? "actual" : null,
                       note: dcCostRollup.transportSource ? `vehicle bills (Ops) · projected ${fmt(transport)}` : null },
@@ -6408,8 +6416,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // in the 48 hours before the event still bills its rental — lib/ims/lateChanges,
                   // owner ask 2026-11-28) — just kept per department instead of collapsed into one
                   // number.
-                  const plDept = dcCostRollup.dept || {};
-                  const plActual = dcCostRollup.deptActual || {};
+                  // Floral's artificial flowers shown under Inventory rental, not Florals (QA RC-299) - only here, for the lines: the
+                  // department buckets IMS reads are unchanged, and so is every total. Once mandi is logged the Floral actual holds
+                  // the mandi alone (owner 2026-12-21), so its actual is left as it is.
+                  const plArt = Math.round(dcCostRollup.floralsArtificial || 0);
+                  const plShift = (b, isActual) => (!b || !plArt || (isActual && (dcCostRollup.actualMandi || 0) > 0)) ? b
+                    : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
+                  const plDept = dcCostRollup.dept?.Floral ? { ...dcCostRollup.dept, Floral: plShift(dcCostRollup.dept.Floral, false) } : (dcCostRollup.dept || {});
+                  const plActual = dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {});
                   const plDepts = dcCostRollup.DEPTS || [];
                   const fmt = (n) => n < 0 ? "−₹" + Math.round(Math.abs(n)).toLocaleString("en-IN") : "₹" + Math.round(n).toLocaleString("en-IN");
                   const pctStr = (n) => (n < 0 ? "−" : "") + (Math.abs(Math.round(n * 10) / 10)).toFixed(1) + "%";

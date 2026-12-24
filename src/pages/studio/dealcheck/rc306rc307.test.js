@@ -37,3 +37,21 @@ describe("the Manpower plan's change note is the open department's alone", () =>
     expect(ims).toContain("if (!mpChanged) setMpNote(null);");
   });
 });
+
+// QA RC-299 (Decor head, 2026-12-24): Deal Check's Florals pill, its per-function figures and the P&L Florals line are the real
+// (mandi) flowers only; the artificial flowers are own stock and show under Inventory. Department buckets (IMS) and totals unchanged.
+describe("artificial flowers count under Inventory in Deal Check", () => {
+  const tab = read("./tabs/DCFloralsTab.jsx");
+  it("the rollup moves them from florals to rental, per function too, and keeps the department bucket", () => {
+    expect(dc).toContain("florals += fl - art; byFn[fi].florals += fl - art; rental += art; byFn[fi].rental += art; byFn[fi].art += art; addD(\"Floral\", \"florals\", fl);");
+  });
+  it("the P&L lines shift Floral's artificial to rental, but leave the actual alone once mandi is logged", () => {
+    expect(dc).toContain("(isActual && (dcCostRollup.actualMandi || 0) > 0)) ? b");
+    expect(dc).toContain("florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt");
+  });
+  it("the Florals tab's headline is the real flowers, the artificial beside it under Inventory", () => {
+    expect(tab).toContain("Real flowers (mandi)</span>");
+    expect(tab).toContain("₹{Math.round(realTotalCeiled).toLocaleString(\"en-IN\")}</span>");
+    expect(tab).toContain("· under Inventory");
+  });
+});

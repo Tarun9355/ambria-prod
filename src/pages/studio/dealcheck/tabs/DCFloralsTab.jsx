@@ -291,16 +291,14 @@ export default function DCFloralsTab({ ctx }) {
                             {/* One baseline for the label, the figure and both legend entries, so the
                                 row reads left to right as a sentence rather than as stacked blocks. */}
                             <div style={{display:"flex",alignItems:"baseline",gap:14,flexWrap:"wrap",marginTop:2}}>
-                              <span style={{fontSize:14,color:"#1A1A2E",fontWeight:600}}>Total Floral</span>
-                              <span style={{fontSize:26,fontWeight:700,color:"#1A1A2E",lineHeight:1.2,fontVariantNumeric:"tabular-nums"}}>₹{Math.round(grandTotal).toLocaleString("en-IN")}</span>
-                              <span style={{fontSize:12.5,color:"#10B981",fontWeight:600,display:"inline-flex",alignItems:"center",gap:6}}>
-                                <span style={{width:7,height:7,borderRadius:"50%",background:"#10B981",display:"inline-block"}}/>
-                                Real ₹{Math.round(realTotalCeiled).toLocaleString("en-IN")}
-                              </span>
-                              <span style={{fontSize:12.5,color:"#EC4899",fontWeight:600,display:"inline-flex",alignItems:"center",gap:6}}>
+                              {/* The headline is the real (mandi) flowers alone: the artificial flowers are our own stock and count
+                                  under Inventory (Decor head's rule, QA RC-299, 2026-12-24) - shown beside it, not added in. */}
+                              <span style={{fontSize:14,color:"#1A1A2E",fontWeight:600}}>Real flowers (mandi)</span>
+                              <span style={{fontSize:26,fontWeight:700,color:"#1A1A2E",lineHeight:1.2,fontVariantNumeric:"tabular-nums"}}>₹{Math.round(realTotalCeiled).toLocaleString("en-IN")}</span>
+                              {totalArtificial >= 1 && <span title="Artificial flowers and greens from our own stock - counted under Inventory, not in Florals" style={{fontSize:12.5,color:"#BE185D",fontWeight:600,display:"inline-flex",alignItems:"center",gap:6}}>
                                 <span style={{width:7,height:7,borderRadius:"50%",background:"#EC4899",display:"inline-block"}}/>
-                                Artificial ₹{Math.round(totalArtificial).toLocaleString("en-IN")}
-                              </span>
+                                Artificial ₹{Math.round(totalArtificial).toLocaleString("en-IN")} · under Inventory
+                              </span>}
                             </div>
                           </div>
                           {/* The same sentence this always showed, set as a pill so it reads as a
