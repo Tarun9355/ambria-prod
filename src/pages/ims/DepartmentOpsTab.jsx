@@ -1382,6 +1382,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [lockNow, setLockNow] = useState(() => Date.now());
   // "Changed in the last 48 hours" opens on a tap - shut by default (owner ask 2026-11-25), and shut again on another event
   const [changesOpen, setChangesOpen] = useState(false);
+  // Total income's breakdown - shut until the card is tapped (owner ask 2026-12-24: "click krke breakdown dikha do")
+  const [incomeOpen, setIncomeOpen] = useState(false);
   useEffect(() => { setChangesOpen(false); }, [selId]);
   useEffect(() => { const id = setInterval(() => setLockNow(Date.now()), 60000); return () => clearInterval(id); }, []);
   // ── Changed in the last 48 hours (owner ask 2026-11-15) ── per event: its inventory change logs and Dept Ops edits
@@ -4025,20 +4027,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // panel's render because two copies of this arithmetic would eventually disagree, and the one
   // thing worse than a missing breakdown is two breakdowns of the same department that differ.
   const income = useMemo(() => {
-    if (!deptIncome) return { shown: [], shownSum: 0, gap: 0, liveTotal: 0, pct: () => 0 };
+    if (!deptIncome) return { shown: [], shownSum: 0, gap: 0, liveTotal: 0, invInIncome: 0, pct: () => 0 };
     // fp (floralPlan) is a whole-EVENT floral sourcing plan, not scoped per department — only
     // show its real/artificial split under the Floral dept itself.
     const artTotal = (dept === "Floral" && fp.artificial) ? Math.round(fp.artificial.total) : 0;
     const realFloral = dept === "Floral" ? Math.max(0, Math.round((deptIncome.florals || 0) - artTotal)) : 0;
     const liveManpower = Math.round(mpCost);   // edited crew plan (not the stale snapshot)
-    const liveTotal = Math.round((deptIncome.total || 0) - (deptIncome.manpower || 0) + liveManpower);
+    // Real flowers are not counted as income (owner ask 2026-12-24: "real flower toh expense hai na yahan thodi dikhega") - the
+    // mandi buy is a spend, shown in Actuals; the deal's budget for it is taken out of this department's income.
+    const liveTotal = Math.round((deptIncome.total || 0) - (deptIncome.manpower || 0) + liveManpower - realFloral);
     // Fixed order, so a head does not move the moment another one appears or drops to zero —
     // the position of a figure is how you find it again on the next event.
     const rows = [
       { label: "Inventory rental", value: deptIncome.rental },
       { label: "Truss", value: deptIncome.truss },
       { label: "Fabric / draping", value: deptIncome.fabric },
-      { label: "Real flowers (mandi)", value: realFloral },
       { label: "Artificial flowers", value: artTotal },
       { label: "Manpower", value: liveManpower },
       { label: "Production", value: deptIncome.production },
@@ -4059,6 +4062,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       shownSum,
       gap: liveTotal - shownSum,
       liveTotal,
+      // what of the Inventory blocked tile the income counts: the rental, the artificial stock, and what the list holds but the
+      // income bills under its own heads - truss pieces (Truss), Liza / curtains / wall masking (Fabric), production and buying
+      // lines - the tile names the rest (cross-check 2026-12-24, Kamal: Fabric's Rs46,341 of fabric and Structure's Rs8,130 print
+      // buy read as "not in Deal Check rental")
+      invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal + ["truss", "fabric", "production", "buying"].reduce((s, h) => s + Math.round(Number(deptIncome[h]) || 0), 0),
       pct: (v) => (shownSum > 0 ? Math.round((v / shownSum) * 100) : 0),
     };
   }, [deptIncome, dept, fp, mpCost]);
@@ -6274,11 +6282,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         whole panel is about and everything below is it taken apart, so it carries
                         the page's one block of colour. Its partner stays grey: two filled cards
                         would be a pair of headlines with nothing to compare them against. */}
-                    <div className="rounded-xl bg-blue-600 px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] shadow-[0_2px_4px_rgba(37,99,235,0.25),0_14px_28px_-8px_rgba(37,99,235,0.6)]">
+                    {/* Tap for the heads it is made of (owner ask 2026-12-24) - the always-on strip was removed by request, so it opens on demand */}
+                    <button type="button" onClick={() => setIncomeOpen(o => !o)} aria-expanded={incomeOpen} aria-controls="dept-income-breakdown"
+                      className="text-left rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] transition px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] shadow-[0_2px_4px_rgba(37,99,235,0.25),0_14px_28px_-8px_rgba(37,99,235,0.6)] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-400">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-blue-200">Total income</div>
                       <div className="mt-2 text-[22px] leading-none font-semibold text-white tabular-nums tracking-tight">{fmt(liveTotal)}</div>
-                      <div className="mt-2 text-[11px] text-blue-100">From Deal Check</div>
-                    </div>
+                      <div className="mt-2 text-[11px] text-blue-100 flex items-center gap-1">From Deal Check · <span className="font-semibold text-white">Breakdown</span><span aria-hidden="true" className={"inline-block transition-transform " + (incomeOpen ? "rotate-180" : "")}>▾</span></div>
+                    </button>
                     {/* Not synced from anywhere, unlike its neighbours — a plain manual figure the
                         department head types in themselves. Amber, not grey/blue, so it never looks
                         like another system-derived readout. */}
@@ -6316,8 +6326,44 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       );
                     })()}
                   </div>
-                  {/* The "What makes up this total" strip of income heads is gone by request —
-                      the four cards above are the whole readout now. */}
+                  {/* The "What makes up this total" strip of income heads was removed by request as an always-on strip; it now opens
+                      from the Total income card (owner ask 2026-12-24: "isme pta kese chlega konsa price hai click krke breakdown dikha do"). */}
+                  {incomeOpen && (
+                    <div id="dept-income-breakdown" className="mx-3 sm:mx-4 mb-3 rounded-xl bg-white ring-1 ring-blue-100 overflow-hidden">
+                      <div className="px-3 sm:px-4 py-2 bg-blue-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-blue-700">What makes up this total</div>
+                      <ul className="divide-y divide-gray-100">
+                        {income.shown.map((r) => {
+                          const note = r.label === "Manpower"
+                            ? (Math.round(Number(deptIncome.manpower) || 0) !== r.value ? `crew as in Planning · Deal Check sent ${fmt(Number(deptIncome.manpower) || 0)}` : "crew as in Planning")
+                            : r.label === "Artificial flowers" ? "own stock · also on Inventory blocked"
+                            : r.label === "Inventory rental" ? "rental of this department's items in the deal"
+                            : "";
+                          return (
+                            <li key={r.label} className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3">
+                              <span className="min-w-0">
+                                <span className="text-[13px] font-medium text-gray-800">{r.label}</span>
+                                {note && <span className="block text-[11px] text-gray-500">{note}</span>}
+                              </span>
+                              <span className="flex items-baseline gap-2 shrink-0">
+                                <span className="text-[11px] text-gray-400 tabular-nums">{income.pct(r.value)}%</span>
+                                <span className="text-[13px] font-semibold text-gray-900 tabular-nums">{fmt(r.value)}</span>
+                              </span>
+                            </li>
+                          );
+                        })}
+                        {income.gap !== 0 && (
+                          <li className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3">
+                            <span className="text-[13px] font-medium text-gray-800">Other / rounding</span>
+                            <span className="text-[13px] font-semibold text-gray-900 tabular-nums">{fmt(income.gap)}</span>
+                          </li>
+                        )}
+                        <li className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3 bg-gray-50">
+                          <span className="text-[13px] font-semibold text-gray-900">Total income</span>
+                          <span className="text-[13px] font-bold text-gray-900 tabular-nums">{fmt(liveTotal)}</span>
+                        </li>
+                      </ul>
+                    </div>
+                  )}
                 </div>
               </div>
               );
@@ -6391,6 +6437,21 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                 without opening anything at all. */}
             {(() => {
               const n = (v, s) => `${v} ${s}${v === 1 ? "" : "s"}`;
+              // Beside the Inventory blocked figure (owner ask 2026-12-24: "price ke aage mention krdo"): why it is more than the income's
+              // rental + artificial (+ truss / fabric heads) - late changes and truck extras are held and priced here but not billed, and a
+              // kit's parts listed under their own department as well (or any other list-vs-Deal-Check difference) show as the list's extra.
+              const invTileNote = () => {
+                if (!deptIncome) return null;
+                const extra = Math.round(invBlockedTotal - income.invInIncome);
+                const parts = [
+                  `${fmt(income.invInIncome)} in income`,
+                  lateChargesTotal > 0 && `+${fmt(lateChargesTotal)} late changes`,
+                  truckExtraTotal > 0 && `+${fmt(truckExtraTotal)} added on trucks`,
+                  extra > 0 ? `+${fmt(extra)} extra in list` : extra < 0 ? `−${fmt(-extra)} less in list` : null,
+                ].filter(Boolean);
+                // a list of parts: each is kept on one line where it is shown (a lone "+" was left at a line end on a narrow tile)
+                return parts.length > 1 ? parts : null;
+              };
               const tiles = [
                 dept === "Fabric" && elementPlanOf().rows.length > 0 && (() => {
                   // "Fabric plan": the overlay / cushion cover choices to decide
@@ -6399,7 +6460,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   const bad = rows.filter(r => r.status === "short").length;
                   return { k: "fabreq", icon: "🧵", title: "Fabric plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
-                { k: "inv", icon: "📦", title: "Inventory blocked", sub: n(invBase.length, "item") + " held" + (truckExtraRows.length ? ` · +${n(truckExtraRows.length, "item")} on trucks` : ""), value: fmt(invBlockedTotal + truckExtraTotal + lateChargesTotal), shortList: invShortItems, buyList: fabricBuy.lines },
+                { k: "inv", icon: "📦", title: "Inventory blocked", sub: n(invBase.length, "item") + " held" + (truckExtraRows.length ? ` · +${n(truckExtraRows.length, "item")} on trucks` : ""), value: fmt(invBlockedTotal + truckExtraTotal + lateChargesTotal), valueNote: onsiteOnly ? null : invTileNote(), shortList: invShortItems, buyList: fabricBuy.lines },
                 dept === "Tenting" && carpetPlanOf().rows.length > 0 && (() => {
                   const rows = carpetPlanOf().rows;
                   const decided = rows.filter(r => r.status === "decided").length;
@@ -6467,7 +6528,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       </div>
                       {/* Only tiles that HAVE a headline figure reserve room for one — an empty
                           line on the others would read as a number that failed to load. */}
-                      {t.value && <div className="mt-auto pt-3 text-[17px] leading-none font-semibold text-gray-900 tabular-nums tracking-tight">{t.value}</div>}
+                      {t.value && <div className="mt-auto pt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="text-[17px] leading-none font-semibold text-gray-900 tabular-nums tracking-tight">{t.value}</span>
+                        {t.valueNote && <span className="text-[10.5px] leading-snug text-gray-500 tabular-nums">{t.valueNote.map((x, i) => <Fragment key={i}>{i ? " · " : ""}<span className="whitespace-nowrap">{x}</span></Fragment>)}</span>}
+                      </div>}
                     </button>
                   ))}
                 </div>

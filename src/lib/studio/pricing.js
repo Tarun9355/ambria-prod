@@ -1543,6 +1543,16 @@ export const calcZoneFabricCost = (zCfg, trussInv, paletteAnchors, density, mult
   return cost;
 };
 
+// What the platform's own Liza (platformLizaKg) adds to a zone's fabric bill, at the zone's Old / New tier and - when the colour's Old
+// stock runs out on the date (newShare, "<zone>|0") - with the part past it at the New rate: the whole row's fabric minus the row
+// without the platform's Liza. So the truss's own figure (_noPlatLiza) + this = the bill, and a platform with no truss leaves nothing
+// on the Truss & Masking tile (owner report 2026-12-24: empty truss showing Rs1,375 - 3.74 kg platform Liza billed at the New rate).
+export const platformLizaFabricCost = (zc, trussInv, density, newShare) => {
+  if (!zc || !trussInv || !(platformLizaKg(zc) > 0)) return 0;
+  const d = density || zc.drapeDensity || "moderate";
+  return Math.max(0, calcZoneFabricCost(zc, trussInv, [], d, undefined, newShare) - calcZoneFabricCost({ ...zc, _noPlatLiza: true }, trussInv, [], d, undefined, newShare));
+};
+
 // Guest Repeat discount on the drape fabric, per part. Fabric is consumed, so the truss's Repeat
 // chip never touches it (calcStructCost); instead each Fabric-card icon carries its own Repeat flag
 // (row.fabLizaRep / row.fabCurtainRep), and only that part's share of the guest price (× mult, the
