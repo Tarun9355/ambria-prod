@@ -294,7 +294,7 @@ export default function DealCheckOverlay({ ctx }) {
     // Settings → Zones' own drag-ordered priority (Object.keys(zoneMeta), same list Build sorts by)
     zoneKeys, zoneLabelsD,
     // misc
-    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses, amendRequests,
+    showMsg, askConfirm, saveClientLedger, manpowerPlanForBooking, persistDeptSnapshot, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses, dcActualsKey, amendRequests,
     // Pre-Sold/pre-reserve hard gate (StudioApp.jsx) — same scan markSold/applyBookedChanges run,
     // reused here so the explicit "📤 push to IMS" button can't push a department breakdown for a
     // build that's actually out of stock either (defense in depth; see syncToOps below).
@@ -564,7 +564,9 @@ export default function DealCheckOverlay({ ctx }) {
     return () => { document.body.style.overflow = prev; };
   }, []);
 
-  useEffect(() => { refreshDcEoActuals && refreshDcEoActuals(); refreshDcOpsExpenses && refreshDcOpsExpenses(); }, [activeClientId]);
+  // again when the deal's event order or its Ops contracts change, not only the client: opened before the orders had loaded, the
+  // one fetch found no order and Pradeep's P&L showed no actuals at all (QA RC-307 - StudioApp's dcActualsKey)
+  useEffect(() => { refreshDcEoActuals && refreshDcEoActuals(); refreshDcOpsExpenses && refreshDcOpsExpenses(); }, [activeClientId, dcActualsKey]);
 
   // Truss/masking calcs across every function look up a zone's selected photo by URL to read its
   // drapeDensity tag (libItems.find(l => l.url === photoUrl), in DCTrussTab and the rollup below).

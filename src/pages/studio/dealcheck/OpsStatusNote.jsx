@@ -2,8 +2,15 @@ import { INK_2, GOLD, GOLD_SOFT, BAD, BAD_SOFT } from "../../../lib/studio/dcTok
 
 // Says when the Ambria Ops expenses behind the P&L / GYV actuals are still loading or partly failed.
 // Until they land, Florals, Transport and Power show the plan instead of the bills - a deal in profit
-// once read as a loss that way (QA S-4, Simran, 2026-12-23). "ok" and "none" render nothing.
+// once read as a loss that way (QA S-4, Simran, 2026-12-23). "nolink": the deal's order has no Ops contract, so no Ops bill
+// can reach it - said, not left silent (QA RC-307). "ok" and "none" (no order) render nothing.
 export default function OpsStatusNote({ status, onRetry }) {
+  if (status === "nolink") return (
+    <div role="status" aria-live="polite"
+      style={{marginBottom:14,padding:"8px 12px",borderRadius:10,background:GOLD_SOFT,border:`1px solid ${GOLD}`,color:INK_2,fontSize:12.5,lineHeight:1.4}}>
+      ⚠ No Ambria Ops contract is linked to this deal - Ops expenses can't load, so Florals, Transport and Power show the plan.
+    </div>
+  );
   if (status !== "loading" && status !== "partial") return null;
   const failed = status === "partial";
   return (

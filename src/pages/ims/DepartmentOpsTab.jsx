@@ -2013,8 +2013,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [mpNote, setMpNote] = useState(null);
   useEffect(() => {
     if (modal !== "mp") { setMpNote(null); return; }
-    if (!sel || !hasMpSnapshot) return;
-    if (mpChanged) {
+    // the note is this department's alone: a switch of department or event while the panel is open, or one with no change or no
+    // snapshot, must not keep the last department's note (QA RC-306, Pradeep: Structure showed Floral's +Rs1,430 and its flowers)
+    if (!sel || !hasMpSnapshot) { setMpNote(null); return; }
+    if (!mpChanged) setMpNote(null);
+    else {
       const before = mpSeen.items && typeof mpSeen.items === "object" ? mpSeen.items : null;
       const byName = {}; const removed = [];
       if (before) {

@@ -5368,7 +5368,8 @@ export default function StudioApp() {
     // isn't decor-only, AND contract_no collides across Ops' own LMS departments, so the number
     // alone was never enough (see opsContractNosFor, regression review 2026-12-15).
     const contractNos = opsContractNosFor(eo);
-    if (!contractNos.length) { setDcOpsStatus("none"); return; }
+    // a booked order with no Ops contract says so: a silent "none" read the same as "loaded, nothing logged" (QA RC-307)
+    if (!contractNos.length) { setDcOpsStatus(eo ? "nolink" : "none"); return; }
     let failed = 0;
     const byDept = await Promise.all(OPS_DEPTS.map((d) =>
       fetchOpsExpensesFor(contractNos, d, { onFail: () => { failed += 1; } }).then((rows) => (Array.isArray(rows) ? rows : []).map((r) => ({ ...r, department: d })))));
@@ -5376,6 +5377,14 @@ export default function StudioApp() {
     // Conveyance & Cartage counts under Transport and flower mandi under Floral, whoever logged it (owner 2026-12-18).
     setDcOpsExpenses(rehomeOpsExpenses(byDept.flat()));
     setDcOpsStatus(failed ? "partial" : "ok");
+  }, [eventOrders, activeClientId, clientName]);
+  // What Deal Check's actuals are fetched for: the deal's event order and its Ops contracts. The fetch ran only when the client
+  // changed, so a Studio opened on a deal before the event orders had loaded found no order, fetched nothing and never tried
+  // again: Pradeep's P&L lost every IMS and Ops actual while the data sat untouched (QA RC-307, 2026-12-24). Deal Check now
+  // fetches again whenever this changes - the order turning up, another order, a relinked contract.
+  const dcActualsKey = useMemo(() => {
+    const eo = eventOrderFor(eventOrders, activeClientId, clientName);
+    return eo ? `${eo.id}|${JSON.stringify(opsContractNosFor(eo))}` : "";
   }, [eventOrders, activeClientId, clientName]);
   const saveScanHistory = useCallback(async (nh) => { setScanHistory(nh); await reliableSave(SCAN_HIST_SK, JSON.stringify(nh), "Scan history"); }, []);
   // Merge-on-save — fetches the LATEST server copy right before writing, so a save from this tab
@@ -18118,7 +18127,7 @@ export default function StudioApp() {
     // pricing helpers
     rcIsSMB, buildZoneConfig, getFloralMode, applyFloralRatio, getElPrice, stockShareInfo, paletteColourStockFor, getElPriceForFn, calcElsCost, calcElsCostForFn, rcCostPctForSub,
     calcPhotoCost, calcStructCost, calcFullEventCost, getFullCost, totalCost, transportCalc, grandTotal, lastSavedFnTotal, agencyFeeAmt, houseAgencyFeePct, carpetReuseHere, pricingReady,
-    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses,
+    collectAllFunctionData, calcFunctionCost, calcFnFloralSourcingCost, calcFnFloralDetail, eventGrandTotal, calcFunctionBreakdown, manpowerPlanForBooking, persistDeptSnapshot, syncDealValueNow, floatPending, dcEoActuals, refreshDcEoActuals, dcOpsExpenses, dcOpsStatus, refreshDcOpsExpenses, dcActualsKey,
     // deal check orchestration + persistence (overlay)
     openDealCheck, runDealCheckGenerate, getStudioAvailable, loadAvailability, reliableSave, DC_CACHE_SK,
     flushDcAutosaveRef,
