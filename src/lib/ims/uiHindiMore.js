@@ -354,6 +354,15 @@ rule ¦ नियम
 Over ¦ ज़्यादा
 Under ¦ कम
 Changed since you last looked · ¦ पिछली बार देखने के बाद बदला ·
+What makes up this total ¦ यह कुल किससे बना है
+Breakdown ¦ ब्रेकडाउन
+From Deal Check · ¦ डील चेक से ·
+Inventory rental ¦ इन्वेंटरी किराया
+rental of this department's items in the deal ¦ डील में इस डिपार्टमेंट के आइटम का किराया
+planned buy · the real bills are in Actuals ¦ प्लान की खरीद · असली बिल एक्चुअल्स में हैं
+own stock · also on Inventory blocked ¦ अपना स्टॉक · इन्वेंटरी ब्लॉक्ड में भी
+crew as in Planning ¦ प्लानिंग वाला क्रू
+Other / rounding ¦ बाकी / राउंडिंग
 Deal changed since you last looked · Studio plan ¦ पिछली बार देखने के बाद डील बदली · स्टूडियो प्लान
 Situation multiplier: none applies ¦ सिचुएशन मल्टीप्लायर: कोई नहीं
 Situation multiplier × ¦ सिचुएशन मल्टीप्लायर ×

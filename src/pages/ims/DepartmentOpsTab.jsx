@@ -1382,6 +1382,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [lockNow, setLockNow] = useState(() => Date.now());
   // "Changed in the last 48 hours" opens on a tap - shut by default (owner ask 2026-11-25), and shut again on another event
   const [changesOpen, setChangesOpen] = useState(false);
+  // Total income's breakdown - shut until the card is tapped (owner ask 2026-12-24: "click krke breakdown dikha do")
+  const [incomeOpen, setIncomeOpen] = useState(false);
   useEffect(() => { setChangesOpen(false); }, [selId]);
   useEffect(() => { const id = setInterval(() => setLockNow(Date.now()), 60000); return () => clearInterval(id); }, []);
   // ── Changed in the last 48 hours (owner ask 2026-11-15) ── per event: its inventory change logs and Dept Ops edits
@@ -6261,11 +6263,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         whole panel is about and everything below is it taken apart, so it carries
                         the page's one block of colour. Its partner stays grey: two filled cards
                         would be a pair of headlines with nothing to compare them against. */}
-                    <div className="rounded-xl bg-blue-600 px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] shadow-[0_2px_4px_rgba(37,99,235,0.25),0_14px_28px_-8px_rgba(37,99,235,0.6)]">
+                    {/* Tap for the heads it is made of (owner ask 2026-12-24) - the always-on strip was removed by request, so it opens on demand */}
+                    <button type="button" onClick={() => setIncomeOpen(o => !o)} aria-expanded={incomeOpen} aria-controls="dept-income-breakdown"
+                      className="text-left rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.98] transition px-3 sm:px-4 py-3.5 flex-1 min-w-0 sm:min-w-[210px] shadow-[0_2px_4px_rgba(37,99,235,0.25),0_14px_28px_-8px_rgba(37,99,235,0.6)] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-400">
                       <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-blue-200">Total income</div>
                       <div className="mt-2 text-[22px] leading-none font-semibold text-white tabular-nums tracking-tight">{fmt(liveTotal)}</div>
-                      <div className="mt-2 text-[11px] text-blue-100">From Deal Check</div>
-                    </div>
+                      <div className="mt-2 text-[11px] text-blue-100 flex items-center gap-1">From Deal Check · <span className="font-semibold text-white">Breakdown</span><span aria-hidden="true" className={"inline-block transition-transform " + (incomeOpen ? "rotate-180" : "")}>▾</span></div>
+                    </button>
                     {/* Not synced from anywhere, unlike its neighbours — a plain manual figure the
                         department head types in themselves. Amber, not grey/blue, so it never looks
                         like another system-derived readout. */}
@@ -6303,8 +6307,45 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       );
                     })()}
                   </div>
-                  {/* The "What makes up this total" strip of income heads is gone by request —
-                      the four cards above are the whole readout now. */}
+                  {/* The "What makes up this total" strip of income heads was removed by request as an always-on strip; it now opens
+                      from the Total income card (owner ask 2026-12-24: "isme pta kese chlega konsa price hai click krke breakdown dikha do"). */}
+                  {incomeOpen && (
+                    <div id="dept-income-breakdown" className="mx-3 sm:mx-4 mb-3 rounded-xl bg-white ring-1 ring-blue-100 overflow-hidden">
+                      <div className="px-3 sm:px-4 py-2 bg-blue-50 text-[11px] font-semibold uppercase tracking-[0.06em] text-blue-700">What makes up this total</div>
+                      <ul className="divide-y divide-gray-100">
+                        {income.shown.map((r) => {
+                          const note = r.label === "Manpower"
+                            ? (Math.round(Number(deptIncome.manpower) || 0) !== r.value ? `crew as in Planning · Deal Check sent ${fmt(Number(deptIncome.manpower) || 0)}` : "crew as in Planning")
+                            : r.label === "Real flowers (mandi)" ? "planned buy · the real bills are in Actuals"
+                            : r.label === "Artificial flowers" ? "own stock · also on Inventory blocked"
+                            : r.label === "Inventory rental" ? "rental of this department's items in the deal"
+                            : "";
+                          return (
+                            <li key={r.label} className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3">
+                              <span className="min-w-0">
+                                <span className="text-[13px] font-medium text-gray-800">{r.label}</span>
+                                {note && <span className="block text-[11px] text-gray-500">{note}</span>}
+                              </span>
+                              <span className="flex items-baseline gap-2 shrink-0">
+                                <span className="text-[11px] text-gray-400 tabular-nums">{income.pct(r.value)}%</span>
+                                <span className="text-[13px] font-semibold text-gray-900 tabular-nums">{fmt(r.value)}</span>
+                              </span>
+                            </li>
+                          );
+                        })}
+                        {income.gap !== 0 && (
+                          <li className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3">
+                            <span className="text-[13px] font-medium text-gray-800">Other / rounding</span>
+                            <span className="text-[13px] font-semibold text-gray-900 tabular-nums">{fmt(income.gap)}</span>
+                          </li>
+                        )}
+                        <li className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3 bg-gray-50">
+                          <span className="text-[13px] font-semibold text-gray-900">Total income</span>
+                          <span className="text-[13px] font-bold text-gray-900 tabular-nums">{fmt(liveTotal)}</span>
+                        </li>
+                      </ul>
+                    </div>
+                  )}
                 </div>
               </div>
               );
