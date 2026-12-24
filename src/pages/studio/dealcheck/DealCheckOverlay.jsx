@@ -2332,18 +2332,22 @@ export default function DealCheckOverlay({ ctx }) {
             : null;
           const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
           const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
-          const planningCrewCost = (d, dd) => {
-            if (crewSel) {
-              try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
-            }
-            return deptMpReconciled(manpowerDetail[d], dd);
-          };
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
           // Tracked alongside mpDelta (not just `mpDelta !== 0`) so a crew edit that happens to net to
           // exactly ₹0 still counts as "has actuals" here — the same test deptActual's own per-dept
           // `mpEdited` already uses, just rolled up to the whole deal instead of one department.
           let anyMpEdited = false;
+          // So an IMS head's manual −1 day (deptOps[dept].mpManualMinusOne) counts here too — see
+          // withManualMinusOne's comment in lib/ims/helpers.js for why the deptMpReconciled fallback
+          // below needs these (buildDeptCrew, the crewSel path, already threads them through itself).
+          const mpFirstFnDate = fns.map(f => f.fnDate).filter(Boolean).sort()[0] || null;
+          const planningCrewCost = (d, dd) => {
+            if (crewSel) {
+              try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
+            }
+            return deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase);
+          };
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d];
             // With the order's crew snapshot, every department's crew is billed as Planning works it out - edited or not (owner

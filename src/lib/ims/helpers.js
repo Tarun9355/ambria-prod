@@ -321,12 +321,41 @@ export function mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount) {
   return (Number(r.count) || 0) * (Number(r.rate) || 0);
 }
 
+// A head's "−1 day early setup (manual)" toggle (deptOps[dept].mpManualMinusOne — IMS Dept Ops only,
+// never synced to Studio) prepends one blank, hand-filled day to every crew type's schedule, one day
+// before the booking's first function — WITHOUT touching any day already on the Studio-computed plan
+// (unlike Studio's own dcMpIncludeMinusOne switch, which recomputes the whole plan). Every consumer
+// that totals manpower from raw manpowerDetail/deptOps (deptMpReconciled, aggregateEventManpower,
+// deptCrew.js's buildDeptCrew/labDetailFor) must run its rows through this FIRST, or a head's typed
+// count on that day silently never reaches Deal Check's P&L / the "Whole event manpower" panel / the
+// event-wide Labours total — each of those rebuilds its own `rows` straight from the synced detail
+// and has no idea the day exists otherwise.
+// Seeds windowIds/windows from the type's own configured minus-one default shifts
+// (defaultWindowsByPhase[type].minusOne — the exact source Studio's own real −1 day uses) so a typed
+// crew count costs correctly from the start; a type with no configured default (e.g. Drivers, by
+// design) gets a blank windowless day exactly as Studio's own mechanism would. Skips a type that
+// already has a minusOne-phase day OR a day already dated for the computed date (stale sync guard).
+export function withManualMinusOne(rows, deptData, firstFnDate, defaultWindowsByPhase) {
+  if (!deptData?.mpManualMinusOne || !firstFnDate || !/^\d{4}-\d{2}-\d{2}$/.test(firstFnDate)) return rows;
+  const dd = new Date(firstFnDate + "T00:00:00Z");
+  if (isNaN(dd.getTime())) return rows; // regex-shaped but not a real date (e.g. "2026-13-01") — never let a bad date crash the render
+  dd.setUTCDate(dd.getUTCDate() - 1);
+  const date = dd.toISOString().slice(0, 10);
+  const dwbp = (defaultWindowsByPhase && typeof defaultWindowsByPhase === "object") ? defaultWindowsByPhase : {};
+  return (Array.isArray(rows) ? rows : []).map((r) => {
+    if (!Array.isArray(r?.schedule) || r.schedule.some((x) => x.phase === "minusOne" || x.date === date)) return r;
+    const ids = Array.isArray((dwbp[r.type] || {}).minusOne) ? dwbp[r.type].minusOne : [];
+    const day = { date, phase: "minusOne", count: 0, windows: ids.length, windowIds: ids, winCount: null, trace: null, drivenBy: null, _manual: true };
+    return { ...r, schedule: [day, ...r.schedule] };
+  });
+}
+
 // Build a dept's editable crew rows from the Studio snapshot detail (manpowerDetail[dept]) + the
 // head's saved edits (deptOps[dept]), then total their reconciled cost. Mirrors IMS Dept Ops exactly
 // so Studio's P&L picks up head edits (incl. day-wise labour) instead of the stale legacy `.mp`.
-export function deptMpReconciled(detail, deptData) {
+export function deptMpReconciled(detail, deptData, firstFnDate, defaultWindowsByPhase) {
   const data = deptData || {};
-  const snap = Array.isArray(detail) ? detail : [];
+  const snap = withManualMinusOne(Array.isArray(detail) ? detail : [], data, firstFnDate, defaultWindowsByPhase);
   const snapTypes = new Set(snap.map((s) => s.type));
   const mpDay = (data.mpDay && typeof data.mpDay === "object") ? data.mpDay : {};
   const mpWin = (data.mpWin && typeof data.mpWin === "object") ? data.mpWin : {};
@@ -365,15 +394,16 @@ export function deptMpReconciled(detail, deptData) {
 // Deal Check, sel.manpowerDetail in IMS — same shape, built once at markSold/Apply and read by both).
 // deptOpsByDept = { [dept]: deptOps row } — each department's own saved mpDay/mpWin/mpWinCount/
 // mpOverrides/mpExtra edits (event_orders.data.deptOps in Deal Check's dcEoActuals, sel.deptOps in IMS).
-export function aggregateEventManpower(manpowerDetail, deptOpsByDept) {
+export function aggregateEventManpower(manpowerDetail, deptOpsByDept, firstFnDate, defaultWindowsByPhase) {
   const md = (manpowerDetail && typeof manpowerDetail === "object") ? manpowerDetail : {};
   const dod = (deptOpsByDept && typeof deptOpsByDept === "object") ? deptOpsByDept : {};
   const phaseLbl = (d) => d.phase === "minusOne" ? "−1 setup" : d.phase === "dismantle" ? "+1 dismantle" : d.phase === "gap" ? "gap" : (d.date || "event");
   const byType = new Map(); const byDept = []; const labDays = new Map();
   let total = 0, totalDihari = 0;
-  Object.entries(md).forEach(([d, rows]) => {
-    if (!Array.isArray(rows) || !rows.length) return;
+  Object.entries(md).forEach(([d, rawRows]) => {
+    if (!Array.isArray(rawRows) || !rawRows.length) return;
     const dd = dod[d] || {};
+    const rows = withManualMinusOne(rawRows, dd, firstFnDate, defaultWindowsByPhase);
     const ovAll = (dd.mpOverrides && typeof dd.mpOverrides === "object") ? dd.mpOverrides : {};
     let dCost = 0, dDihari = 0, dLab = 0;
     rows.forEach(s => {

@@ -376,6 +376,15 @@ export default function StudioSummary({ ctx }) {
   // export then serves both the preview and the download.
   const [deckPdf, setDeckPdf] = useState({ state: "idle", url: "", error: "" });
   useEffect(() => { setDeckPdf({ state: "idle", url: "", error: "" }); }, [canvaEditUrl]);
+  // The Excel workbook just built, kept as a real link to click — Safari's "trusted user gesture"
+  // window for a download closes before exportExcel's awaits (the CDN script load, xlsx.writeBuffer)
+  // resolve, so by the time the synthetic a.click() below fires, Safari no longer treats it as a
+  // download and instead navigates to the blob: URL as a page, which it can't render ("Safari Can't
+  // Open the Page … WebKitBlobResource error 1" — owner report 2026-12-23). A real click on a real
+  // <a> always works, so this link is the sure way, mirroring DeptPdfButton.jsx's own "⬇ Save PDF".
+  const [excelFile, setExcelFile] = useState(null);
+  useEffect(() => { if (!excelFile) return undefined; const t = setTimeout(() => setExcelFile(null), 120000); return () => clearTimeout(t); }, [excelFile]);
+  useEffect(() => () => { if (excelFile?.href) URL.revokeObjectURL(excelFile.href); }, [excelFile]);
   // Declared below the deck state on purpose: Apply resets the remembered deck (see inside).
   // Pushes the CURRENT build into IMS and folds any price drift into the deal value — the single
   // "Apply Changes" action for an already-booked deal now that Un-book is gone (StudioApp.jsx's
@@ -1414,9 +1423,12 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
       const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = url; a.download = fileName; document.body.appendChild(a); a.click();
-      document.body.removeChild(a); URL.revokeObjectURL(url);
-      showMsg("✓ Excel downloaded!", "green");
+      a.href = url; a.download = fileName; a.rel = "noopener"; document.body.appendChild(a); a.click();
+      document.body.removeChild(a);
+      // Not revoked here — Safari can silently no-op the click above (see excelFile's own comment),
+      // so the URL is kept alive behind a real "⬇ Save Excel" link instead of being freed immediately.
+      setExcelFile({ href: url, name: fileName });
+      showMsg("✓ Excel downloaded! (If it didn't start, tap ⬇ Save Excel)", "green");
     } catch (err) {
       console.error("Excel export error:", err);
       showMsg("Excel export failed — " + (err.message || "try again"), "red");
@@ -3462,7 +3474,13 @@ ${(combined.venueDiscount || 0) > 0 ? `<tr><td style="font-weight:600;color:#B91
                 marks say which product before the label is read.
                 Radius 999 rather than 8: these two now read as a pair of pills sitting apart from
                 the square buttons beside them, which is what they are. */}
-            {canExport && <button onClick={csExportExcel} className="cs-tb cs-tb-excel" title="Download the cost sheet as an Excel workbook" style={{padding:"7px 15px",borderRadius:999,border:"1px solid rgba(15,23,42,0.14)",cursor:"pointer",fontSize:12,fontWeight:600,background:"#fff",color:"#1F2937",display:"inline-flex",alignItems:"center",gap:7,lineHeight:1}}><IconExcelMark size={15}/><span className="cs-tb-l">Excel</span></button>}
+            {canExport && <button onClick={() => { setExcelFile(null); csExportExcel(); }} className="cs-tb cs-tb-excel" title="Download the cost sheet as an Excel workbook" style={{padding:"7px 15px",borderRadius:999,border:"1px solid rgba(15,23,42,0.14)",cursor:"pointer",fontSize:12,fontWeight:600,background:"#fff",color:"#1F2937",display:"inline-flex",alignItems:"center",gap:7,lineHeight:1}}><IconExcelMark size={15}/><span className="cs-tb-l">Excel</span></button>}
+            {/* The automatic download above can silently no-op on Safari (see excelFile's own
+                comment) — this real link is the sure way: an actual tap always saves it there. */}
+            {canExport && excelFile && (
+              <a href={excelFile.href} download={excelFile.name} rel="noopener" title={`Save ${excelFile.name}`}
+                className="cs-tb" style={{padding:"7px 15px",borderRadius:999,border:"1px solid #16A34A",cursor:"pointer",fontSize:12,fontWeight:700,background:"#16A34A",color:"#fff",display:"inline-flex",alignItems:"center",gap:7,lineHeight:1,textDecoration:"none"}}>⬇ <span className="cs-tb-l">Save Excel</span></a>
+            )}
             {canExport && (() => {
               const busy = canvaState === "designing" || canvaState === "uploading" || canvaState === "processing";
               const busyLabel = canvaState === "designing" ? "Designing…" : canvaState === "uploading" ? "Uploading…" : "Finalizing…";

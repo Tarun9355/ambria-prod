@@ -7,7 +7,7 @@
 // the two screens' numbers — DepartmentOpsTab.jsx is wired to call these same functions, not a
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
-import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari } from "./helpers";
+import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne } from "./helpers";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -153,8 +153,10 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
   const hasMpSnapshot = !!(sel?.manpowerDetail && typeof sel.manpowerDetail === "object" && Object.keys(sel.manpowerDetail).length);
   const mpDetailRaw = (sel?.manpowerDetail && Array.isArray(sel.manpowerDetail[dept])) ? sel.manpowerDetail[dept] : (hasMpSnapshot ? [] : null);
   const autoSlots = {};
-  const mpDetail = Array.isArray(mpDetailRaw) ? mpDetailRaw.map(r => !Array.isArray(r?.schedule) ? r : ({
-    ...r, schedule: r.schedule.map(d0 => {
+  const mpFnDates = mpFns.map((f) => String(f?.date || "").slice(0, 10)).filter(Boolean).sort();
+  const mpDetailSlotted = Array.isArray(mpDetailRaw) ? mpDetailRaw.map(r => {
+    if (!Array.isArray(r?.schedule)) return r;
+    const schedule = r.schedule.map(d0 => {
       let d = d0;
       if (d0?.phase === "event" && Array.isArray(d0.windowIds)) {
         const defs = (settings?.defaultWindowsByPhase?.[r.type] || {}).event || [];
@@ -167,8 +169,23 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
       const def = slotDefaults(r, d, fcCtx); if (!def) return d;
       (autoSlots[r.type] = autoSlots[r.type] || {})[d.date] = def;
       return { ...d, winCount: { ...(d.winCount || {}), ...def } };
-    }),
-  })) : mpDetailRaw;
+    });
+    return { ...r, schedule };
+  }) : mpDetailRaw;
+  // ── MANUAL −1 DAY SETUP (owner ask 2026-12-23) ──
+  // Studio's own "−1 day early setup" (dcMpIncludeMinusOne, settable remotely via the now-deleted
+  // MinusOneSetupToggle.jsx) doesn't just add a day — manpowerCount.js's situationalFactorsFor turns
+  // off every OTHER day's shift-timing/venue-dumping multiplier for the WHOLE booking the moment it's
+  // on, so flipping it silently recalculates every day that was already there too (confirmed: a
+  // ₹39,564 plan became ₹19,782 from one click). deptOps[dept].mpManualMinusOne is the "just add the
+  // row, my team will fill it in" alternative: per-department, never written to client_ledger or
+  // synced through Studio, and never recomputes anything already on the plan. withManualMinusOne
+  // (helpers.js) does the actual prepending — shared so deptMpReconciled/aggregateEventManpower see
+  // this same synthetic day too, since they rebuild their own rows straight from the raw synced
+  // detail and would otherwise never know it exists (a head's typed count on it would silently never
+  // reach Deal Check's P&L or the "Whole event manpower" panel). The injected day is still edited
+  // through the exact same mpDay/mpWin override path a head already uses for any other day.
+  const mpDetail = withManualMinusOne(mpDetailSlotted, deptData, mpFnDates[0] || null, settings?.defaultWindowsByPhase);
   const sysPlan = (Array.isArray(sel?.manpowerPlan) ? sel.manpowerPlan : []).filter(p => deptTypes.includes(p.type));
   const dayCount = (count, rate, cost) => (count > 0 && rate > 0 && cost > 0) ? Math.max(1, Math.round(cost / (count * rate))) : 1;
   const migrateOv = () => {
@@ -252,6 +269,12 @@ export function removeMpPatch(crew, row) {
   if (!row._addedExtra) return null;
   const base = Array.isArray(crew.deptData.mpExtra) ? crew.deptData.mpExtra : crew.mpExtra;
   return { mpExtra: base.filter((_, i) => i !== row._extraIdx) };
+}
+// Toggle the manual −1 day for every one of THIS department's own crew types (see buildDeptCrew's
+// own comment, just above its manualMinusOne/manualMinusOneDate) — purely local, never touches
+// client_ledger or Studio, never recomputes anything already on the plan.
+export function toggleManualMinusOnePatch(crew) {
+  return { mpManualMinusOne: !crew.deptData.mpManualMinusOne };
 }
 // On-site actual crew: the real head-count held (every scheduled day for day-wise crew, else a
 // straight count override) → flows to the P&L + Studio via the same mpDay/mpOverrides fields.
@@ -343,25 +366,36 @@ export function buildEventCrewByDept({ sel, settings, inventory, flowerPatterns,
 // usage share. Shared across every department that has a Labours line in manpowerDetail (not just
 // the pool department), since an event synced before the 2026-11-07 pooling change can still carry
 // Labours under more than one department.
-const labDetailFor = (sel, d) => { const rows = sel?.manpowerDetail?.[d]; return Array.isArray(rows) ? rows.find(r => r.type === "Labours") : null; };
+const mpFirstFnDateOf = (sel) => { const fns = Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []; return fns.map(f => String(f?.date || "").slice(0, 10)).filter(Boolean).sort()[0] || null; };
+// `settings` (optional) lets a manual −1 day (deptOps[d].mpManualMinusOne) count toward the
+// event-wide Labours total too — same withManualMinusOne helper buildDeptCrew itself uses, so a
+// head's typed count on that synthetic day isn't silently excluded here while showing up on their
+// own Planning screen. Omitting `settings` (old call sites) just means that one day stays invisible
+// here, exactly as before — never a crash, never double-counted.
+const labDetailFor = (sel, d, settings) => {
+  const rows = sel?.manpowerDetail?.[d];
+  if (!Array.isArray(rows)) return null;
+  const withMm = withManualMinusOne(rows, sel?.deptOps?.[d] || {}, mpFirstFnDateOf(sel), settings?.defaultWindowsByPhase);
+  return withMm.find(r => r.type === "Labours") || null;
+};
 const labEffPerDay = (sel, d, day) => { const md = sel?.deptOps?.[d]?.mpDay?.Labours || {}; if (md[day.date] != null) return Number(md[day.date]) || 0; return day.share != null ? (Number(day.count) || 0) * Number(day.share) : (Number(day.count) || 0); };
 const labShiftsFor = (sel, d, day) => { const mw = sel?.deptOps?.[d]?.mpWin?.Labours; const ids = mw && mw[day.date] != null ? mw[day.date] : (Array.isArray(day.windowIds) ? day.windowIds : null); return ids ? ids.length : (Number(day.windows) || 0); };
-const labDihariFor = (sel, d) => { const lab = labDetailFor(sel, d); if (!lab || !Array.isArray(lab.schedule)) return 0; return lab.schedule.reduce((s, day) => s + labEffPerDay(sel, d, day) * labShiftsFor(sel, d, day), 0); };
-export function eventLabourInfo(sel) {
-  const eventLabourDihari = Math.round(DEPTS.reduce((s, d) => s + labDihariFor(sel, d), 0));
-  const anyLabours = DEPTS.some(d => labDetailFor(sel, d));
+const labDihariFor = (sel, d, settings) => { const lab = labDetailFor(sel, d, settings); if (!lab || !Array.isArray(lab.schedule)) return 0; return lab.schedule.reduce((s, day) => s + labEffPerDay(sel, d, day) * labShiftsFor(sel, d, day), 0); };
+export function eventLabourInfo(sel, settings) {
+  const eventLabourDihari = Math.round(DEPTS.reduce((s, d) => s + labDihariFor(sel, d, settings), 0));
+  const anyLabours = DEPTS.some(d => labDetailFor(sel, d, settings));
   return { eventLabourDihari, anyLabours };
 }
 // Returns the FULL { [dept]: deptOps } map to write (spans every department with a Labours row),
 // not a single-department patch — the caller writes `{...eo, deptOps: next}` directly.
-export function eventLabourTotalDeptOps(sel, val, userName) {
+export function eventLabourTotalDeptOps(sel, val, userName, settings) {
   const target = Math.max(0, Number(val) || 0);
-  const cur = DEPTS.reduce((s, d) => s + labDihariFor(sel, d), 0);
+  const cur = DEPTS.reduce((s, d) => s + labDihariFor(sel, d, settings), 0);
   if (cur <= 0) return null;
   const ratio = target / cur;
   const ops = { ...(sel.deptOps || {}) };
   DEPTS.forEach(d => {
-    const lab = labDetailFor(sel, d); if (!lab || !Array.isArray(lab.schedule)) return;
+    const lab = labDetailFor(sel, d, settings); if (!lab || !Array.isArray(lab.schedule)) return;
     const od = { ...(ops[d] || {}) }; const md = { ...(od.mpDay || {}) }; const labDay = { ...(md.Labours || {}) };
     lab.schedule.forEach(day => { labDay[day.date] = Math.max(0, Math.round(labEffPerDay(sel, d, day) * ratio)); });
     md.Labours = labDay; od.mpDay = md; od.updatedAt = Date.now(); od.updatedBy = userName || "—";
