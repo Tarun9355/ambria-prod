@@ -31,7 +31,7 @@ import { catalogueDeletedLabel, catalogueDeletedTitle } from "../../../lib/studi
 import { paletteNames, addPaletteInline } from "../../../lib/studio/colours";
 import PaletteQuickAdd from "../../../components/studio/PaletteQuickAdd.jsx";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, carpetRemainingFor, floorSqftOf, applyCarpetPrefsToAll, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
-import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
+import { trussRowCost, calcZoneFabricCost, calcZoneFabric, fabricNewPart, looseFabricQty, guestFabricMultiplier, fabricRepeatDiscount, fabricPartRepeatOn, maskingRepeatOn, maskingGuestCost, zoneTrussStandingDiscountDetail, repeatCatFor, parseFlowerPalette, stringifyFlowerPalette, parseFabricPalette, stringifyFabricPalette, isDirectMandiElement, anchorsForPaletteByMaterial, snapRowDimsForProduction, isFlowerPickChoice, mandiElUnitPrice, flowerPickRateOf, fuzzyColourMatch, looseFabricRows, platformLizaKg, platformLizaFabricCost, platformLizaKgOfRow, platformFabricRft, fabricRentalRate } from "../../../lib/studio/pricing";
 import { paletteSearch, paletteMatches } from "../../../components/studio/filterUI.jsx";
 import { repeatOffZc, repeatOffEl, zoneHasRepeat } from "../../../lib/studio/repeatOff.js";
 import { withKitPartRepeatRemapped } from "../../../lib/studio/repeatPricing.js";
@@ -162,11 +162,15 @@ const setElLoose = (zc, next) => ({ ...(zc || {}), elLooseFabric: next, ...(zc?.
 // The platform's own Liza (pricing.js platformLizaKg) inside the zone's fabric bill (calcStructCost's `fabric`): kg x the zone's Old / New
 // Liza rate x the IMS guest fabric multiplier (x the venue scale), never more than the bill itself. It is shown and totalled with the
 // Platform (owner ask 2026-12-16: "ye platform mai dikhaye na truss mai nhi"), so the Truss & Masking tile leaves it out.
-export const platformLizaGuestPrice = (zc, structRates, fabricTotal, scale = 1) => {
+// zoneKey: the zone's Old-stock-first share (structRates.fabricNewShare["<zone>|0"]) - when the colour's Old Liza is used up on the
+// date, the part past it bills at the New rate, and that extra moves with the platform too (owner report 2026-12-24: an empty truss
+// showed Rs1,375 on Truss & Masking - the platform's 3.74 kg Liza at the New rate, only its Old-rate price taken off).
+export const platformLizaGuestPrice = (zc, structRates, fabricTotal, scale = 1, zoneKey) => {
   const kg = platformLizaKg(zc);
-  const rates = structRates?.trussInv?.rates;
-  if (!(kg > 0) || !rates) return 0;
-  const price = kg * fabricRentalRate(rates, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates) * (Number(scale) || 1);
+  const inv = structRates?.trussInv;
+  if (!(kg > 0) || !inv?.rates) return 0;
+  const share = zoneKey != null ? structRates?.fabricNewShare?.[`${zoneKey}|0`] || null : null;
+  const price = platformLizaFabricCost(zc, inv, zc.drapeDensity, share) * guestFabricMultiplier(structRates) * (Number(scale) || 1);
   return Math.min(Number(fabricTotal) || 0, Math.round(price));
 };
 
@@ -670,7 +674,8 @@ export function TrussCard({ S, customCeilingField, k, zc, zm, st, sZ, sD, fmt, s
                     {/* Old stock first, then New: the part of this truss's fabric past its colour's Old stock on this date */}
                     {fabricNewShare&&!zc.useNewFabric&&!zc.noFabric&&!isTrussFoc(zc)&&(()=>{
                       // what is actually billed at New (fabricNewPart on the row's real fabric + loose), not the plan's whole-kg figure
-                      const fq=fabricInv?calcZoneFabric(zc,fabricInv,zc.drapeDensity||"moderate"):{lizaKg:0,curtainPieces:0,maskingPieces:0};
+                      // this truss's own fabric only: the platform's Liza and its New-rate part are shown on the platform (platformLizaGuestPrice)
+                      const fq=fabricInv?calcZoneFabric({...zc,_noPlatLiza:true},fabricInv,zc.drapeDensity||"moderate"):{lizaKg:0,curtainPieces:0,maskingPieces:0};
                       const lq=looseFabricQty(zc);
                       const need={liza:fq.lizaKg+lq.liza,curtain:fq.curtainPieces+lq.curtain,masking:fq.maskingPieces+lq.masking};
                       const parts=[["liza","kg Liza"],["curtain","pc curtains"],["masking","pc wall masking"]].map(([key,u])=>[fabricNewPart(fabricNewShare,key,need[key]),u]).filter(([q])=>q>0).map(([q,u])=>`${Math.round(q*100)/100} ${u}`);
@@ -926,7 +931,7 @@ export function TrussStack({ S, customCeilingField, customMaskingField, k, zc, z
       // st.fabric is the zone's whole fabric bill: the platform's own Liza (pricing.js platformLizaKg) is in it too. It is shown and
       // totalled with the Platform (owner ask 2026-12-16), so it is taken out of what this tile line calls loose fabric
       // (owner report 2026-12-15: "truss masking 0 tab bhi price kyu").
-      const platPrice = platformLizaGuestPrice(zc, structRates, st?.fabric, guestPriceMultiplier);
+      const platPrice = platformLizaGuestPrice(zc, structRates, st?.fabric, guestPriceMultiplier, k);
       const looseAmt = (st?.fabric || 0) - platPrice;
       const parts = [
         !hasTruss && looseOn && looseAmt > 0 ? { k: "loose", label: "Loose fabric", v: looseAmt, clear: { looseFabric: [], elLooseFabric: [] }, clearTip: "Remove the loose fabric rows (Elements panel's Loose fabric) from this zone" } : null,
@@ -1196,14 +1201,18 @@ export function FloorCard({ structRates = null, S, zc, zm, st, sZ, sFD, fd, fmt,
                       if (!(kg > 0)) return null;
                       // guest price: Liza kg rate (the zone's Old / New tier) x the IMS guest fabric multiplier - what the zone's
                       // fabric bill adds for it (calcStructCost)
+                      // The first floor card prices the zone's whole platform Liza the way the bill does - with the part past the colour's
+                      // Old stock on the date at the New rate (platformLizaGuestPrice); an added floor card shows its own kg at the tier rate.
                       const mInv = structRates?.trussInv;
-                      const price = mInv ? Math.round(kg * fabricRentalRate(mInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
+                      const oldPrice = mInv ? Math.round(kg * fabricRentalRate(mInv.rates || {}, "liza", zc.useNewFabric ? "new" : "old") * guestFabricMultiplier(structRates)) : null;
+                      const price = mInv && !nested && zoneKey != null ? platformLizaGuestPrice(zc, structRates, Infinity, 1, zoneKey) : oldPrice;
+                      const pastOld = price != null && oldPrice != null && price > oldPrice;
                       return (
                         <span title={`Liza on the platform's front + both sides, always included:\n${[{ plH: zc.plH, floorDims: zc.floorDims, plQty: zc.plQty, platformFoc: zc.platformFoc }, ...(zc.extraPlatformRows || [])]
                             .map((r) => ({ r, kgR: platformLizaKgOfRow(r) })).filter((x) => x.kgR > 0)
                             .map(({ r, kgR }) => { const fd = r.floorDims || {}; const q = Math.max(1, Math.round(Number(r.plQty) || 1));
                               return `(${fd.W} W + 2 × ${fd.L} D) = ${platformFabricRft(r)} rft × ${r.plH === "4in" ? "0.026" : "0.078"} kg${q > 1 ? ` × ${q}` : ""} = ${kgR} kg`; })
-                            .join("\n")}`}
+                            .join("\n")}${pastOld ? "\nOld Liza stock used up on this date - part billed at the New rate" : ""}`}
                           style={{display:"inline-flex",alignItems:"center",gap:4,padding:"3px 10px",borderRadius:999,fontSize:11.5,fontWeight:600,whiteSpace:"nowrap",lineHeight:1.5,
                             border:`1px solid ${accent}`,background:`${accent}22`,color:textP}}>
                           {/* the exact kg the price is on (2 decimals), not the whole-kilo figure roundKg shows elsewhere: "4 kg" read
@@ -2016,7 +2025,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
       structCostOfRender.set(k, sc);
     }
     // the platform's own Liza is in sc.fabric: it moves from the Truss & Masking tile to the Platform tile (owner ask 2026-12-16)
-    const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier) : 0;
+    const platLiza = sc ? platformLizaGuestPrice(zoneConfig[k], structRates, sc.fabric, guestPriceMultiplier, k) : 0;
     if (id === "truss") return sc ? sc.truss + sc.masking + sc.arches + sc.pillars + sc.glass + sc.fabric - platLiza : 0;
     if (id === "platform") return sc ? sc.platform + sc.carpet + platLiza : 0;
     // calcStructCost's own print total (same figure zoneTotal() folds in below) plus the existing printed walls, each priced as its own

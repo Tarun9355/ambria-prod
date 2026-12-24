@@ -54,3 +54,31 @@ describe("Also in Truss & Masking: the platform's Liza is not listed or counted 
     expect(platformLizaGuestPrice(zc, structRates, 99999)).toBe(3120);
   });
 });
+
+// Owner report 2026-12-24: an empty truss showed Rs1,375 on Truss & Masking with "Old stock used up on this date - 3.74 kg Liza billed
+// at the New rate". The 3.74 kg was the 16 x 16 platform's own Liza; its New-rate part stayed on the truss tile because only the
+// Old-rate price moved to the Platform.
+describe("platform Liza past the Old stock: the New-rate part moves with the platform", async () => {
+  const { calcZoneFabricCost } = await import("../../../lib/studio/pricing.js");
+  const inv = { rates: { lizaKgRate: 167, lizaKgRateNew: 314 } };
+  const zc = { plH: "2ft", floorDims: { L: 16, W: 16 }, trussQty: 1 }; // (16 + 2 x 16) x 0.078 = 3.74 kg
+  const sr = { trussInv: inv, rates: {}, fabricMultiplier: 2.5, fabricNewShare: { "z1|0": { liza: 3.74 } } };
+  const bill = calcZoneFabricCost(zc, inv, [], "moderate", undefined, sr.fabricNewShare["z1|0"]) * 2.5;
+  it("the whole bill is the platform's: nothing left on Truss & Masking", () => {
+    expect(Math.round(bill)).toBe(Math.round(3.74 * 314 * 2.5)); // Rs2,936 - Old rate would be Rs1,561: the Rs1,375 gap
+    expect(platformLizaGuestPrice(zc, sr, bill, 1, "z1")).toBeCloseTo(bill, 0);
+    expect(Math.round(bill - platformLizaGuestPrice(zc, sr, bill, 1, "z1"))).toBe(0);
+  });
+  it("without the zone key (or no share) it is the plain Old-rate price, as before", () => {
+    expect(platformLizaGuestPrice(zc, sr, 99999)).toBe(Math.round(3.74 * 167 * 2.5));
+    expect(platformLizaGuestPrice(zc, { ...sr, fabricNewShare: {} }, 99999, 1, "z1")).toBe(Math.round(3.74 * 167 * 2.5));
+  });
+  it("truss Liza + platform Liza: the truss's own figure + the platform's = the bill", () => {
+    const withTruss = { ...zc, trT: "Iron", dims: { L: 20, W: 10 }, d: { L: 20, W: 10 } };
+    const share = { liza: 2 };
+    const total = calcZoneFabricCost(withTruss, inv, [], "moderate", undefined, share) * 2.5;
+    const trussOwn = calcZoneFabricCost({ ...withTruss, _noPlatLiza: true }, inv, [], "moderate", undefined, share) * 2.5;
+    const plat = platformLizaGuestPrice(withTruss, { ...sr, fabricNewShare: { "z1|0": share } }, total, 1, "z1");
+    expect(Math.abs(trussOwn + plat - total)).toBeLessThanOrEqual(1);
+  });
+});
