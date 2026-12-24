@@ -4049,8 +4049,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
       shownSum,
       gap: liveTotal - shownSum,
       liveTotal,
-      // what of the Inventory blocked tile the income counts: the rental + the artificial stock (the tile names the rest)
-      invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal,
+      // what of the Inventory blocked tile the income counts: the rental, the artificial stock, and what the list holds but the
+      // income bills under its own heads - truss pieces (Truss), Liza / curtains / wall masking (Fabric), production and buying
+      // lines - the tile names the rest (cross-check 2026-12-24, Kamal: Fabric's Rs46,341 of fabric and Structure's Rs8,130 print
+      // buy read as "not in Deal Check rental")
+      invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal + ["truss", "fabric", "production", "buying"].reduce((s, h) => s + Math.round(Number(deptIncome[h]) || 0), 0),
       pct: (v) => (shownSum > 0 ? Math.round((v / shownSum) * 100) : 0),
     };
   }, [deptIncome, dept, fp, mpCost]);
@@ -6422,8 +6425,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             {(() => {
               const n = (v, s) => `${v} ${s}${v === 1 ? "" : "s"}`;
               // Beside the Inventory blocked figure (owner ask 2026-12-24: "price ke aage mention krdo"): why it is more than the income's
-              // rental + artificial - late changes and truck extras are held and priced here but not billed, and a kit's parts listed
-              // under their own department as well (or any other list-vs-Deal-Check difference) show as the list's extra.
+              // rental + artificial (+ truss / fabric heads) - late changes and truck extras are held and priced here but not billed, and a
+              // kit's parts listed under their own department as well (or any other list-vs-Deal-Check difference) show as the list's extra.
               const invTileNote = () => {
                 if (!deptIncome) return null;
                 const extra = Math.round(invBlockedTotal - income.invInIncome);
@@ -6431,7 +6434,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   `${fmt(income.invInIncome)} in income`,
                   lateChargesTotal > 0 && `+${fmt(lateChargesTotal)} late changes`,
                   truckExtraTotal > 0 && `+${fmt(truckExtraTotal)} added on trucks`,
-                  extra > 0 ? `+${fmt(extra)} not in Deal Check rental` : extra < 0 ? `−${fmt(-extra)} under Deal Check rental` : null,
+                  extra > 0 ? `+${fmt(extra)} extra in list` : extra < 0 ? `−${fmt(-extra)} less in list` : null,
                 ].filter(Boolean);
                 // a list of parts: each is kept on one line where it is shown (a lone "+" was left at a line end on a narrow tile)
                 return parts.length > 1 ? parts : null;

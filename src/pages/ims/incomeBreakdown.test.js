@@ -35,11 +35,11 @@ describe("IMS Dept Ops: Inventory blocked names its parts beside the figure", ()
   const src = readFileSync(resolve(__dirname, "DepartmentOpsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
   it("the tile carries a note built from the income's share, late changes, truck extras and the list's extra", () => {
     expect(src).toContain("valueNote: onsiteOnly ? null : invTileNote()");
-    expect(src).toContain("invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal,");
+    expect(src).toContain('invInIncome: Math.round(Number(deptIncome.rental) || 0) + artTotal + ["truss", "fabric", "production", "buying"].reduce((s, h) => s + Math.round(Number(deptIncome[h]) || 0), 0),');
     expect(src).toContain("`${fmt(income.invInIncome)} in income`");
     expect(src).toContain("late changes`");
     expect(src).toContain("added on trucks`");
-    expect(src).toContain("not in Deal Check rental`");
+    expect(src).toContain("extra in list`");
     expect(src).toContain("{t.valueNote && <span");
     expect(src).toContain("{i ? \" · \" : \"\"}<span className=\"whitespace-nowrap\">{x}</span></Fragment>");
   });
