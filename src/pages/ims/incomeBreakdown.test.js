@@ -17,3 +17,14 @@ describe("IMS Dept Ops: Total income opens its breakdown", () => {
     expect(src).toContain("crew as in Planning · Deal Check sent");
   });
 });
+
+// Owner ask 2026-12-24: "real flower toh expense hai na yahan thodi dikhega" - real flowers are a spend (mandi bills in Actuals),
+// not income: not a head in the breakdown, and taken out of Total income.
+describe("IMS Dept Ops: real flowers are not income", () => {
+  const src = readFileSync(resolve(__dirname, "DepartmentOpsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
+  it("Total income leaves the real-flower budget out", () => {
+    expect(src).toContain("+ liveManpower - realFloral);");
+    expect(src).not.toContain('{ label: "Real flowers (mandi)", value: realFloral }');
+    expect(src).not.toContain("planned buy · the real bills are in Actuals");
+  });
+});

@@ -359,7 +359,6 @@ Breakdown ¦ ब्रेकडाउन
 From Deal Check · ¦ डील चेक से ·
 Inventory rental ¦ इन्वेंटरी किराया
 rental of this department's items in the deal ¦ डील में इस डिपार्टमेंट के आइटम का किराया
-planned buy · the real bills are in Actuals ¦ प्लान की खरीद · असली बिल एक्चुअल्स में हैं
 own stock · also on Inventory blocked ¦ अपना स्टॉक · इन्वेंटरी ब्लॉक्ड में भी
 crew as in Planning ¦ प्लानिंग वाला क्रू
 Other / rounding ¦ बाकी / राउंडिंग

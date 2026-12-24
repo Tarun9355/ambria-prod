@@ -4020,14 +4020,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
     const artTotal = (dept === "Floral" && fp.artificial) ? Math.round(fp.artificial.total) : 0;
     const realFloral = dept === "Floral" ? Math.max(0, Math.round((deptIncome.florals || 0) - artTotal)) : 0;
     const liveManpower = Math.round(mpCost);   // edited crew plan (not the stale snapshot)
-    const liveTotal = Math.round((deptIncome.total || 0) - (deptIncome.manpower || 0) + liveManpower);
+    // Real flowers are not counted as income (owner ask 2026-12-24: "real flower toh expense hai na yahan thodi dikhega") - the
+    // mandi buy is a spend, shown in Actuals; the deal's budget for it is taken out of this department's income.
+    const liveTotal = Math.round((deptIncome.total || 0) - (deptIncome.manpower || 0) + liveManpower - realFloral);
     // Fixed order, so a head does not move the moment another one appears or drops to zero —
     // the position of a figure is how you find it again on the next event.
     const rows = [
       { label: "Inventory rental", value: deptIncome.rental },
       { label: "Truss", value: deptIncome.truss },
       { label: "Fabric / draping", value: deptIncome.fabric },
-      { label: "Real flowers (mandi)", value: realFloral },
       { label: "Artificial flowers", value: artTotal },
       { label: "Manpower", value: liveManpower },
       { label: "Production", value: deptIncome.production },
@@ -6316,7 +6317,6 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         {income.shown.map((r) => {
                           const note = r.label === "Manpower"
                             ? (Math.round(Number(deptIncome.manpower) || 0) !== r.value ? `crew as in Planning · Deal Check sent ${fmt(Number(deptIncome.manpower) || 0)}` : "crew as in Planning")
-                            : r.label === "Real flowers (mandi)" ? "planned buy · the real bills are in Actuals"
                             : r.label === "Artificial flowers" ? "own stock · also on Inventory blocked"
                             : r.label === "Inventory rental" ? "rental of this department's items in the deal"
                             : "";
