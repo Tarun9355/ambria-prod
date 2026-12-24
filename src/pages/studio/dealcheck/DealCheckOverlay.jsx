@@ -3189,6 +3189,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     transport: fmtTab(transport), power: fmtTab(power),
                     commission: fmtTab(commissionTotal), gyv: fmtTab(gyvFixed + bufferCost),
                   };
+                  // After the event these pills show the real Ops bills, not the plan the function list adds up to - tagged "actual"
+                  // so a Florals pill of ₹32,910 is not read as the sum of the functions' ₹2,25,784 plan (QA RC-304, owner 2026-12-23).
+                  const fmtPlan = (n) => "₹" + Math.round(n || 0).toLocaleString("en-IN");
+                  const TAB_ACTUAL = {
+                    florals: hasActuals && dcCostRollup.actualMandi > 0 ? `Actual: ${dcCostRollup.mandiSource === "ops" ? "flower mandi bills from Ambria Ops" : "mandi logged in IMS"}. Planned ${fmtPlan(dcCostRollup.florals)}.` : null,
+                    transport: hasActuals && dcCostRollup.transportSource ? `Actual: vehicle bills from Ambria Ops. Planned ${fmtPlan(dcCostRollup.transport)}.` : null,
+                    power: hasActuals && dcCostRollup.gensetSource ? `Actual: rental genset bills from Ambria Ops. Planned ${fmtPlan(genset)}.` : null,
+                  };
                   return TABS.map(t => {
                     // Every pill reserves the same second line, even a tab with no cost of its own
                     // (Inventory Status) — a mix of one- and two-line pills in the same wrapped row
@@ -3203,7 +3211,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           {t.id === "buying" && dcFabricBuy.lines.length > 0 && <span title="Fabric beyond stock — will be bought (see Buying)" style={{marginLeft:4,fontSize:9.5,padding:"2px 5px",borderRadius:4,background:"#FCEFD2",color:"#946417",fontWeight:800}}>🧵{dcFabricBuy.lines.length}</span>}
                           {t.id === "buying" && dcArtFlowerBuy.lines.length > 0 && <span title="Artificial flowers beyond stock — will be bought (see Buying)" style={{marginLeft:4,fontSize:9.5,padding:"2px 5px",borderRadius:4,background:"#FBD5E8",color:"#9D174D",fontWeight:800}}>🌸{dcArtFlowerBuy.lines.length}</span>}
                         </span>
-                        <span className="dc-money" style={{fontSize:10.5,fontWeight:700,opacity:amount?(on?0.85:0.55):0,marginTop:1}}>{!dcPriceSettled && amount ? <span aria-label="Loading price" className="dc-sk" style={{display:"inline-block",width:46,height:9,borderRadius:4,verticalAlign:"-1px"}}/> : amount || " "}</span>
+                        <span style={{display:"inline-flex",alignItems:"center",gap:4,marginTop:1}}><span className="dc-money" style={{fontSize:10.5,fontWeight:700,opacity:amount?(on?0.85:0.55):0}}>{!dcPriceSettled && amount ? <span aria-label="Loading price" className="dc-sk" style={{display:"inline-block",width:46,height:9,borderRadius:4,verticalAlign:"-1px"}}/> : amount || " "}</span>{dcPriceSettled && amount && TAB_ACTUAL[t.id] && <span title={TAB_ACTUAL[t.id]} aria-label={TAB_ACTUAL[t.id]} style={{fontSize:8.5,fontWeight:800,letterSpacing:0.5,textTransform:"uppercase",lineHeight:1,padding:"2px 5px",borderRadius:4,background:GOLD_SOFT,color:GOLD}}>actual</span>}</span>
                       </button>
                     );
                   });
