@@ -295,7 +295,7 @@ export default function DCFloralsTab({ ctx }) {
                                   under Inventory (Decor head's rule, QA RC-299, 2026-12-24) - shown beside it, not added in. */}
                               <span style={{fontSize:14,color:"#1A1A2E",fontWeight:600}}>Real flowers (mandi)</span>
                               <span style={{fontSize:26,fontWeight:700,color:"#1A1A2E",lineHeight:1.2,fontVariantNumeric:"tabular-nums"}}>₹{Math.round(realTotalCeiled).toLocaleString("en-IN")}</span>
-                              {totalArtificial >= 1 && <span title="Artificial flowers and greens from our own stock - counted under Inventory, not in Florals" style={{fontSize:12.5,color:"#BE185D",fontWeight:600,display:"inline-flex",alignItems:"center",gap:6}}>
+                              {totalArtificial >= 1 && <span title="Artificial flowers and greens from our own stock - counted under Inventory, not in Florals" style={{fontSize:12.5,color:"#BE185D",fontWeight:600,whiteSpace:"nowrap",display:"inline-flex",alignItems:"center",gap:6}}>
                                 <span style={{width:7,height:7,borderRadius:"50%",background:"#EC4899",display:"inline-block"}}/>
                                 Artificial ₹{Math.round(totalArtificial).toLocaleString("en-IN")} · under Inventory
                               </span>}
