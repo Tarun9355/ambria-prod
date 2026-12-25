@@ -106,3 +106,26 @@ export function trussPieceLines({ pillars = {}, beams = {}, bases = {} } = {}, p
   });
   return out;
 }
+
+// A zone's truss lines (its pillar / beam pieces and its Batta) carry the zone's BILLED truss between them, so Tenting's list holds
+// what Deal Check charges Tenting for truss (QA RC-311 follow-up, 2026-12-25: Kamal's list was Rs2,361 under its truss income). The
+// pieces are priced at the plain per-foot rate, but the zone is billed after a venue's standing discount, at the Repeat rate on a
+// Repeat zone (whose pieces were listed at Rs0), and a half box at the U / box average - so each line takes its share of the billed
+// figure by its plain value, the rounding rupees going to the biggest line. Lines with no plain value (or nothing billed) stay as they are.
+export function fitTrussLinesToBilled(lines, billed) {
+  const list = Array.isArray(lines) ? lines : [];
+  const target = Math.round(Number(billed) || 0);
+  const plain = list.reduce((s, l) => s + (Number(l.total) || 0), 0);
+  if (!list.length || !(plain > 0) || target < 0 || target === plain) return list;
+  const out = list.map((l) => {
+    const total = Math.round((Number(l.total) || 0) * target / plain);
+    const qty = Number(l.qty) || 0;
+    return { ...l, total, unit: qty > 0 ? Math.round(total / qty) : total };
+  });
+  const diff = target - out.reduce((s, l) => s + l.total, 0);
+  if (diff) {
+    const big = out.reduce((b, l, i) => (l.total > out[b].total ? i : b), 0);
+    out[big] = { ...out[big], total: out[big].total + diff };
+  }
+  return out;
+}

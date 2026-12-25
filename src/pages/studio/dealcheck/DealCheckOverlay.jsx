@@ -9,7 +9,7 @@ import { Fragment, useState, useEffect, useRef } from "react";
 import NumField from "../../../components/ui/NumField.jsx";
 import { dealAgencyFeePct } from "../../../lib/studio/agencyFee";
 import { floralPlanByFn, buildArtFlowerPlan } from "../../../lib/studio/floralCost";
-import { trussPieceLines } from "../../../lib/studio/trussLines";
+import { trussPieceLines, fitTrussLinesToBilled } from "../../../lib/studio/trussLines";
 import { prefsOf, prefsPatch, setPrefsPatch, clearPrefsPatch, assignCarpets, floorSqftOf, CARPET_PREF_LABELS, CARPET_PREF_MAX } from "../../../lib/studio/carpetPrefs";
 import { validDecision } from "../../../lib/ims/carpetPlan";
 import { elementChoices, ELEMENT_PREF_LABELS } from "../../../lib/studio/elementPrefs";
@@ -1340,6 +1340,7 @@ export default function DealCheckOverlay({ ctx }) {
                     // rollup's truss cost, the Tenting pull-list pillar/beam/batta quantities below, or
                     // (transitively) Deal Check's Truss tab total.
                     const pv = scaleTrussPreview(calcZoneTrussPreview(row, tInv), row.trussQty);
+                    let rowTrussBilled = 0; // what this zone's truss is billed - its list lines below carry exactly this (fitTrussLinesToBilled)
                     if (pv?.costs?.actual) {
                       // The venue's standing-truss discount and a Repeat zone's do not stack: each part
                       // takes only the bigger of the two (trussDiscountedCosts, pricing.js) — same as
@@ -1347,6 +1348,7 @@ export default function DealCheckOverlay({ ctx }) {
                       const _detail = _venueTrussHere ? zoneTrussStandingDiscountDetail(row, tInv, _venueTrussHere) : null;
                       const netActual = trussDiscountedCosts(pv.costs, _detail, isRepeat).actual;
                       truss += netActual; byFn[fi].truss += netActual; addD("Tenting", "truss", netActual); // truss steel → Tenting
+                      rowTrussBilled = netActual;
                     }
                     // Truss requirement → loadable line items grouped BY SIZE (e.g. "Truss pillar 15ft").
                     // Pushed per-zone here; the size-keyed names merge across all zones below. Still
@@ -1379,25 +1381,26 @@ export default function DealCheckOverlay({ ctx }) {
                       // piece's own length — e.g. a 12ft pillar at ₹20/RFT prices at ₹240 each. Used to
                       // show the "how" here, not to re-derive it — the zone's actually-billed truss
                       // cost (netActual, added to `truss` above) stays the source of truth; for a
-                      // half_box zone that cost is a U/box hybrid average, so these lines' own sum can
-                      // legitimately disagree with it (Dept Ops already flags such a row instead of
-                      // treating the mismatch as a bug — see its own "WHY THE TOTAL IS NOT ALWAYS RATE
-                      // × QTY" comment).
+                      // half_box zone that cost is a U/box hybrid average - so the lines are then fitted to
+                      // the zone's billed truss (fitTrussLinesToBilled, below), and their sum equals it.
                       const pillarRftRateEff = pv.costs.pillarRft > 0 ? pv.costs.pillarCost / pv.costs.pillarRft : 0;
                       const beamRftRateEff = pv.costs.beamRft > 0 ? pv.costs.beamCost / pv.costs.beamRft : 0;
                       // one line per stock item and size - a ground beam joins its size's "Truss beam Nft" line (lib/studio/trussLines)
-                      trussPieceLines({ pillars: pmap, beams: bmap, bases: smap }, pillarRftRateEff, beamRftRateEff, row.trussMaterial)
+                      const _trLines = trussPieceLines({ pillars: pmap, beams: bmap, bases: smap }, pillarRftRateEff, beamRftRateEff, row.trussMaterial)
                         // fnIdx: which function this truss is in — kept per function on the merged line (byFn), so IMS Dept Ops'
                         // one-function view lists it; without it the truss read as "not in any of this function's zones" and was
                         // hidden there (owner report 2026-11-21: "haldi mai truss kyu ni aari, build mai toh hai")
                         // trussUse: which zone's truss these pieces are for and what kind it is ("Single U ×2 pole") - the merged
                         // line only said "truss structure", while the setup book names the type (owner report 2026-11-21:
                         // "inventory block mai single u double u nahi dikhara jabki pdf mai hai")
-                        .forEach((l) => deptInv["Tenting"].push({ ...l, ...(listRepeatTruss ? { unit: 0, total: 0 } : {}), photo: "", sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(l.qty), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] }));
+                        .map((l) => ({ ...l, photo: "", sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(l.qty), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] }));
                       if (pv.batta?.rftWithBuffer > 0 && pv.costs.battaCost > 0) {
-                        const battaUnit = listRepeatTruss ? 0 : Math.round(pv.costs.battaCost / pv.batta.rftWithBuffer);
-                        deptInv["Tenting"].push({ name: "Batta", photo: "", qtyUnit: "rft", qty: pv.batta.rftWithBuffer, unit: battaUnit, total: listRepeatTruss ? 0 : Math.round(pv.costs.battaCost), sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(pv.batta.rftWithBuffer), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] });
+                        _trLines.push({ name: "Batta", photo: "", qtyUnit: "rft", qty: pv.batta.rftWithBuffer, unit: Math.round(pv.costs.battaCost / pv.batta.rftWithBuffer), total: Math.round(pv.costs.battaCost), sub: "truss structure", fnIdx: fi, trussUse: [{ ...trussUseOf(pv.batta.rftWithBuffer), fnIdx: fi, ...(listRepeatTruss ? { repeat: true } : {}) }] });
                       }
+                      // The zone's lines carry what its truss is billed (QA RC-311 follow-up, 2026-12-25): a Repeat zone's pieces at the Repeat
+                      // rate instead of Rs0, a venue's standing discount and a half box's U / box average taken in - so Tenting's list matches
+                      // its truss income. IMS still decides a Repeat piece standing vs load from trussUse[].repeat (lib/repeatGuard), not from its Rs.
+                      fitTrussLinesToBilled(_trLines, rowTrussBilled).forEach((l) => deptInv["Tenting"].push(l));
                     }
                     // Old stock first, then New (owner ask 2026-12-09) - the same per-row share the guest price bills (StudioApp fabricOverflow)
                     const fabCost = calcZoneFabricCost(row, tInv, anchors, row.drapeDensity || density, row.dcFabricMult, fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${ri}`]) * repeatFabMult;

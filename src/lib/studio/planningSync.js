@@ -107,7 +107,9 @@ export function planningUpcoming(eo, now = Date.now()) {
 // v33 (2026-12-02): a Flex floor (not a stock carpet) no longer gets a line in Tenting's inventory list - its cost stays.
 // v34 (2026-12-12): a truss pillar / beam line names its material - "Iron Truss pillar 10ft", "Pole Truss beam 8ft", "Aluminium
 // Truss pillar 12ft" (a deal with two materials gets two lines); and the Florals plan Deal Check pushes is fully artificial (no stock limit).
-export const PLANNING_SNAPSHOT_VERSION = 34;
+// v35 (2026-12-25): a zone's truss lines in Tenting's list (pieces + Batta) carry the zone's billed truss - a Repeat zone's at the Repeat rate
+// instead of Rs0, venue standing discount and half-box average taken in - so the list matches Tenting's truss income (QA RC-311 follow-up).
+export const PLANNING_SNAPSHOT_VERSION = 35;
 const PLANNING_SNAPSHOT_SHIPPED_AT = Date.parse("2026-12-02T10:00:00Z");
 export const planningSnapshotOutdated = (eo) => (Number(eo?.deptSnapVer) || 1) < PLANNING_SNAPSHOT_VERSION;
 

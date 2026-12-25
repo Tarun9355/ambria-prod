@@ -45,9 +45,9 @@ describe("wiring", () => {
   const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
   const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
   const book = readFileSync(new URL("./deptBookHtml.js", import.meta.url), "utf8");
-  it("Deal Check lists a manual Repeat's truss pieces at ₹0, marked repeat; billing still at the Repeat rate", () => {
+  it("Deal Check lists a manual Repeat's truss pieces at the Repeat rate (was ₹0), marked repeat; billing at the Repeat rate", () => {
     expect(dc).toMatch(/if \(\(!skipTrussPull \|\| listRepeatTruss\) && row\.trussQty !== 0/);
-    expect(dc).toMatch(/listRepeatTruss \? \{ unit: 0, total: 0 \} : \{\}/);
+    expect(dc).toMatch(/fitTrussLinesToBilled\(_trLines, rowTrussBilled\)/); // since 2026-12-25 the pieces carry the zone's billed (Repeat-rate) truss, not Rs0 (QA RC-311 follow-up)
     expect(dc).toMatch(/listRepeatTruss \? \{ repeat: true \} : \{\}/);
     expect(dc).toMatch(/trussDiscountedCosts\(pv\.costs, _detail, isRepeat\)/);
   });

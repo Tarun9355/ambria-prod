@@ -58,8 +58,8 @@ describe("(c) chip on -> Repeat, listed with trussUse[].repeat, standing only wh
     const costs = { pillarCost: 1000, beamCost: 600, battaCost: 200, actual: 1800 };
     expect(trussDiscountedCosts(costs, null, true)).toEqual({ pillarCost: 750, beamCost: 450, battaCost: 150, actual: 1350 });
   });
-  it("Deal Check lists a chip zone's pieces at ₹0 marked repeat", () => {
-    expect(dc).toMatch(/listRepeatTruss \? \{ unit: 0, total: 0 \} : \{\}/);
+  it("Deal Check lists a chip zone's pieces at its billed Repeat rate (was ₹0), marked repeat", () => {
+    expect(dc).toMatch(/fitTrussLinesToBilled\(_trLines, rowTrussBilled\)/); // since 2026-12-25 the pieces carry the zone's billed (Repeat-rate) truss, not Rs0 (QA RC-311 follow-up)
     expect(dc).toMatch(/trussUse: \[\{ \.\.\.trussUseOf\(l\.qty\), fnIdx: fi, \.\.\.\(listRepeatTruss \? \{ repeat: true \} : \{\}\) \}\]/);
   });
   const line = { id: "p12", name: "Truss pillar 12ft", qty: 10, trussUse: [{ zone: "Stage", fnIdx: 1, qty: 4, repeat: true }, { zone: "Entry", fnIdx: 1, qty: 6 }] };
