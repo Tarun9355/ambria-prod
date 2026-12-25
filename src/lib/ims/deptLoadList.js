@@ -95,6 +95,36 @@ export function kitPartOfDeptOf({ sel, inventory, catToDept }) {
   };
 }
 
+// What of a kit row's ₹ is billed under another department: Deal Check keeps the whole kit price on the kit's line and ALSO files each
+// part of another department as that department's own `fromKit` row with its share (dealcheck/DealCheckOverlay.jsx's dept split), so the
+// kit's department counted those parts a second time - Kamal's Floral list held Rs2,240 of Lighting's lamps inside its console kits, shown
+// as "extra in list" (QA RC-311, 2026-12-25). Each other department's row counted once, at the share it carries there.
+// Returns { value, names } - value 0 when every part is the kit department's own.
+export function kitPartsElsewhereOf({ sel, inventory, catToDept }) {
+  return (x, d0) => {
+    const comps = Array.isArray(x?.components) ? x.components : [];
+    if (!x?.isKit || !comps.length) return { value: 0, names: [] };
+    const kn = String(x.name || "").trim().toLowerCase();
+    const seen = new Set();
+    let value = 0;
+    const names = [];
+    comps.forEach((cp) => {
+      const ci = cp?.imsId ? itemById(inventory, cp.imsId) : null;
+      const d = catToDept((ci && (ci.cat || ci.category)) || cp?.sub || "");
+      if (!d || d === d0) return;
+      const pn = String(cp?.name || "").trim().toLowerCase();
+      (Array.isArray(sel?.deptInventory?.[d]) ? sel.deptInventory[d] : []).forEach((r) => {
+        if (!r || seen.has(r) || String(r.fromKit || "").trim().toLowerCase() !== kn) return;
+        if (!((cp?.imsId && r.imsId && String(r.imsId) === String(cp.imsId)) || String(r.name || "").trim().toLowerCase() === pn)) return;
+        seen.add(r);
+        value += Number(r.total) || 0;
+        if (!names.includes(r.name)) names.push(r.name);
+      });
+    });
+    return { value: Math.round(value), names };
+  };
+}
+
 // What one item has reserved for THIS event at its busiest date (live entries, not added on a truck). Blocks are kept one entry per date,
 // and the same pieces serve every date, so adding the dates up counted them once per day (site audit 2026-11-27: 10 chairs on 3 dates
 // read "need 30"). The same rule mappedStockRowsOf uses.
@@ -181,13 +211,16 @@ function blockedGroupedForSnap(d, { sel, inventory, blocks, catToDept, mappedSto
   const kitPartOfDept = kitPartOfDeptOf({ sel, inventory, catToDept });
   const snapD = (sel?.deptInventory && Array.isArray(sel.deptInventory[d])) ? sel.deptInventory[d] : null;
   if (snapD && snapD.length) {
+    // a kit line carries only its own department's part of the price: the parts another department lists as its own come off (kitPartsElsewhereOf)
+    const partsElse = kitPartsElsewhereOf({ sel, inventory, catToDept });
+    const elseOf = new Map(snapD.map((x) => [x, partsElse(x, d)]));
     // fromKit carried through from the snapshot: Deal Check splits a kit's parts across departments by each part's own category, so a
     // row can be a component of a kit owned by another department. It is the only record of that parent.
     // A production / buying row names the inventory item it is modelled on (imsId = its reference), but it is a different thing - made or
     // bought - so it is never keyed as that rented item (site audit 2026-11-27: "Chairs need 60" = 50 rented + 10 production under one
     // line). Platform (sqft) and Batta (running ft incl. buffer) came with no unit, so "need 448" read as pieces.
     const unitOf = (x) => x.qtyUnit || (/^platform$/i.test(String(x.name || "").trim()) ? "sqft" : /^batta$/i.test(String(x.name || "").trim()) ? "rft" : "");
-    const rows = snapD.map((x, i) => ({ id: x.name + i, invId: x.prodOrBuy ? null : (x.imsId || null), refInvId: x.prodOrBuy ? (x.imsId || null) : null, name: x.name, photo: x.photo || "", qty: x.qty || 0, rentalQty: x.rentalQty != null ? x.rentalQty : (x.qty || 0), byFn: x.byFn || null, calc: x.calc || null, unit: x.unit || 0, total: x.total || 0, sub: x.sub || "", isKit: !!x.isKit, fromKit: x.fromKit || null, components: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)) : null, kitPartsTotal: Array.isArray(x.components) ? x.components.reduce((t, c) => t + (Number(c.total) || 0), 0) : 0, recipeParts: Array.isArray(x.recipeParts) ? x.recipeParts : null, shortQty: x.shortQty || 0, shortCost: x.shortCost || 0, outOfStock: !!x.outOfStock, prodOrBuy: x.prodOrBuy || null, isSwapped: swaps.has(x.name), swappedFrom: swaps.get(x.name)?.swappedFrom || null, qtyUnit: unitOf(x), parts: Array.isArray(x.parts) ? x.parts : null, foc: !!x.foc, fnIdx: x.fnIdx ?? null, platformRiser: !!x.platformRiser, riserUnmapped: !!x.riserUnmapped }));
+    const rows = snapD.map((x, i) => ({ id: x.name + i, invId: x.prodOrBuy ? null : (x.imsId || null), refInvId: x.prodOrBuy ? (x.imsId || null) : null, name: x.name, photo: x.photo || "", qty: x.qty || 0, rentalQty: x.rentalQty != null ? x.rentalQty : (x.qty || 0), byFn: x.byFn || null, calc: x.calc || null, unit: x.unit || 0, total: Math.max(0, (x.total || 0) - elseOf.get(x).value), ...(elseOf.get(x).value > 0 ? { partsElsewhere: elseOf.get(x).value, partsElsewhereNames: elseOf.get(x).names } : {}), sub: x.sub || "", isKit: !!x.isKit, fromKit: x.fromKit || null, components: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)) : null, kitPartsTotal: Array.isArray(x.components) ? x.components.filter(cp => kitPartOfDept(cp, x.name, d)).reduce((t, c) => t + (Number(c.total) || 0), 0) : 0, recipeParts: Array.isArray(x.recipeParts) ? x.recipeParts : null, shortQty: x.shortQty || 0, shortCost: x.shortCost || 0, outOfStock: !!x.outOfStock, prodOrBuy: x.prodOrBuy || null, isSwapped: swaps.has(x.name), swappedFrom: swaps.get(x.name)?.swappedFrom || null, qtyUnit: unitOf(x), parts: Array.isArray(x.parts) ? x.parts : null, foc: !!x.foc, fnIdx: x.fnIdx ?? null, platformRiser: !!x.platformRiser, riserUnmapped: !!x.riserUnmapped }));
     // Every truss piece together, then Batta, then Platform (owner ask 2026-12-02), then the rest; inside each: short items first,
     // then Production/Buying, then everything else. FOC last of all. Stable within each group.
     const rank = (it) => (it.shortQty > 0 ? 0 : it.prodOrBuy ? 1 : 2);

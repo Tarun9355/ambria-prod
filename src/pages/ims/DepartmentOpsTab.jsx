@@ -2258,7 +2258,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             kitPartsValue = extraQty * rate;
           }
         }
-        const total = it.byFn ? Math.round((Number(fnRow?.total) || 0) + kitPartsValue) : Math.round((Number(it.total) || 0) * ((Number(it.qty) || 0) > 0 ? q / Number(it.qty) : 1));
+        // a kit line holds only its own department's part of the price (lib/ims/deptLoadList kitPartsElsewhereOf, QA RC-311) - byFn still carries
+        // the whole kit, so this function takes its share of the parts billed under another department off, by its qty of the kit
+        let elseShare = 0;
+        if (it.byFn && Number(it.partsElsewhere) > 0) {
+          const allQty = Object.values(it.byFn).reduce((sum, r) => sum + (Number(r.rentalQty ?? r.qty) || 0), 0);
+          elseShare = allQty > 0 ? Number(it.partsElsewhere) * (fnRow ? (Number(fnRow.rentalQty ?? fnRow.qty) || 0) : 0) / allQty : 0;
+        }
+        const total = it.byFn ? Math.max(0, Math.round((Number(fnRow?.total) || 0) + kitPartsValue - elseShare)) : Math.round((Number(it.total) || 0) * ((Number(it.qty) || 0) > 0 ? q / Number(it.qty) : 1));
         // What this function LOADS: its need less the pieces already standing at the venue from the day before (the date columns' rule). Functions of one
         // date at one venue share the pieces, so the one with the largest need carries that day's load and the others load nothing new.
         let load = q;
@@ -2297,7 +2304,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         const pieceRow = it.pieceRow || kitPartsValue > 0;
         // a Mapping flower's artificial row (stockOnly) shows this function's share of its ₹, not the whole event's (lib/ims/deptLoadList byFn.infoTotal)
         const infoTotal = it.stockOnly && fnRow && fnRow.infoTotal != null ? fnRow.infoTotal : it.infoTotal;
-        return { ...it, src: it, qty: load, rentalQty: q, total, infoTotal, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty };
+        const partsElsewhere = Number(it.partsElsewhere) > 0 ? Math.round(it.byFn ? elseShare : Number(it.partsElsewhere) * ((Number(it.qty) || 0) > 0 ? q / Number(it.qty) : 1)) : 0;
+        return { ...it, src: it, qty: load, rentalQty: q, total, infoTotal, shortQty: Math.min(Number(it.shortQty) || 0, q), calc, pieceRow, pieceQty, partsElsewhere };
       }).filter(Boolean)
     : invBase;
   const invWholeOnly = invScoped ? invBase.length - invShown.length : 0;
@@ -7275,9 +7283,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           ...(c.dateAdj !== 0 ? [[c.dateAdj < 0 ? "Date category discount" : "Date category markup", c.dateAdj, dm.length === 1 ? `×${dm[0]}` : ""]] : []),
                           ...(c.disc !== 0 ? [["Repeat / standing / reuse discount", c.disc, "only the biggest applies"]] : []),
                           ...(c.short > 0 ? [[`Short ×${it.shortQty || ""}, at production cost`, c.short, it.outOfStock ? "cannot be made — pick another item in Build" : "to be made or bought"]] : []),
+                          // a kit's parts of another department are that department's own line and income - off this one (QA RC-311)
+                          ...(Number(it.partsElsewhere) > 0 ? [["Parts billed under another department", -Number(it.partsElsewhere), (it.partsElsewhereNames || []).join(", ") || "listed there as their own line"]] : []),
                         ] : [
                           ["Rate × quantity", derived, `${fmt(it.unit)} × ${rentalQty}`],
-                          ...(mismatch ? [["Kit parts, discounts and other adjustments", Math.round(Number(it.total) || 0) - derived, "worked out by Deal Check"]] : []),
+                          ...(Number(it.partsElsewhere) > 0 ? [["Parts billed under another department", -Number(it.partsElsewhere), (it.partsElsewhereNames || []).join(", ") || "listed there as their own line"]] : []),
+                          ...(Math.round(Number(it.total) || 0) - derived + (Number(it.partsElsewhere) || 0) !== 0 ? [["Kit parts, discounts and other adjustments", Math.round(Number(it.total) || 0) - derived + (Number(it.partsElsewhere) || 0), "worked out by Deal Check"]] : []),
                         ];
                         return (
                           <div className="ui-reveal-in bg-slate-50 px-3 py-1.5 divide-y divide-slate-100">
