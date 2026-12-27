@@ -77,7 +77,16 @@ describe("IMS Dept Ops shows Casual Labour with Manpower", () => {
   it("Actual cost still counts every Ops row (Net unchanged) and the crew figure is not touched", () => {
     expect(src).toMatch(/const opsExpenseTotal = opsExpenses\.reduce\(/);
     expect(src).toMatch(/const actualCost = mandiSpend \+ expenseTotal;/);
-    expect(src).not.toMatch(/mpCost \+ opsCasualTotal|opsCasualTotal \+ mpCost/);
+    // income keeps the crew alone; only the Manpower total on screen adds the bills (below)
+    expect(src).toMatch(/const liveManpower = Math\.round\(mpCost\);/);
+    expect(src.match(/mpCost \+ opsCasualTotal|opsCasualTotal \+ mpCost/g)).toHaveLength(1);
+  });
+  it("the Manpower tile and panel total add the bills to the crew (owner 2026-12-27: '160 total mai bhi add hona chaiye')", () => {
+    expect(src).toMatch(/const mpTotalShown = mpCost \+ opsCasualTotal;/);
+    expect(src).toMatch(/const mpPanelTotal = mpScoped \? mpShownCost : mpShownCost \+ opsCasualTotal;/);
+    expect(src).toMatch(/title: "Manpower plan"[^\n]*value: fmt\(mpTotalShown\)/);
+    expect(src).toMatch(/\{fmt\(mpPanelTotal\)\}<\/div>/);
+    expect(src).not.toMatch(/Not added to the crew total above/);
   });
   it("the Manpower panel lists the bills, the Actuals list keeps one line pointing to it, the PDF names them", () => {
     expect(src).toMatch(/Casual labour paid through Ops · \{opsCasual\.length\}/);
