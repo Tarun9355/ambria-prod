@@ -45,7 +45,11 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
     if (crewLine && !a.hasActuals) note = Math.round(actual) === Math.round(planned) ? (planned > 0 ? NOT_LOGGED : "") : "crew as in Planning";
     else if (!a?.hasActuals) note = planned > 0 ? NOT_LOGGED : "";
     else if (key === "rental") note = (Number(a.lateChargesTotal) || 0) > 0 ? `+ ${fmt(a.lateChargesTotal)} changed in the last 48 hours` : "no late changes";
-    else if (key === "manpower") note = Math.round(actual) === Math.round(planned) ? "same as plan" : "crew as in Planning";
+    else if (key === "manpower") {
+      const cas = Number(a.casualLabour) || 0;
+      const crew = actual - cas;
+      note = [Math.round(crew) === Math.round(planned) ? "crew same as plan" : "crew as in Planning", cas > 0 ? `+ ${fmt(cas)} casual labour` : ""].filter(Boolean).join(" ");
+    }
     else if (SAME_AS_PLAN.has(key)) note = "same as plan";
     else if (Math.round(actual) === Math.round(planned)) note = "same as plan";
     return { d, planned, actual, note };
@@ -116,11 +120,14 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
     lines = [
       "Planned: the crew in the Studio plan.",
       "Actual: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
-      "Labour paid through Ambria Ops (Casual Labour) is not in this line - it is under On-site expenses.",
+      "+ Labour paid through Ambria Ops (Casual Labour), on the department that logged it. Food and other site costs stay under On-site expenses.",
     ];
+    const cas = depts.flatMap((d) => (plActual[d]?.casualRows || []).map((e) => ({ ...e, department: e?.department || d })));
+    items = cas.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, e.department), amount: Number(e?.amount) || 0 })).filter((i) => i.amount > 0);
+    itemsTitle = "Casual labour from Ops";
   } else if (key === "expenses") {
     lines = [
-      "Real spend logged after the event: Ambria Ops bills (except mandi, vehicles and genset, which have their own lines above) and expenses typed in IMS Dept Ops.",
+      "Real spend logged after the event: Ambria Ops bills (except mandi, vehicles, genset and casual labour, which have their own lines above) and expenses typed in IMS Dept Ops.",
       "Nothing is planned for these, so all of it is added to the cost.",
     ];
     const all = depts.flatMap((d) => (plActual[d]?.hasActuals ? (plActual[d]?.expenses || []) : []).map((e) => ({ ...e, department: e?.department || d })));

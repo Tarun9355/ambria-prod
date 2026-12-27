@@ -35,7 +35,7 @@ import { tripsOf } from "../../../lib/ims/eventTrucks";
 import { sentTripsSummary } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
-import { isMandiExpense, isConveyanceExpense, isGensetExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
+import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -2308,6 +2308,18 @@ export default function DealCheckOverlay({ ctx }) {
           const opsGensetTotal = (dcOpsExpenses || []).filter(isGensetExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
           const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;
           const gensetSource = opsGensetTotal > 0 ? "ops" : null;
+          // Casual Labour rows from Ops = labour, so they sit on their department's Manpower line, added to its crew - not an
+          // on-site expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"; food stays on-site). The total
+          // cost is unchanged, it only moves line. A row with no known department stays an on-site expense.
+          const isCrewLabour = (e) => isCasualLabourExpense(e) && !isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && DEPTS.includes(e?.department);
+          const casualByDept = {};
+          let opsCasualTotal = 0;
+          (dcOpsExpenses || []).forEach(e => {
+            if (!isCrewLabour(e)) return;
+            const amt = Number(e.amount) || 0;
+            const c = casualByDept[e.department] || (casualByDept[e.department] = { total: 0, rows: [] });
+            c.total += amt; c.rows.push(e); opsCasualTotal += amt;
+          });
           // Real on-site spend from the separate Ambria Ops app (fuel/labour/vendor/mandi, with
           // receipts/approvals) — grouped by department so it folds into each department's own
           // actuals below, the same way the hand-typed IMS expense rows already do. Previously this
@@ -2316,7 +2328,7 @@ export default function DealCheckOverlay({ ctx }) {
           const opsExpByDept = {};
           // Mandi rows are the Florals line, Conveyance & Cartage rows the Transport line (effTransport) and Rental Genset rows the
           // Power line (effGenset), so none of them is an on-site expense too.
-          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e) || isCrewLabour(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
           // What each department ACTUALLY SPENT, worked out exactly the way IMS Planning's Dept Ops "Actual cost" card is (owner ask
           // 2026-12-21: "jo planning mai hai wahi dikhne chaiye deal check mai bhi"): that department's Ops rows (already homed -
           // Conveyance & Cartage under Transport, mandi under Floral), the expense rows typed in Dept Ops, and for Floral the mandi
@@ -2331,7 +2343,7 @@ export default function DealCheckOverlay({ ctx }) {
           });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
-          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e)) actualExpenses += Number(e.amount) || 0; });
+          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && !isCrewLabour(e)) actualExpenses += Number(e.amount) || 0; });
           // A department's crew cost exactly as IMS Planning → Dept Ops works it out: the same buildDeptCrew (lib/ims/deptCrew)
           // over the event order's synced crew snapshot (dcEoActuals, expanded so its crew traces are back) + the head's edits.
           // deptMpReconciled skips Planning's function-driven per-shift defaults, the setup shift and the edit-basis check, so Deal
@@ -2405,17 +2417,19 @@ export default function DealCheckOverlay({ ctx }) {
             const powerActual = realPower > 0 ? realPower : planned.power;
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
             const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower; // Planning's crew whenever the snapshot is there (owner 2026-12-22)
+            const casualLabour = casualByDept[d]?.total || 0; // Ops Casual Labour, on this Manpower line (owner 2026-12-27)
             const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
-            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + mpCost + planned.production + planned.buying + expenseTotal;
+            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + mpCost + casualLabour + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
               rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
-              power: powerActual, manpower: mpCost, production: planned.production, buying: planned.buying,
+              power: powerActual, manpower: mpCost + casualLabour, crewManpower: mpCost, casualLabour, casualRows: casualByDept[d]?.rows || [],
+              production: planned.production, buying: planned.buying,
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
-              hasActuals: realMandi > 0 || realTransport > 0 || realPower > 0 || expenseTotal > 0 || mpEdited || lateChargesTotal > 0,
+              hasActuals: realMandi > 0 || realTransport > 0 || realPower > 0 || expenseTotal > 0 || casualLabour > 0 || mpEdited || lateChargesTotal > 0,
             };
           });
           // Rolled up across every department so the DEAL-WIDE actual cost (baseActual/grandActual
@@ -2434,11 +2448,11 @@ export default function DealCheckOverlay({ ctx }) {
           const deptIncomeShown = {};
           DEPTS.forEach(d => {
             const p = dept[d] || {};
-            const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].manpower : (p.manpower || 0));
+            const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].crewManpower : (p.manpower || 0)); // crew only - Casual Labour is a cost, not income
             deptIncomeShown[d] = { ...p, manpower: mp, planManpower: p.manpower || 0, total: (p.total || 0) - (p.manpower || 0) + mp };
           });
           const effManpower = manpower + mpDelta;
-          const hasActuals = actualMandi > 0 || opsConveyanceTotal > 0 || opsGensetTotal > 0 || actualExpenses > 0 || anyMpEdited || lateChargesTotalAll > 0;
+          const hasActuals = actualMandi > 0 || opsConveyanceTotal > 0 || opsGensetTotal > 0 || actualExpenses > 0 || opsCasualTotal > 0 || anyMpEdited || lateChargesTotalAll > 0;
           const effFlorals = floralsWithMandi(florals);
           // genset (our genset cost, the Power tab) is part of what the deal costs us - it was worked out for the Power tab's
           // pill only and left out of the total (owner report 2026-11-03: "power is not added in the overall cost"). It sits in
@@ -2456,7 +2470,7 @@ export default function DealCheckOverlay({ ctx }) {
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
           // the artificial flowers sit in rental now (RC-299); once mandi is logged they are still not a cost (owner 2026-12-21)
           const rentalActualAll = actualMandi > 0 ? rental - floralsArtificial : rental;
-          const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
+          const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + opsCasualTotal + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
           const grand = base + Math.round(base * 0.05) + Math.round(base * 0.03);
@@ -2581,7 +2595,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6110,7 +6124,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   );
                 })() : dcActiveTab === "gyv" ? (() => {
                   // ═══ GYV FIXED & BUFFER COST TAB — reads from shared dcCostRollup ═══
-                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
+                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, opsCasualTotal = 0, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
                   const baseCost = hasActuals ? baseActual : baseProj;
                   // Project total = production cost + GYV/buffer + venue commission. Commission used
                   // to be excluded here (a "company-level payout" kept out of "what building this event
@@ -6139,9 +6153,10 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     ...(dcCostRollup.effGenset > 0 ? [{ icon: "⚡", label: "Power", value: dcCostRollup.effGenset,
                       flag: dcCostRollup.gensetSource ? "actual" : null,
                       note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),
-                    { icon: "👷", label: "Manpower",   value: mpDelta ? effManpower : manpower,
-                      flag: mpDelta ? "adjusted" : null,
-                      note: mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null },
+                    // + Casual Labour paid through Ops (owner 2026-12-27: it is manpower, not an on-site expense)
+                    { icon: "👷", label: "Manpower",   value: (mpDelta ? effManpower : manpower) + opsCasualTotal,
+                      flag: mpDelta ? "adjusted" : opsCasualTotal > 0 ? "actual" : null,
+                      note: [mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `incl. ${fmt(opsCasualTotal)} casual labour (Ops)` : null].filter(Boolean).join(" · ") || null },
                     { icon: "🛒", label: "Buying",     value: buyTotal },
                     { icon: "🏭", label: "Production", value: produceTotal },
                     // items IMS ops added on trucks at dispatch (not in the deal): our cost, not the client's

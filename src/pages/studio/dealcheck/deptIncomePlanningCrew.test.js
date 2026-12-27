@@ -25,7 +25,7 @@ describe("Department Income panel uses the Planning crew", () => {
   });
 
   it("the rollup builds deptIncomeShown from deptActual's manpower and returns it", () => {
-    expect(dc).toContain("const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].manpower : (p.manpower || 0));");
+    expect(dc).toContain("const mp = crewSel ? planningCrewCost(d, aDeptOps?.[d]) : (deptActual[d] ? deptActual[d].crewManpower : (p.manpower || 0)); // crew only - Casual Labour is a cost, not income"); // crewManpower: Casual Labour stays out of income (2026-12-27)
     expect(dc).toContain("mpDelta += (planningCrewCost(d, dd) - (dept[d]?.manpower || 0));");
     expect(dc).toContain("const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower;");
     // P&L: every department billed at the Planning crew once the snapshot is there, edited or not (owner 2026-12-22)

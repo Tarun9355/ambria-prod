@@ -124,6 +124,10 @@ export const isMandiExpense = (e) => !isConveyanceExpense(e) && /mandi/i.test(St
 // genset cost and are never also an on-site expense - the same rule as conveyance for Transport. They stay in the department
 // that logged them (Lighting), so IMS Dept Ops and the "Actually spent" card are unchanged.
 export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
+// Casual Labour rows (labour paid through Ops) count in Deal Check's P&L on their department's Manpower line, not as an on-site
+// expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"). Added to the crew there, so the total cost is
+// unchanged. Food and every other category stay on-site expenses ("food expense on site mai hi rehne do").
+export const isCasualLabourExpense = (e) => /casual\s*labou?r/i.test(String(e?.category || ""));
 export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : loggedDept);
 // Rows tagged with the department they were fetched under → `department` is where they count,
 // `loggedDept` keeps who logged them (shown as "logged by …" when it differs).

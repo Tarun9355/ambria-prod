@@ -23,7 +23,9 @@ const plDept = {
 };
 const plActual = {
   Floral: { hasActuals: true, rental: 93284, florals: 27800, manpower: 29860, lateChargesTotal: 0, expenses: [], expenseTotal: 0 },
-  Tenting: { hasActuals: true, rental: 81645 + 30000, truss: 21057, manpower: 84300, lateChargesTotal: 30000, expenses: [ops[5]], expenseTotal: 14600 },
+  // Casual Labour sits on the Manpower line (owner 2026-12-27), food stays an on-site expense
+  Tenting: { hasActuals: true, rental: 81645 + 30000, truss: 21057, manpower: 84300 + 14600, crewManpower: 84300, casualLabour: 14600, casualRows: [ops[5]], lateChargesTotal: 30000,
+    expenses: [{ department: "Tenting", loggedDept: "Tenting", category: "Food Expenses", description: "kaara farm expenese by sanjay", amount: 3402, date: "2026-12-08", loggedBy: "Ompal Sharma" }], expenseTotal: 3402 },
   Transport: { hasActuals: true, transport: 11700, expenses: [], expenseTotal: 0 },
   Lighting: { hasActuals: true, rental: 61780, power: 25125, manpower: 10200, expenses: [], expenseTotal: 0 },
   Fabric: { hasActuals: false, rental: 52120 },
@@ -54,11 +56,14 @@ describe("P&L cost line 'how'", () => {
     expect(h.depts).toEqual([{ d: "Lighting", planned: 22000, actual: 25125, note: "" }]);
   });
 
-  it("manpower: per department Studio plan -> Planning crew, and says Ops casual labour is elsewhere", () => {
+  it("manpower: per department Studio plan -> Planning crew + the Ops casual labour, listed bill by bill (owner 2026-12-27)", () => {
     const h = plCostHow("manpower", ctx);
-    expect(h.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 45750, actual: 84300, note: "crew as in Planning" });
-    expect(h.depts.find((r) => r.d === "Lighting").note).toBe("same as plan");
-    expect(h.lines.join(" ")).toMatch(/Casual Labour\) is not in this line/);
+    expect(h.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 45750, actual: 98900, note: "crew as in Planning + ₹14,600 casual labour" });
+    expect(h.depts.find((r) => r.d === "Lighting").note).toBe("crew same as plan");
+    expect(h.lines.join(" ")).toMatch(/\+ Labour paid through Ambria Ops \(Casual Labour\)/);
+    expect(h.lines.join(" ")).toMatch(/Food and other site costs stay under On-site expenses/);
+    expect(h.itemsTitle).toBe("Casual labour from Ops");
+    expect(h.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600 }]);
   });
 
   it("rental: late changes named per department; a department with nothing logged uses its plan", () => {
@@ -73,10 +78,11 @@ describe("P&L cost line 'how'", () => {
     expect(h.depts).toEqual([{ d: "Tenting", planned: 21057, actual: 21057, note: "same as plan" }]);
   });
 
-  it("on-site expenses: every logged expense with its department", () => {
+  it("on-site expenses: every logged expense with its department - food here, casual labour not (it is under Manpower)", () => {
     const h = plCostHow("expenses", ctx);
-    expect(h.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600 }]);
-    expect(h.depts.find((r) => r.d === "Tenting").actual).toBe(14600);
+    expect(h.items).toEqual([{ label: "kaara farm expenese by sanjay (Food Expenses)", sub: "Tenting · 8 Dec · Ompal Sharma", amount: 3402 }]);
+    expect(h.depts.find((r) => r.d === "Tenting").actual).toBe(3402);
+    expect(h.lines.join(" ")).toMatch(/genset and casual labour, which have their own lines above/);
   });
 
   it("no Ops bill yet: says the plan is used", () => {
