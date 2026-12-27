@@ -35,10 +35,11 @@ describe("which Ops expense counts where", () => {
     expect(opsExpenseHome({ category: "Casual Labour" }, "Lighting")).toBe("Lighting");
   });
 
-  it("food goes to Others, whoever logged it - not the paying department's cost (owner 2026-12-27)", async () => {
+  it("food and miscellaneous go to Others, whoever logged it - not the paying department's cost (owner 2026-12-27)", async () => {
     expect(opsExpenseHome({ category: "Food Expenses" }, "Structure")).toBe("Others");
     expect(opsExpenseHome({ category: "Food Expenses" }, "Others")).toBe("Others");
-    expect(opsExpenseHome({ category: "Miscellaneous Expenses" }, "Structure")).toBe("Structure");
+    expect(opsExpenseHome({ category: "Miscellaneous Expenses" }, "Structure")).toBe("Others");
+    expect(opsExpenseHome({ category: "Casual Labour Expenses" }, "Structure")).toBe("Structure");
     expect(rehomeOpsExpenses([{ category: "Food Expenses", department: "Structure", amount: 600 }])[0]).toMatchObject({ department: "Others", loggedDept: "Structure" });
   });
 
@@ -80,13 +81,13 @@ describe("one department's Ops rows in IMS Dept Ops", () => {
     expect(rows.map((r) => r.allocationId)).toEqual([22]);
   });
 
-  it("food leaves the department that paid and shows under Others (owner 2026-12-27)", async () => {
-    const food = { Structure: [{ allocationId: 41, category: "Food Expenses", amount: 600 }, { allocationId: 42, category: "Miscellaneous Expenses", amount: 500 }], Others: [{ allocationId: 51, category: "Police", amount: 300 }] };
+  it("food and miscellaneous leave the department that paid and shows under Others (owner 2026-12-27)", async () => {
+    const food = { Structure: [{ allocationId: 41, category: "Food Expenses", amount: 600 }, { allocationId: 42, category: "Miscellaneous Expenses", amount: 500 }, { allocationId: 43, category: "Casual Labour Expenses", amount: 160 }], Others: [{ allocationId: 51, category: "Police", amount: 300 }] };
     stubFetch(food);
-    expect((await fetchOpsExpensesHomed(t, "Structure", DEPTS)).map((r) => r.allocationId)).toEqual([42]);
+    expect((await fetchOpsExpensesHomed(t, "Structure", DEPTS)).map((r) => r.allocationId)).toEqual([43]);
     stubFetch(food);
     const others = await fetchOpsExpensesHomed(t, "Others", DEPTS);
-    expect(others.map((r) => r.allocationId).sort()).toEqual([41, 51]);
+    expect(others.map((r) => r.allocationId).sort()).toEqual([41, 42, 51]);
     expect(others.find((r) => r.allocationId === 41).loggedDept).toBe("Structure");
   });
 

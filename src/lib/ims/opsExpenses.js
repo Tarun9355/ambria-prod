@@ -128,10 +128,11 @@ export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
 // expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"). Added to the crew there, so the total cost is
 // unchanged. Food and every other category stay on-site expenses ("food expense on site mai hi rehne do").
 export const isCasualLabourExpense = (e) => /casual\s*labou?r/i.test(String(e?.category || ""));
-// Food bills (crew meals on site) are not the cost of the department that paid for them: they count under Others, whoever logged
-// them (owner 2026-12-27: "food expenses others mai jana chaiye na yahan thodi, dept ka part thodi hai").
+// Food and Miscellaneous bills (crew meals, police and the like on site) are not the cost of the department that paid for them:
+// they count under Others, whoever logged them (owner 2026-12-27: "food expenses others mai jana chaiye na yahan thodi, dept ka
+// part thodi hai"; then of Miscellaneous Expenses: "ye bhi toh others mai jayega").
 export const FOOD_DEPT = "Others";
-export const isFoodExpense = (e) => !isConveyanceExpense(e) && !isMandiExpense(e) && /\bfood\b/i.test(String(e?.category || ""));
+export const isFoodExpense = (e) => !isConveyanceExpense(e) && !isMandiExpense(e) && /\b(food|miscellaneous)\b/i.test(String(e?.category || ""));
 export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : isFoodExpense(e) ? FOOD_DEPT : loggedDept);
 // Rows tagged with the department they were fetched under → `department` is where they count,
 // `loggedDept` keeps who logged them (shown as "logged by …" when it differs).
