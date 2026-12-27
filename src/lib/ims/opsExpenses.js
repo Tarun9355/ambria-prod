@@ -128,15 +128,19 @@ export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
 // expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"). Added to the crew there, so the total cost is
 // unchanged. Food and every other category stay on-site expenses ("food expense on site mai hi rehne do").
 export const isCasualLabourExpense = (e) => /casual\s*labou?r/i.test(String(e?.category || ""));
-export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : loggedDept);
+// Food bills (crew meals on site) are not the cost of the department that paid for them: they count under Others, whoever logged
+// them (owner 2026-12-27: "food expenses others mai jana chaiye na yahan thodi, dept ka part thodi hai").
+export const FOOD_DEPT = "Others";
+export const isFoodExpense = (e) => !isConveyanceExpense(e) && !isMandiExpense(e) && /\bfood\b/i.test(String(e?.category || ""));
+export const opsExpenseHome = (e, loggedDept) => (isConveyanceExpense(e) ? CONVEYANCE_DEPT : isMandiExpense(e) ? MANDI_DEPT : isFoodExpense(e) ? FOOD_DEPT : loggedDept);
 // Rows tagged with the department they were fetched under → `department` is where they count,
 // `loggedDept` keeps who logged them (shown as "logged by …" when it differs).
 export const rehomeOpsExpenses = (rows) => (Array.isArray(rows) ? rows : []).map((r) => {
   const loggedDept = r?.loggedDept || r?.department || "";
   return { ...r, loggedDept, department: opsExpenseHome(r, loggedDept) };
 });
-const HOME_DEPTS = new Set([CONVEYANCE_DEPT, MANDI_DEPT]);
-// The departments whose rows can land in `dept`: its own, plus every department for the two homes.
+const HOME_DEPTS = new Set([CONVEYANCE_DEPT, MANDI_DEPT, FOOD_DEPT]);
+// The departments whose rows can land in `dept`: its own, plus every department for the homes (Transport, Floral, Others).
 const sourceDeptsFor = (dept, allDepts) => (HOME_DEPTS.has(dept) ? (allDepts || []).filter((d) => !OPS_NO_CATEGORY.has(d)) : [dept]);
 const homedFor = (dept, lists) => {
   const seen = new Set();
