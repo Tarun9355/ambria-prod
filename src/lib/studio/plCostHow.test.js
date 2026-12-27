@@ -71,7 +71,11 @@ describe("P&L cost line 'how'", () => {
 
   it("rental: late changes named per department; a department with nothing logged uses its plan", () => {
     const h = plCostHow("rental", ctx);
-    expect(h.depts.find((r) => r.d === "Tenting").note).toBe("+ ₹30,000 changed in the last 48 hours");
+    // IMS's Inventory blocked tile counts the truss with the rental: the note gives that figure (111,645 + 21,057)
+    expect(h.depts.find((r) => r.d === "Tenting").note).toBe("IMS Inventory blocked ₹1,32,702: + ₹21,057 truss (Truss line) · + ₹30,000 changed in the last 48 hours");
+    // Simran's Structure (owner 2026-12-27: "yahan bhi toh 62 hona chaiye na"): rental 57,625 + bought items 4,650 = the tile's 62,275
+    const sim = plCostHow("rental", { ...ctx, depts: ["Structure"], plDept: { Structure: { rental: 57625, buying: 4650 } }, plActual: { Structure: { hasActuals: true, rental: 57625, buying: 4650, lateChargesTotal: 0 } } });
+    expect(sim.depts[0]).toEqual({ d: "Structure", planned: 57625, actual: 57625, note: "IMS Inventory blocked ₹62,275: + ₹4,650 bought items (Buying line)" });
     expect(h.depts.find((r) => r.d === "Fabric")).toEqual({ d: "Fabric", planned: 52120, actual: 52120, note: "nothing logged yet - same as Build" });
   });
 
