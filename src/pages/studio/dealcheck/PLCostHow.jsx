@@ -16,7 +16,7 @@ export default function PLCostHow({ how, fmt }) {
       {how.depts.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
           <div className="dc2-howgrid" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px 84px 72px", gap: 8, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px 3px" }}>
-            <span>Department</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Paid</span><span style={{ textAlign: "right" }}>Δ</span>
+            <span>Department</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
           </div>
           {how.depts.map((r) => {
             const dl = r.delta ?? (r.actual - r.planned);
