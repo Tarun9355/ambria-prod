@@ -52,16 +52,21 @@ export function plBillsByDept({ depts = [], opsRows = [], deptOps = {}, opsMandi
 
 // One cost line across the given departments: { planned, actual, billed, delta }.
 //  - actual: the bills on that line (0 when none; the table shows "—").
-//  - delta: only where something is paid. A bill that replaces a plan (mandi, vehicles, genset) is set against that plan;
-//    casual labour and other expenses are on top of the plan (nothing was planned for them), so all of it is extra.
+//  - delta: only where something is paid. A bill that replaces a plan (mandi, vehicles, genset) is set against that plan; other
+//    expenses are on top of the plan (nothing was planned for them), so all of it is extra. Casual Labour is the crew's own dihari
+//    paid through Ops (owner 2026-12-27: "double count mat karo"): inside a department's planned crew it adds nothing; only what
+//    is paid beyond that department's crew is extra (crewOver).
+export const crewOver = (planned, paid) => Math.max(0, (Number(paid) || 0) - (Number(planned) || 0));
 export function plLineTotals(key, { depts = [], plDept = {}, bills = {} } = {}) {
-  let planned = 0, actual = 0;
+  let planned = 0, actual = 0, over = 0;
   depts.forEach((d) => {
-    planned += key === "expenses" ? 0 : (Number(plDept[d]?.[key]) || 0);
-    actual += BILL_LINES.includes(key) ? (Number(bills[d]?.[key]) || 0) : 0;
+    const p = key === "expenses" ? 0 : (Number(plDept[d]?.[key]) || 0);
+    const a = BILL_LINES.includes(key) ? (Number(bills[d]?.[key]) || 0) : 0;
+    planned += p; actual += a;
+    if (key === "manpower") over += crewOver(p, a);
   });
   const billed = actual > 0;
   const replacesPlan = key === "florals" || key === "transport" || key === "power";
-  const delta = !billed ? 0 : replacesPlan ? actual - planned : actual;
+  const delta = !billed ? 0 : key === "manpower" ? over : replacesPlan ? actual - planned : actual;
   return { planned, actual, billed, delta };
 }

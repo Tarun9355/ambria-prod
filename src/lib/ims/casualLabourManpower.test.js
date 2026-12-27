@@ -57,10 +57,13 @@ describe("Casual Labour is manpower in the P&L", () => {
     expect(src).toMatch(/const isCrewLabour = \(e\) => isCasualLabourExpense\(e\) && !isMandiExpense\(e\) && !isConveyanceExpense\(e\) && !isGensetExpense\(e\) && DEPTS\.includes\(e\?\.department\);/);
     expect(src).toMatch(/isGensetExpense\(e\) \|\| isCrewLabour\(e\)\) return; \(opsExpByDept/); // not an on-site expense of its dept
     expect(src).toMatch(/!isGensetExpense\(e\) && !isCrewLabour\(e\)\) actualExpenses \+=/); // nor deal-wide
-    expect(src).toMatch(/manpower: mpCost \+ casualLabour, crewManpower: mpCost, casualLabour/);
-    expect(src).toMatch(/effManpower \+ opsCasualTotal \+ truss/); // still in the deal's actual cost, once
+    // the bills are the crew's own dihari (owner 2026-12-27: "double count mat karo"): only what is paid beyond the crew adds
+    expect(src).toMatch(/const crewActual = Math\.max\(mpCost, casualLabour\);/);
+    expect(src).toMatch(/manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost/);
+    expect(src).toMatch(/effManpower \+ casualOverAll \+ truss/);
+    expect(src).not.toMatch(/effManpower \+ opsCasualTotal/);
     expect(src).toMatch(/deptActual\[d\]\.crewManpower : \(p\.manpower/); // income panel keeps the crew only
-    expect(src).toMatch(/value: \(mpDelta \? effManpower : manpower\) \+ opsCasualTotal/); // GYV breakdown adds up
+    expect(src).toMatch(/value: \(mpDelta \? effManpower : manpower\) \+ \(casualOverAll \|\| 0\)/); // GYV breakdown adds up
   });
 });
 
@@ -79,11 +82,12 @@ describe("IMS Dept Ops shows Casual Labour with Manpower", () => {
     expect(src).toMatch(/const actualCost = mandiSpend \+ expenseTotal;/);
     // income keeps the crew alone; only the Manpower total on screen adds the bills (below)
     expect(src).toMatch(/const liveManpower = Math\.round\(mpCost\);/);
-    expect(src.match(/mpCost \+ opsCasualTotal|opsCasualTotal \+ mpCost/g)).toHaveLength(1);
+    expect(src).not.toMatch(/mpCost \+ opsCasualTotal|opsCasualTotal \+ mpCost/);
   });
-  it("the Manpower tile and panel total add the bills to the crew (owner 2026-12-27: '160 total mai bhi add hona chaiye')", () => {
-    expect(src).toMatch(/const mpTotalShown = mpCost \+ opsCasualTotal;/);
-    expect(src).toMatch(/const mpPanelTotal = mpScoped \? mpShownCost : mpShownCost \+ opsCasualTotal;/);
+  it("the bills are the crew's dihari: the Manpower tile and panel add only what was paid beyond the crew (owner 2026-12-27: 'double count mat karo')", () => {
+    expect(src).toMatch(/const mpCasualOver = Math\.max\(0, opsCasualTotal - mpCost\);/);
+    expect(src).toMatch(/const mpTotalShown = mpCost \+ mpCasualOver;/);
+    expect(src).toMatch(/const mpPanelTotal = mpScoped \? mpShownCost : mpShownCost \+ mpCasualOver;/);
     expect(src).toMatch(/title: "Manpower plan"[^\n]*value: fmt\(mpTotalShown\)/);
     expect(src).toMatch(/\{fmt\(mpPanelTotal\)\}<\/div>/);
     expect(src).not.toMatch(/Not added to the crew total above/);

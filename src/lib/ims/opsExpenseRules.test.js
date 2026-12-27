@@ -120,7 +120,7 @@ describe("wired into Deal Check, Studio and IMS", () => {
   it("Deal Check takes Power from the Ops Rental Genset first, instead of the planned genset plus the same genset as an expense", () => {
     expect(dc).toContain("const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;");
     expect(dc).toContain("const powerActual = realPower > 0 ? realPower : planned.power;");
-    expect(dc).toContain("transportActual + powerActual + mpCost");
+    expect(dc).toContain("transportActual + powerActual + crewActual");
     expect(dc).toContain("power: powerActual,");
     expect(dc).toContain("const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower");
     expect(dc).toContain('label: "Power", value: dcCostRollup.effGenset,');

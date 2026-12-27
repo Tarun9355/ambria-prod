@@ -2381,11 +2381,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   ).sort((a, b) => (a.type === "Supervisors" ? 1 : 0) - (b.type === "Supervisors" ? 1 : 0));
   const mpWholeOnly = mpScoped ? mpRows.filter(r => !dayWise(r)).length : 0;
   const mpShownCost = mpScoped ? mpShown.reduce((s, r) => s + lineCost(r), 0) : mpCost;
-  // The Manpower figure on screen adds Ops' Casual Labour bills to the crew (owner 2026-12-27: "160 total mai bhi add hona
-  // chaiye"). Display only - mpCost stays the crew (income), and the bills stay in Actual cost once. The bills are for the
-  // whole booking, so a single function's view shows its crew alone.
-  const mpTotalShown = mpCost + opsCasualTotal;
-  const mpPanelTotal = mpScoped ? mpShownCost : mpShownCost + opsCasualTotal;
+  // Ops' Casual Labour bills are the crew's own dihari paid through Ops (owner 2026-12-27: "crew ki dihari hi hai ops se, double
+  // count mat karo"). Inside the crew figure they add nothing; only what was paid beyond it is added to the Manpower figure on
+  // screen (mpCasualOver). Display only - mpCost stays the crew (income), and the bills stay in Actual cost once. The bills are
+  // for the whole booking, so a single function's view shows its crew alone.
+  const mpCasualOver = Math.max(0, opsCasualTotal - mpCost);
+  const mpTotalShown = mpCost + mpCasualOver;
+  const mpPanelTotal = mpScoped ? mpShownCost : mpShownCost + mpCasualOver;
   // mpPlannedCost (system baseline, before edits) comes from `crew` above.
   // ── Event-wide Labours total. Ops runs the whole event, so he sets the TOTAL labour headcount and the
   // system re-splits it across every department by their existing usage share (scale each dept's per-day
@@ -6531,7 +6533,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   return { k: "carpet", icon: "🟥", title: "Carpet plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} floor{bad === 1 ? "" : "s"} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} floor${rows.length === 1 ? "" : "s"} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
-                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked</span> : (mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned") + (opsCasualTotal > 0 ? ` · + ${fmt(opsCasualTotal)} casual labour (Ops)` : ""), value: fmt(mpTotalShown), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
+                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked</span> : (mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned") + (opsCasualTotal > 0 ? ` · ${fmt(opsCasualTotal)} dihari paid via Ops` : ""), value: fmt(mpTotalShown), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
                 { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
@@ -7630,8 +7632,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <span aria-hidden="true" className="shrink-0 w-8 h-8 rounded-lg bg-white shadow-[0_1px_3px_rgba(15,23,42,0.12),0_4px_10px_-4px_rgba(15,23,42,0.22)] flex items-center justify-center text-sm leading-none">👷</span>
                   <div className="min-w-0">
                     <div className="text-[13px] font-semibold text-gray-900 truncate">Manpower plan</div>
-                    <div className="text-[10px] text-gray-500 leading-snug sm:truncate">{opsCasualTotal > 0 && !mpScoped
-                      ? `Crew ${fmt(mpShownCost)} + casual labour ${fmt(opsCasualTotal)}. Edit any field, it saves`
+                    <div className="text-[10px] text-gray-500 leading-snug sm:truncate">{mpCasualOver > 0 && !mpScoped
+                      ? `Crew ${fmt(mpShownCost)} + ${fmt(mpCasualOver)} dihari paid beyond it. Edit any field, it saves`
                       : "From Studio; edit any field, it saves. Sum matches the income card."}</div>
                   </div>
                 </div>
@@ -7642,15 +7644,15 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <div className="rounded-lg bg-white px-2.5 py-1 text-[15px] font-bold text-gray-900 tabular-nums whitespace-nowrap shadow-[0_1px_2px_rgba(16,24,40,0.06)]">{fmt(mpPanelTotal)}</div>
                 </div>
               </div>
-              {/* Casual labour paid through Ambria Ops (owner 2026-12-27): labour, so it is shown here with the crew. It is real
-                  spend, counted in Actual cost once; the Manpower total on screen (mpPanelTotal) adds it to the crew, income does not. */}
+              {/* Casual labour paid through Ambria Ops (owner 2026-12-27): the crew's own dihari, so it is shown here with the crew. It
+                  is real spend, counted in Actual cost once; the Manpower total on screen adds only what was paid beyond the crew. */}
               {opsCasualTotal > 0 && (
                 <div className="m-2.5 mb-0 rounded-xl bg-indigo-50/60 ring-1 ring-indigo-100 px-3 py-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-semibold text-indigo-900">Casual labour paid through Ops · {opsCasual.length} bill{opsCasual.length === 1 ? "" : "s"}</span>
                     <span className="shrink-0 text-[14px] font-bold tabular-nums text-gray-900">{fmt(opsCasualTotal)}</span>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-gray-500 leading-snug">{mpScoped ? "For the whole booking - added to the total on All functions" : "Added to the Manpower total above"}</div>
+                  <div className="mt-0.5 text-[11px] text-gray-500 leading-snug">{mpScoped ? "For the whole booking - see All functions" : mpCasualOver > 0 ? `The crew's dihari - ${fmt(mpCasualOver)} more than the crew above, so that much is added` : "The crew's dihari - part of the crew above, not added again"}</div>
                   <ul className="mt-2 divide-y divide-indigo-100/80">
                     {opsCasual.map((ex, i) => (
                       <li key={"cas" + i} className="py-1.5 flex items-start justify-between gap-2">

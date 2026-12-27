@@ -2325,9 +2325,10 @@ export default function DealCheckOverlay({ ctx }) {
           const opsGensetTotal = (dcOpsExpenses || []).filter(isGensetExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
           const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;
           const gensetSource = opsGensetTotal > 0 ? "ops" : null;
-          // Casual Labour rows from Ops = labour, so they sit on their department's Manpower line, added to its crew - not an
-          // on-site expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"; food stays on-site). The total
-          // cost is unchanged, it only moves line. A row with no known department stays an on-site expense.
+          // Casual Labour rows from Ops are the crew's own dihari paid through Ops (owner 2026-12-27: "crew ki dihari hi hai ops se,
+          // double count mat karo"). On their department's Manpower line the cost is the larger of the crew and what was paid: paid
+          // inside the crew figure adds nothing; paid beyond it (Fabric with no crew planned) is real extra. Not an on-site expense
+          // either. A row with no known department stays an on-site expense.
           const isCrewLabour = (e) => isCasualLabourExpense(e) && !isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && DEPTS.includes(e?.department);
           const casualByDept = {};
           let opsCasualTotal = 0;
@@ -2442,10 +2443,11 @@ export default function DealCheckOverlay({ ctx }) {
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
-            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + mpCost + casualLabour + planned.production + planned.buying + expenseTotal;
+            const crewActual = Math.max(mpCost, casualLabour); // casual labour is crew dihari: only what is paid beyond the crew adds
+            const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + crewActual + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
               rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
-              power: powerActual, manpower: mpCost + casualLabour, crewManpower: mpCost, casualLabour, casualRows: casualByDept[d]?.rows || [],
+              power: powerActual, manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost, casualRows: casualByDept[d]?.rows || [],
               production: planned.production, buying: planned.buying,
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
               hasActuals: realMandi > 0 || realTransport > 0 || realPower > 0 || expenseTotal > 0 || casualLabour > 0 || mpEdited || lateChargesTotal > 0,
@@ -2458,6 +2460,8 @@ export default function DealCheckOverlay({ ctx }) {
           // silently dropping a real, already-billed cost from the GYV tab's and P&L's own
           // deal-wide Net profitability (QA agent catch, 2026-12-01).
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
+          // Crew dihari Ops paid beyond each department's crew - the only part of Casual Labour that is a cost on top (owner 2026-12-27).
+          const casualOverAll = Object.values(deptActual).reduce((s, da) => s + (da?.casualOver || 0), 0);
           // What the Department Income panel shows: the same income, but with each department's manpower as
           // IMS Planning works it out (planningCrewCost - head edits and Planning's own per-shift defaults)
           // instead of the Studio plan, so a department's income here equals IMS Dept Ops' Total income card
@@ -2489,7 +2493,7 @@ export default function DealCheckOverlay({ ctx }) {
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
           // the artificial flowers sit in rental now (RC-299); once mandi is logged they are still not a cost (owner 2026-12-21)
           const rentalActualAll = actualMandi > 0 ? rental - floralsArtificial : rental;
-          const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + opsCasualTotal + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
+          const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + casualOverAll + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
           const grand = base + Math.round(base * 0.05) + Math.round(base * 0.03);
@@ -2620,7 +2624,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, plGrandPlanned, plGrandActual, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, transportEstimate, transportSent, spentByDept, billsByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, plGrandPlanned, plGrandActual, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, billsByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6159,7 +6163,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   );
                 })() : dcActiveTab === "gyv" ? (() => {
                   // ═══ GYV FIXED & BUFFER COST TAB — reads from shared dcCostRollup ═══
-                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, opsCasualTotal = 0, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
+                  const { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base: baseProj, gyvFixed: gyvCost, bufferCost, commissionTotal, grand: grandProj, venueDiscount, dealAmount, fns, hasActuals, actualMandi, actualExpenses, effFlorals, effTransport, baseActual, grandActual, lateChargesTotalAll, projFlorals, effManpower, mpDelta, opsCasualTotal, casualOverAll = 0, smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal } = dcCostRollup;
                   const baseCost = hasActuals ? baseActual : baseProj;
                   // Project total = production cost + GYV/buffer + venue commission. Commission used
                   // to be excluded here (a "company-level payout" kept out of "what building this event
@@ -6189,9 +6193,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       flag: dcCostRollup.gensetSource ? "actual" : null,
                       note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),
                     // + Casual Labour paid through Ops (owner 2026-12-27: it is manpower, not an on-site expense)
-                    { icon: "👷", label: "Manpower",   value: (mpDelta ? effManpower : manpower) + opsCasualTotal,
-                      flag: mpDelta ? "adjusted" : opsCasualTotal > 0 ? "actual" : null,
-                      note: [mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `incl. ${fmt(opsCasualTotal)} casual labour (Ops)` : null].filter(Boolean).join(" · ") || null },
+                    { icon: "👷", label: "Manpower",   value: (mpDelta ? effManpower : manpower) + (casualOverAll || 0),
+                      flag: mpDelta ? "adjusted" : null,
+                      note: [mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `${fmt(opsCasualTotal)} dihari paid through Ops${casualOverAll > 0 ? ` · ${fmt(casualOverAll)} more than the crew` : ""}` : null].filter(Boolean).join(" · ") || null },
                     { icon: "🛒", label: "Buying",     value: buyTotal },
                     { icon: "🏭", label: "Production", value: produceTotal },
                     // items IMS ops added on trucks at dispatch (not in the deal): our cost, not the client's
