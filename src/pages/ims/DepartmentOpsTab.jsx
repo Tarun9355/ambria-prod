@@ -1856,7 +1856,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const {
     deptData, mpFns, hasMpSnapshot, mpDetailRaw,
     mpRows, mpDay, mpWin, mpWinCountRaw, mpWinCount,
-    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited,
+    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpEdited,
   } = crew;
   // venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
   const loadStopsAll = loadingStops(mpFns, sel?.venue);
@@ -2030,10 +2030,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   (Array.isArray(deptInvSnap) ? deptInvSnap : []).forEach(x => { const k = String(x?.name || "").trim(); if (k) mpItemsNow[k] = (mpItemsNow[k] || 0) + (Number(x?.qty) || 0); });
   const mpSeen = deptData.mpSeen && typeof deptData.mpSeen === "object" ? deptData.mpSeen : null;
   const mpChanged = !!mpSeen?.sig && hasMpSnapshot && mpSeen.sig !== mpSnapSig;
-  // The alert's figures are Studio's crew plan (before → after) - not the Planning total on the card, which also bills each
-  // function's crew on a two-function day and the head's own edits. Labelled "Studio plan" with the change, so nobody reads
-  // "→ ₹28,056" as the card's ₹40,056 gone stale (QA P-3, Pradeep, owner 2026-12-23).
-  const mpDeltaLabel = (d) => (d > 0 ? "+" : d < 0 ? "−" : "±") + fmt(Math.abs(d));
+  // The alert names no crew figure (owner 2026-12-27: "manpower mai ims wala hi dikhao"): the before/after it used to show
+  // was Studio's crew plan, a third number beside the card's Planning total. The panel lists the items that changed instead.
   // What it was and what it is now, kept for the panel while it is open (the baseline moves on open).
   const [mpNote, setMpNote] = useState(null);
   useEffect(() => {
@@ -6364,7 +6362,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <ul className="divide-y divide-gray-100">
                         {income.shown.map((r) => {
                           const note = r.label === "Manpower"
-                            ? (Math.round(Number(deptIncome.manpower) || 0) !== r.value ? `crew as in Planning · Deal Check sent ${fmt(Number(deptIncome.manpower) || 0)}` : "crew as in Planning")
+                            ? "crew as in Planning" // IMS's own crew figure only - not what Deal Check sent beside it (owner 2026-12-27: "manpower mai ims wala hi dikhao")
                             : r.label === "Artificial flowers" ? "own stock · also on Inventory blocked"
                             : r.label === "Inventory rental" ? "rental of this department's items in the deal"
                             : r.label === "Transport" && transportSentNow ? `${transportSentNow.trips} truck${transportSentNow.trips === 1 ? "" : "s"} sent × ${fmt(Math.round(transportSentNow.rate))}`
@@ -6528,7 +6526,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   return { k: "carpet", icon: "🟥", title: "Carpet plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} floor{bad === 1 ? "" : "s"} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} floor${rows.length === 1 ? "" : "s"} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
-                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked · Studio plan {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)} ({mpDeltaLabel(mpSnapCost - (Number(mpSeen.cost) || 0))})</span> : (mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned") + (opsCasualTotal > 0 ? ` · + ${fmt(opsCasualTotal)} casual labour (Ops)` : ""), value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
+                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked</span> : (mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned") + (opsCasualTotal > 0 ? ` · + ${fmt(opsCasualTotal)} casual labour (Ops)` : ""), value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
                 { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
@@ -7603,7 +7601,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             <div className={"bg-white rounded-xl shadow-[0_2px_4px_rgba(15,23,42,0.08),0_14px_32px_-10px_rgba(15,23,42,0.35)] overflow-hidden" + modalCls("mp")}>
               {mpNote && (
                 <div className="m-2.5 mb-0 px-3 py-2 rounded-xl bg-red-50 text-[12.5px] text-red-700 font-medium">
-                  ⚠ The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). Studio plan: {fmt(mpNote.from)} → {fmt(mpNote.to)} ({mpDeltaLabel(mpNote.to - mpNote.from)}). The crew below is costed the Planning way, so its total can differ. It is marked as seen now.
+                  ⚠ The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). The crew below already includes the change. It is marked as seen now.
                   {mpNote.itemsKnown && (() => {
                     const ch = Object.entries(mpNote.byName || {});
                     if (!ch.length && !(mpNote.removed || []).length) return null;
@@ -7818,7 +7816,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             <>
                               {renderMpSchedule(r)}
                               {Number(lineCost(r)) !== (Number(r.sysCost) || 0) && (
-                                <div className="mt-3 rounded-lg bg-amber-50 ring-1 ring-amber-200 px-3 py-2 text-[13.5px] text-amber-800">✏️ You tuned this dept's crew/rate per day → line now <b>{fmt(lineCost(r))}</b> (system split was {fmt(Number(r.sysCost) || 0)}).</div>
+                                <div className="mt-3 rounded-lg bg-amber-50 ring-1 ring-amber-200 px-3 py-2 text-[13.5px] text-amber-800">✏️ You tuned this dept's crew/rate per day → line now <b>{fmt(lineCost(r))}</b>.</div>
                               )}
                             </>
                           ) : (<>
@@ -7828,12 +7826,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // Cost is DIHARI-based (crew × shifts per day + dismantle), not crew×days — show it that
                               // way so the math reconciles with the day-wise total (e.g. 33 dihari × ₹1,500 = ₹49,500)
                               // instead of the misleading "N crew × days" which doesn't multiply to the shown total.
-                              const sysDihari = Number(r.sysRate) > 0 ? Math.round((Number(r.sysCost) || 0) / Number(r.sysRate)) : (Number(r.sysCount) || 0);
                               const ovrDihari = Number(r.rate) > 0 ? Math.round(Number(lineCost(r)) / Number(r.rate)) : (Number(r.count) || 0);
                               return (
                               <span className={overridden ? "text-amber-600 font-semibold" : "text-gray-500"}>
-                                Studio plan: {sysDihari} dihari × {fmt(r.sysRate || 0)} = {fmt(r.sysCost || 0)}
-                                {overridden && <> → you set <b>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineCost(r))}</b></>}
+                                {/* IMS's own figures for the line - not Studio's plan beside them (owner 2026-12-27: "manpower mai ims wala hi dikhao") */}
+                                {overridden ? <>You set <b>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineCost(r))}</b></> : <>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineCost(r))}</>}
                               </span>
                               );
                             })()}
@@ -9952,22 +9949,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   })}
                 </div>
                 </fieldset>
-                {/* Planned against actual as two figures side by side, the difference as a tag
-                    under the actual — not one sentence each at the two ends of a line. */}
-                <div className="px-3 sm:px-4 py-3 bg-gray-50 grid grid-cols-2 gap-3">
-                  <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Planned</div>
-                    <div className="mt-0.5 text-sm font-semibold text-gray-700 tabular-nums">{fmt(mpPlannedCost)}</div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Actual held</div>
-                    <div className="mt-0.5 text-sm font-bold text-gray-900 tabular-nums">{fmt(mpCost)}</div>
-                    {mpCost !== mpPlannedCost && (
-                      <span className={"mt-1 inline-block text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums " + (mpCost < mpPlannedCost ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-700")}>
-                        {mpCost < mpPlannedCost ? "Saved " : "Over by "}{fmt(Math.abs(mpCost - mpPlannedCost))}
-                      </span>
-                    )}
-                  </div>
+                {/* The crew cost as IMS works it out - the one figure (owner 2026-12-27: "manpower mai ims wala hi dikhao"). It used to
+                    stand beside a "Planned" figure that was Studio's plan, which differs even with nothing edited (Structure on mehak:
+                    ₹1,38,430 against ₹1,38,015), so a "Saved" / "Over by" tag showed up that nobody had caused. */}
+                <div className="px-3 sm:px-4 py-3 bg-gray-50 flex items-baseline justify-between gap-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-gray-400">Crew cost</div>
+                  <div className="text-sm font-bold text-gray-900 tabular-nums">{fmt(mpCost)}</div>
                 </div>
               </div>
             )}

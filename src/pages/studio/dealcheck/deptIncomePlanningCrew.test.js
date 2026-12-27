@@ -45,7 +45,9 @@ describe("Department Income panel uses the Planning crew", () => {
     const uses = dc.split("const dd = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {};").length - 1;
     expect(uses).toBe(2);
     expect(dc).not.toContain("const dd = dcCostRollup.dept || {};");
-    expect(dc.split("👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})").length - 1).toBe(2);
+    // one figure, IMS Planning's crew - no "(Studio plan ₹X)" beside it (owner 2026-12-27: "manpower mai ims wala hi dikhao")
+    expect(dc.split('["👷 Manpower", cur.manpower]').length - 1).toBe(2);
+    expect(dc).not.toContain("Studio plan ${f2(cur.planManpower)}");
   });
 
   it("the IMS sync still sends the Studio-plan income (IMS re-bases it on its own live crew)", () => {

@@ -14,7 +14,9 @@ describe("IMS Dept Ops: Total income opens its breakdown", () => {
   it("lists the same heads the total is worked out from, any gap, and the total", () => {
     expect(src).toContain("{income.shown.map((r) => {");
     expect(src).toContain("{income.gap !== 0 && (");
-    expect(src).toContain("crew as in Planning · Deal Check sent");
+    // Manpower shows IMS's crew alone - never "Deal Check sent ₹X" beside it (owner 2026-12-27: "manpower mai ims wala hi dikhao")
+    expect(src).toContain('? "crew as in Planning" //');
+    expect(src).not.toContain("Deal Check sent ${fmt");
   });
 });
 

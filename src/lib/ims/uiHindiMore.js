@@ -363,6 +363,7 @@ own stock · also on Inventory blocked ¦ अपना स्टॉक · इन
 crew as in Planning ¦ प्लानिंग वाला क्रू
 Other / rounding ¦ बाकी / राउंडिंग
 Deal changed since you last looked · Studio plan ¦ पिछली बार देखने के बाद डील बदली · स्टूडियो प्लान
+Deal changed since you last looked ¦ पिछली बार देखने के बाद डील बदली
 Situation multiplier: none applies ¦ सिचुएशन मल्टीप्लायर: कोई नहीं
 Situation multiplier × ¦ सिचुएशन मल्टीप्लायर ×
 Decided: arranged separately (not from stock) ¦ तय: अलग से इंतज़ाम (स्टॉक से नहीं)
@@ -482,6 +483,9 @@ One event-wide team, split across departments by their usage or income share. Ea
 Total available counts Old + New stock. Update live quantities in Planning → Fabric Stock after each washing cycle. ¦ कुल उपलब्ध में पुराना + नया स्टॉक गिना है। हर धुलाई के बाद प्लानिंग → फ़ैब्रिक स्टॉक में मात्रा अपडेट करें।
 The crew plan changed since you last opened it — the deal was edited in Studio (an item added or removed, a rate or a multiplier): ¦ पिछली बार खोलने के बाद क्रू प्लान बदला — स्टूडियो में डील बदली गई (आइटम जोड़ा या हटाया, रेट या मल्टीप्लायर):
 The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). Studio plan: ¦ पिछली बार खोलने के बाद स्टूडियो में डील बदली गई (आइटम जोड़ा या हटाया, रेट या मल्टीप्लायर)। स्टूडियो प्लान:
+The deal was edited in Studio since you last opened it (an item added or removed, a rate or a multiplier). The crew below already includes the change. It is marked as seen now. ¦ पिछली बार खोलने के बाद स्टूडियो में डील बदली गई (आइटम जोड़ा या हटाया, रेट या मल्टीप्लायर)। नीचे के क्रू में यह बदलाव जुड़ चुका है। इसे देखा हुआ मान लिया गया है।
+Crew cost ¦ क्रू की लागत
+You set ¦ आपने सेट किया
 ). The crew below is costed the Planning way, so its total can differ. It is marked as seen now. ¦ )। नीचे का क्रू प्लानिंग के हिसाब से है, इसलिए कुल अलग हो सकता है। इसे देखा हुआ मान लिया गया है।
 Nobody's gone shopping yet — the numbers below are just the plan shown as a starting point. Edit a row once the real mandi purchase happens; ¦ अभी कोई ख़रीद पर नहीं गया — नीचे के आंकड़े सिर्फ़ प्लान हैं। असली मंडी ख़रीद के बाद लाइन बदलें;
 needed for this ¦ इसके लिए चाहिए

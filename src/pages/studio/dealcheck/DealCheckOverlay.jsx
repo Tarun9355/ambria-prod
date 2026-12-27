@@ -7003,7 +7003,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
                   const lines = [
                     ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                    ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                    ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower] /* IMS Planning's crew, the one figure (owner 2026-12-27: "manpower mai ims wala hi dikhao") */, ["🏭 Production", cur.production],
                     ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
                   ].filter(([, v]) => v > 0);
                   // Same hard block markSold/applyBookedChanges use (defense in depth — this push is
@@ -7058,7 +7058,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
               const f2 = (n) => n > 0 ? "₹" + Math.round(n).toLocaleString("en-IN") : "₹0";
               const lines = [
                 ["📦 Inventory rental", cur.rental], ["🌸 Floral (mandi)", cur.florals], ["🏗️ Truss", cur.truss],
-                ["🧵 Fabric / draping", cur.fabric], [cur.planManpower != null && Math.round(cur.planManpower) !== Math.round(cur.manpower) ? `👷 Manpower · as in Planning (Studio plan ${f2(cur.planManpower)})` : "👷 Manpower", cur.manpower], ["🏭 Production", cur.production],
+                ["🧵 Fabric / draping", cur.fabric], ["👷 Manpower", cur.manpower] /* IMS Planning's crew, the one figure (owner 2026-12-27: "manpower mai ims wala hi dikhao") */, ["🏭 Production", cur.production],
                 ["🛒 Buying", cur.buying], ["🚚 Transport", cur.transport], ["⚡ Power / genset", cur.power],
               ].filter(([, v]) => v > 0);
               // Same hard block markSold/applyBookedChanges use (defense in depth — this push is

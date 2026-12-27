@@ -439,10 +439,11 @@ describe("4b. mpSeen bookkeeping effect (runs when the Manpower plan is opened)"
   const seenEffect = (effects) => effects.find((x) => String(x.fn).includes("setMpNote(null)"));
   const alertOn = (html) => html.includes("Deal changed since you last looked");
   // QA P-3 (Pradeep, owner 2026-12-23): the alert's figures are Studio's plan, labelled so, with the change - never mistaken for the card's Planning total
-  it("labels the alert's figures as the Studio plan and shows the change", () => {
+  // owner 2026-12-27 ("manpower mai ims wala hi dikhao"): the alert names no Studio crew figure - IMS's own crew cost is the only one on the card
+  it("the alert shows no Studio plan figures, only that the deal changed", () => {
     const html = mount(props(store0([stale()])), FSEL).html;
-    expect(html).toContain("Studio plan");
-    expect(html).toMatch(/\((\+|−|±)₹[\d,]+\)/);
+    expect(html).toContain("Deal changed since you last looked");
+    expect(html).not.toContain("Studio plan");
   });
   it("the tile is red for a stale signature (role and Department Head alike)", () => {
     expect(alertOn(mount(props(store0([stale()])), FSEL).html)).toBe(true);
