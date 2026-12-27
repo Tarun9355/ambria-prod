@@ -3047,6 +3047,20 @@ export default function StudioApp() {
     if (items.length) parts.push(`copied ${items.length} as new function${items.length === 1 ? "" : "s"} — switch to ${items.length === 1 ? "it" : "them"} from Browse or Event Info`);
     if (parts.length) showMsg(parts.join(" · "), "green");
   }, [extraFunctions, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
+  // This deal's own functions for the copy picker (owner 2026-12-27: "isme apni khud ki deal nhi dikhri"): the live builds, not
+  // the last save - the canvas on screen (snapshotBuildState, for the function it really holds) and every other function's build
+  // in memory, else its saved one. Read once, when the picker opens.
+  const ownDealForCopy = () => {
+    const functions = [
+      { type: fn || "", date: clientDate || "", venue: venue || "", shift: clientShift || "", pax: clientPax || "", palette: clientPalette || "Custom", flowerPalette: clientFlowerPalette || "" },
+      ...extraFunctions.map((ef) => ({ ...ef })),
+    ];
+    const saved = clientLedger.find((c) => c.id === activeClientId)?.sessions?.[0]?.fnSnapshots || {};
+    const onCanvas = committedFnIdxRef.current;
+    const snapshots = {};
+    functions.forEach((_, i) => { snapshots[i] = i === onCanvas ? snapshotBuildState() : (fnBuilds[i] || saved[i] || null); });
+    return { name: clientName || "", functions, snapshots };
+  };
   // In-app confirm, so destructive actions ask in the app's own voice instead of a browser alert()
   // (which is unstyled, blocks the whole tab, and on some browsers offers "don't show again").
   // Deliberately does NOT auto-dismiss — an unanswered question must wait for an answer.
@@ -18044,7 +18058,7 @@ export default function StudioApp() {
     clientBrideGroom, setClientBrideGroom, clientShift, setClientShift, clientPax, setClientPax, clientVenueOther, setClientVenueOther,
     clientPalette, setClientPalette, clientFlowerPalette, setClientFlowerPalette, clientLayoutUrl, setClientLayoutUrl, extraFunctions, setExtraFunctions, expandedFnIdx, setExpandedFnIdx,
     activeFnIdx, setActiveFnIdx, activeFnMeta, fnBuilds, setFnBuilds, isFnSwitching, allFnsLoaded, ledgerReady, clientsLite,
-    copyBuildsFromClient,
+    copyBuildsFromClient, ownDealForCopy,
     // The optimistic index — which function was CLICKED, before the switch commits. Build's own
     // pill nav has always read `fnPending ?? activeFnIdx`; Deal Check never received it, so it had
     // nothing to render from but the deferred value (BUG-11).

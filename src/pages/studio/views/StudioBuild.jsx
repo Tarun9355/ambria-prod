@@ -1445,7 +1445,7 @@ export default function StudioBuild({ ctx: ctxIn }) {
     events, libItems, sourceEvent, sourceVideo, setSourceVideo, ytVideoTags, allVideos,
     getFullCost, findTemplate, templates,
     // client / function meta
-    clientName, clientDate, activeFnMeta, venue, fn, extraFunctions, setExtraFunctions, copyBuildsFromClient,
+    clientName, clientDate, activeFnMeta, venue, fn, extraFunctions, setExtraFunctions, copyBuildsFromClient, ownDealForCopy,
     clientPalette, setClientPalette, clientFlowerPalette, setClientFlowerPalette, clientLayoutUrl, setClientLayoutUrl,
     studioFloralData, sharedFloralSettings, venueParents, studioMandi, loadStudioMandi, loadAvailability, getStudioAvailable, activeBlocksForDate, freeOnActiveDate, openAvailModal, kitPartShorts,
     activeFnIdx, collectAllFunctionData, rcSubcatFactors, rcFactorByKey, rcFloralModeByKey,
@@ -4082,6 +4082,7 @@ undefined
     {copyBuildModalOpen && (
       <CopyBuildModal
         clientLedger={clientLedger} activeClientId={activeClientId} currentVenue={venue} currentFnType={activeFnMeta?.type}
+        getOwnDeal={ownDealForCopy} taxonomyEventTypes={taxonomy?.eventType}
         allInhouseGroups={allInhouseGroups} allOutdoorDB={allOutdoorDB}
         isDark={isDark} border={border} textP={textP} textS={textS} cardBg={cardBg} accent={accent}
         onCopy={copyBuildsFromClient}

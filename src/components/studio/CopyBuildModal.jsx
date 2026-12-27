@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef, useDeferredValue } from "react";
 import { fnSnapHasData } from "../../lib/studio/sessionData";
-import { CLIENT_SHIFTS_DD } from "../../lib/studio/taxonomy";
+import { CLIENT_SHIFTS_DD, FUNCTIONS, taxOr, mergeUniqueCI } from "../../lib/studio/taxonomy";
+import { LMS_FUNCTION_TYPE_NAMES } from "../../lib/ims/lms";
+import { copyPickTypes, typeKey } from "../../lib/studio/copyBuildTypes";
 import { isPastFunction, localToday } from "../../lib/studio/pastFunctionLock";
 import { IconSearch, IconChevron } from "../icons.jsx";
 import VenueSearchSelect from "./VenueSearchSelect.jsx";
@@ -20,13 +22,18 @@ import ThemedSelect from "./ThemedSelect.jsx";
 // Look: the same ink head bar with gold on it as Event Info's cards, a serif title, a search field with its icon,
 // client rows with an initial tile and a function-count pill, and the same themed dropdowns the rest of Studio uses.
 //
+// This deal itself is listed first (owner 2026-12-27: "isme apni khud ki deal nhi dikhri"), read live from Studio when the picker
+// opens (getOwnDeal - StudioApp's ownDealForCopy): a function of it copies into a NEW function, which always asks for its type.
+// A copy that would land as a type this deal already has (or that another copy is landing as) asks for a different one - two
+// "Wedding" pills on one deal is the confusion the owner named (lib/studio/copyBuildTypes).
+//
 // Scrolling: the list is the only thing that scrolls (overscroll-behavior: contain so a wheel at its end never drags the
 // page behind), the page behind is locked and its ambient animation paused while this is open (that churn under a
 // scrolling list is what made it stutter), and the hover is CSS - not a style write on every row the pointer crosses.
 const EXIT_MS = 220;
 
 export default function CopyBuildModal({
-  clientLedger, activeClientId, currentVenue, currentFnType,
+  clientLedger, activeClientId, currentVenue, currentFnType, getOwnDeal = null, taxonomyEventTypes = null,
   allInhouseGroups = [], allOutdoorDB = [],
   isDark, border, textP, textS, cardBg, accent,
   onCopy, onClose,
@@ -38,6 +45,10 @@ export default function CopyBuildModal({
   const [picks, setPicks] = useState({});
   const [closing, setClosing] = useState(false);
   const closeTimer = useRef(null);
+  // this deal, as it is on screen when the picker opens - its functions and their live builds
+  const [own] = useState(() => { try { return getOwnDeal ? getOwnDeal() : null; } catch { return null; } });
+  const ownHasBuild = !!own && Object.values(own.snapshots || {}).some((b) => fnSnapHasData(b));
+  const typeOptions = useMemo(() => mergeUniqueCI(taxOr(taxonomyEventTypes, FUNCTIONS), LMS_FUNCTION_TYPE_NAMES), [taxonomyEventTypes]);
 
   const close = () => {
     if (closing) return;
@@ -87,20 +98,27 @@ export default function CopyBuildModal({
     { label: "Other Outside Venues", items: allOutdoorDB.filter((v) => !v.empanelled).map((v) => ({ value: v.name, label: v.name })) },
   ].filter((g) => g.items.length > 0), [allInhouseGroups, allOutdoorDB]);
 
-  const candidates = useMemo(() => {
+  // this deal as a list row (its own id, so picking it opens its functions like any other client)
+  const ownRow = useMemo(() => (ownHasBuild ? {
+    id: activeClientId, name: own.name, venue: own.functions?.[0]?.venue || "", eventDate: own.functions?.[0]?.date || "",
+    phone: (clientLedger || []).find((c) => c.id === activeClientId)?.phone || "", functions: own.functions, _own: true,
+  } : null), [ownHasBuild, own, activeClientId, clientLedger]);
+  const others = useMemo(() => {
     const tokens = dq.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    return (clientLedger || [])
-      .filter((c) => c.id !== activeClientId && (c.sessions?.length || 0) > 0)
-      .filter((c) => {
-        if (!tokens.length) return true;
-        const hay = `${c.name || ""} ${c.phone || ""} ${c.venue || ""}`.toLowerCase();
-        return tokens.every((t) => hay.includes(t));
-      })
-      .slice(0, 40);
-  }, [clientLedger, activeClientId, dq]);
+    const match = (c) => !tokens.length || tokens.every((t) => `${c.name || ""} ${c.phone || ""} ${c.venue || ""}`.toLowerCase().includes(t));
+    return {
+      own: ownRow && match(ownRow) ? ownRow : null,
+      list: (clientLedger || [])
+        .filter((c) => c.id !== activeClientId && (c.sessions?.length || 0) > 0)
+        .filter(match)
+        .slice(0, 40),
+    };
+  }, [clientLedger, activeClientId, dq, ownRow]);
+  const candidates = others.own ? [others.own, ...others.list] : others.list;
 
-  const pickedClient = pickedClientId ? (clientLedger || []).find((c) => c.id === pickedClientId) : null;
-  const session = pickedClient?.sessions?.[0] || null;
+  const isOwn = !!pickedClientId && pickedClientId === activeClientId && !!ownRow;
+  const pickedClient = isOwn ? ownRow : pickedClientId ? (clientLedger || []).find((c) => c.id === pickedClientId) : null;
+  const session = isOwn ? { fnSnapshots: own.snapshots || {} } : (pickedClient?.sessions?.[0] || null);
   const fns = pickedClient?.functions || (pickedClient ? [{ type: pickedClient.fn, date: pickedClient.eventDate, venue: pickedClient.venue, shift: pickedClient.shift, pax: pickedClient.pax, palette: pickedClient.clientPalette }] : []);
 
   const openClient = (c) => { setPickedClientId(c.id); setPicks({}); };
@@ -121,6 +139,7 @@ export default function CopyBuildModal({
   // brand-new function, dated and venued on the way in, exactly as before.
   const sameTypeKey = currentFnType ? String(currentFnType).trim().toLowerCase() : "";
   const isSameType = (idx) => {
+    if (isOwn) return false; // a function of this deal never loads into the one open here - it is that deal already
     const t = fns[idx]?.type;
     return !!(sameTypeKey && t && String(t).trim().toLowerCase() === sameTypeKey);
   };
@@ -131,7 +150,10 @@ export default function CopyBuildModal({
   // falls back to the normal "new function" path and needs its own date/venue.
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
-  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift));
+  // the type each copy lands as: this deal's own types are taken (the live list when Studio gave it, else the open function's)
+  const takenTypes = own ? (own.functions || []).map((f) => f?.type) : [currentFnType];
+  const typeInfo = copyPickTypes({ picks, srcTypes: Object.fromEntries(pickedIdxs.map((i) => [i, fns[i]?.type || ""])), takenTypes, own: isOwn, claimedIdx });
+  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift && !typeInfo[i]?.error));
 
   const doCopy = () => {
     if (closing || !session || !allFilled) return;
@@ -147,7 +169,7 @@ export default function CopyBuildModal({
         meta: {
           // date/venue/shift are THIS deal's own, as typed below — never the source deal's, which
           // described a different client's event entirely.
-          type: meta.type || "", date: picks[idx].date, venue, shift: picks[idx].shift,
+          type: typeInfo[idx]?.type || meta.type || "", date: picks[idx].date, venue, shift: picks[idx].shift,
           pax: meta.pax || "", palette: meta.palette || "Custom",
           flowerPalette: meta.flowerPalette || "",
         },
@@ -191,7 +213,7 @@ export default function CopyBuildModal({
     <div className={closing ? "ui-overlay-out" : "ui-overlay-in"} inert={closing || undefined} onClick={close}
       style={{ position: "fixed", inset: 0, zIndex: 10500, background: "rgba(10,10,20,0.78)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <style>{css}</style>
-      <div role="dialog" aria-modal="true" aria-label="Copy a build from another client"
+      <div role="dialog" aria-modal="true" aria-label="Copy a build"
         className={(closing ? "ui-pop-out" : "ui-spring-in") + " ui-press-scope"} onClick={(e) => e.stopPropagation()}
         style={{ width: "min(660px, 100%)", maxHeight: "86vh", backgroundColor: ground, backgroundImage: groundArt, borderRadius: 18, border: `1px solid ${accent}55`, display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 30px 80px -20px rgba(0,0,0,0.7)" }}>
         {/* ink head with the gold on it, as on Event Info's cards */}
@@ -211,10 +233,10 @@ export default function CopyBuildModal({
           )}
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontFamily: "'Playfair Display',Georgia,serif", fontSize: 17, fontWeight: 600, color: "#F5F1E7", letterSpacing: 0.1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {pickedClient ? `Copy from ${pickedClient.name || "client"}` : "Copy a build from another client"}
+              {isOwn ? "Copy from this deal" : pickedClient ? `Copy from ${pickedClient.name || "client"}` : "Copy a build"}
             </div>
             <div style={{ fontSize: 10.5, color: "rgba(201,169,110,0.85)", marginTop: 3 }}>
-              {pickedClient ? "Tick the functions to bring over" : "Pick a deal that already has a saved build"}
+              {isOwn ? "Each copy becomes a new function with its own type" : pickedClient ? "Tick the functions to bring over" : "From this deal or another client's"}
             </div>
           </div>
           <button type="button" className="cbm-x" onClick={close} aria-label="Close"
@@ -230,7 +252,7 @@ export default function CopyBuildModal({
                   style={{ ...fieldBase, paddingLeft: 36, border: `1px solid ${hair}` }} />
               </div>
               <div style={{ fontSize: 10.5, color: muted, marginTop: 8 }}>
-                {candidates.length === 0 ? "No matches" : `${candidates.length}${candidates.length === 40 ? "+" : ""} deal${candidates.length === 1 ? "" : "s"} with a saved build`}
+                {candidates.length === 0 ? "No matches" : `${others.list.length}${others.list.length === 40 ? "+" : ""} other deal${others.list.length === 1 ? "" : "s"} with a saved build${others.own ? " · this deal first" : ""}`}
               </div>
             </div>
             <div className="cbm-list" style={{ padding: "2px 20px 18px", flex: 1, minHeight: 0 }}>
@@ -240,6 +262,7 @@ export default function CopyBuildModal({
                 </div>
               ) : candidates.map((c) => {
                 const nFns = Math.max(1, (c.functions || []).length);
+                const mine = !!c._own;
                 return (
                   <div key={c.id} className="cbm-item" style={{ marginBottom: 8 }}>
                     <div className="cbm-row" role="button" tabIndex={0} onClick={() => openClient(c)}
@@ -247,7 +270,10 @@ export default function CopyBuildModal({
                       style={{ padding: "10px 12px", borderRadius: 12, cursor: "pointer", border: `1px solid ${hair}`, background: cardBg || field, display: "flex", alignItems: "center", gap: 12 }}>
                       <div aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 11, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Playfair Display',Georgia,serif", fontSize: 15, fontWeight: 600, color: gold, background: wash, border: `1px solid ${accent}44` }}>{initial(c.name)}</div>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: textP || ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name || "—"}</div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: textP || ink, display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.name || "—"}</span>
+                          {mine && <span style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, padding: "2px 7px", borderRadius: 999, background: isDark ? "rgba(16,185,129,0.18)" : "rgba(5,150,105,0.1)", color: "#059669" }}>This deal</span>}
+                        </div>
                         <div style={{ fontSize: 11, color: muted, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.venue || "—"} · {fmtDate(c.eventDate)}</div>
                       </div>
                       <div style={{ fontSize: 10, fontWeight: 700, color: gold, flexShrink: 0, padding: "3px 9px", borderRadius: 999, border: `1px solid ${accent}55`, background: wash }}>
@@ -263,7 +289,11 @@ export default function CopyBuildModal({
         ) : (
           <>
             <div className="cbm-list" style={{ padding: "0 20px 16px", flex: 1, minHeight: 0 }}>
-              <div style={{ fontSize: 11.5, color: muted, margin: "14px 0 10px", lineHeight: 1.5 }}>Only the zones and elements get copied. Give each function its own date, venue and shift for this deal.</div>
+              <div style={{ fontSize: 11.5, color: muted, margin: "14px 0 10px", lineHeight: 1.5 }}>
+                {isOwn
+                  ? "Only the zones and elements get copied. Give each copy a function type this deal doesn't have yet, and its own date, venue and shift."
+                  : "Only the zones and elements get copied. Give each function its own date, venue and shift for this deal."}
+              </div>
               {fns.map((f, idx) => {
                 const build = session?.fnSnapshots?.[idx];
                 const hasData = fnSnapHasData(build);
@@ -305,6 +335,16 @@ export default function CopyBuildModal({
                       </div>
                     ) : checked && (
                       <div className="ui-reveal-soft" style={{ padding: "2px 12px 14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                        {typeInfo[idx]?.ask && (
+                          <div style={{ gridColumn: "1 / -1" }}>
+                            <div style={eyebrow}>Function type <span style={{ color: "#DC2626" }}>*</span></div>
+                            <ThemedSelect ariaLabel="Function type" value={p.type || ""} onChange={(v) => setPickField(idx, "type", v)}
+                              options={typeOptions.filter((t) => !takenTypes.some((x) => typeKey(x) === typeKey(t)))}
+                              placeholder="Select function type" zIndex={11000} accent={accent} isDark={isDark} textP={textP} textM={muted}
+                              triggerStyle={{ ...fieldBase, border: `1px solid ${typeInfo[idx].error ? "#F87171" : hair}` }} />
+                            {typeInfo[idx].error && <div role="alert" style={{ fontSize: 11, color: "#DC2626", marginTop: 5 }}>{typeInfo[idx].error}</div>}
+                          </div>
+                        )}
                         <div>
                           <div style={eyebrow}>Date <span style={{ color: "#DC2626" }}>*</span></div>
                           <input className="cbm-input" type="date" min={localToday()} value={p.date} onChange={(e) => setPickField(idx, "date", e.target.value)}

@@ -143,7 +143,7 @@ function StudioBrowse({ ctx }) {
     ytVideoTags, saveYtTags, outdoorVenueList, browseVideos, browseVideosAll, allVideos, activeClient,
     subVenuesOfParent, allInhouseVenueOrParentNames, leafInhouseVenues,
     pickAndLoadFromVideo, resumeSavedSession, allInhouseVenues, allInhouseGroups, allOutdoorDB, taxOr, FUNCTIONS, CATEGORIES,
-    clientLedger, saveClientLedger, askConfirm, copyBuildsFromClient,
+    clientLedger, saveClientLedger, askConfirm, copyBuildsFromClient, ownDealForCopy,
     favVideos, saveFavVideos,
   } = ctx;
 
@@ -2114,6 +2114,7 @@ function StudioBrowse({ ctx }) {
         {copyBuildModalOpen && (
           <CopyBuildModal
             clientLedger={clientLedger} activeClientId={activeClient?.id} currentVenue={venue} currentFnType={activeFnMeta?.type}
+            getOwnDeal={ownDealForCopy} taxonomyEventTypes={taxonomy?.eventType}
             allInhouseGroups={allInhouseGroups} allOutdoorDB={allOutdoorDB}
             isDark={isDark} border={border} textP={textP} textS={textS} cardBg={cardBg} accent={accent}
             onCopy={copyBuildsFromClient}
