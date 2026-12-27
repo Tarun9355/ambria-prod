@@ -34,3 +34,29 @@ export function transportFromSent({ estTrucks, estCost, sent }) {
   const rate = ec / et;
   return { trips, sent: Number(s.sent) || 0, loading: Number(s.loading) || 0, vehicles: Number(s.vehicles) || 0, rate, cost: trips * rate, factor: trips / et };
 }
+
+// The same cost from the figures a Deal Check push leaves on the booking (transportPlan: totalTrucks, truckTotal) and the
+// trips on it now. Deal Check calls it with its own live estimate, IMS Planning with the pushed plan - the inputs are rounded
+// here the way the push rounds them (trucks to 2 places, ₹ to the rupee), so both screens land on the same rupee.
+export function transportFromPlan(plan, trucks) {
+  const estTrucks = Math.round((Number(plan?.totalTrucks) || 0) * 100) / 100;
+  const estCost = Math.round(Number(plan?.truckTotal) || 0);
+  return transportFromSent({ estTrucks, estCost, sent: sentTripsSummary(trucks) });
+}
+
+// IMS Planning's Transport income, live (owner 2026-12-27: "transport wala fix kar do"). Planning showed the Transport figure
+// of the last Deal Check push, and nothing re-pushes when a truck is sent or removed - 46 bookings were off (mehak: Planning
+// ₹90,000 for 9 trucks, Deal Check ₹1,00,000 for 10; Alka Agarwal: the ₹32,000 estimate, Deal Check ₹72,000 for 9 sent).
+// The Transport department's `transport` head is the booking's truck cost alone (dcCostRollup files every truck rupee there),
+// so it is worked out again from the trips on the booking now - the sent cost once one has left, the estimate before - and
+// the department's total moves by the same amount. A booking pushed before transportPlan existed is left as it was.
+export function withSentTransport(deptIncome, eo) {
+  const cur = deptIncome?.Transport;
+  const plan = eo?.transportPlan;
+  if (!cur || !(Number(plan?.truckTotal) > 0) || !(Number(plan?.totalTrucks) > 0)) return deptIncome;
+  const t = transportFromPlan(plan, eo?.trucks);
+  const want = Math.round(t ? t.cost : Number(plan.truckTotal));
+  const had = Math.round(Number(cur.transport) || 0);
+  if (want === had) return deptIncome;
+  return { ...deptIncome, Transport: { ...cur, transport: want, total: Math.round((Number(cur.total) || 0) - had + want) } };
+}

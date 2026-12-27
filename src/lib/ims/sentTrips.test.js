@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { sentTripsSummary, transportFromSent } from "./sentTrips.js";
+import { sentTripsSummary, transportFromSent, transportFromPlan, withSentTransport } from "./sentTrips.js";
 
 describe("sentTripsSummary — trucks actually sent (challan history)", () => {
   it("counts every trip that left, and the vehicles that carried them", () => {
@@ -48,7 +48,7 @@ describe("Deal Check uses the trips sent for the transport cost (source pins)", 
   const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
   it("the rollup counts the estimate, then scales transport and every share by the same factor before the department totals", () => {
     expect(dc).toMatch(/estTrucks \+= Number\(bd\?\.transport\?\.trucks\) \|\| 0;/);
-    expect(dc).toMatch(/transportFromSent\(\{ estTrucks, estCost: transport, sent: sentTripsSummary\(eventOrderFor\(eventOrders, activeClientId\)\?\.trucks\) \}\)/);
+    expect(dc).toMatch(/transportFromPlan\(\{ totalTrucks: estTrucks, truckTotal: transport \}, eventOrderFor\(eventOrders, activeClientId\)\?\.trucks\)/);
     expect(dc).toMatch(/transport = transportSent\.cost;\s+byFn\.forEach\(\(b\) => \{ b\.transport \*= transportSent\.factor; \}\);\s+if \(dept\.Transport\) dept\.Transport\.transport \*= transportSent\.factor;\s+\}\s+DEPTS\.forEach\(d => \{ dept\[d\]\.total =/);
   });
   it("the client's price never reads it", () => {
@@ -65,5 +65,49 @@ describe("Deal Check uses the trips sent for the transport cost (source pins)", 
     expect(dc).toMatch(/\{!tSent && <span>· Estimate <b/);
     expect(dc).toMatch(/foot: `IMS Challan History\$\{/);
     expect(dc).not.toMatch(/estimate \$\{(trucks|bookingTrucks|rupees\(tEstCost\))\}/);
+  });
+});
+
+const sentTrucks = (n, loading = 0) => [{ id: "t", trips: [...Array(n).fill(0).map((_, i) => ({ id: "s" + i, status: "dispatched" })), ...Array(loading).fill(0).map((_, i) => ({ id: "l" + i, status: "loading" }))] }];
+
+describe("transportFromPlan - the same cost from the pushed plan (Deal Check and IMS Planning share it)", () => {
+  it("rounds the estimate the way the push stores it, so both screens land on the same rupee", () => {
+    const live = transportFromPlan({ totalTrucks: 22.4567, truckTotal: 229999.6 }, sentTrucks(10));
+    const pushed = transportFromPlan({ totalTrucks: 22.46, truckTotal: 230000 }, sentTrucks(10));
+    expect(Math.round(live.cost)).toBe(Math.round(pushed.cost));
+  });
+  it("nothing sent yet: the estimate stands (null)", () => {
+    expect(transportFromPlan({ totalTrucks: 23, truckTotal: 230000 }, sentTrucks(0, 3))).toBe(null);
+  });
+});
+
+describe("withSentTransport - IMS Planning's Transport income follows the trucks on the booking now (owner 2026-12-27)", () => {
+  const plan = { totalTrucks: 23, truckTotal: 230000, byDept: {} };
+  const income = { Transport: { rental: 0, transport: 90000, manpower: 5000, total: 95000 }, Furniture: { rental: 10, total: 10 } };
+  it("mehak: pushed at 9 trucks, a 10th sent since - Planning shows 10 x Rs10,000 and the total moves with it", () => {
+    const r = withSentTransport(income, { transportPlan: plan, trucks: sentTrucks(10) });
+    expect(r.Transport).toMatchObject({ transport: 100000, manpower: 5000, total: 105000 });
+    expect(r.Furniture).toBe(income.Furniture);
+  });
+  it("pushed before trips counted (still the estimate): the sent cost replaces it", () => {
+    const est = { Transport: { transport: 230000, total: 230000 } };
+    expect(withSentTransport(est, { transportPlan: plan, trucks: sentTrucks(9) }).Transport).toMatchObject({ transport: 90000, total: 90000 });
+  });
+  it("every trip removed again: back to the estimate", () => {
+    expect(withSentTransport(income, { transportPlan: plan, trucks: [] }).Transport).toMatchObject({ transport: 230000, total: 235000 });
+  });
+  it("already right: the same object back; no plan or no Transport: left as pushed", () => {
+    expect(withSentTransport(income, { transportPlan: plan, trucks: sentTrucks(9) })).toBe(income);
+    expect(withSentTransport(income, { trucks: sentTrucks(10) })).toBe(income);
+    const noT = { Furniture: { total: 1 } };
+    expect(withSentTransport(noT, { transportPlan: plan, trucks: sentTrucks(10) })).toBe(noT);
+    expect(withSentTransport(undefined, { transportPlan: plan })).toBe(undefined);
+  });
+  it("IMS Dept Ops reads it for the Planning income and the income panel (source pins)", () => {
+    const ims = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ims).toMatch(/const selIncome = useMemo\(\(\) => withSentTransport\(sel\?\.deptIncome, sel\), \[sel\]\);/);
+    expect(ims).toMatch(/const deptIncome = \(selIncome && selIncome\[dept\]\) \|\| null;/);
+    expect(ims).toMatch(/const inc = withSentTransport\(eo\?\.deptIncome, eo\) \|\| \{\};/);
+    expect(ims).not.toMatch(/sel\.deptIncome\[dept\]/);
   });
 });

@@ -68,6 +68,7 @@ import { loadingStops, fnIdxForDate, truckInStop, tripInStop, newTripFnForStop }
 import { eventsAtVenueOnDay, venueGroupName, joinableTrucks, joinSharedTruck, leaveSharedTruck, sharedPartners, syncSharedTrips, newShareId } from "../../lib/ims/sharedTrucks";
 import { challanLinesOfTrip, challanToolsOfTrip, truckSenderText } from "../../lib/ims/challanPdf";
 import { hasTabPerm } from "../../lib/ims/tabAccess";
+import { withSentTransport, transportFromPlan } from "../../lib/ims/sentTrips";
 import { isMyEvent, supervisorIdsOfUser, fixedAtVenue, addedSupervisorsOf, withAddedSupervisors } from "../../lib/ims/mySupervisorEvents";
 import { rankSites } from "../../lib/ims/siteSearch"; // Dismantle → "Add a site" search
 import { truckDetailsLocked, truckLoadedOf } from "../../lib/ims/truckLock";
@@ -553,7 +554,7 @@ function DeptIncomeModal({ eo, depts, startDept, onClose, liveFloralDetail = nul
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
-  const inc = eo?.deptIncome || {};
+  const inc = withSentTransport(eo?.deptIncome, eo) || {}; // Transport follows the trucks on the booking now, as Deal Check does (lib/ims/sentTrips)
   const cur = inc[d] || {};
   const grandAll = depts.reduce((s, x) => s + (Number(inc[x]?.total) || 0), 0);
   const lines = INCOME_LINES.map(([label, k]) => [label, Number(cur[k]) || 0]).filter(([, v]) => v > 0);
@@ -1551,7 +1552,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const mappedStockRows = useMemo(() => mappedStockRowsOf(liveFloral, sel, inventory), [liveFloral, inventory, sel]); // lib/ims/deptLoadList
 
   // ── Department income snapshot (pushed from Deal Check → matches Studio exactly) ──
-  const deptIncome = (sel?.deptIncome && sel.deptIncome[dept]) || null;
+  // Transport is worked out again from the trucks on the booking now (owner 2026-12-27) - the push alone went stale the moment
+  // a truck was sent or removed (lib/ims/sentTrips withSentTransport, the same sum Deal Check shows).
+  const selIncome = useMemo(() => withSentTransport(sel?.deptIncome, sel), [sel]);
+  const deptIncome = (selIncome && selIncome[dept]) || null;
+  const transportSentNow = useMemo(() => (dept === "Transport" && sel?.transportPlan ? transportFromPlan(sel.transportPlan, sel.trucks) : null), [dept, sel]);
   // A Flex floor (not a stock carpet, no imsId) has nothing to pull - never listed here, even on a snapshot synced before v33 dropped it
   const deptInvSnap = (sel?.deptInventory && Array.isArray(sel.deptInventory[dept]))
     ? sel.deptInventory[dept].filter(r => !(r && !r.imsId && String(r.sub || "").toLowerCase() === "carpet" && /flex/i.test(r.name || "")))
@@ -6362,6 +6367,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             ? (Math.round(Number(deptIncome.manpower) || 0) !== r.value ? `crew as in Planning · Deal Check sent ${fmt(Number(deptIncome.manpower) || 0)}` : "crew as in Planning")
                             : r.label === "Artificial flowers" ? "own stock · also on Inventory blocked"
                             : r.label === "Inventory rental" ? "rental of this department's items in the deal"
+                            : r.label === "Transport" && transportSentNow ? `${transportSentNow.trips} truck${transportSentNow.trips === 1 ? "" : "s"} sent × ${fmt(Math.round(transportSentNow.rate))}`
                             : "";
                           return (
                             <li key={r.label} className="px-3 sm:px-4 py-2 flex items-baseline justify-between gap-3">

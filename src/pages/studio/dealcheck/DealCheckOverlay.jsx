@@ -32,7 +32,7 @@ import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
 import { newSplitGroupId, reconcileDealCheckIntoBuild } from "../../../lib/studio/dealCheckSync.js";
 import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderFor.js";
 import { tripsOf } from "../../../lib/ims/eventTrucks";
-import { sentTripsSummary, transportFromSent } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
+import { sentTripsSummary, transportFromPlan } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
@@ -2266,7 +2266,9 @@ export default function DealCheckOverlay({ ctx }) {
           // add up. Internal cost only - clientRevenue reads calcFunctionCost, never this. transportEstimate keeps the estimate.
           const transportEstimate = { trucks: estTrucks, cost: transport };
           const transportSent = (() => {
-            try { return transportFromSent({ estTrucks, estCost: transport, sent: sentTripsSummary(eventOrderFor(eventOrders, activeClientId)?.trucks) }); } catch { return null; }
+            // transportFromPlan rounds the estimate the way the push stores it (transportPlan), so IMS Planning, which works this out
+            // again from the pushed plan and the trips on the booking now (withSentTransport), lands on the same rupee.
+            try { return transportFromPlan({ totalTrucks: estTrucks, truckTotal: transport }, eventOrderFor(eventOrders, activeClientId)?.trucks); } catch { return null; }
           })();
           if (transportSent) {
             transport = transportSent.cost;
