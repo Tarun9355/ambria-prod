@@ -79,3 +79,13 @@ describe("Copy into an empty function of this deal (source pins)", () => {
   });
 });
 
+describe("Copy into: this deal's empty function is the default (owner 2026-12-27: \"ye puche hi na agar dala hua hai event info pe toh\")", () => {
+  const modal = readFileSync(resolve(__dirname, "../../components/studio/CopyBuildModal.jsx"), "utf8").replace(/\r\n/g, "\n");
+  it("an unpicked copy takes the first empty function no other copy holds; New function only when none is free or picked", () => {
+    // set when the copy is ticked, so ticking another copy later never moves it
+    expect(modal).toContain("const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx));");
+    expect(modal).toContain('into: free ? free.i : "new" } };');
+    expect(modal).toContain('return claimedIdx != null && v === own?.activeIdx ? "new" : v;');
+  });
+});
+

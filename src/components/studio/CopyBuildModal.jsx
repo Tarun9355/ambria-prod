@@ -126,11 +126,17 @@ export default function CopyBuildModal({
   const openClient = (c) => { setPickedClientId(c.id); setPicks({}); };
   const back = () => { setPickedClientId(null); setPicks({}); };
 
+  // this deal's functions with nothing built on them yet - where a copy can go instead of a new function
+  const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];
+  const fnName = (f, i) => (f?.type && String(f.type).trim()) || `Function ${i + 1}`;
   const togglePick = (idx) => {
     setPicks((p) => {
       if (p[idx]) { const n = { ...p }; delete n[idx]; return n; }
       const initVenue = currentVenue && knownVenueNames.has(currentVenue) ? currentVenue : (currentVenue ? "Others" : "");
-      return { ...p, [idx]: { date: "", venue: initVenue, venueOther: initVenue === "Others" ? currentVenue : "", shift: "" } };
+      // into this deal's first empty function no other ticked copy holds (not the copy's own source, for this deal)
+      const held = new Set(Object.values(p).map((x) => x?.into).filter((v) => Number.isInteger(v)));
+      const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx));
+      return { ...p, [idx]: { date: "", venue: initVenue, venueOther: initVenue === "Others" ? currentVenue : "", shift: "", into: free ? free.i : "new" } };
     });
   };
   const setPickField = (idx, field, v) => setPicks((p) => ({ ...p, [idx]: { ...(p[idx] || {}), [field]: v } }));
@@ -146,19 +152,23 @@ export default function CopyBuildModal({
     return !!(sameTypeKey && t && String(t).trim().toLowerCase() === sameTypeKey);
   };
 
-  // this deal's functions with nothing built on them yet - where a copy can go instead of a new function
-  const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];
-  const fnName = (f, i) => (f?.type && String(f.type).trim()) || `Function ${i + 1}`;
   const pickedIdxs = Object.keys(picks).map(Number);
   // Only ONE ticked function can load into the current session — there is only one slot. The
   // lowest-indexed same-type pick claims it; a second same-type pick (or any different-type pick)
   // falls back to the normal "new function" path and needs its own date/venue.
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
-  // where each copy goes: a number = that function of this deal, "new" (default) = a new function
-  const intoOf = (i) => (Number.isInteger(picks[i]?.into) ? picks[i].into : "new");
   // the function open here is already taken when a same-type copy loads into it
   const targetsFor = (i) => emptyTargets.filter(({ i: t }) => !(claimedIdx != null && t === own?.activeIdx) && !(isOwn && t === i));
+  // where each copy goes: a number = that function of this deal, "new" = a new function. Ticking a copy sends it into this deal's
+  // first empty function no other copy holds (togglePick) - owner 2026-12-27: "ye puche hi na agar dala hua hai event info pe toh",
+  // a function already set up in Event Info is not asked for again - and it stays there until the salesperson picks otherwise.
+  // A copy aimed at the function open here gives way when a same-type copy loads into it.
+  const intoOf = (i) => {
+    const v = picks[i]?.into;
+    if (!Number.isInteger(v)) return "new";
+    return claimedIdx != null && v === own?.activeIdx ? "new" : v;
+  };
   const targetTakenBy = (t, i) => pickedIdxs.some((j) => j !== i && j !== claimedIdx && intoOf(j) === t);
   // the type each copy lands as: this deal's own types are taken (the live list when Studio gave it, else the open function's)
   const takenTypes = own ? (own.functions || []).map((f) => f?.type) : [currentFnType];
