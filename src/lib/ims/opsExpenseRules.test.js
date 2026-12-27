@@ -137,11 +137,11 @@ describe("wired into Deal Check, Studio and IMS", () => {
     expect(dc).not.toContain("planned.fabric + planned.transport + planned.power");
   });
 
-  it("Deal Check works out the artificial part of florals (shown in the note, not in the actual)", () => {
-    // since RC-299 (2026-12-24) the artificial sits in rental, and is taken out of the actual once mandi is logged
+  it("Deal Check works out the artificial part of florals and keeps it in rental, actual too", () => {
+    // since RC-299 (2026-12-24) the artificial sits in rental; it stays in the actual once mandi is logged (owner 2026-12-27)
     expect(dc).toContain("const art = Math.max(0, Math.min(fl, Number(fc.totalArtificial) || 0));");
     expect(dc).toContain("florals += fl - art; byFn[fi].florals += fl - art; rental += art;");
-    expect(dc).toContain("const rentalActualAll = actualMandi > 0 ? rental - floralsArtificial : rental;");
+    expect(dc).toContain("const rentalActualAll = rental;");
     expect(dc).toContain("const florals = realMandi > 0 ? floralsWithMandi(planned.florals) : planned.florals;");
     expect(dc).toContain("const effFlorals = floralsWithMandi(florals);");
   });

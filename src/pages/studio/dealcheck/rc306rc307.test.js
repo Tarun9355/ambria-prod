@@ -45,8 +45,8 @@ describe("artificial flowers count under Inventory in Deal Check", () => {
   it("the rollup moves them from florals to rental, per function too, and keeps the department bucket", () => {
     expect(dc).toContain("florals += fl - art; byFn[fi].florals += fl - art; rental += art; byFn[fi].rental += art; byFn[fi].art += art; addD(\"Floral\", \"florals\", fl);");
   });
-  it("the P&L lines shift Floral's artificial to rental, but leave the actual alone once mandi is logged", () => {
-    expect(dc).toContain("(isActual && (dcCostRollup.actualMandi || 0) > 0)) ? b");
+  it("the P&L lines shift Floral's artificial to rental; once mandi is logged the actual rental keeps it too (owner 2026-12-27)", () => {
+    expect(dc).toContain("? { ...b, rental: (Number(b.rental) || 0) + plArt, total: (Number(b.total) || 0) + plArt }");
     expect(dc).toContain("florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt");
   });
   it("the Florals tab's headline is the real flowers, the artificial beside it under Inventory", () => {

@@ -823,7 +823,7 @@ export default function DealCheckOverlay({ ctx }) {
           const fns = collectAllFunctionData ? collectAllFunctionData() : [];
           let rental = 0, florals = 0, transport = 0, manpower = 0, truss = 0, genset = 0, printCost = 0;
           let estTrucks = 0; // the truck ESTIMATE across the booking (transportFromSent below)
-          let floralsArtificial = 0; // the artificial (our own stock) part of florals - not in the actual once mandi is logged (owner 2026-12-21), shown in the Florals note
+          let floralsArtificial = 0; // the artificial (our own stock) part of florals - counted under Inventory rental (RC-299), shown in the Florals note
           // Per-function breakdown, one bucket per fn for every category that genuinely splits by
           // function — the FUNCTIONS sidebar reads this to show whichever amount matches the active
           // tab (truss cost while on Truss, transport while on Transport, etc.) instead of always
@@ -2488,8 +2488,9 @@ export default function DealCheckOverlay({ ctx }) {
             } catch { return 0; }
           })();
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
-          // the artificial flowers sit in rental now (RC-299); once mandi is logged they are still not a cost (owner 2026-12-21)
-          const rentalActualAll = actualMandi > 0 ? rental - floralsArtificial : rental;
+          // the artificial flowers sit in rental now (RC-299), and stay there once mandi is logged - our own stock's rental, as IMS's
+          // Inventory blocked has it (owner 2026-12-27: "artificial ka alg mat dikha add krke dikha"; was left out from 2026-12-21)
+          const rentalActualAll = rental;
           const baseActual = rentalActualAll + effFlorals + effTransport + effGenset + effManpower + casualOverAll + truss + buyTotal + produceTotal + actualExpenses + truckExtrasCost + lateChargesTotalAll;
           const gyvFixed = Math.round((hasActuals ? baseActual : base) * 0.05);
           const bufferCost = Math.round((hasActuals ? baseActual : base) * 0.03);
@@ -6521,11 +6522,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // owner ask 2026-11-28) — just kept per department instead of collapsed into one
                   // number.
                   // Floral's artificial flowers shown under Inventory rental, not Florals (QA RC-299) - only here, for the lines: the
-                  // department buckets IMS reads are unchanged, and so is every total. Once mandi is logged the Floral actual holds
-                  // the mandi alone (owner 2026-12-21), so its actual is left as it is.
+                  // department buckets IMS reads are unchanged, and so is every total. The artificial stays in the actual rental once
+                  // mandi is logged too (owner 2026-12-27: "artificial ka alg mat dikha add krke dikha" - IMS's Inventory blocked has it);
+                  // then the Floral actual's florals are the mandi alone, so only the rental (and the total) gain it.
                   const plArt = Number(dcCostRollup.floralsArtificial) || 0; // not rounded here, so Inventory rental lands on the Inventory pill's rupee
-                  const plShift = (b, isActual) => (!b || !plArt || (isActual && (dcCostRollup.actualMandi || 0) > 0)) ? b
-                    : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
+                  const plShift = (b, isActual) => (!b || !plArt) ? b
+                    : (isActual && (dcCostRollup.actualMandi || 0) > 0)
+                      ? { ...b, rental: (Number(b.rental) || 0) + plArt, total: (Number(b.total) || 0) + plArt }
+                      : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
                   // Planned = Build's figures, each department as the Studio plan has it (owner 2026-12-27: "in planned column show the
                   // data from build and in actuals show the data from ims"); Actual = each line as IMS Planning has it (deptActual, below).
                   const plBase = dcCostRollup.dept || {};

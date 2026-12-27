@@ -40,7 +40,7 @@ describe("P&L cost line 'how'", () => {
     expect(h.itemsTotal).toBe(27800);
     expect(h.depts.find((r) => r.d === "Floral").actual).toBe(27800); // bills add up to the line's actual
     expect(h.lines.join(" ")).toMatch(/replace the planned florals \(₹1,34,640\)/);
-    expect(h.lines.join(" ")).toMatch(/Artificial flowers \(₹53,981\).*not counted/);
+    expect(h.lines.join(" ")).toMatch(/Artificial flowers \(₹53,981\).*under Inventory rental/);
   });
 
   it("transport: every department's vehicle bills, with who logged them; police is pointed to On-site expenses", () => {

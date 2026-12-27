@@ -70,9 +70,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
       "Actual: as IMS has it - the same rental, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
       "Each of those items is listed under \"Changed in the 48 hours before the event\" below.",
       // the artificial flowers are our own stock and sit here, not under Florals (QA RC-299, 2026-12-24)
-      ...(artificial > 0 ? [mandiSource
-        ? `Artificial flowers (${fmt(artificial)}) from our own stock are in the planned rental; once mandi is logged they are not counted as a cost, so the actual leaves them out.`
-        : `Includes the artificial flowers (${fmt(artificial)}) from our own stock - they are counted here, not under Florals.`] : []),
+      ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock, planned and actual - they are counted here, not under Florals.`] : []),
     ];
   } else if (SAME_AS_PLAN.has(key)) {
     lines = ["IMS has the same figure as Build - nothing is logged against it after the event."];
@@ -82,7 +80,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
       lines = [
         `Actual: the real mandi bills logged in Ambria Ops (${mandi.length} bill${mandi.length === 1 ? "" : "s"}).`,
         `They replace the planned florals (${fmt(plannedAll)}); the plan is not added on top.`,
-        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, and not counted as a cost.`] : []),
+        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : []),
       ];
       items = toItems(mandi, "Floral");
       itemsTitle = "Mandi bills from Ops";
@@ -90,7 +88,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
       lines = [
         "Actual: the mandi list typed in IMS Dept Ops (Ops has no mandi bill for this deal yet).",
         `It replaces the planned florals (${fmt(plannedAll)}); the plan is not added on top.`,
-        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, and not counted as a cost.`] : []),
+        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : []),
       ];
     } else {
       lines = ["No mandi bill logged yet, so the planned florals are used.", ...(artificial > 0 ? ["Real flowers only: the artificial flowers from our own stock are under Inventory rental."] : [])];
