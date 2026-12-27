@@ -32,6 +32,7 @@ import { paletteMatches } from "../../components/studio/filterUI.jsx";
 import { platformMaterialOf, PLATFORM_MATERIAL_LABEL } from "../../lib/ims/platformEngine";
 import { makeAmendRequest } from "../../lib/ims/amend.js";
 import { affectedOrderIds } from "../../lib/ims/affectedOrders.js";
+import { applyRecipeOverlay, settleRecipeOverlay, latestWriter } from "../../lib/ims/recipeOverlay.js";
 import { DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
 
 // Same canonical unit list as the Mandi Prices panel's own flower-unit dropdown (below), plus two
@@ -141,9 +142,15 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
   // affected deal reuses the exact mechanism/table a Build edit already writes through
   // (StudioApp.jsx's submitAmendRequest), so it shows up in that deal's Activity log the same way —
   // no new table, no new UI, best-effort (a failed write here never blocks the recipe save itself).
+  // One "recipe changed" row per deal per editing session, not one per keystroke-commit (2026-12-27: every qty change wrote a
+  // row to each of ~24 deals; the row names the recipe only, so ten in a minute said nothing more than one).
+  const recipeLoggedAt = useRef({});
   const logRecipeChange = (pattern) => {
     try {
       if (!pattern?.id || !Array.isArray(eventOrders) || !eventOrders.length) return;
+      const nowMs = Date.now();
+      if (nowMs - (recipeLoggedAt.current[pattern.id] || 0) < 10 * 60 * 1000) return;
+      recipeLoggedAt.current[pattern.id] = nowMs;
       const affected = affectedOrderIds({ changes: [{ table: "flower_patterns", ids: [pattern.id] }], eventOrders, flowerPatterns: settings.flowerPatterns || [] });
       if (!affected.length) return;
       const byId = new Map(eventOrders.map((eo) => [eo.id, eo]));
@@ -191,6 +198,37 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
     return updateRow("mandi_flowers", id, patch);
   };
   const deleteRow = canEdit ? rawDeleteRow : () => Promise.reject(new Error("View only — you don't have edit access here"));
+  // Recipes panel: local edits on top of the database copy until it catches up, one write at a time per recipe (lib/ims/recipeOverlay).
+  const recipeOverlayRef = useRef({});
+  const [recipeOverlayTick, setRecipeOverlayTick] = useState(0);
+  const recipeSendRef = useRef(null);
+  recipeSendRef.current = (id, { insert, row }) => (insert
+    ? supabase.from("flower_patterns").insert(row).then(({ error }) => { if (error) throw error; })
+    : updateRow("flower_patterns", id, row));
+  const recipeWriter = useRef(null);
+  if (!recipeWriter.current) {
+    recipeWriter.current = latestWriter((id, payload) => recipeSendRef.current(id, payload), (id) => {
+      const e = recipeOverlayRef.current[id];
+      if (e) { recipeOverlayRef.current = { ...recipeOverlayRef.current, [id]: { ...e, idleAt: Date.now() } }; setRecipeOverlayTick((t) => t + 1); }
+    });
+  }
+  useEffect(() => {
+    const { overlay, nextMs } = settleRecipeOverlay(settings.flowerPatterns, recipeOverlayRef.current, Date.now(), flowerPatternToRow);
+    if (Object.keys(overlay).length !== Object.keys(recipeOverlayRef.current).length) { recipeOverlayRef.current = overlay; setRecipeOverlayTick((t) => t + 1); }
+    if (nextMs == null) return undefined;
+    const t = setTimeout(() => setRecipeOverlayTick((x) => x + 1), nextMs + 50);
+    return () => clearTimeout(t);
+  }, [settings.flowerPatterns, recipeOverlayTick]);
+  const flowerPatternsView = applyRecipeOverlay(settings.flowerPatterns, recipeOverlayRef.current);
+  const freshRecipes = () => applyRecipeOverlay(settings.flowerPatterns, recipeOverlayRef.current);
+  // Shows the whole recipe at once and queues its write (an older write for the same recipe still waiting is dropped).
+  const pushRecipe = (next, insert) => {
+    if (!canEdit || !next?.id) return;
+    const prev = recipeOverlayRef.current[next.id];
+    recipeOverlayRef.current = { ...recipeOverlayRef.current, [next.id]: { pat: next, idleAt: null, insert: !!(insert || prev?.insert) } };
+    setRecipeOverlayTick((t) => t + 1);
+    recipeWriter.current.push(next.id, { insert: !!insert, row: flowerPatternToRow(next) });
+  };
   // One-time self-heal (owner report, 2026-11-11: "changing the qty in the mandi for a flower
   // changes its qty in the recipes"). A recipe's flower row freezes its own pieces/unit ratio
   // (fl.gsSnap, see renderSizeColumn below) the instant it's re-saved through the Recipes panel —
@@ -1728,7 +1766,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
         // into, it must never hide a recipe someone already built).
         const norm = (n) => (n || "").toLowerCase().trim();
         const groupedBySub = {};
-        (settings.flowerPatterns || []).forEach((p) => {
+        flowerPatternsView.forEach((p) => {
           const sub = (p.sub || "").trim() || "(uncategorized)";
           (groupedBySub[sub] = groupedBySub[sub] || []).push(p);
         });
@@ -1762,22 +1800,26 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
           if (!canEdit) return;
           const norm = (x) => (x || "").toLowerCase().trim();
           const targetName = studioItem.name;
-          const existing = (settings.flowerPatterns || []).find((p) => norm(p.name) === norm(targetName));
+          // the freshest copy - this tab's own edits not yet echoed back included - so two quick edits build on each other
+          const existing = freshRecipes().find((p) => norm(p.name) === norm(targetName));
           const m = existing?.mode === "smb" ? "smb" : existing?.mode === "flat" ? "flat" : (studioItem.inhouseMode === "smb" ? "smb" : "flat");
           const sizeKeys = m === "smb" ? ["small", "medium", "big"] : ["medium"];
           const emptyTemplate = sizeKeys.reduce((a, k) => ({ ...a, [k]: { flowers: [], totalPieces: 0 } }), {});
           if (existing) {
             const next = mutator(existing);
-            updateRow("flower_patterns", existing.id, flowerPatternToRow(next)).catch(() => {});
+            pushRecipe(next, false);
             logRecipeChange(next);
             return;
           }
           const fresh = mutator({ id: genFlowerPatternId(), name: targetName, mode: m, sub: (studioItem.sub || "").trim(), unit: studioItem.unit || "pc", unitBasis: "per piece", sizes: emptyTemplate });
-          supabase.from("flower_patterns").insert(flowerPatternToRow(fresh)).then(() => {}, () => {});
+          pushRecipe(fresh, true);
         };
         const renderSizeColumn = (studioItem, sz, sizeLabel, sizeEmoji) => {
-          const pat = (settings.flowerPatterns || []).find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
+          const pat = flowerPatternsView.find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
           const sizeData = pat?.sizes?.[sz] || { flowers: [], totalPieces: 0 };
+          // the size as mutatePattern hands it over (the freshest copy), not the one drawn on screen: a qty committed on blur and a
+          // "+ flower" click land in the same moment, before a redraw - built from the drawn copy, the add wiped the qty (2026-12-27)
+          const sdOf = (p) => ({ flowers: [], totalPieces: 0, ...(p?.sizes?.[sz] || {}) });
           return (
             <div key={sz} className="p-3">
               <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">{sizeEmoji} {sizeLabel}</p>
@@ -1812,7 +1854,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                 )}
               </div>
               {sizeData.flowers.map((fl, fi) => {
-                const setRow = (patch) => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, flowers: sizeData.flowers.map((x, i) => (i === fi ? { ...x, ...patch } : x)) } } }));
+                const setRow = (patch) => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), flowers: sdOf(p).flowers.map((x, i) => (i === fi ? { ...x, ...patch } : x)) } } }));
                 // choosing a flower here puts it in the recipe's other sizes too, quantity empty (lib/ims/flowerHelpers mirrorFlowerPick)
                 const pickFlower = (cand, fromPatch) => mutatePattern(studioItem, (p) => ({ ...p, sizes: mirrorFlowerPick({ sizes: p.sizes, mode: p.mode, fromSize: sz, fromIndex: fi, fromPatch, cand }) }));
                 if (fl.invItemId) {
@@ -1832,7 +1874,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                         className="w-16 border rounded px-1 py-1 text-[10px] text-gray-500 text-center">
                         {unitLabelOptions(fl.unitLabel ?? invItem?.unit).map((u) => <option key={u} value={u}>{u}</option>)}
                       </select>
-                      <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, flowers: sizeData.flowers.filter((_, i) => i !== fi) } } }))}
+                      <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), flowers: sdOf(p).flowers.filter((_, i) => i !== fi) } } }))}
                         className="text-red-400 hover:text-red-600 text-xs leading-none">×</button>
                     </div>
                   );
@@ -1888,12 +1930,12 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                         </>
                       );
                     })()}
-                    <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, flowers: sizeData.flowers.filter((_, i) => i !== fi) } } }))}
+                    <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), flowers: sdOf(p).flowers.filter((_, i) => i !== fi) } } }))}
                       className="text-red-400 hover:text-red-600 text-xs leading-none">×</button>
                   </div>
                 );
               })}
-              <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, flowers: [...sizeData.flowers, { flowerId: "", qty: 0 }] } } }))}
+              <button onClick={() => mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), flowers: [...sdOf(p).flowers, { flowerId: "", qty: 0 }] } } }))}
                 className="text-xs text-indigo-500 hover:text-indigo-700 border border-dashed border-indigo-200 rounded px-2 py-0.5 w-full mt-1">+ flower</button>
               {/* Flowerist productivity — units one flowerist completes per dihari (8-hr shift)
                   for this size. Drives the Manpower Tier-1 flowerist headcount. */}
@@ -1901,7 +1943,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                 <label className="text-[10px] text-gray-500" title="Units one flowerist completes per dihari (8-hr shift) for this size. Used by Planning → Manpower (Tier 1) to compute flowerist headcount from the function's flower orders.">👷 1 flowerist / dihari</label>
                 <div className="mt-1 flex items-center gap-1">
                   <DraftInput type="number" min="0" step="0.1" value={sizeData.unitsPerFlowerist ?? ""}
-                    onCommit={(raw) => { const v = raw === "" ? undefined : (parseFloat(raw) || 0); mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, unitsPerFlowerist: v } } })); }}
+                    onCommit={(raw) => { const v = raw === "" ? undefined : (parseFloat(raw) || 0); mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), unitsPerFlowerist: v } } })); }}
                     placeholder="—"
                     className="flex-1 border rounded px-2 py-1 text-xs font-semibold text-blue-700 text-center" />
                   <span className="text-[9px] text-gray-400 w-12 truncate">{studioUnitLabel(pat?.unit ?? studioItem.unit) || "/unit"}</span>
@@ -1913,13 +1955,13 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                 <label className="text-[10px] text-gray-500" title="Fixed extra cost for this size (pot / base / frame), added after markup: studio rate = flower cost × markup + extra.">➕ Extra cost (pot / base)</label>
                 <div className="mt-1 flex items-center gap-1">
                   <span className="text-[9px] text-gray-400">₹</span>
-                  <DraftInput type="number" min="0" value={sizeData.extraCost ?? ""} onCommit={(raw) => { const v = raw === "" ? undefined : (parseFloat(raw) || 0); mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sizeData, extraCost: v } } })); }} placeholder="0" className="flex-1 border rounded px-2 py-1 text-xs font-semibold text-amber-700 text-center" />
+                  <DraftInput type="number" min="0" value={sizeData.extraCost ?? ""} onCommit={(raw) => { const v = raw === "" ? undefined : (parseFloat(raw) || 0); mutatePattern(studioItem, (p) => ({ ...p, sizes: { ...p.sizes, [sz]: { ...sdOf(p), extraCost: v } } })); }} placeholder="0" className="flex-1 border rounded px-2 py-1 text-xs font-semibold text-amber-700 text-center" />
                 </div>
               </div>
               {(() => {
                 const cost = computePatternSizeCost(sizeData, settings.mandiCatalogue, inventory);
                 if (cost === null) return <div className="mt-2 border-t border-dashed pt-2 text-[10px] text-gray-400 italic text-center">Empty — no cost</div>;
-                const pat = (settings.flowerPatterns || []).find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
+                const pat = flowerPatternsView.find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
                 const markup = effectiveMarkup(pat, settings);
                 const extra = Number(sizeData.extraCost) || 0;
                 const studioRate = Math.round(cost * markup) + extra;
@@ -1996,9 +2038,9 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
           if (!canEdit) return;
           const nm = (recipeAddForm.name || "").trim();
           if (!nm) { alert("Item needs a name"); return; }
-          if ((settings.flowerPatterns || []).some((p) => norm(p.name) === norm(nm))) { alert(`An item named "${nm}" already exists.`); return; }
+          if (flowerPatternsView.some((p) => norm(p.name) === norm(nm))) { alert(`An item named "${nm}" already exists.`); return; }
           const fresh = { id: genFlowerPatternId(), name: nm, mode: "flat", sub, unit: recipeAddForm.unit || "pc", unitBasis: "per piece", sizes: { medium: { flowers: [], totalPieces: 0 } } };
-          supabase.from("flower_patterns").insert(flowerPatternToRow(fresh)).then(() => {}, () => {});
+          pushRecipe(fresh, true);
           setRecipeItemOpen((s) => ({ ...s, [fresh.id]: true }));
           setRecipeAddSub(null);
           setRecipeAddForm({ name: "", unit: "pc" });
@@ -2006,8 +2048,10 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
         const renameRecipeItem = (studioItem, newName) => {
           const nn = (newName || "").trim();
           if (!nn || nn === studioItem.name) { setRecipeRenameId(null); return; }
-          if ((settings.flowerPatterns || []).some((p) => p.id !== studioItem.id && norm(p.name) === norm(nn))) { alert(`An item named "${nn}" already exists.`); return; }
-          updateRow("flower_patterns", studioItem.id, { name: nn }).catch(() => {});
+          if (flowerPatternsView.some((p) => p.id !== studioItem.id && norm(p.name) === norm(nn))) { alert(`An item named "${nn}" already exists.`); return; }
+          const cur = freshRecipes().find((p) => p.id === studioItem.id);
+          if (cur) pushRecipe({ ...cur, name: nn }, false);
+          else updateRow("flower_patterns", studioItem.id, { name: nn }).catch(() => {});
           setRecipeRenameId(null);
         };
         const deleteRecipeItem = (studioItem) => {
@@ -2018,6 +2062,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
           // other recipe still matches) with no warning. The confirm says so honestly rather than
           // promising blanket protection it can't actually give.
           if (!window.confirm(`Delete "${studioItem.name}" and its flower recipe? This cannot be undone. A Studio element explicitly linked to this recipe keeps its last known price and shows a ⚠ deleted warning in Build until swapped. An inventory item merely priced BY matching this recipe's sub-category/name gets no such warning — it will silently stop getting this recipe's blend price.`)) return;
+          if (recipeOverlayRef.current[studioItem.id]) { const { [studioItem.id]: _gone, ...rest } = recipeOverlayRef.current; recipeOverlayRef.current = rest; setRecipeOverlayTick((t) => t + 1); }
           deleteRow("flower_patterns", studioItem.id).catch(() => {});
         };
 
@@ -2126,7 +2171,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
                   </div>
                 )}
                 {groupedBySub[sub].filter((it) => !byItem || itemHit(it)).map((studioItem) => {
-                  const pat = (settings.flowerPatterns || []).find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
+                  const pat = flowerPatternsView.find((p) => (p.name || "").toLowerCase().trim() === (studioItem.name || "").toLowerCase().trim());
                   const m = pat?.mode === "smb" ? "smb" : pat?.mode === "flat" ? "flat" : (studioItem.inhouseMode === "smb" ? "smb" : "flat");
                   const hasRecipe = !!pat && Object.values(pat.sizes || {}).some((sd) => (sd?.flowers || []).length > 0);
                   const itemOpen = recipeItemOpen[studioItem.id] ?? byItem;

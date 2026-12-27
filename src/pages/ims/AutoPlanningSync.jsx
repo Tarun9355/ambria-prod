@@ -45,6 +45,16 @@ const takeSweepLock = () => takeSettingsLock(SWEEP_LOCK_KEY, LOCK_MS, myTab);
 const MAX_AUTO = 25;
 const PER_DEAL_TIMEOUT = 120000;
 const DEBOUNCE = 2500;
+// ── NOT WHILE SOMEONE IS TYPING (owner report 2026-12-27) ──
+// The hidden Studio runs on this page's own thread: started in the middle of a run of recipe edits, every key and click
+// waited behind a whole deal's Deal Check ("receipe mai delay chlra hai"). A deal (or a background sweep) now starts only
+// once nobody has typed or clicked on this page for QUIET_MS; one already running finishes.
+const QUIET_MS = 6000;
+let lastInputAt = 0;
+if (typeof window !== "undefined") {
+  ["keydown", "pointerdown", "input"].forEach((ev) => window.addEventListener(ev, () => { lastInputAt = Date.now(); }, { capture: true, passive: true }));
+}
+const busyFor = () => Math.max(0, lastInputAt + QUIET_MS - Date.now());
 
 export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   const [queue, setQueue] = useState([]);
@@ -84,12 +94,16 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   // stopgap: never more than one hidden Studio instance at once). Re-checked when the sweep ends too
   // (its own `sweep` state is in this effect's deps for exactly that), so a save made mid-sweep still
   // gets its own quick sync right after, instead of waiting for the next 5-minute sweep check.
+  const [quietTick, setQuietTick] = useState(0);
   useEffect(() => {
-    if (current || !queue.length || sweepRef.current) return;
+    if (current || !queue.length || sweepRef.current) return undefined;
+    const wait = busyFor();
+    if (wait > 0) { const t = setTimeout(() => setQuietTick((x) => x + 1), wait + 100); return () => clearTimeout(t); }
     const [id, ...rest] = queue;
     setQueue(rest);
     setCurrent({ id, tag: `auto-${id}-${Date.now()}` });
-  }, [current, queue, sweep]); // eslint-disable-line react-hooks/exhaustive-deps
+    return undefined;
+  }, [current, queue, sweep, quietTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The hidden Studio says "done" (or goes quiet past the timeout): next deal.
   useEffect(() => {
@@ -116,7 +130,7 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
   useEffect(() => {
     let alive = true;
     const check = async () => {
-      if (!alive || sweepRef.current || currentRef.current || queueRef.current.length || document.visibilityState !== "visible") return;
+      if (!alive || sweepRef.current || currentRef.current || queueRef.current.length || document.visibilityState !== "visible" || busyFor() > 0) return;
       try {
         const latest = await latestPlanningInputStamp();
         const sweptAt = readSwept(), skipped = readSkipped();
@@ -177,7 +191,7 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sweep?.tag]);
 
-  if (!current && !note && !sweep) return null;
+  if (!current && !note && !sweep && !queue.length) return null;
   const left = queue.length + (current ? 1 : 0);
   return (
     <>
@@ -193,7 +207,7 @@ export default function AutoPlanningSync({ eventOrders, flowerPatterns }) {
       )}
       <div role="status" aria-live="polite" className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-lg border border-blue-200 bg-white/95 px-3 py-2 text-xs font-semibold text-blue-700 shadow-md">
         {(current || sweep) && <span aria-hidden="true" className="w-3 h-3 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />}
-        {current ? `Updating planning · ${left} event${left === 1 ? "" : "s"}` : sweep ? `Updating planning · ${sweep.count} event${sweep.count === 1 ? "" : "s"} in the background` : note}
+        {current ? `Updating planning · ${left} event${left === 1 ? "" : "s"}` : queue.length ? `Planning updates once you pause · ${left} event${left === 1 ? "" : "s"}` : sweep ?`Updating planning · ${sweep.count} event${sweep.count === 1 ? "" : "s"} in the background` : note}
       </div>
     </>
   );

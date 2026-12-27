@@ -254,7 +254,9 @@ describe("C. AdminSettingsTab wiring of pickFlower", () => {
   });
   it("one write for all sizes: the whole recipe row (sizes included) goes out in a single updateRow", () => {
     const mp = admin.slice(admin.indexOf("const mutatePattern = (studioItem, mutator) => {"), admin.indexOf("const renderSizeColumn = ("));
-    expect((mp.match(/updateRow\("flower_patterns"/g) || []).length).toBe(1);
+    // 2026-12-27: the one write goes through pushRecipe (lib/ims/recipeOverlay - shown at once, one write at a time per recipe)
+    expect((mp.match(/pushRecipe\(next, false\)/g) || []).length).toBe(1);
+    expect(mp).not.toMatch(/updateRow\("flower_patterns"/);
   });
   it("the picking size result equals the old setRow result when p.sizes[sz] is the render-time sizeData (all of totalPieces / img / unitsPerFlowerist / extraCost kept)", () => {
     const sizeData = { flowers: [{ flowerId: "a", qty: 3, unitLabel: "pcs" }, { flowerId: "", qty: 0 }], totalPieces: 40, img: "i.jpg", unitsPerFlowerist: 6, extraCost: 99 };

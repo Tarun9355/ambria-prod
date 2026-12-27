@@ -15,7 +15,8 @@ describe("AdminSettingsTab wires a recipe edit into the Activity log", () => {
   const src = readFileSync(resolve(__dirname, "../../pages/ims/AdminSettingsTab.jsx"), "utf8").replace(/\r\n/g, "\n");
   const area = src.slice(src.indexOf("const mutatePattern = (studioItem, mutator) => {"), src.indexOf("const renderSizeColumn = (studioItem, sz, sizeLabel, sizeEmoji) => {"));
   it("logRecipeChange runs on every existing-pattern save, right after the real write - never on a brand-new recipe (nothing can use it yet)", () => {
-    expect(area).toContain('updateRow("flower_patterns", existing.id, flowerPatternToRow(next)).catch(() => {});\n            logRecipeChange(next);');
+    // 2026-12-27: the write is pushRecipe now (lib/ims/recipeOverlay); logRecipeChange still follows it at once
+    expect(area).toContain('pushRecipe(next, false);\n            logRecipeChange(next);');
     // the fresh-insert branch (a NEW recipe) must not also call it - no sold deal can reference an id that didn't exist yet
     const freshBranch = area.slice(area.indexOf("const fresh = mutator("));
     expect(freshBranch).not.toContain("logRecipeChange(");
