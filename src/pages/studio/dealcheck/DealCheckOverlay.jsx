@@ -32,7 +32,7 @@ import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
 import { newSplitGroupId, reconcileDealCheckIntoBuild } from "../../../lib/studio/dealCheckSync.js";
 import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderFor.js";
 import { tripsOf } from "../../../lib/ims/eventTrucks";
-import { sentTripsSummary } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
+import { sentTripsSummary, transportFromSent } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
@@ -822,6 +822,7 @@ export default function DealCheckOverlay({ ctx }) {
         const dcCostRollup = (() => {
           const fns = collectAllFunctionData ? collectAllFunctionData() : [];
           let rental = 0, florals = 0, transport = 0, manpower = 0, truss = 0, genset = 0, printCost = 0;
+          let estTrucks = 0; // the truck ESTIMATE across the booking (transportFromSent below)
           let floralsArtificial = 0; // the artificial (our own stock) part of florals - not in the actual once mandi is logged (owner 2026-12-21), shown in the Florals note
           // Per-function breakdown, one bucket per fn for every category that genuinely splits by
           // function — the FUNCTIONS sidebar reads this to show whichever amount matches the active
@@ -1280,7 +1281,7 @@ export default function DealCheckOverlay({ ctx }) {
             // (the old "add genset to Lighting dept income" branch below this) never existed on
             // calcFunctionBreakdown's return at all — confirmed no writer anywhere in the codebase —
             // so it never once ran; removed rather than left as dead code that looks intentional.
-            try { const bd = calcFunctionBreakdown ? calcFunctionBreakdown(fn) : null; const truckTotal = Number(bd?.transport?.truckTotal) || 0; if (truckTotal > 0) { transport += truckTotal; byFn[fi].transport += truckTotal; addD("Transport", "transport", truckTotal); } const gO = Number(bd?.transport?.gensetCostOurs) || 0; genset += gO; byFn[fi].genset += gO; addD("Lighting", "power", gO); } catch {}
+            try { const bd = calcFunctionBreakdown ? calcFunctionBreakdown(fn) : null; const truckTotal = Number(bd?.transport?.truckTotal) || 0; estTrucks += Number(bd?.transport?.trucks) || 0; if (truckTotal > 0) { transport += truckTotal; byFn[fi].transport += truckTotal; addD("Transport", "transport", truckTotal); } const gO = Number(bd?.transport?.gensetCostOurs) || 0; genset += gO; byFn[fi].genset += gO; addD("Lighting", "power", gO); } catch {}
             try {
               const tInv = dealCheckData?.trussInv;
               if (tInv) {
@@ -2259,6 +2260,19 @@ export default function DealCheckOverlay({ ctx }) {
             } else if (directTotal > 0) DEPTS.forEach(d => { const sh = amt * (directOf(d) / directTotal); addD(d, "manpower", sh); deptMp[d][t] = (deptMp[d][t] || 0) + sh; });
             else { addD("Structure", "manpower", amt); deptMp["Structure"][t] = (deptMp["Structure"][t] || 0) + amt; }
           });
+          // ── THE TRANSPORT COST FOLLOWS THE TRUCKS SENT (owner decision 2026-12-27) ── "deal check mai 23 nahi dikhna chaiye jab
+          // yahan 10 hai": once IMS has sent a trip for this booking, transport = the trips going x the estimate's own rate per truck
+          // (lib/ims/sentTrips transportFromSent). Every function's and department's share scales by the same factor so they still
+          // add up. Internal cost only - clientRevenue reads calcFunctionCost, never this. transportEstimate keeps the estimate.
+          const transportEstimate = { trucks: estTrucks, cost: transport };
+          const transportSent = (() => {
+            try { return transportFromSent({ estTrucks, estCost: transport, sent: sentTripsSummary(eventOrderFor(eventOrders, activeClientId)?.trucks) }); } catch { return null; }
+          })();
+          if (transportSent) {
+            transport = transportSent.cost;
+            byFn.forEach((b) => { b.transport *= transportSent.factor; });
+            if (dept.Transport) dept.Transport.transport *= transportSent.factor;
+          }
           DEPTS.forEach(d => { dept[d].total = dept[d].rental + dept[d].florals + dept[d].truss + dept[d].fabric + dept[d].transport + dept[d].power + dept[d].manpower + dept[d].production + dept[d].buying; });
           // ── Per-dept manpower detail (the exact crew rows the head edits in IMS Dept Ops). Built here
           // so the actuals delta below reconciles head edits — count/rate overrides AND day-wise labour —
@@ -2595,7 +2609,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -5089,8 +5103,12 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // What IMS actually sent for this booking (the trips Challan History lists) beside
                   // the estimate above (owner ask 2026-12-27). Trips are often set to "all functions",
                   // so it is compared with the WHOLE booking's estimate, even when one function is
-                  // selected. Display only: the estimate and the transport bill never read it.
+                  // selected. Once a trip has left, the transport cost follows the trips (dcCostRollup.transportSent, owner decision
+                  // 2026-12-27) and the summary bar shows them; the cards above keep the estimate and how it was worked out.
                   const sentInfo = (() => { try { return sentTripsSummary(eventOrderFor(eventOrders, activeClientId)?.trucks); } catch { return { sent: 0, loading: 0, vehicles: 0 }; } })();
+                  const tSent = dcCostRollup.transportSent || null;
+                  const tEstCost = dcCostRollup.transportEstimate?.cost || 0;
+                  const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
                   let bookingTrucks = sumTrucks;
                   if (!dcShowAllFns && (sentInfo.sent > 0 || sentInfo.loading > 0)) {
                     bookingTrucks = 0;
@@ -5358,7 +5376,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             <span><b style={{color:INK}}>Actually sent: {sentInfo.sent} trip{sentInfo.sent===1?"":"s"}</b>{sentInfo.vehicles > 0 ? ` on ${sentInfo.vehicles} vehicle${sentInfo.vehicles===1?"":"s"}` : ""}{sentInfo.loading > 0 ? ` · ${sentInfo.loading} still loading` : ""}</span>
                             <span style={{color:INK_3}}>(IMS Challan History, whole booking)</span>
                             <span>· Estimate <b style={{color:INK}}>{bookingTrucks} truck{bookingTrucks===1?"":"s"}</b>{sentInfo.sent > 0 ? (gap === 0 ? " - matches" : gap > 0 ? ` - ${gap} more than sent` : ` - ${-gap} fewer than sent`) : ""}</span>
-                            <span style={{color:INK_3}}>· the estimate and transport bill are unchanged</span>
+                            {tSent
+                              ? <span>· Transport cost counts the <b style={{color:INK}}>{tSent.trips} trip{tSent.trips===1?"":"s"}</b>{tSent.loading > 0 ? " going" : ""} at {rupees(tSent.rate)} a truck = <b style={{color:INK}}>{rupees(tSent.cost)}</b> <span style={{color:INK_3}}>(estimate {rupees(tEstCost)})</span></span>
+                              : <span style={{color:INK_3}}>· the estimate counts until a truck leaves</span>}
                           </div>
                         );
                       })()}
@@ -5372,9 +5392,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       <div className="dc2-sum">
                         {[
                           { label: dcShowAllFns ? "Functions counted" : "Function", value: fns.length, foot: fnsWithTrucks === fns.length ? "all carry trucks" : `${fnsWithTrucks} with trucks` },
-                          { label: "Trucks", value: sumTrucks, foot: (sumBuf > 0 || sumRoundUp > 0.004) ? `${sumShare.toFixed(2)} dept + ${sumRoundUp.toFixed(2)} round-up${sumBuf > 0 ? ` + ${sumBuf} buffer` : ""}` : "billed across the booking" },
+                          // trips sent (whole booking) once one has left - the estimate stays in the foot (owner decision 2026-12-27)
+                          tSent
+                            ? { label: "Trucks sent", value: tSent.trips, foot: `estimate ${bookingTrucks} · IMS Challan History${!dcShowAllFns && allFns.length > 1 ? " · whole booking" : ""}` }
+                            : { label: "Trucks", value: sumTrucks, foot: (sumBuf > 0 || sumRoundUp > 0.004) ? `${sumShare.toFixed(2)} dept + ${sumRoundUp.toFixed(2)} round-up${sumBuf > 0 ? ` + ${sumBuf} buffer` : ""}` : "billed across the booking" },
                           { label: "Tier", value: tierSeen.size === 1 ? [...tierSeen][0] : (tierSeen.size === 0 ? "—" : `${tierSeen.size} tiers`), foot: tierSeen.size > 1 ? "varies by function" : "venue rate band" },
-                          { label: "Transport total", value: `₹${Math.round(sumCost).toLocaleString("en-IN")}`, foot: sumTrucks > 0 ? `≈ ₹${Math.round(sumCost / sumTrucks).toLocaleString("en-IN")} / truck` : null, tone: GOLD },
+                          tSent
+                            ? { label: "Transport total", value: rupees(tSent.cost), foot: `${tSent.trips} × ${rupees(tSent.rate)} · estimate ${rupees(tEstCost)}`, tone: GOLD }
+                            : { label: "Transport total", value: `₹${Math.round(sumCost).toLocaleString("en-IN")}`, foot: sumTrucks > 0 ? `≈ ₹${Math.round(sumCost / sumTrucks).toLocaleString("en-IN")} / truck` : null, tone: GOLD },
                         ].map((s, si) => (
                           <div key={si} className="dc2-card" style={{background:CARD_BG,border:`1px solid ${CARD_BORDER}`,borderRadius:11,boxShadow:CARD_SHADOW,padding:"9px 13px",minWidth:0}}>
                             <div style={{fontSize:9.5,fontWeight:700,letterSpacing:1,textTransform:"uppercase",color:INK_2,marginBottom:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.label}</div>
