@@ -6298,7 +6298,7 @@ undefined
                             const allocs = normalizePaintAllocation(el, baseColour);
                             const allocTotal = allocs.reduce((s,a) => s + a.qty, 0);
                             if (allocTotal > 0 && nextQty < allocTotal) {
-                              showMsg(`Cannot reduce qty below ${allocTotal} — paint allocation is set. Open the paint picker to adjust the allocation first.`, "red");
+                              showMsg(`Can't go below ${allocTotal} - a paint split is set. Change it in the paint picker.`, "red");
                               return;
                             }
                             // ── DECREMENT FROM THE COMMITTED QTY, NOT THE RENDERED ONE ── (BUG-16)
@@ -6332,7 +6332,7 @@ undefined
                             const allocs = normalizePaintAllocation(el, baseColour);
                             const allocTotal = allocs.reduce((s,a) => s + a.qty, 0);
                             if (allocTotal > 0 && nextQty < allocTotal) {
-                              showMsg(`Cannot set qty below ${allocTotal} — paint allocation is set. Open the paint picker first.`, "red");
+                              showMsg(`Can't go below ${allocTotal} - a paint split is set. Change it in the paint picker.`, "red");
                               return;
                             }
                             // Typed qty is absolute, so the value itself is safe — but the ARRAY still
@@ -7062,7 +7062,7 @@ undefined
             const pid = correctPhoto.libId || null;
             if (pid && savedIds.includes(pid) && writeZoneGroup) {
               writeZoneGroup(area, groupFn, savedIds.filter(id => id !== pid))
-                .catch(() => showMsg("Photo retagged, but couldn't unpin it from this zone — untick it in the grid.", "red"));
+                .catch(() => showMsg("Photo retagged. Untick it in the grid to remove it here.", "red"));
             }
             // The ticks on screen are rebuilt from the saved group next time the grid opens; clear the
             // live set too so it does not keep showing a tick for a photo that just left.
@@ -7191,7 +7191,7 @@ undefined
                 const el=els[idx];
                 const invItem=el.invId?(dealCheckData?.inventory||[]).find(i=>i.id===el.invId):(dealCheckData?.inventory||[]).find(i=>i.name===el.name);
                 const allocTotal=normalizePaintAllocation(el,invItem?.baseColour||"Ivory").reduce((s,a)=>s+a.qty,0);
-                if(allocTotal>0&&q<allocTotal){showMsg(`Cannot set qty below ${allocTotal} — paint allocation is set. Open the paint picker on the build card first.`,"red");return;}
+                if(allocTotal>0&&q<allocTotal){showMsg(`Can't go below ${allocTotal} - a paint split is set. Change it in the paint picker.`,"red");return;}
                 // Live: applyQty keeps Scale By's baseQty in step. Draft: a master has no scale, so qty is the qty.
                 writeEls(list=>{const cur=[...list];if(!cur[idx])return list;cur[idx]=ownsLive?applyQty(zk,cur[idx],Math.max(0,q)):{...cur[idx],qty:Math.max(0,q)};return cur;});
               };

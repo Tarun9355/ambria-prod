@@ -35,7 +35,7 @@ describe("reconcileSoldInventoryBlocks writes through the locked RPC, not a plai
 
   it("surfaces a shortfall via shortfallsOf + showMsg, rather than silently capping with no visibility", () => {
     expect(body()).toMatch(/const shorts = shortfallsOf\(rpcResult\);/);
-    expect(body()).toMatch(/showMsg\(`Couldn't fully reserve/);
+    expect(body()).toMatch(/showMsg\(`Not enough stock on this date: /); // plain wording, owner 2026-12-27
   });
 
   it("still respects writeWithRetry's supersession (a newer reconcile of the same event wins)", () => {

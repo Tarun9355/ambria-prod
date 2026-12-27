@@ -365,7 +365,7 @@ export default function StudioEventInfo({ ctx }) {
       // is entitled to make; minting a second copy of a deal that already exists is not.
       const dupe = findDuplicateClient();
       if (dupe) {
-        showMsg(`⚠ Duplicate — ${dupe.name || "this deal"} already has a deal on this date. Use Load → to open it`, "red");
+        showMsg(`⚠ ${dupe.name || "This client"} already has a deal on this date. Tap Load → to open it`, "red");
         return false;
       }
       base = { id: "CLI_" + Date.now().toString(36), sessions: [], createdAt: Date.now(), status: "ongoing", bookedAt: null, bookedBy: null, finalSession: null };
@@ -388,7 +388,7 @@ export default function StudioEventInfo({ ctx }) {
       // and silently discarding what someone just typed is its own kind of wrong.
       // "red", not "amber": showMsg only styles red/green and anything else falls through to grey,
       // and this is a refusal to save — same register as the duplicate refusal just above.
-      showMsg(`Name/phone change not saved — use "✓ Confirm rename" on Event Info to apply it`, "red");
+      showMsg(`Name/phone not saved - tap "✓ Confirm rename"`, "red");
     }
     const client = {
       ...base,

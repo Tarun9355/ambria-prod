@@ -710,7 +710,7 @@ function StudioBrowse({ ctx }) {
           // The rows are gone but the blob mirror still lists it, and the blob is what the next load
           // falls back to for a client with no rows left. Say so — a silent failure here is precisely
           // how a deleted session reappears with no explanation.
-          showMsg("Session removed, but its history entry didn't clear — refresh and try again", "orange");
+          showMsg("Session removed. Refresh if it still shows.", "orange");
           return;
         }
         showMsg(isLoadedBuild

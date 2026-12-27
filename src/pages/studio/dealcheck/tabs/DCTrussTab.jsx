@@ -382,7 +382,7 @@ export default function DCTrussTab({ ctx }) {
                               // Edit Access/per-user override, Admin → Users & Roles → Design Studio
                               // tab — writes truss_allocations directly, bypassing ctx.saveClientLedger
                               // entirely, so it needs its own check.
-                              if (!ctx.canEditDesign) { showMsg("View only — your access to Design Studio doesn't include editing", "red"); return; }
+                              if (!ctx.canEditDesign) { showMsg("View only - you can't edit this", "red"); return; }
                               // Submit amend: replace this client's hard entry with new totals; audit log added.
                               try {
                                 // Review 2026-12-15: this used to change the entry inside React state in place, write the date's

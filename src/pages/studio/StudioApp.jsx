@@ -5212,7 +5212,7 @@ export default function StudioApp() {
           });
           if (belongsToAnother) {
             console.warn(`[persistDeptSnapshot] Function ${k + 1}'s type/date ("${patch.type}", ${patch.date}) matches a DIFFERENT function already on this order — refusing to overwrite its identity this cycle.`);
-            showMsg?.(`Function ${k + 1}'s name/date looked like it matched a different function — IMS wasn't updated this time. Check it in Event Info.`, "red");
+            showMsg?.(`Function ${k + 1}: name/date looked wrong, IMS not updated. Check Event Info.`, "red");
             delete patch.type; delete patch.date; delete patch.venue;
           }
         }
@@ -5910,7 +5910,7 @@ export default function StudioApp() {
     discountSeenRef.current = { id: activeClientId, on };
     if (seen.id !== activeClientId || seen.on === null || seen.on === on) return;
     const by = c?.guestDiscount !== undefined ? c?.guestDiscountBy : c?.applyDiscountBy;
-    if (by && by !== (authUser?.name || "—")) showMsg?.(`${by} turned the client discount ${on ? "ON" : "OFF"} on this deal — the price has changed`);
+    if (by && by !== (authUser?.name || "—")) showMsg?.(`${by} turned the discount ${on ? "ON" : "OFF"} - price changed`);
   }, [clientLedger, activeClientId, authUser, showMsg]);
   // Feeds calcStructCost's flat 25% (see its own comment) — same eligibility rule
   // repeatAdjustedLineCost uses for elements: the toggle is on AND (this category is Repeat OR the
@@ -7596,7 +7596,7 @@ export default function StudioApp() {
       if (warnedVideoPairsRef.current.has(key)) return;
       warnedVideoPairsRef.current.add(key);
       console.warn(`[duplicateSourceVideoFnIdxs] Function ${a + 1} and Function ${b + 1} now share the same reference video — if this wasn't deliberate, check both builds.`);
-      showMsg?.(`Heads up: Function ${a + 1} and Function ${b + 1} now have the same reference video. If that wasn't on purpose, check both builds.`, "red");
+      showMsg?.(`Function ${a + 1} and ${b + 1} have the same video. Check both if that's a mistake.`, "red");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allFunctionData]);
@@ -9207,7 +9207,7 @@ export default function StudioApp() {
     const run = async () => {
       let fresh;
       try { fresh = await readTransport(); }
-      catch (e) { console.warn("[saveTR] could not read the saved transport settings — not saving, so nothing is overwritten:", e?.message || e); showMsg && showMsg("Transport not saved — couldn't read the current settings. Try again.", "red"); return; }
+      catch (e) { console.warn("[saveTR] could not read the saved transport settings — not saving, so nothing is overwritten:", e?.message || e); showMsg && showMsg("Transport not saved. Try again.", "red"); return; }
       if (!fresh && !trSettingsLoadedRef.current) { console.warn("[saveTR] transport settings never loaded — refusing to write the seed defaults"); return; }
       await reliableSave(RC_SK_TR, JSON.stringify(mergeTransport(fresh || local, patch)), "Transport");
     };
@@ -10590,7 +10590,7 @@ export default function StudioApp() {
       liveIdx
     ).forEach((i) => {
       console.warn(`[saveSession] Function ${i + 1}'s decor content exactly matches another function's — refusing to save it this cycle to avoid overwriting it with a duplicate.`);
-      showMsg?.(`Function ${i + 1} looks like it duplicated another function's build — not saved this time. Reload and check it.`, "red");
+      showMsg?.(`Function ${i + 1} looks like a copy of another function - not saved. Reload and check.`, "red");
       delete fnSnapshots[i];
     });
     // ── A FUNCTION NEVER DROPS OUT OF A SAVE JUST BECAUSE ITS BUILD ISN'T IN MEMORY ── (Yastika, 2026-12-10 15:17: the deal came up
@@ -10608,7 +10608,7 @@ export default function StudioApp() {
         console.warn("[saveSession] kept the last saved build of function(s)", [...cf.carried, ...cf.keptEmpty].map((i) => i + 1), "- not in memory / blank on screen");
         if (cf.keptEmpty.length && !emptyFnWarnedRef.current) {
           emptyFnWarnedRef.current = true;
-          showMsg?.(`Function ${cf.keptEmpty.map((i) => i + 1).join(", ")} shows empty but has a saved build - autosave kept the saved one. Reload to see it.`, "red");
+          showMsg?.(`Function ${cf.keptEmpty.map((i) => i + 1).join(", ")} looks empty, but its build is saved. Reload to see it.`, "red");
         }
       }
     }
@@ -10626,7 +10626,7 @@ export default function StudioApp() {
         .some((s) => (Array.isArray(s?._fnRows) && s._fnRows.length ? s._fnRows.some((r) => r && r.has_data) : Object.values(s?.fnSnapshots || {}).some((x) => fnSnapHasBuild(x))));
       if (!nowHasBuild && savedHasBuild) {
         console.warn("[saveSession] autosave kept its session back: nothing is built on screen, but this deal has a saved build - not laying an empty save over it.");
-        if (!emptySaveWarnedRef.current) { emptySaveWarnedRef.current = true; showMsg?.("This deal shows empty but has a saved build - not auto-saving the empty one. Open Browse → Past sessions → Resume to bring the build back.", "red"); }
+        if (!emptySaveWarnedRef.current) { emptySaveWarnedRef.current = true; showMsg?.("This deal looks empty, but its build is saved. Go to Browse → Past sessions → Resume.", "red"); }
         emptyOverBuilt = true;
       } else emptySaveWarnedRef.current = false;
     }
@@ -11520,7 +11520,7 @@ export default function StudioApp() {
         if (refusedWhy) {
           // eslint-disable-next-line no-console
           console.warn(`[reindexEventOrderForRemoval] refused (${refusedWhy}) — functionsDetail didn't match what Studio expected at index ${removedIdx}.`);
-          showMsg?.("Function removed in Studio, but IMS's copy didn't line up — open Summary → Apply Changes to resync IMS.", "red");
+          showMsg?.("Function removed, but IMS didn't update. Go to Summary → Apply Changes.", "red");
         }
       } catch { /* best effort — Apply Changes (a full, trusted rebuild from Studio's live function list) is the backstop */ }
       finally { fnRemovalInFlightRef.current = Math.max(0, fnRemovalInFlightRef.current - 1); }
@@ -11802,7 +11802,7 @@ export default function StudioApp() {
   const blockIfEoNotLoaded = () => {
     if (eoLoadStateRef.current === "ok") return false;
     if (eoLoadStateRef.current === "loading") showMsg?.("Event orders are still loading — try again in a few seconds.", "red");
-    else { reloadEventOrders(); showMsg?.("Event orders could not load (slow connection). Trying again now — press it again in a few seconds; if it keeps coming, reload the page.", "red"); }
+    else { reloadEventOrders(); showMsg?.("Slow internet - try again in a few seconds, or reload.", "red"); }
     return true;
   };
   const pushEventOrderPlan = useCallback(async (client, opts = {}) => {
@@ -11818,7 +11818,7 @@ export default function StudioApp() {
     // ── NEVER PUSH A FUNCTION EMPTY BY ACCIDENT ── (Yastika, 2026-12-10: Mehendi and Wedding were not in memory, Apply changes pushed
     // them empty and IMS logged every one of their items as "Removed"). Checked before anything is stamped or written.
     if (!allFnsLoadedRef.current) {
-      showMsg("Not pushed to IMS: this deal's functions are still loading. Wait a moment and try again.", "red");
+      showMsg("Not sent to IMS - still loading. Try again in a moment.", "red");
       return false;
     }
     {
@@ -12010,7 +12010,7 @@ export default function StudioApp() {
         fnEOs[idx] = prior;
       } else {
         console.warn(`[pushEventOrderPlan] Function ${i + 1}'s decor content exactly matches another function's and there is no prior booked version to fall back to — booking it anyway (omitting it would be worse), but this needs a human look.`);
-        showMsg?.(`Function ${i + 1} looks like it duplicated another function's build — booked anyway, but check it in IMS.`, "red");
+        showMsg?.(`Function ${i + 1} looks like a copy of another function - booked, check it in IMS.`, "red");
       }
     });
     // ── REFUSE TO BOOK A DIFFERENT FUNCTION'S IDENTITY ONTO THIS ONE ──
@@ -12046,11 +12046,11 @@ export default function StudioApp() {
       if (!matchesSiblingInThisBooking && !matchesOtherInExisting) return;
       if (prior?.type && prior?.date) {
         console.warn(`[pushEventOrderPlan] Function ${idx + 1}'s type/date ("${f.type}", ${f.date}) matches a DIFFERENT function — booking the existing, already-booked identity instead.`);
-        showMsg?.(`Function ${idx + 1}'s name/date looked like it matched a different function — kept its previous name/date instead. Check it in Event Info.`, "red");
+        showMsg?.(`Function ${idx + 1}: name/date looked wrong, kept the old one. Check Event Info.`, "red");
         fnEOs[idx] = { ...f, type: prior.type, date: prior.date, venue: prior.venue ?? f.venue };
       } else {
         console.warn(`[pushEventOrderPlan] Function ${idx + 1}'s type/date ("${f.type}", ${f.date}) matches a DIFFERENT function and there is no prior booked identity to fall back to — booking it anyway, but this needs a human look.`);
-        showMsg?.(`Function ${idx + 1} looks like it has another function's name/date — booked anyway, but check it in IMS.`, "red");
+        showMsg?.(`Function ${idx + 1} may have another function's name/date - booked, check it in IMS.`, "red");
       }
     });
     // Computed AFTER the substitution loop above, not before — these have to reflect whatever
@@ -12136,7 +12136,7 @@ export default function StudioApp() {
   const markSold = useCallback(async () => {
     try {
       // Edit Access/per-user override, Admin → Users & Roles → Design Studio tab.
-      if (!canStudio("design", "edit")) { showMsg("View only — your access to Design Studio doesn't include editing", "red"); return; }
+      if (!canStudio("design", "edit")) { showMsg("View only - you can't edit this", "red"); return; }
       if (!clientName.trim()) { showMsg("Client name is required", "red"); return; }
       if (!clientDate) { showMsg("Event date is required", "red"); return; }
       if (!venue) { showMsg("Venue is required", "red"); return; }
@@ -13177,7 +13177,7 @@ export default function StudioApp() {
     if (!ledgerReady || ledgerLoadError) { showMsg?.("Still loading existing clients — wait a moment and try again", "red"); return; }
     // Edit Access/per-user override, Admin → Users & Roles → Design Studio tab — this creates or
     // links a client record from an inbound lead, the same kind of write as starting a new deal.
-    if (!canDesignEditRef.current) { showMsg?.("View only — your access to Design Studio doesn't include editing", "red"); return; }
+    if (!canDesignEditRef.current) { showMsg?.("View only - you can't edit this", "red"); return; }
     // ── A NEW LEAD FOR A CLIENT WHO ALREADY HAS A BOOKING ──
     // The phone match below opens a single BOOKED deal for this phone and swaps its functions for the
     // lead's. When the lead is a different LMS number with no date in common, it is the client's NEXT
@@ -13449,7 +13449,7 @@ export default function StudioApp() {
     } else if (existing) {
       // Matched an existing client (booked or open) that has no saved session to restore —
       // an edge case (e.g. a legacy record), not the normal booked-with-a-real-estimate path above.
-      showMsg(`Loaded LMS lead #${lead.entryNo} — matched existing ${existing.status} client, no saved estimate to restore` + skippedNote(effectiveSkipped), "green");
+      showMsg(`Lead #${lead.entryNo} opened - client already exists, no saved estimate` + skippedNote(effectiveSkipped), "green");
     } else {
       showMsg(`Loaded LMS lead #${lead.entryNo} (${lead.dept === "venue" ? "Venue" : "Decor"})` + skippedNote(effectiveSkipped), "green");
     }
@@ -13679,7 +13679,7 @@ export default function StudioApp() {
         const matchIdxs = curFns.filter((c) => c.type && c.date && c.type === activeSnap.fnType && c.date === activeSnap.fnDate).map((c) => c.i);
         const belongsToAnother = matchIdxs.length > 0 && !matchIdxs.includes(idx);
         if (belongsToAnother) {
-          showMsg(`This save was for "${activeSnap.fnType}" (${activeSnap.fnDate}) — that now matches a DIFFERENT function on this deal, not Function ${idx + 1}. Not resuming; functions may have been reordered since this was saved.`, "red");
+          showMsg(`Not opened: this save is for ${activeSnap.fnType} (${activeSnap.fnDate}), not Function ${idx + 1}.`, "red");
           return;
         }
       }
@@ -15333,7 +15333,7 @@ export default function StudioApp() {
       // opinion on price, only on how many units it will actually grant. The salesperson should know
       // the figures on screen right now might be stale, not silently trust an "available" that's
       // really just "couldn't check" (confirmed by regression review, 2026-11-15).
-      if (res.__fetchFailed) showMsg?.("Couldn't check live stock for this date — figures shown may be stale. Try again in a moment.", "red");
+      if (res.__fetchFailed) showMsg?.("Couldn't check stock - numbers may be old. Try again.", "red");
     }).catch(() => { if (!cancelled) { setActiveBlocksForDate({}); setActiveBlocksDetailForDate({}); } });
     return () => { cancelled = true; };
   }, [activeFnMeta?.date, clientDate, loadAvailability, blocksVersion, showMsg]);
@@ -15819,7 +15819,7 @@ export default function StudioApp() {
     if (known && known.invId === f.invId && Array.isArray(known.paintAllocation) && known.paintAllocation.length) {
       const inv = (imsInventory || []).find((i) => i.id === known.invId);
       const painted = normalizePaintAllocation(known, inv?.baseColour || "Ivory").reduce((s, a) => s + (Number(a.qty) || 0), 0);
-      if (painted > 0 && n < painted) { showMsg(`Cannot set qty below ${painted} — a paint split is set. Change it on the build card first.`, "red"); return; }
+      if (painted > 0 && n < painted) { showMsg(`Can't go below ${painted} - a paint split is set. Change it on the build card.`, "red"); return; }
     }
     if (kind === "oos") setOosGateModal(null); else setLedgerStockGateModal(null);
     runGateFix(f.fnIdx, kind, () => setZoneElements((p) => {
@@ -15928,7 +15928,7 @@ export default function StudioApp() {
       if (!a) customBroken = true;
       return a || [];
     };
-    const splitBrokenMsg = () => showMsg("Split not saved: the quantities no longer add up to this element's qty. Open the picker again.", "warn");
+    const splitBrokenMsg = () => showMsg("Split not saved - numbers don't add up. Open the picker again.", "warn");
     const { zoneKey, idx, items } = availModal;
     // Deal Check owns its own storage (card.split), so it commits the allocation itself rather
     // than having Build's zoneElements rewritten underneath it.
@@ -17253,7 +17253,7 @@ export default function StudioApp() {
           const item = (inventoryList || []).find((x) => x.id === s.item_id);
           return `${item?.name || s.item_id} short ${Math.round(s.short)} on ${s.date}`;
         }).join("; ");
-        showMsg(`Couldn't fully reserve ${shorts.length} item${shorts.length > 1 ? "s" : ""} for this date — other bookings hold the rest: ${names}${shorts.length > 3 ? "…" : ""}`, "red");
+        showMsg(`Not enough stock on this date: ${names}${shorts.length > 3 ? "…" : ""}`, "red");
         // Persistent banner (Phase 4, 2026-11-14 inventory-blocks audit, finding F3) — the toast above
         // fades in 2s and can fire after the salesperson has already moved to a different client.
         // Replaces (not merges) this event's own entry wholesale — correct only because every current
@@ -17746,7 +17746,7 @@ export default function StudioApp() {
             } else if (!silent) {
               /* every shortage here was already shown - nothing new to stop for */
             } else {
-              showMsg?.(`⚠ ${blockingOos.length} item${blockingOos.length === 1 ? "" : "s"} out of stock — stock not updated. Open Deal Check to fix.`, "red");
+              showMsg?.(`⚠ ${blockingOos.length} item${blockingOos.length === 1 ? "" : "s"} out of stock. Open Deal Check to fix.`, "red");
             }
           }
         } else {
@@ -18540,8 +18540,10 @@ export default function StudioApp() {
 
       {/* TOAST — pinned top-centre. zIndex clears the sticky header (50), and the slide-down
           entrance reads as arriving from the top edge rather than just appearing. */}
+      {/* Below the navbar, and clicks go through it (owner 2026-12-27: "ye ekdum upar aate hai alerts inki wajah se hum click ni kr pate
+          navbar pe thoda niche show kro") - at top: 14 it sat on the step nav and blocked it for as long as it showed. */}
       {toast && (
-        <div role="status" aria-live="polite" style={{ position: "fixed", top: 14, left: "50%", transform: "translateX(-50%)", zIndex: 100000, padding: "10px 20px", borderRadius: 10, fontSize: 13, fontWeight: 600, color: "#fff", boxShadow: "0 8px 24px rgba(0,0,0,0.28)", animation: "studioToastIn 0.22s ease-out", background: toast.color === "red" ? "#dc2626" : toast.color === "green" ? "#16a34a" : "#374151" }}>{toast.msg}</div>
+        <div role="status" aria-live="polite" style={{ position: "fixed", top: 118, left: "50%", transform: "translateX(-50%)", zIndex: 100000, pointerEvents: "none", maxWidth: "min(560px, calc(100vw - 24px))", textAlign: "center", lineHeight: 1.4, padding: "10px 20px", borderRadius: 10, fontSize: 13, fontWeight: 600, color: "#fff", boxShadow: "0 8px 24px rgba(0,0,0,0.28)", animation: "studioToastIn 0.22s ease-out", background: toast.color === "red" ? "#dc2626" : toast.color === "green" ? "#16a34a" : "#374151" }}>{toast.msg}</div>
       )}
 
       {/* CONFIRM DIALOG — centred on screen over a dimmed backdrop, so a destructive question stops

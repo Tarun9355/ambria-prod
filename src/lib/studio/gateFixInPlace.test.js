@@ -32,7 +32,7 @@ describe("qty set from the gate", () => {
     const body = app.slice(app.indexOf("const setGateItemQty = useCallback("), app.indexOf("const swapFromLedgerGate"));
     expect(body).toContain("if (!el || el.invId !== f.invId) return p;");
     expect(body).toContain("(Number(el.baseQty) || 0) * n / cur");
-    expect(body).toContain("Cannot set qty below");
+    expect(body).toContain("Can't go below ${painted} - a paint split is set."); // plain wording, owner 2026-12-27
   });
   it("the out-of-stock gate has a Qty box beside Fix on an item row (a kit part's qty stays on its card)", () => {
     expect(modals).toContain('{!f.partId && setGateItemQty && <GateQtyFix');
