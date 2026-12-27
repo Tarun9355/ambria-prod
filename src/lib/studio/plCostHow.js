@@ -118,8 +118,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
     }
   } else if (key === "manpower") {
     lines = [
-      "Planned: the crew in the Studio plan.",
-      "Actual: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
+      "Planned and actual: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
       "+ Labour paid through Ambria Ops (Casual Labour), on the department that logged it. Food and other site costs stay under On-site expenses.",
     ];
     const cas = depts.flatMap((d) => (plActual[d]?.casualRows || []).map((e) => ({ ...e, department: e?.department || d })));
