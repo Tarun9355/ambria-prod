@@ -58,4 +58,9 @@ describe("Deal Check uses the trips sent for the transport cost (source pins)", 
     expect(dc).toMatch(/label: "Trucks sent", value: tSent\.trips/);
     expect(dc).toMatch(/value: rupees\(tSent\.cost\), foot: `\$\{tSent\.trips\} × \$\{rupees\(tSent\.rate\)\} · estimate \$\{rupees\(tEstCost\)\}`/);
   });
+  it("each function card shows its share of the sent cost, the 23 named as the estimate", () => {
+    expect(dc).toMatch(/Math\.round\(tSent \? truckTotal \* tSent\.factor : truckTotal\)/);
+    expect(dc).toMatch(/allFns\.length === 1 \? `\$\{tSent\.trips\} sent · estimate \$\{trucks\}` : `estimate \$\{trucks\} truck/);
+    expect(dc).toMatch(/\{tSent \? " estimate" : ""\}/);
+  });
 });

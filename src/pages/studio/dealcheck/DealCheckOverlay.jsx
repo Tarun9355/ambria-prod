@@ -5176,10 +5176,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   <span style={{flexShrink:0,fontSize:10,fontWeight:700,letterSpacing:0.5,textTransform:"uppercase",padding:"3px 9px",borderRadius:999,background:CHIP_BG,color:INK_2,whiteSpace:"nowrap"}}>{tr.tierLabel}</span>
                                 )}
                                 <div style={{textAlign:"right",flexShrink:0}}>
+                                  {/* trucks have left: this function's share of the cost of the trips sent, the estimate named as such (owner 2026-12-27) */}
                                   <div style={{fontSize:17,fontWeight:750,color:truckTotal>0?INK:INK_3,letterSpacing:-0.45,lineHeight:1.1,...NUM}}>
-                                    {truckTotal > 0 ? `₹${Math.round(truckTotal).toLocaleString("en-IN")}` : "—"}
+                                    {truckTotal > 0 ? `₹${Math.round(tSent ? truckTotal * tSent.factor : truckTotal).toLocaleString("en-IN")}` : "—"}
                                   </div>
-                                  {trucks > 0 && <div style={{fontSize:11,color:INK_3,marginTop:2,...NUM}}>{trucks} truck{trucks===1?"":"s"}</div>}
+                                  {trucks > 0 && <div style={{fontSize:11,color:INK_3,marginTop:2,...NUM}}>
+                                    {tSent
+                                      ? (allFns.length === 1 ? `${tSent.trips} sent · estimate ${trucks}` : `estimate ${trucks} truck${trucks===1?"":"s"}`)
+                                      : `${trucks} truck${trucks===1?"":"s"}`}
+                                  </div>}
                                 </div>
                                 {rows.length > 0 && <span aria-hidden="true" style={{fontSize:11,color:INK_3,flexShrink:0,display:"inline-block",transform:isOpen?"rotate(90deg)":"none",transition:"transform 0.16s ease"}}>▸</span>}
                               </div>
@@ -5359,7 +5364,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   <div style={{padding:"9px 15px",fontSize:11.5,color:INK_2,borderTop:`1px solid ${HAIRLINE}`,display:"flex",flexWrap:"wrap",alignItems:"baseline",columnGap:6,rowGap:2,...NUM}}>
                                     <span>Departments <b style={{color:INK}}>{itemShare.toFixed(2)}</b>{buf > 0 ? " (without Buffer)" : ""}</span>
                                     {roundUp > 0.004 && <span>+ <b style={{color:INK}}>{roundUp.toFixed(2)}</b> rounded up to whole trucks</span>}
-                                    <span style={{whiteSpace:"nowrap"}}>{buf > 0 && <>= <b style={{color:INK}}>{itemWhole} + {buf} buffer</b> </>}= <b style={{color:INK}}>{trucks} truck{trucks===1?"":"s"}</b></span>
+                                    <span style={{whiteSpace:"nowrap"}}>{buf > 0 && <>= <b style={{color:INK}}>{itemWhole} + {buf} buffer</b> </>}= <b style={{color:INK}}>{trucks} truck{trucks===1?"":"s"}</b>{tSent ? " estimate" : ""}</span>
                                   </div>
                                 );
                               })()}
