@@ -182,6 +182,8 @@ export default function StudioEventInfo({ ctx }) {
   // Pending function-removal — holds a snapshot of what's being removed so the dialog can
   // show it. null = no dialog open. Replaces the native confirm() this used to fire.
   const [confirmRemove, setConfirmRemove] = useState(null);
+  // the "trucks already sent - change the date?" question while it is open: { v } = the latest date asked for
+  const dateAskRef = useRef(null);
   // A new venue being added on Function 2+ ("Others" in the venue picker): { idx, name, rate, gensets } until it is saved
   const [otherVenue, setOtherVenue] = useState(null);
   // Popped once, right after loadClientSession forces this screen open because the loaded client's
@@ -214,7 +216,7 @@ export default function StudioEventInfo({ ctx }) {
     activeFnIdx, setActiveFnIdx, switchActiveFn, pendingFnTotalsRemapRef, reindexDealCheckStateForRemoval, reindexEventOrderForRemoval, recordRemovedLmsFunction,
     setLastFnRemoval, autoSaveBuild,
     clientLedger, saveClientLedger, activeClientId, setActiveClientId, setClientSearch, ledgerReady, ledgerLoadError, houseAgencyFeePct, clientsLite,
-    activeClient, loadClientSession, loadClientSessionGuarded, resumeSavedSession, startNewDeal, askConfirm,
+    activeClient, loadClientSession, loadClientSessionGuarded, resumeSavedSession, startNewDeal, askConfirm, askConfirmAsync, dealSentTrips,
     loadedClientIdentityRef, confirmClientRename, revertClientNameEdit,
     lmsLeads, lmsLoading, lmsError, lmsFilling, lmsCacheRef, setLmsRefreshCounter, loadLmsLead,
     refreshLmsSync, lmsSyncing,
@@ -1960,6 +1962,20 @@ export default function StudioEventInfo({ ctx }) {
             const canDelete = idx > 0 || extraFunctions.length > 0;
             const updateType = (v) => idx === 0 ? setFn(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], type: v}; return n; });
             const writeDate = (v) => idx === 0 ? setClientDate(v) : setExtraFunctions(prev => { const n = [...prev]; n[idx-1] = {...n[idx-1], date: v}; return n; });
+            // Once trucks have gone out for this booking, moving a function's date moves those trucks and challans
+            // with it (mehak 27 Dec carried the 5 Dec event's 9 trips, owner report 2026-12-27). Owner decision: ask,
+            // never block. A second commit while the question is open (typing) only updates the date it will apply.
+            const writeDateChecked = (v) => {
+              const was = String(f.date || "").slice(0, 10);
+              const sent = dealSentTrips?.sent > 0 ? dealSentTrips.sent : 0;
+              if (!sent || !was || String(v || "").slice(0, 10) === was || !askConfirmAsync) { writeDate(v); return; }
+              if (dateAskRef.current) { dateAskRef.current.v = v; return; }
+              dateAskRef.current = { v };
+              askConfirmAsync(`${sent} truck trip${sent === 1 ? " has" : "s have"} already gone out for this booking.`, {
+                note: `Moving ${f.type || `Function ${idx + 1}`} from ${was} to ${v} moves those trucks and challans to the new date. For a different event, start a new deal for this client instead (↺ Reset, then load its LMS lead).`,
+                yesLabel: "Change date anyway",
+              }).then((ok) => { const latest = dateAskRef.current?.v; dateAskRef.current = null; if (ok && latest) writeDate(latest); });
+            };
             // A booked deal's function that is already over keeps its date (Build is view-only for it - buildPastLock.js);
             // clearing or moving it would unlock that function again.
             const dateLocked = activeClient?.status === "booked" && isPastFunction(f.date);
@@ -2021,7 +2037,7 @@ export default function StudioEventInfo({ ctx }) {
                   {/* Asterisked on every function, but only Function 1's is gated — same as Event
                       Type above it. Blocking on Functions 2+ would trap anyone who adds the next
                       function before the client has settled its date, which is the normal order. */}
-                  <div><div style={label}>Event Date <span style={{color:C.red}}>*</span></div><FnDateInput value={f.date || ""} locked={dateLocked} onCommit={writeDate} onRefuse={(msg) => showMsg(msg, "red")} style={S.input}/></div>
+                  <div><div style={label}>Event Date <span style={{color:C.red}}>*</span></div><FnDateInput value={f.date || ""} locked={dateLocked} onCommit={writeDateChecked} onRefuse={(msg) => showMsg(msg, "red")} style={S.input}/></div>
                 </div>
                 <div className="ei-two" style={{gap:14,marginBottom:idx === 0 && needsCustomVenueSetup ? 0 : 12}}>
                   {/* Required now. Asterisked on every function but gated only on Function 1 — the

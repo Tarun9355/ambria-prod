@@ -196,6 +196,8 @@ import { registerFlushBeforeReload, unregisterFlushBeforeReload, flushBeforeRelo
 import { thumbUrl } from "../../lib/studio/thumb.js";
 import { prefetchImages, AVAIL_THUMB } from "../../lib/studio/prefetchImages.js";
 import { eventOrderFor, ownEventOrderIds } from "../../lib/studio/eventOrderFor.js";
+import { lmsAttachRisk } from "../../lib/studio/lmsAttachRisk.js"; // a new LMS lead about to open the same client's older booking - ask first
+import { sentTripsSummary } from "../../lib/ims/sentTrips.js";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { buildDealFabricPlan } from "../../lib/studio/dealFabricPlan.js";
 import { fabricNewOverflow, othersOldOnDate, soldAtOf } from "../../lib/studio/fabricOldFirst.js";
@@ -7880,6 +7882,9 @@ export default function StudioApp() {
       return (!eo || eo.status === "cancelled") ? "" : JSON.stringify(eo.trucks || []);
     } catch { return ""; }
   }, [eventOrders, activeClientId, clientName]);
+  // Truck trips already sent for this deal - Event Info asks before a function's date is changed once
+  // trucks have gone (owner decision 2026-12-27: warn and confirm, never block).
+  const dealSentTrips = useMemo(() => { try { return sentTripsSummary(dealTrucksSig ? JSON.parse(dealTrucksSig) : []); } catch { return { sent: 0, loading: 0, vehicles: 0 }; } }, [dealTrucksSig]);
   // A deal with no event_orders row yet, or a cancelled one, counts nothing — no trucks exist to add to.
   const dealTruckExtraLoads = useMemo(() => {
     try {
@@ -13105,7 +13110,9 @@ export default function StudioApp() {
   }, [restoring]);
 
   // ── Load LMS lead — VERBATIM ──
-  const loadLmsLead = useCallback((lead) => {
+  // opts.decided: the salesperson already answered the "older booking" question below; opts.forceNew:
+  // they chose a new deal, so the phone's booked client is not opened.
+  const loadLmsLead = useCallback((lead, opts = {}) => {
     if (!lead) return;
     // Guard lives HERE, not just at each caller — this function has three call sites (the manual
     // "Load →" button, the IMS deep-link effect, the LMS search-results auto-load effect) and the
@@ -13118,6 +13125,33 @@ export default function StudioApp() {
     // Edit Access/per-user override, Admin → Users & Roles → Design Studio tab — this creates or
     // links a client record from an inbound lead, the same kind of write as starting a new deal.
     if (!canDesignEditRef.current) { showMsg?.("View only — your access to Design Studio doesn't include editing", "red"); return; }
+    // ── A NEW LEAD FOR A CLIENT WHO ALREADY HAS A BOOKING ──
+    // The phone match below opens a single BOOKED deal for this phone and swaps its functions for the
+    // lead's. When the lead is a different LMS number with no date in common, it is the client's NEXT
+    // event, and attaching would carry the old event's trucks and challans along (lib/studio/
+    // lmsAttachRisk, owner report 2026-12-27). Owner decision: ask, never block. Checked before anything
+    // is set on screen, so Cancel leaves the page as it was.
+    if (!opts.decided) {
+      const _pk = (lead.phone || "").replace(/\D/g, "");
+      const _pm = _pk ? clientLedger.filter(c => (c.phone || "").replace(/\D/g, "") === _pk) : [];
+      const _linked = _pm.find(c => c.lmsLeadId === lead.entryNo || (lead.source === "decor-lead" && c.lmsLeadEntryNo === lead.entryNo));
+      const _bookedAll = _pm.filter(c => c.status === "booked");
+      const _booked = !_linked && _bookedAll.length === 1 ? _bookedAll[0] : null;
+      const risk = _booked ? lmsAttachRisk({ lead, booked: _booked, eo: eventOrderFor(eventOrders, _booked.id) }) : null;
+      if (risk) {
+        const fmtD = (ds) => ds.length ? ds.map(d => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" })).join(", ") : "an earlier date";
+        askChoiceAsync(`${_booked.name || "This client"} already has a BOOKED deal for ${fmtD(risk.oldDates)} (LMS #${risk.oldNo}). This lead (#${risk.newNo}) is for ${fmtD(risk.newDates)}.`, {
+          note: (risk.sentTrips > 0 ? `${risk.sentTrips} truck trip${risk.sentTrips === 1 ? " has" : "s have"} already gone out for that booking. ` : "")
+            + "A new deal keeps the old booking as it is. Attaching moves the old booking to the new date"
+            + (risk.sentTrips > 0 ? ", and its trucks and challans come along." : "."),
+          choices: [
+            { value: "new", label: "Start a new deal", primary: true },
+            { value: "attach", label: "Attach to the old booking" },
+          ],
+        }).then(v => { if (v) loadLmsLead(lead, { decided: true, forceNew: v === "new" }); });
+        return;
+      }
+    }
     setClientName(lead.guestName || "");
     setClientPhone(lead.phone || "");
     setClientPalette("Custom");
@@ -13196,7 +13230,7 @@ export default function StudioApp() {
     const phoneMatch = linkedMatch
       || (bookedMatches.length === 1 ? bookedMatches[0] : null)
       || (bookedMatches.length === 0 && openMatches.length === 1 ? openMatches[0] : null);
-    const existing = phoneMatch || null;
+    const existing = opts.forceNew ? null : (phoneMatch || null);
 
     const fns = Array.isArray(lead.functions) && lead.functions.length > 0
       ? lead.functions
@@ -13366,7 +13400,7 @@ export default function StudioApp() {
     } else {
       showMsg(`Loaded LMS lead #${lead.entryNo} (${lead.dept === "venue" ? "Venue" : "Decor"})` + skippedNote(effectiveSkipped), "green");
     }
-  }, [clientLedger, saveClientLedger, authUser, allInhouseVenues, allOutdoorDB, loadClientSession, customProperties, customInhouse, ledgerReady, ledgerLoadError]);
+  }, [clientLedger, saveClientLedger, authUser, allInhouseVenues, allOutdoorDB, loadClientSession, customProperties, customInhouse, ledgerReady, ledgerLoadError, eventOrders, askChoiceAsync]);
 
   // ── §25b DEEP LINK FROM IMS: "Build this deal in Studio" ──
   // IMS Dept Ops links here when a calendar lead has no Studio deal behind it yet, as
@@ -17962,7 +17996,7 @@ export default function StudioApp() {
     authUser, isAdmin, hasPerm, doLogout, teamData, setTeamData, userVenueScope, studioSettingsAllowed, studioLibraryAllowed,
     canEditDesign: canDesignEdit, canDelDesign: canDesignDel,
     // app mode + steps
-    mode, setMode, canManageAny, step, setStep, manageTab, setManageTab, toast, setToast, showMsg, askConfirm, askConfirmAsync, loaded, setLoaded, saveError, setSaveError,
+    mode, setMode, canManageAny, step, setStep, manageTab, setManageTab, toast, setToast, showMsg, askConfirm, askConfirmAsync, dealSentTrips, loaded, setLoaded, saveError, setSaveError,
     // events
     events, setEvents, editEv, setEditEv, save, filteredEvents,
     // admin / library state
