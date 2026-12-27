@@ -31,7 +31,8 @@ import ItemHoverThumb from "../../../components/shared/ItemHoverThumb.jsx";
 import { WASH_BANDS, GRAIN_URL } from "../../../lib/studio/pageWash";
 import { newSplitGroupId, reconcileDealCheckIntoBuild } from "../../../lib/studio/dealCheckSync.js";
 import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderFor.js";
-import { tripsOf } from "../../../lib/ims/eventTrucks"; // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
+import { tripsOf } from "../../../lib/ims/eventTrucks";
+import { sentTripsSummary } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { isMandiExpense, isConveyanceExpense, isGensetExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
@@ -5071,6 +5072,16 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     if ((Number(t?.trucks) || 0) > 0) fnsWithTrucks += 1;
                     if (t?.tierLabel) tierSeen.add(t.tierLabel);
                   });
+                  // What IMS actually sent for this booking (the trips Challan History lists) beside
+                  // the estimate above (owner ask 2026-12-27). Trips are often set to "all functions",
+                  // so it is compared with the WHOLE booking's estimate, even when one function is
+                  // selected. Display only: the estimate and the transport bill never read it.
+                  const sentInfo = (() => { try { return sentTripsSummary(eventOrderFor(eventOrders, activeClientId)?.trucks); } catch { return { sent: 0, loading: 0, vehicles: 0 }; } })();
+                  let bookingTrucks = sumTrucks;
+                  if (!dcShowAllFns && (sentInfo.sent > 0 || sentInfo.loading > 0)) {
+                    bookingTrucks = 0;
+                    allFns.forEach((fn) => { let b = null; try { b = calcFunctionBreakdown ? calcFunctionBreakdown(fn) : null; } catch { /* ignore */ } bookingTrucks += Number(b?.transport?.trucks) || 0; });
+                  }
                   // Fixed-width figure columns. Narrow enough to survive a third-width card,
                   // wide enough that "1.00 trucks" and "0.03 trucks" still land on the same
                   // right edge — which is the whole reason these are columns and not text.
@@ -5324,6 +5335,19 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           </div>
                         );
                       })}
+
+                      {(sentInfo.sent > 0 || sentInfo.loading > 0) && (() => {
+                        const gap = bookingTrucks - sentInfo.sent;
+                        return (
+                          <div className="dc2-card" style={{background:CARD_BG,border:`1px solid ${CARD_BORDER}`,borderRadius:11,boxShadow:CARD_SHADOW,padding:"10px 14px",fontSize:12,color:INK_2,display:"flex",alignItems:"baseline",flexWrap:"wrap",columnGap:6,rowGap:3,...NUM}}>
+                            <span aria-hidden="true">🚛</span>
+                            <span><b style={{color:INK}}>Actually sent: {sentInfo.sent} trip{sentInfo.sent===1?"":"s"}</b>{sentInfo.vehicles > 0 ? ` on ${sentInfo.vehicles} vehicle${sentInfo.vehicles===1?"":"s"}` : ""}{sentInfo.loading > 0 ? ` · ${sentInfo.loading} still loading` : ""}</span>
+                            <span style={{color:INK_3}}>(IMS Challan History, whole booking)</span>
+                            <span>· Estimate <b style={{color:INK}}>{bookingTrucks} truck{bookingTrucks===1?"":"s"}</b>{sentInfo.sent > 0 ? (gap === 0 ? " - matches" : gap > 0 ? ` - ${gap} more than sent` : ` - ${-gap} fewer than sent`) : ""}</span>
+                            <span style={{color:INK_3}}>· the estimate and transport bill are unchanged</span>
+                          </div>
+                        );
+                      })()}
 
                       {/* ── SUMMARY BAR ──
                           The tab had no total of its own: the only booking-wide transport figure
