@@ -58,9 +58,14 @@ export default function FabricColourPick({ stock = [], paletteCols = [], value =
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const byName = new Map();
+  // held: any of the colour's rows has Old or New stock on the shelf - a colour with none still stays pickable, tagged "No stock"
+  // like the Fabric Palette's own picker (QA RC-312, 2026-12-26: Teal / Royal Blue showed NO STOCK there but not on the truss)
+  const heldOf = (s) => (Number(s?.stockKg) || 0) + (Number(s?.stockKgNew) || 0) + (Number(s?.stockPieces) || 0) + (Number(s?.stockPiecesNew) || 0) > 0;
   (stock || []).forEach((s) => {
     const c = String(s?.colour || "").trim();
-    if (c && !byName.has(c)) byName.set(c, { colour: c, photo: s?.photo || "", hex: s?.hex || "" });
+    if (!c) return;
+    if (!byName.has(c)) byName.set(c, { colour: c, photo: s?.photo || "", hex: s?.hex || "", held: false });
+    if (heldOf(s)) byName.get(c).held = true;
   });
   const pal = new Set(paletteCols);
   const all = [...byName.values()].sort((a, b) => (pal.has(b.colour) - pal.has(a.colour)) || a.colour.localeCompare(b.colour));
@@ -214,6 +219,7 @@ export default function FabricColourPick({ stock = [], paletteCols = [], value =
               <Swatch c={c.colour} />
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.colour}</span>
               {pal.has(c.colour) && <span style={{ fontSize: 9, fontWeight: 700, color: accent, border: `1px solid ${accent}`, borderRadius: 999, padding: "0 5px", flexShrink: 0 }}>Palette</span>}
+              {!c.held && <span title="No stock right now in IMS Fabric Stock - still pickable; ops will be asked to buy it once this deal sells (Deal Check → Buying → Fabric beyond stock)" style={{ fontSize: 9, fontWeight: 700, color: "#b7791f", textTransform: "uppercase", letterSpacing: 0.3, flexShrink: 0 }}>No stock</span>}
               {on && effective.length > 1 && <span style={{ fontSize: 10, color: textS, flexShrink: 0 }}>{effective.find((x) => x.name === c.colour)?.pct}%</span>}
             </Row>
           );
