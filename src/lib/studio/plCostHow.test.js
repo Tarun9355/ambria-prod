@@ -49,19 +49,20 @@ describe("P&L actual = bills paid, as IMS Planning's Actual cost (owner 2026-12-
     expect(plBillsByDept({ depts: ["Floral"], opsRows: ops.slice(0, 2), deptOps: withList, opsMandiTotal: 27800 }).Floral).toMatchObject({ florals: 27800, mandiList: 0 });
   });
 
-  it("a line nothing is paid for has no actual and no Δ; a bill that replaces a plan is set against it; expenses are extra; dihari only beyond the crew", () => {
+  it("a line nothing is paid for has no actual and no Δ; a bill is set against its plan (dihari against each paying department's crew); expenses are extra", () => {
     expect(plLineTotals("rental", { depts: DEPTS, plDept, bills })).toEqual({ planned: 288829, actual: 0, billed: false, delta: 0 });
     expect(plLineTotals("truss", { depts: DEPTS, plDept, bills })).toEqual({ planned: 21057, actual: 0, billed: false, delta: 0 });
     expect(plLineTotals("florals", { depts: DEPTS, plDept, bills })).toEqual({ planned: 134640, actual: 27800, billed: true, delta: 27800 - 134640 });
     expect(plLineTotals("transport", { depts: DEPTS, plDept, bills }).delta).toBe(11700 - 176000);
-    // casual labour is the crew's dihari: Tenting paid ₹14,600 inside its ₹45,750 crew - nothing extra (owner 2026-12-27: "double count mat karo")
-    expect(plLineTotals("manpower", { depts: DEPTS, plDept, bills })).toEqual({ planned: 76810, actual: 14600, billed: true, delta: 0 });
-    // paid beyond the crew is extra: Fabric with no crew planned, Lighting over its crew (Simran, 2026-12-27)
+    // the crew's dihari set against each paying department's planned crew (owner 2026-12-27: "planned minus paid ni hoga yahan");
+    // Floral and Lighting paid nothing here, so only Tenting counts: 14,600 - 45,750
+    expect(plLineTotals("manpower", { depts: DEPTS, plDept, bills })).toEqual({ planned: 76810, actual: 14600, billed: true, delta: 14600 - 45750 });
+    // Simran 2026-12-27: Lighting over its crew, Fabric with no crew planned, Tenting under
     const sim = plBillsByDept({ depts: ["Lighting", "Fabric", "Tenting"], opsRows: [
       { department: "Lighting", category: "Casual Labour Expenses", amount: 18200 }, { department: "Fabric", category: "Casual Labour Expenses", amount: 57121 },
       { department: "Tenting", category: "Casual Labour Expenses", amount: 22429 }] });
     const simPl = { Lighting: { manpower: 15300 }, Fabric: { manpower: 0 }, Tenting: { manpower: 127700 } };
-    expect(plLineTotals("manpower", { depts: ["Lighting", "Fabric", "Tenting"], plDept: simPl, bills: sim }).delta).toBe(2900 + 57121);
+    expect(plLineTotals("manpower", { depts: ["Lighting", "Fabric", "Tenting"], plDept: simPl, bills: sim }).delta).toBe(2900 + 57121 + (22429 - 127700));
     expect(plLineTotals("expenses", { depts: DEPTS, plDept, bills })).toEqual({ planned: 0, actual: 3902, billed: true, delta: 3902 });
   });
 });
@@ -90,13 +91,13 @@ describe("P&L cost line 'how'", () => {
     expect(h.depts).toEqual([{ d: "Lighting", planned: 22000, actual: 25125, delta: 3125, note: "" }]);
   });
 
-  it("manpower: planned is Planning's crew, actual the dihari paid through Ops - extra only beyond the crew", () => {
+  it("manpower: planned is Planning's crew, actual the dihari paid through Ops, Δ paid minus planned per paying department", () => {
     const h = plCostHow("manpower", ctx);
-    expect(h.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 45750, actual: 14600, delta: 0, note: "dihari paid through Ops - inside the crew" });
+    expect(h.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 45750, actual: 14600, delta: 14600 - 45750, note: "dihari paid through Ops" });
     const over = plCostHow("manpower", { ...ctx, plDept: { ...plDept, Tenting: { ...plDept.Tenting, manpower: 10000 } } });
     expect(over.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 10000, actual: 14600, delta: 4600, note: "paid more than the planned crew" });
     expect(h.depts.find((r) => r.d === "Lighting")).toEqual({ d: "Lighting", planned: 10200, actual: 0, delta: 0, note: "nothing paid" });
-    expect(h.lines.join(" ")).toMatch(/Only what is paid beyond that department's crew shows in Δ/);
+    expect(h.lines.join(" ")).toMatch(/Δ is what was paid minus the planned crew/);
     expect(h.itemsTitle).toBe("Crew dihari paid through Ops");
     expect(h.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600 }]);
   });

@@ -4,7 +4,7 @@
 //   { lines: [plain-English sentences: where planned and actual come from],
 //     depts: [{ d, planned, actual, note }]   - the line split by department, the SAME rule the row's own total uses,
 //     items: [{ label, sub, amount }], itemsTitle, itemsTotal - the Ops bills / expenses behind the actual }.
-import { BILL_LINES, crewOver } from "./plBills";
+import { BILL_LINES, crewDelta } from "./plBills";
 
 const SAME_AS_PLAN = new Set(["truss", "fabric", "buying", "production"]);
 
@@ -42,13 +42,13 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, bills =
     } else if (key === "florals" && actual > 0) {
       note = (Number(b?.mandiList) || 0) > 0 ? "mandi list in IMS" : "mandi bills from Ops";
     } else if (key === "manpower" && actual > 0) {
-      note = actual > planned ? "paid more than the planned crew" : "dihari paid through Ops - inside the crew";
+      note = actual > planned ? "paid more than the planned crew" : "dihari paid through Ops";
     } else if (!(actual > 0) && planned > 0) {
       note = "nothing paid";
     }
     // Same rule as the line's own Δ (plLineTotals): only where something is paid; a mandi / vehicle / genset bill against its
-    // plan, other expenses all extra; casual labour is the crew's dihari - only what is paid beyond the crew.
-    const delta = !(actual > 0) ? 0 : key === "manpower" ? crewOver(planned, actual) : (key === "florals" || key === "transport" || key === "power") ? actual - planned : actual;
+    // plan (the crew's dihari against the planned crew), other expenses all extra.
+    const delta = !(actual > 0) ? 0 : key === "manpower" ? crewDelta(planned, actual) : (key === "florals" || key === "transport" || key === "power") ? actual - planned : actual;
     return { d, planned, actual, delta, note };
   }).filter((r) => r.planned > 0 || r.actual > 0);
 
@@ -107,7 +107,8 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, bills =
     lines = [
       "Planned: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
       "Actual: the crew's dihari paid through Ambria Ops (Casual Labour), on the department that logged it.",
-      "It is the crew's own pay, not extra: inside a department's crew it adds nothing. Only what is paid beyond that department's crew shows in Δ.",
+      "Δ is what was paid minus the planned crew, for each department that paid something; one with nothing paid shows —.",
+      "Net profitability still counts the planned crew in full, so dihari not logged in Ops yet is not left out.",
       "Food and other site costs stay under On-site expenses.",
     ];
     items = toItemsAll(billRows);
