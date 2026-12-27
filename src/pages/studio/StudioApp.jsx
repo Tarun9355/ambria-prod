@@ -185,6 +185,7 @@ import { fnSnapHasData as fnSnapHasDataPure, fnSnapHasBuild, autoSaveWouldDestro
 import { reqByDateFrom, slotReqFrom, ownedIds, planStudioBlocks, planToOps, SRC_STUDIO_CARD } from "../../lib/studio/soldBlocksPlan.js";
 // Each crew trace stored once in event_orders.data, put back on read (lib/eoCompact.js - tablet memory, 2026-11-28).
 import { compactEoData, expandEoData } from "../../lib/eoCompact.js";
+import { makeEoDataWriter } from "../../lib/eoDataWriter.js"; // one booking row: one write at a time, never over someone else's
 import { applyBlockOps, shortfallsOf } from "../../lib/ims/blocksRpc.js";
 import { choiceSwapsOf, applyChoiceSwaps } from "../../lib/ims/choiceStock.js";
 import { mergeManualSwaps } from "../../lib/studio/dealCheckCardMerge.js";
@@ -4901,6 +4902,11 @@ export default function StudioApp() {
     () => supabase.from(table).delete().eq(onConflict, id),
     { target: `${table}:${id}`, label: `${table} row`, retryable: false },
   );
+  // One booking row, one write at a time, and never over someone else's (lib/eoDataWriter - mehak 27th Dec: a Build save's
+  // layout write and its "build edited" stamp, a moment apart, each wrote back the copy it read and undid the other).
+  const eoDataWriterRef = useRef(null);
+  if (!eoDataWriterRef.current) eoDataWriterRef.current = makeEoDataWriter({ supabase, writeWithRetry, compact: compactEoData });
+  const updateEoData = eoDataWriterRef.current;
 
   // Submit a last-minute amendment request to the department head. Re-reads the
   // shared list first so a concurrent IMS-side decision isn't clobbered.
@@ -5187,14 +5193,15 @@ export default function StudioApp() {
       return { ...base, ...(firstDate ? { date: firstDate } : {}), functionsDetail: nextFunctionsDetail, deptIncome: snap.income || {}, deptInventory: snap.inventory || {}, floralPlan: snap.floralPlan || base.floralPlan || null, fabricPlan: snap.fabricPlan || base.fabricPlan || null, artFlowerPlan: snap.artFlowerPlan || base.artFlowerPlan || null, manpowerPlan: snap.manpowerPlan || [], manpowerDetail: snap.manpowerDetail || {}, mpPhases: snap.mpPhases || null, deptSeason: snap.season || null, deptIncomeSig: sig, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION, floralDetail: snap.floralDetail || base.floralDetail || null, dealValue: snap.dealValue || base.dealValue || null, transportPlan: snap.transportPlan ?? null };
     };
     try {
-      // Read the FRESHEST row so we never clobber IMS-owned fields with Studio's stale local copy.
-      const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-      // A removal may have started (and even finished) while this read was in flight — see this
-      // function's own epoch guard above. Abort rather than write a snapshot that no longer matches
-      // what the server's functionsDetail should look like.
-      if (fnRemovalEpochRef.current !== startRemovalEpoch) return;
-      if (row && row.data) {
-        const cur = row.data;
+      // Read the FRESHEST row so we never clobber IMS-owned fields with Studio's stale local copy - through updateEoData, which
+      // also writes only if nobody changed the row since that read (else it reads again and re-applies this).
+      let logChanges = null, removalRaced = false, stampOnly = false;
+      const res = await updateEoData(eo.id, (cur) => {
+        // A removal may have started (and even finished) while this read was in flight — see this
+        // function's own epoch guard above. Abort rather than write a snapshot that no longer matches
+        // what the server's functionsDetail should look like.
+        if (fnRemovalEpochRef.current !== startRemovalEpoch) { removalRaced = true; return null; }
+        logChanges = null;
         // Skip only when truly in sync: same signature AND the income snapshot is actually present.
         // (If the income was lost but the marker lingered, we must re-push to heal it.)
         const incomeOk = cur.deptIncome && Object.keys(cur.deptIncome).length > 0;
@@ -5210,14 +5217,18 @@ export default function StudioApp() {
           // report:false — this write only re-stamps a "last checked" timestamp onto data that's
           // already in sync; a failure here is a non-event (the next sweep just re-checks it), not
           // something worth a persistent banner and a "leave site?" prompt on every background pass.
-          if (Date.now() - Number(cur.deptSyncedAt) > 600000) await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION }) }, "id", { report: false });
-          return;
+          // (report:false is passed for the whole write below only in this case - see stampOnly.)
+          if (Date.now() - Number(cur.deptSyncedAt) > 600000) { stampOnly = true; return { ...cur, deptSyncedAt: Date.now(), deptSnapVer: PLANNING_SNAPSHOT_VERSION }; }
+          return null;
         }
+        stampOnly = false;
         const nextData = applySnap(cur);
-        const logChanges = logBuildChangesRef.current?.(eo, cur, nextData, { listsComparable: !planningSnapshotOutdated(cur) });
-        const res = await retryingUpdate("event_orders", eo.id, { data: compactEoData(nextData) });
-        if (res?.ok) logChanges?.();
-      } else {
+        logChanges = logBuildChangesRef.current?.(eo, cur, nextData, { listsComparable: !planningSnapshotOutdated(cur) });
+        return nextData;
+      }, () => (stampOnly ? { report: false } : {}));
+      if (removalRaced) return;
+      if (res?.ok && !res.skipped) logChanges?.();
+      if (res?.missing) {
         // No table row yet → create it from the local EO (first sync).
         const merged = applySnap(eo);
         await retryingUpsert("event_orders", { id: eo.id, client_name: eo.clientName ?? null, event_id: eo.eventId ?? null, fn_id: eo.fnId ?? null, status: eo.status ?? "pending", items: eo.items || [], manual_items: eo.manualItems || [], decisions: eo.decisions || {}, data: compactEoData(merged) });
@@ -5290,19 +5301,22 @@ export default function StudioApp() {
     if (!layout.size) return;
     const laySig = sigHash(JSON.stringify([...layout.entries()])); // a fingerprint, not the whole layout (was ~7 KB a row)
     try {
-      const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-      // See persistDeptSnapshot's identical check — a removal may have started/finished while this
-      // read was in flight.
-      if (fnRemovalEpochRef.current !== startRemovalEpoch) return;
-      if (!row || !row.data) return;
-      const cur = row.data;
-      if (cur.layoutSig === laySig) return; // already in sync — no write
-      const withLayout = (fns) => Array.isArray(fns) ? fns.map((f, i) => { const k = f?.fnIdx ?? i; return (f && layout.has(k)) ? { ...f, ...layout.get(k) } : f; }) : fns; // fnIdx, else position (see persistDeptSnapshot)
-      const nextFns = withLayout(cur.functionsDetail);
-      // only the zone setup / palettes here - the department list is persistDeptSnapshot's
-      const logChanges = logBuildChangesRef.current?.(eo, cur, { functionsDetail: nextFns }, { withLists: false });
-      const res = await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...cur, functionsDetail: nextFns, layoutSig: laySig }) });
-      if (res?.ok) logChanges?.();
+      // updateEoData: one write at a time per order, and only over the row it read (see its comment) - this write and the
+      // "build edited" stamp, both fired by one Build save, used to undo each other.
+      let logChanges = null;
+      const res = await updateEoData(eo.id, (cur) => {
+        // See persistDeptSnapshot's identical check — a removal may have started/finished while this
+        // read was in flight.
+        if (fnRemovalEpochRef.current !== startRemovalEpoch) return null;
+        logChanges = null;
+        if (cur.layoutSig === laySig) return null; // already in sync — no write
+        const withLayout = (fns) => Array.isArray(fns) ? fns.map((f, i) => { const k = f?.fnIdx ?? i; return (f && layout.has(k)) ? { ...f, ...layout.get(k) } : f; }) : fns; // fnIdx, else position (see persistDeptSnapshot)
+        const nextFns = withLayout(cur.functionsDetail);
+        // only the zone setup / palettes here - the department list is persistDeptSnapshot's
+        logChanges = logBuildChangesRef.current?.(eo, cur, { functionsDetail: nextFns }, { withLists: false });
+        return { ...cur, functionsDetail: nextFns, layoutSig: laySig };
+      });
+      if (res?.ok && !res.skipped) logChanges?.();
     } catch (e) { /* best-effort, same as persistDeptSnapshot/syncDealValueNow */ }
   }, [eventOrders, activeClientId, clientName]);
   // Pushes the just-applied deal value straight onto the mirrored event_orders row, immediately —
@@ -5316,8 +5330,7 @@ export default function StudioApp() {
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
     if (!eo) return;
     try {
-      const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-      if (row && row.data) await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...row.data, dealValue }) });
+      await updateEoData(eo.id, (cur) => ({ ...cur, dealValue }));
     } catch (e) { /* best-effort */ }
   }, [eventOrders, activeClientId, clientName, canStudio]);
   // ═══ LMS LEAD → CONTRACT AUTO-RELINK ═══
@@ -11086,8 +11099,8 @@ export default function StudioApp() {
     if (!eo?.id) return;
     (async () => {
       try {
-        const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-        if (row && row.data) await retryingUpdate("event_orders", eo.id, { data: compactEoData({ ...row.data, buildUpdatedAt: Date.now() }) }, "id", { report: false });
+        // updateEoData: this stamp and the layout write of the same Build save no longer undo each other (see its comment)
+        await updateEoData(eo.id, (cur) => ({ ...cur, buildUpdatedAt: Date.now() }), { report: false });
       } catch { /* the next edit's debounce stamps again */ }
     })();
   }, []);
@@ -11458,17 +11471,19 @@ export default function StudioApp() {
     fnRemovalInFlightRef.current += 1;
     const run = async () => {
       try {
-        const { data: row } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle();
-        if (!row || !row.data) return;
-        const { next, changed, refused, reason } = removeFnFromEventOrderData(row.data, removedIdx, removedIdentity);
-        if (refused) {
+        // updateEoData: only over the row it read, else read again (see its comment). The refusal is worked out per read and
+        // said once, after.
+        let refusedWhy = null;
+        await updateEoData(eo.id, (data) => {
+          const { next, changed, refused, reason } = removeFnFromEventOrderData(data, removedIdx, removedIdentity);
+          refusedWhy = refused ? (reason || "refused") : null;
+          return !refused && changed ? next : null;
+        });
+        if (refusedWhy) {
           // eslint-disable-next-line no-console
-          console.warn(`[reindexEventOrderForRemoval] refused (${reason}) — functionsDetail didn't match what Studio expected at index ${removedIdx}.`);
+          console.warn(`[reindexEventOrderForRemoval] refused (${refusedWhy}) — functionsDetail didn't match what Studio expected at index ${removedIdx}.`);
           showMsg?.("Function removed in Studio, but IMS's copy didn't line up — open Summary → Apply Changes to resync IMS.", "red");
-          return;
         }
-        if (!changed) return;
-        await retryingUpdate("event_orders", eo.id, { data: compactEoData(next) });
       } catch { /* best effort — Apply Changes (a full, trusted rebuild from Studio's live function list) is the backstop */ }
       finally { fnRemovalInFlightRef.current = Math.max(0, fnRemovalInFlightRef.current - 1); }
     };
