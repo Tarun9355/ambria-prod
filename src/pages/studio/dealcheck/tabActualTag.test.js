@@ -21,10 +21,11 @@ describe("Deal Check top pills show Build's figures", () => {
   });
 });
 
-describe("Deal Check P&L uses IMS Planning's figures only", () => {
+describe("Deal Check P&L: Build plans the breakdown, Net profitability on Planning's figures", () => {
   const dc = readFileSync(resolve(__dirname, "DealCheckOverlay.jsx"), "utf8").replace(/\r\n/g, "\n");
-  it("the planned column is each department with Planning's crew", () => {
-    expect(dc).toContain("const plBase = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {};");
+  it("the cost breakdown's planned column is Build's figures (owner 2026-12-27: \"in planned column show the data from build\")", () => {
+    expect(dc).toContain("const plBase = dcCostRollup.dept || {};");
+    expect(dc).not.toContain("const plBase = dcCostRollup.deptIncomeShown");
   });
   it("planned and actual internal cost are Planning's: Planning crew in the plan, and Planning's figure where nothing is logged", () => {
     expect(dc).toContain("const plBasePlanned = base + mpDelta;");

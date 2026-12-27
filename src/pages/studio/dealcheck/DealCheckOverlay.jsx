@@ -6529,9 +6529,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const plArt = Math.round(dcCostRollup.floralsArtificial || 0);
                   const plShift = (b, isActual) => (!b || !plArt || (isActual && (dcCostRollup.actualMandi || 0) > 0)) ? b
                     : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
-                  // Planned = IMS Planning's figures: each department's crew as Planning works it out (deptIncomeShown), not Build's
-                  // Studio plan (owner 2026-12-27: "p&L mai hmesha planning wala").
-                  const plBase = dcCostRollup.deptIncomeShown || dcCostRollup.dept || {};
+                  // Planned = Build's figures, each department as the Studio plan has it (owner 2026-12-27: "in planned column show the
+                  // data from build and in actuals show the data from ims"); Actual = what IMS counts as paid (billsByDept, below).
+                  const plBase = dcCostRollup.dept || {};
                   const plDept = plBase.Floral ? { ...plBase, Floral: plShift(plBase.Floral, false) } : plBase;
                   const plActual = dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {});
                   const plDepts = dcCostRollup.DEPTS || [];
@@ -6674,7 +6674,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#EBE8F4" }}>💰</span>
                             <div style={{ flex: "1 1 auto", minWidth: 0 }}>
                               <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Project cost breakdown</div>
-                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>Planned as IMS Planning has it · Actual = bills paid, as Planning's Actual cost</div>
+                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>Planned = Build · Actual = bills paid, as IMS Planning's Actual cost</div>
                             </div>
                             <div style={{ textAlign: "right", flexShrink: 0 }}>
                               <div style={{ fontSize: 17, fontWeight: 750, color: INK, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{anyActuals ? fmt(totActual) : "—"}</div>

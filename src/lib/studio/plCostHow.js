@@ -63,14 +63,14 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, bills =
   if (key === "rental") {
     const anyLate = depts.some((d) => (Number(plActual[d]?.lateChargesTotal) || 0) > 0);
     lines = [
-      "Planned: the inventory rental this deal books, as IMS Planning has it.",
+      "Planned: the inventory rental this deal books, as Build has it.",
       "Actual: nothing - rental is our own stock, not a bill. IMS Planning's Actual cost leaves it out too.",
       ...(anyLate ? ["Items removed, cut or swapped out in the 48 hours before the event are listed below; IMS adds them on its Inventory blocked tile."] : []),
       // the artificial flowers are our own stock and sit here, not under Florals (QA RC-299, 2026-12-24)
       ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock - they are counted here, not under Florals.`] : []),
     ];
   } else if (SAME_AS_PLAN.has(key)) {
-    lines = ["Planned: as IMS Planning has it.", "Actual: nothing is paid out for this per event, so it shows —, as in IMS Planning's Actual cost."];
+    lines = ["Planned: as Build has it.", "Actual: nothing is paid out for this per event, so it shows —, as in IMS Planning's Actual cost."];
   } else if (key === "florals") {
     const list = depts.reduce((s, d) => s + (Number(bills[d]?.mandiList) || 0), 0);
     if (billRows.length) {
@@ -105,7 +105,7 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, bills =
     }
   } else if (key === "manpower") {
     lines = [
-      "Planned: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
+      "Planned: the crew in the Studio Build plan.",
       "Actual: the crew's dihari paid through Ambria Ops (Casual Labour), on the department that logged it.",
       "Δ is what was paid minus the planned crew, for each department that paid something; one with nothing paid shows —.",
       "Net profitability still counts the planned crew in full, so dihari not logged in Ops yet is not left out.",
