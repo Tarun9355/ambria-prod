@@ -63,3 +63,26 @@ describe("Casual Labour is manpower in the P&L", () => {
     expect(src).toMatch(/value: \(mpDelta \? effManpower : manpower\) \+ opsCasualTotal/); // GYV breakdown adds up
   });
 });
+
+// Owner 2026-12-27: "IMS Dept Ops mai bhi casual labour manpower mai daal do". Shown in the Manpower plan panel; still real spend,
+// so Actual cost and Net are unchanged, and the crew figure (part of Total income) is not touched.
+describe("IMS Dept Ops shows Casual Labour with Manpower", () => {
+  const src = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+  it("splits the Ops rows: Casual Labour for the Manpower panel, the rest for the Actuals list", () => {
+    expect(src).toMatch(/const opsCasual = opsExpenses\.filter\(isCasualLabourExpense\);/);
+    expect(src).toMatch(/const opsOtherExpenses = opsExpenses\.filter\(\(e\) => !isCasualLabourExpense\(e\)\);/);
+    expect(src).toMatch(/\{opsOtherExpenses\.map\(\(ex, i\) => \(/);
+    expect(src).not.toMatch(/\{opsExpenses\.map\(\(ex, i\) => \(/);
+  });
+  it("Actual cost still counts every Ops row (Net unchanged) and the crew figure is not touched", () => {
+    expect(src).toMatch(/const opsExpenseTotal = opsExpenses\.reduce\(/);
+    expect(src).toMatch(/const actualCost = mandiSpend \+ expenseTotal;/);
+    expect(src).not.toMatch(/mpCost \+ opsCasualTotal|opsCasualTotal \+ mpCost/);
+  });
+  it("the Manpower panel lists the bills, the Actuals list keeps one line pointing to it, the PDF names them", () => {
+    expect(src).toMatch(/Casual labour paid through Ops · \{opsCasual\.length\}/);
+    expect(src).toMatch(/onClick=\{\(\) => setModal\("mp"\)\}/);
+    expect(src).toMatch(/Listed under Manpower plan ›/);
+    expect(src).toMatch(/Casual labour total \(in actual spend below\)/);
+  });
+});

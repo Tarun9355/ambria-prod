@@ -19,7 +19,7 @@ import { allocKeyOf, shortfallBreakdown, shortfallLine } from "../../lib/ims/sho
 import { IconPrinter } from "../../components/icons";
 import ChangeLogEntry from "../../components/shared/ChangeLogEntry";
 import { hasIMSPerm } from "../../lib/ims/constants";
-import { fetchOpsExpensesHomed, opsExpensesKey, peekOpsExpensesHomed, isMandiExpense } from "../../lib/ims/opsExpenses";
+import { fetchOpsExpensesHomed, opsExpensesKey, peekOpsExpensesHomed, isMandiExpense, isCasualLabourExpense } from "../../lib/ims/opsExpenses";
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
@@ -1915,6 +1915,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Floral: the mandi spend comes from Ops when Ops has any mandi row (owner 2026-12-18: "ops se") - those rows are already in
   // opsExpenseTotal, so the mandi list below is then not added again. No Ops mandi row yet → the mandi list still counts.
   const opsMandiTotal = dept === "Floral" ? opsExpenses.filter(isMandiExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0) : 0;
+  // Casual Labour bills are labour: listed in the Manpower plan panel, not among the Actuals' Ops rows (owner 2026-12-27: "IMS Dept
+  // Ops mai bhi casual labour manpower mai daal do" - the same move Deal Check's P&L made). They are still real spend, so Actual
+  // cost and Net are unchanged; the crew figure (mpCost, part of Total income) is not touched.
+  const opsCasual = opsExpenses.filter(isCasualLabourExpense);
+  const opsCasualTotal = opsCasual.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+  const opsOtherExpenses = opsExpenses.filter((e) => !isCasualLabourExpense(e));
   // A crew type whose Ops vendor category isn't simply the department that plans it. Fabric Bangali
   // is one of TENTING's own crew types (DEPT_MP.Tenting), but Ambria Ops' vendor catalog still files
   // Fabric Bangali vendors under its own "Fabric" category (DEPT_MP.Fabric has no manpower type of
@@ -4018,6 +4024,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
         row([["On-site expenses", M + 6], ["Amount", W - M - 6, "right"]], { bold: true, fill: [243, 244, 246] });
         expenses.forEach(ex => row([[ex.label || "-", M + 6], [rs(ex.amount), W - M - 6, "right"]]));
         row([["Expenses total", M + 6], [rs(expenseTotal), W - M - 6, "right"]], { bold: true });
+        y += 14;
+      }
+      // Casual Labour bills sit with Manpower on screen (owner 2026-12-27); named here so the accounts file shows they are in the total
+      if (opsCasualTotal > 0) {
+        row([["Casual labour paid through Ops (Manpower)", M + 6], ["Amount", W - M - 6, "right"]], { bold: true, fill: [238, 242, 255] });
+        opsCasual.forEach(ex => row([[[ex.remarks || ex.description || "Casual labour", ex.date].filter(Boolean).join(" - "), M + 6], [rs(ex.amount), W - M - 6, "right"]]));
+        row([["Casual labour total (in actual spend below)", M + 6], [rs(opsCasualTotal), W - M - 6, "right"]], { bold: true });
         y += 14;
       }
       row([["Actual spend logged", M + 6], [rs(actualCost), W - M - 6, "right"]], { bold: true, fill: [229, 231, 235], h: 22 });
@@ -6479,7 +6492,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   return { k: "carpet", icon: "🟥", title: "Carpet plan", sub: bad ? <span className="text-red-600 font-semibold">{bad} floor{bad === 1 ? "" : "s"} need{bad === 1 ? "s" : ""} attention · {decided} of {rows.length} decided</span> : `${decided} of ${rows.length} floor${rows.length === 1 ? "" : "s"} decided`, ...(bad ? { tone: "bg-red-50", alert: true } : {}) };
                 })(),
                 dept === "Tenting" && trussPlanOf().length > 0 && { k: "truss", icon: "🏗️", title: "Truss plan", sub: n(trussPlanOf().length, "truss") + " · pillars, beams, fabric" },
-                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked · Studio plan {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)} ({mpDeltaLabel(mpSnapCost - (Number(mpSeen.cost) || 0))})</span> : mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned", value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
+                { k: "mp", icon: "👷", title: "Manpower plan", sub: mpChanged ? <span className="text-red-600 font-semibold">⚠ Deal changed since you last looked · Studio plan {fmt(Number(mpSeen.cost) || 0)} → {fmt(mpSnapCost)} ({mpDeltaLabel(mpSnapCost - (Number(mpSeen.cost) || 0))})</span> : (mpRows.length ? n(mpRows.length, "crew line") : "no crew assigned") + (opsCasualTotal > 0 ? ` · + ${fmt(opsCasualTotal)} casual labour (Ops)` : ""), value: fmt(mpCost), ...(mpChanged ? { tone: "bg-red-50", alert: true } : {}) },
                 { k: "actuals", icon: "🧾", title: "Actuals", sub: opsLoading ? "checking Ops…" : hasActuals ? "real spend logged" : "nothing logged yet", value: hasActuals && !opsLoading ? fmt(actualCost) : null },
                 // ── TRUCKS & RETURN ── (owner ask 2026-11-25) Truck planning and the Dismantle plan were two tiles for one journey -
                 // out to the event and back. One tile now, saying where both stand; it opens on "Going" with a "Return" tab beside it.
@@ -7588,6 +7601,28 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <div className="rounded-lg bg-white px-2.5 py-1 text-[15px] font-bold text-gray-900 tabular-nums whitespace-nowrap shadow-[0_1px_2px_rgba(16,24,40,0.06)]">{fmt(mpShownCost)}</div>
                 </div>
               </div>
+              {/* Casual labour paid through Ambria Ops (owner 2026-12-27): labour, so it is shown here with the crew. It is real
+                  spend, counted in Actual cost - not added to the crew figure above, which is income (the Total income card). */}
+              {opsCasualTotal > 0 && (
+                <div className="m-2.5 mb-0 rounded-xl bg-indigo-50/60 ring-1 ring-indigo-100 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12.5px] font-semibold text-indigo-900">Casual labour paid through Ops · {opsCasual.length} bill{opsCasual.length === 1 ? "" : "s"}</span>
+                    <span className="shrink-0 text-[14px] font-bold tabular-nums text-gray-900">{fmt(opsCasualTotal)}</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-gray-500 leading-snug">Real spend, counted in Actual cost. Not added to the crew total above.</div>
+                  <ul className="mt-2 divide-y divide-indigo-100/80">
+                    {opsCasual.map((ex, i) => (
+                      <li key={"cas" + i} className="py-1.5 flex items-start justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] text-gray-800 truncate" title={ex.remarks || ex.description || ""}>{ex.remarks || ex.description || ex.category || "Casual labour"}</span>
+                          <span className="block text-[11px] text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}{ex.loggedDept && ex.loggedDept !== dept ? ` · logged under ${ex.loggedDept}` : ""}</span>
+                        </span>
+                        <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-gray-800">{fmt(Number(ex.amount) || 0)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {/* All functions + one chip per function, as Deal Check's Manpower tab scopes it.
                   Only on a booking with more than one function — with one, the two are the same. */}
               {fnChipRow(mpFn, setMpFn)}
@@ -8169,7 +8204,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   <>
                     <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-500 pt-1">Synced from Ops</div>
                     {opsMandiTotal > 0 && <div className="text-xs text-gray-500">Mandi spend is taken from Ops ({fmt(opsMandiTotal)}). The mandi list is not added to Actuals again.</div>}
-                    {opsExpenses.map((ex, i) => (
+                    {/* Casual Labour bills are listed under the Manpower plan (owner 2026-12-27); one line here keeps this list adding up to Actual cost */}
+                    {opsCasualTotal > 0 && (
+                      <button type="button" onClick={() => setModal("mp")}
+                        className="w-full text-left bg-indigo-50/70 hover:bg-indigo-100/70 rounded-lg px-3 py-2 flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+                        <span className="min-w-0 flex flex-col gap-0.5">
+                          <span className="text-[11px] font-semibold text-indigo-700">👷 Casual labour · {opsCasual.length} bill{opsCasual.length === 1 ? "" : "s"}</span>
+                          <span className="text-xs text-gray-500">Listed under Manpower plan ›</span>
+                        </span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-800">{fmt(opsCasualTotal)}</span>
+                      </button>
+                    )}
+                    {opsOtherExpenses.map((ex, i) => (
                       <div key={"ops" + i} className="bg-blue-50/60 rounded-lg px-3 py-2 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="shrink-0 max-w-[70%] truncate text-[11px] font-semibold text-blue-700 bg-blue-100 rounded px-2 py-0.5" title={ex.category || ""}>{ex.category || "Expense"}</span>
