@@ -16,10 +16,11 @@ export default function PLCostHow({ how, fmt }) {
       {how.depts.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
           <div className="dc2-howgrid" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px 84px 72px", gap: 8, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px 3px" }}>
-            <span>Department</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Added</span>
+            <span>Department</span><span style={{ textAlign: "right" }}>Planned</span><span style={{ textAlign: "right" }}>Paid</span><span style={{ textAlign: "right" }}>Δ</span>
           </div>
           {how.depts.map((r) => {
-            const s = sign(r.actual - r.planned);
+            const dl = r.delta ?? (r.actual - r.planned);
+            const s = sign(dl);
             return (
               <div key={r.d} className="dc2-howgrid" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px 84px 72px", gap: 8, alignItems: "baseline", padding: "4px 4px", fontSize: 12 }}>
                 <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -27,8 +28,8 @@ export default function PLCostHow({ how, fmt }) {
                   {r.note && <span style={{ color: INK_3, fontSize: 10.5 }}>{r.note}</span>}
                 </span>
                 <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(r.planned)}</span>
-                <span style={{ textAlign: "right", color: INK, fontWeight: 600, ...NUM }}>{fmt(r.actual)}</span>
-                <span style={{ textAlign: "right", fontWeight: 600, color: s ? (r.actual > r.planned ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
+                <span style={{ textAlign: "right", color: r.actual > 0 ? INK : INK_3, fontWeight: 600, ...NUM }}>{r.actual > 0 ? fmt(r.actual) : "—"}</span>
+                <span style={{ textAlign: "right", fontWeight: 600, color: s ? (dl > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
             );
           })}
