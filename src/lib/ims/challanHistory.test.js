@@ -157,3 +157,12 @@ describe("👁 View: one dispatched trip, read-only (owner ask 2026-12-02)", () 
     expect(html).toContain("no longer on the event");
   });
 });
+
+describe("challan pieces are rounded (owner report 2026-12-27: 1559.9999999999998 pcs)", () => {
+  it("float loads add up to a clean figure", async () => {
+    const { challanTrips } = await import("./challanHistory.js");
+    const trucks = [{ id: "trk_1", trips: [{ id: "trip_1", status: "dispatched", loads: { Floral: { "inv:a": 0.1, "inv:b": 0.2, "inv:c": 1559.7 } } }] }];
+    const [row] = challanTrips([{ id: "eo_x", clientName: "X", trucks, functionsDetail: [{ date: "2026-12-27" }] }]);
+    expect(row.pieces).toBe(1560);
+  });
+});

@@ -26,7 +26,8 @@ function tripCounts(trip) {
   Object.entries(trip?.loads || {}).forEach(([d, m]) => Object.values(m || {}).forEach((q) => add(d, q)));
   Object.entries(trip?.extra || {}).forEach(([d, m]) => Object.values(m || {}).forEach((q) => add(d, q)));
   Object.entries(trip?.custom || {}).forEach(([d, list]) => (Array.isArray(list) ? list : []).forEach((c) => add(d, c?.qty)));
-  return { lines, pieces, depts: [...depts].sort() };
+  // rounded: fractional loads (kg of Liza, sqft) summed as floats showed "1559.9999999999998 pcs" (owner report 2026-12-27)
+  return { lines, pieces: Math.round(pieces * 100) / 100, depts: [...depts].sort() };
 }
 
 const eventDateOf = (eo) => {
