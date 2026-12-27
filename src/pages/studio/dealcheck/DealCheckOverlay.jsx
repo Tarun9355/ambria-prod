@@ -5104,10 +5104,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // the estimate above (owner ask 2026-12-27). Trips are often set to "all functions",
                   // so it is compared with the WHOLE booking's estimate, even when one function is
                   // selected. Once a trip has left, the transport cost follows the trips (dcCostRollup.transportSent, owner decision
-                  // 2026-12-27) and the summary bar shows them; the cards above keep the estimate and how it was worked out.
+                  // 2026-12-27) and the summary bar and the cards show them; the estimate count is not shown once a truck has left.
                   const sentInfo = (() => { try { return sentTripsSummary(eventOrderFor(eventOrders, activeClientId)?.trucks); } catch { return { sent: 0, loading: 0, vehicles: 0 }; } })();
                   const tSent = dcCostRollup.transportSent || null;
-                  const tEstCost = dcCostRollup.transportEstimate?.cost || 0;
                   const rupees = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
                   let bookingTrucks = sumTrucks;
                   if (!dcShowAllFns && (sentInfo.sent > 0 || sentInfo.loading > 0)) {
@@ -5176,13 +5175,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   <span style={{flexShrink:0,fontSize:10,fontWeight:700,letterSpacing:0.5,textTransform:"uppercase",padding:"3px 9px",borderRadius:999,background:CHIP_BG,color:INK_2,whiteSpace:"nowrap"}}>{tr.tierLabel}</span>
                                 )}
                                 <div style={{textAlign:"right",flexShrink:0}}>
-                                  {/* trucks have left: this function's share of the cost of the trips sent, the estimate named as such (owner 2026-12-27) */}
+                                  {/* trucks have left: this function's share of the cost of the trips sent, no estimate count shown (owner 2026-12-27: "estimate 23 kyu likha aara hai") */}
                                   <div style={{fontSize:17,fontWeight:750,color:truckTotal>0?INK:INK_3,letterSpacing:-0.45,lineHeight:1.1,...NUM}}>
                                     {truckTotal > 0 ? `₹${Math.round(tSent ? truckTotal * tSent.factor : truckTotal).toLocaleString("en-IN")}` : "—"}
                                   </div>
                                   {trucks > 0 && <div style={{fontSize:11,color:INK_3,marginTop:2,...NUM}}>
                                     {tSent
-                                      ? (allFns.length === 1 ? `${tSent.trips} sent · estimate ${trucks}` : `estimate ${trucks} truck${trucks===1?"":"s"}`)
+                                      ? (allFns.length === 1 ? `${tSent.trips} truck${tSent.trips===1?"":"s"} sent` : `share of ${tSent.trips} truck${tSent.trips===1?"":"s"} sent`)
                                       : `${trucks} truck${trucks===1?"":"s"}`}
                                   </div>}
                                 </div>
@@ -5355,7 +5354,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   itemTrucks = ceil(Σ shares), trucks = itemTrucks + bufferTrucks).
                                   Summing the tiles therefore came out lower than the header and the
                                   booking's "Trucks" figure, with nothing on screen saying why. */}
-                              {isOpen && trucks > 0 && (() => {
+                              {isOpen && trucks > 0 && !tSent && (() => {
                                 const itemShare = rows.reduce((s, r) => s + (r.isBuffer ? 0 : (Number(r.trucks) || 0)), 0);
                                 const itemWhole = Number(tr?.itemTrucks) || 0;
                                 const buf = Number(tr?.bufferTrucks) || 0;
@@ -5364,7 +5363,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   <div style={{padding:"9px 15px",fontSize:11.5,color:INK_2,borderTop:`1px solid ${HAIRLINE}`,display:"flex",flexWrap:"wrap",alignItems:"baseline",columnGap:6,rowGap:2,...NUM}}>
                                     <span>Departments <b style={{color:INK}}>{itemShare.toFixed(2)}</b>{buf > 0 ? " (without Buffer)" : ""}</span>
                                     {roundUp > 0.004 && <span>+ <b style={{color:INK}}>{roundUp.toFixed(2)}</b> rounded up to whole trucks</span>}
-                                    <span style={{whiteSpace:"nowrap"}}>{buf > 0 && <>= <b style={{color:INK}}>{itemWhole} + {buf} buffer</b> </>}= <b style={{color:INK}}>{trucks} truck{trucks===1?"":"s"}</b>{tSent ? " estimate" : ""}</span>
+                                    <span style={{whiteSpace:"nowrap"}}>{buf > 0 && <>= <b style={{color:INK}}>{itemWhole} + {buf} buffer</b> </>}= <b style={{color:INK}}>{trucks} truck{trucks===1?"":"s"}</b></span>
                                   </div>
                                 );
                               })()}
@@ -5374,15 +5373,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       })}
 
                       {(sentInfo.sent > 0 || sentInfo.loading > 0) && (() => {
-                        const gap = bookingTrucks - sentInfo.sent;
                         return (
                           <div className="dc2-card" style={{background:CARD_BG,border:`1px solid ${CARD_BORDER}`,borderRadius:11,boxShadow:CARD_SHADOW,padding:"10px 14px",fontSize:12,color:INK_2,display:"flex",alignItems:"baseline",flexWrap:"wrap",columnGap:6,rowGap:3,...NUM}}>
                             <span aria-hidden="true">🚛</span>
                             <span><b style={{color:INK}}>Actually sent: {sentInfo.sent} trip{sentInfo.sent===1?"":"s"}</b>{sentInfo.vehicles > 0 ? ` on ${sentInfo.vehicles} vehicle${sentInfo.vehicles===1?"":"s"}` : ""}{sentInfo.loading > 0 ? ` · ${sentInfo.loading} still loading` : ""}</span>
                             <span style={{color:INK_3}}>(IMS Challan History, whole booking)</span>
-                            <span>· Estimate <b style={{color:INK}}>{bookingTrucks} truck{bookingTrucks===1?"":"s"}</b>{sentInfo.sent > 0 ? (gap === 0 ? " - matches" : gap > 0 ? ` - ${gap} more than sent` : ` - ${-gap} fewer than sent`) : ""}</span>
+                            {!tSent && <span>· Estimate <b style={{color:INK}}>{bookingTrucks} truck{bookingTrucks===1?"":"s"}</b></span>}
                             {tSent
-                              ? <span>· Transport cost counts the <b style={{color:INK}}>{tSent.trips} trip{tSent.trips===1?"":"s"}</b>{tSent.loading > 0 ? " going" : ""} at {rupees(tSent.rate)} a truck = <b style={{color:INK}}>{rupees(tSent.cost)}</b> <span style={{color:INK_3}}>(estimate {rupees(tEstCost)})</span></span>
+                              ? <span>· Transport cost counts the <b style={{color:INK}}>{tSent.trips} trip{tSent.trips===1?"":"s"}</b>{tSent.loading > 0 ? " going" : ""} at {rupees(tSent.rate)} a truck = <b style={{color:INK}}>{rupees(tSent.cost)}</b></span>
                               : <span style={{color:INK_3}}>· the estimate counts until a truck leaves</span>}
                           </div>
                         );
@@ -5397,13 +5395,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       <div className="dc2-sum">
                         {[
                           { label: dcShowAllFns ? "Functions counted" : "Function", value: fns.length, foot: fnsWithTrucks === fns.length ? "all carry trucks" : `${fnsWithTrucks} with trucks` },
-                          // trips sent (whole booking) once one has left - the estimate stays in the foot (owner decision 2026-12-27)
+                          // trips sent (whole booking) once one has left - no estimate count beside it (owner 2026-12-27)
                           tSent
-                            ? { label: "Trucks sent", value: tSent.trips, foot: `estimate ${bookingTrucks} · IMS Challan History${!dcShowAllFns && allFns.length > 1 ? " · whole booking" : ""}` }
+                            ? { label: "Trucks sent", value: tSent.trips, foot: `IMS Challan History${!dcShowAllFns && allFns.length > 1 ? " · whole booking" : ""}` }
                             : { label: "Trucks", value: sumTrucks, foot: (sumBuf > 0 || sumRoundUp > 0.004) ? `${sumShare.toFixed(2)} dept + ${sumRoundUp.toFixed(2)} round-up${sumBuf > 0 ? ` + ${sumBuf} buffer` : ""}` : "billed across the booking" },
                           { label: "Tier", value: tierSeen.size === 1 ? [...tierSeen][0] : (tierSeen.size === 0 ? "—" : `${tierSeen.size} tiers`), foot: tierSeen.size > 1 ? "varies by function" : "venue rate band" },
                           tSent
-                            ? { label: "Transport total", value: rupees(tSent.cost), foot: `${tSent.trips} × ${rupees(tSent.rate)} · estimate ${rupees(tEstCost)}`, tone: GOLD }
+                            ? { label: "Transport total", value: rupees(tSent.cost), foot: `${tSent.trips} × ${rupees(tSent.rate)}`, tone: GOLD }
                             : { label: "Transport total", value: `₹${Math.round(sumCost).toLocaleString("en-IN")}`, foot: sumTrucks > 0 ? `≈ ₹${Math.round(sumCost / sumTrucks).toLocaleString("en-IN")} / truck` : null, tone: GOLD },
                         ].map((s, si) => (
                           <div key={si} className="dc2-card" style={{background:CARD_BG,border:`1px solid ${CARD_BORDER}`,borderRadius:11,boxShadow:CARD_SHADOW,padding:"9px 13px",minWidth:0}}>
