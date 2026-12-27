@@ -62,7 +62,8 @@ describe("Copy into an empty function of this deal (source pins)", () => {
   const modal = readFileSync(resolve(__dirname, "../../components/studio/CopyBuildModal.jsx"), "utf8").replace(/\r\n/g, "\n");
   const app = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");
   it("offers this deal's functions with nothing built yet, and New function", () => {
-    expect(modal).toContain("const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];");
+    expect(modal).toContain("const dealTargets = own ? (own.functions || []).map((f, i) => ({ i, f, hasBuild: fnSnapHasData(own.snapshots?.[i]) })) : [];");
+    expect(modal).toContain("const emptyTargets = dealTargets.filter((t) => !t.hasBuild);");
     expect(modal).toContain('{ key: "new", label: "New function", sub: "", taken: false }');
     expect(modal).toContain("const targetTakenBy = (t, i) => pickedIdxs.some((j) => j !== i && j !== claimedIdx && intoOf(j) === t);");
   });
@@ -83,9 +84,26 @@ describe("Copy into: this deal's empty function is the default (owner 2026-12-27
   const modal = readFileSync(resolve(__dirname, "../../components/studio/CopyBuildModal.jsx"), "utf8").replace(/\r\n/g, "\n");
   it("an unpicked copy takes the first empty function no other copy holds; New function only when none is free or picked", () => {
     // set when the copy is ticked, so ticking another copy later never moves it
-    expect(modal).toContain("const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx));");
+    expect(modal).toContain("const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx))");
+    // owner 2026-12-27 "mujhe wedding ka hi dalna hai": within this deal with nothing empty, the next function with a build (replaced, asked first)
+    expect(modal).toContain("|| (isOwn ? dealTargets.find(({ i: t }) => !held.has(t) && t !== idx) : null);");
     expect(modal).toContain('into: free ? free.i : "new" } };');
     expect(modal).toContain('return claimedIdx != null && v === own?.activeIdx ? "new" : v;');
+  });
+});
+
+describe("Copy into a function that already has a build replaces it, after asking (owner 2026-12-27: \"mujhe wedding ka hi dalna hai\")", () => {
+  const modal = readFileSync(resolve(__dirname, "../../components/studio/CopyBuildModal.jsx"), "utf8").replace(/\r\n/g, "\n");
+  const app = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");
+  it("every function of this deal is offered, one with a build marked and warned", () => {
+    expect(modal).toContain("const targetsFor = (i) => dealTargets.filter(");
+    expect(modal).toContain('...(hasB ? ["has a build"] : [])');
+    expect(modal).toContain("Replaces the build already on");
+  });
+  it("Studio names every function whose build is replaced in one question before anything changes", () => {
+    expect(app).toContain("fnSnapHasDataPure(fnBuildsRef.current[it.fnIdx] || savedSnaps[it.fnIdx] || null)");
+    expect(app).toContain("if (!confirmed && (replacingOpen || replacing.length)) {");
+    expect(app).toContain("askConfirm(`Replace the current build of ${names.join(\", \")}?");
   });
 });
 

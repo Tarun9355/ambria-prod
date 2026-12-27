@@ -3018,16 +3018,25 @@ export default function StudioApp() {
   // the SAME function, just with a different deal's decor dropped in. `newItems` (a different
   // type, or any extra same-type pick beyond the one slot): unchanged, appended as brand-new
   // functions exactly like before.
-  // `intoExisting` (owner 2026-12-27: "copy into wala bana do"): [{ fnIdx, build }] - a function of THIS deal that has no build
-  // yet (made in Event Info, its date/venue/shift already set) gets the copied build as-is; nothing about the function changes.
+  // `intoExisting` (owner 2026-12-27: "copy into wala bana do"): [{ fnIdx, build }] - a function of THIS deal (made in Event Info,
+  // its date/venue/shift already set) gets the copied build as-is; nothing about the function changes. One that already has a
+  // build is replaced only after the question below.
   const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems, intoExisting: rawIntoExisting, confirmed = false } = {}) => {
     // Loading into THIS function replaces everything built on it - zones, items, photos, notes. Ask first when there is
     // something to lose (review 2026-12-15: it replaced a full build with no confirm and no undo).
     // the open function is a booked deal's function that is over: it keeps its build (any new functions still copy)
     if (intoCurrent?.build && pastLockedFn(activeFnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); intoCurrent = null; }
-    if (intoCurrent?.build && !confirmed && fnSnapHasDataPure({ zoneElements, enabledEls, elSelectedPhoto })) {
+    // A function of this deal that already has a build can be copied into too (owner 2026-12-27: "mujhe wedding ka hi dalna hai") -
+    // its build is replaced, so it is named in the same question.
+    const savedSnaps = clientLedger.find((c) => c.id === activeClientId)?.sessions?.[0]?.fnSnapshots || {};
+    const replacing = (Array.isArray(rawIntoExisting) ? rawIntoExisting : [])
+      .filter((it) => it && it.build && it.fnIdx !== committedFnIdxRef.current && fnSnapHasDataPure(fnBuildsRef.current[it.fnIdx] || savedSnaps[it.fnIdx] || null))
+      .map((it) => ((it.fnIdx === 0 ? fn : extraFunctions[it.fnIdx - 1]?.type) || `Function ${it.fnIdx + 1}`));
+    const replacingOpen = !!intoCurrent?.build && fnSnapHasDataPure({ zoneElements, enabledEls, elSelectedPhoto });
+    if (!confirmed && (replacingOpen || replacing.length)) {
+      const names = [...(replacingOpen ? ["this function"] : []), ...replacing];
       // eslint-disable-next-line no-use-before-define -- called on a click, after askConfirm (below) exists
-      askConfirm("Replace this function's current build? Every zone, item, photo and note on it is swapped for the copied one.",
+      askConfirm(`Replace the current build of ${names.join(", ")}? Every zone, item, photo and note on it is swapped for the copied one.`,
         () => copyBuildsFromClient({ intoCurrent, newItems: rawNewItems, intoExisting: rawIntoExisting, confirmed: true }), { yesLabel: "Replace build" });
       return;
     }
@@ -3061,7 +3070,7 @@ export default function StudioApp() {
     if (intoExisting.length) parts.push(`copied into ${intoExisting.map((it) => fnLabelAt(it.fnIdx)).join(", ")}`);
     if (items.length) parts.push(`copied ${items.length} as new function${items.length === 1 ? "" : "s"} — switch to ${items.length === 1 ? "it" : "them"} from Browse or Event Info`);
     if (parts.length) showMsg(parts.join(" · "), "green");
-  }, [extraFunctions, fn, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
+  }, [extraFunctions, fn, clientLedger, activeClientId, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
   // This deal's own functions for the copy picker (owner 2026-12-27: "isme apni khud ki deal nhi dikhri"): the live builds, not
   // the last save - the canvas on screen (snapshotBuildState, for the function it really holds) and every other function's build
   // in memory, else its saved one. Read once, when the picker opens.

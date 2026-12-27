@@ -126,8 +126,10 @@ export default function CopyBuildModal({
   const openClient = (c) => { setPickedClientId(c.id); setPicks({}); };
   const back = () => { setPickedClientId(null); setPicks({}); };
 
-  // this deal's functions with nothing built on them yet - where a copy can go instead of a new function
-  const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];
+  // this deal's functions - where a copy can go instead of a new function. One with nothing built yet takes it as-is; one with a
+  // build has it replaced (Studio asks first) - owner 2026-12-27: "mujhe wedding ka hi dalna hai toh merse kyu puchra hai ye".
+  const dealTargets = own ? (own.functions || []).map((f, i) => ({ i, f, hasBuild: fnSnapHasData(own.snapshots?.[i]) })) : [];
+  const emptyTargets = dealTargets.filter((t) => !t.hasBuild);
   const fnName = (f, i) => (f?.type && String(f.type).trim()) || `Function ${i + 1}`;
   const togglePick = (idx) => {
     setPicks((p) => {
@@ -135,7 +137,9 @@ export default function CopyBuildModal({
       const initVenue = currentVenue && knownVenueNames.has(currentVenue) ? currentVenue : (currentVenue ? "Others" : "");
       // into this deal's first empty function no other ticked copy holds (not the copy's own source, for this deal)
       const held = new Set(Object.values(p).map((x) => x?.into).filter((v) => Number.isInteger(v)));
-      const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx));
+      // an empty function first; copying within this deal with none empty, the next function that has a build (replaced, asked first)
+      const free = emptyTargets.find(({ i: t }) => !held.has(t) && !(isOwn && t === idx))
+        || (isOwn ? dealTargets.find(({ i: t }) => !held.has(t) && t !== idx) : null);
       return { ...p, [idx]: { date: "", venue: initVenue, venueOther: initVenue === "Others" ? currentVenue : "", shift: "", into: free ? free.i : "new" } };
     });
   };
@@ -159,7 +163,7 @@ export default function CopyBuildModal({
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
   // the function open here is already taken when a same-type copy loads into it
-  const targetsFor = (i) => emptyTargets.filter(({ i: t }) => !(claimedIdx != null && t === own?.activeIdx) && !(isOwn && t === i));
+  const targetsFor = (i) => dealTargets.filter(({ i: t }) => !(claimedIdx != null && t === own?.activeIdx) && !(isOwn && t === i));
   // where each copy goes: a number = that function of this deal, "new" = a new function. Ticking a copy sends it into this deal's
   // first empty function no other copy holds (togglePick) - owner 2026-12-27: "ye puche hi na agar dala hua hai event info pe toh",
   // a function already set up in Event Info is not asked for again - and it stays there until the salesperson picks otherwise.
@@ -266,7 +270,7 @@ export default function CopyBuildModal({
               {isOwn ? "Copy from this deal" : pickedClient ? `Copy from ${pickedClient.name || "client"}` : "Copy a build"}
             </div>
             <div style={{ fontSize: 10.5, color: "rgba(201,169,110,0.85)", marginTop: 3 }}>
-              {isOwn ? "Into an empty function of this deal, or a new one" : pickedClient ? "Tick the functions to bring over" : "From this deal or another client's"}
+              {isOwn ? "Into another function of this deal, or a new one" : pickedClient ? "Tick the functions to bring over" : "From this deal or another client's"}
             </div>
           </div>
           <button type="button" className="cbm-x" onClick={close} aria-label="Close"
@@ -321,9 +325,9 @@ export default function CopyBuildModal({
             <div className="cbm-list" style={{ padding: "0 20px 16px", flex: 1, minHeight: 0 }}>
               <div style={{ fontSize: 11.5, color: muted, margin: "14px 0 10px", lineHeight: 1.5 }}>
                 {isOwn
-                  ? "Only the zones and elements get copied. Put each copy into a function of this deal that has no build yet, or make it a new function with a type this deal doesn't have."
-                  : emptyTargets.length > 0
-                    ? "Only the zones and elements get copied. Put each one into a function of this deal that has no build yet, or make it a new function with its own date, venue and shift."
+                  ? "Only the zones and elements get copied. Put each copy into another function of this deal (one with a build has it replaced), or make it a new function with a type this deal doesn't have."
+                  : dealTargets.length > 0
+                    ? "Only the zones and elements get copied. Put each one into a function of this deal (one with a build has it replaced), or make it a new function with its own date, venue and shift."
                     : "Only the zones and elements get copied. Give each function its own date, venue and shift for this deal."}
               </div>
               {fns.map((f, idx) => {
@@ -370,7 +374,7 @@ export default function CopyBuildModal({
                         <div className="ui-reveal-soft" style={{ padding: "2px 12px 10px" }}>
                           <div style={eyebrow}>Copy into</div>
                           <div role="radiogroup" aria-label="Copy into" style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                            {[...targetsFor(idx).map(({ i: t, f: tf }) => ({ key: t, label: fnName(tf, t), sub: [fmtDate(tf.date), tf.shift].filter((x) => x && x !== "—").join(" · "), taken: targetTakenBy(t, idx) })),
+                            {[...targetsFor(idx).map(({ i: t, f: tf, hasBuild: hasB }) => ({ key: t, label: fnName(tf, t), sub: [fmtDate(tf.date), tf.shift, ...(hasB ? ["has a build"] : [])].filter((x) => x && x !== "—").join(" · "), taken: targetTakenBy(t, idx) })),
                               { key: "new", label: "New function", sub: "", taken: false }].map((o) => {
                               const on = intoOf(idx) === o.key;
                               return (
@@ -386,9 +390,15 @@ export default function CopyBuildModal({
                         </div>
                       )}
                       {intoOf(idx) !== "new" ? (
-                        <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 12px", fontSize: 11, color: "#059669", lineHeight: 1.5 }}>
-                          ↳ Goes into {fnName(own.functions[intoOf(idx)], intoOf(idx))} - keeps the date, venue and shift set in Event Info. No new function is created.
-                        </div>
+                        dealTargets[intoOf(idx)]?.hasBuild ? (
+                          <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 12px", fontSize: 11, color: isDark ? "#F5C46B" : "#B45309", lineHeight: 1.5 }}>
+                            ↳ Replaces the build already on {fnName(own.functions[intoOf(idx)], intoOf(idx))} - it keeps its date, venue and shift. You'll be asked to confirm.
+                          </div>
+                        ) : (
+                          <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 12px", fontSize: 11, color: "#059669", lineHeight: 1.5 }}>
+                            ↳ Goes into {fnName(own.functions[intoOf(idx)], intoOf(idx))} - keeps the date, venue and shift set in Event Info. No new function is created.
+                          </div>
+                        )
                       ) : (
                       <div className="ui-reveal-soft" style={{ padding: "2px 12px 14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
                         {typeInfo[idx]?.ask && (
