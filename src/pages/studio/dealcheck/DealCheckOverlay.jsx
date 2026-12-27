@@ -5055,13 +5055,19 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // Booking-level figures for the summary bar. Computed from the same
                   // calcFunctionBreakdown the cards above are drawn from, so the bar cannot
                   // disagree with the sum of what is on screen.
-                  let sumCost = 0, sumTrucks = 0, fnsWithTrucks = 0;
+                  let sumCost = 0, sumTrucks = 0, fnsWithTrucks = 0, sumShare = 0, sumRoundUp = 0, sumBuf = 0;
                   const tierSeen = new Set();
                   fns.forEach(({fn}) => {
                     let b = null; try { b = calcFunctionBreakdown ? calcFunctionBreakdown(fn) : null; } catch { /* ignore */ }
                     const t = b?.transport || null;
                     sumCost += Number(t?.truckTotal) || 0;
                     sumTrucks += Number(t?.trucks) || 0;
+                    // Booking-wide reconciliation for the "Trucks" figure (RC-298): the tiles'
+                    // truck shares, each function's round-up to whole trucks, and its buffer.
+                    const share = (t?.breakdown || []).reduce((s, r) => s + (r.isBuffer ? 0 : (Number(r.trucks) || 0)), 0);
+                    sumShare += share;
+                    sumRoundUp += Math.max(0, (Number(t?.itemTrucks) || 0) - share);
+                    sumBuf += Number(t?.bufferTrucks) || 0;
                     if ((Number(t?.trucks) || 0) > 0) fnsWithTrucks += 1;
                     if (t?.tierLabel) tierSeen.add(t.tierLabel);
                   });
@@ -5294,6 +5300,26 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   })}
                                 </div>
                               )}
+                              {/* ── HOW THE TILES BECOME THE TRUCK COUNT (RC-298) ──
+                                  Department tiles show each one's share of a truck (0.42, 0.03…),
+                                  but a function is billed whole trucks: the item share is rounded
+                                  up once, then the buffer is added (calcFunctionBreakdown's
+                                  itemTrucks = ceil(Σ shares), trucks = itemTrucks + bufferTrucks).
+                                  Summing the tiles therefore came out lower than the header and the
+                                  booking's "Trucks" figure, with nothing on screen saying why. */}
+                              {isOpen && trucks > 0 && (() => {
+                                const itemShare = rows.reduce((s, r) => s + (r.isBuffer ? 0 : (Number(r.trucks) || 0)), 0);
+                                const itemWhole = Number(tr?.itemTrucks) || 0;
+                                const buf = Number(tr?.bufferTrucks) || 0;
+                                const roundUp = Math.max(0, itemWhole - itemShare);
+                                return (
+                                  <div style={{padding:"9px 15px",fontSize:11.5,color:INK_2,borderTop:`1px solid ${HAIRLINE}`,display:"flex",flexWrap:"wrap",alignItems:"baseline",columnGap:6,rowGap:2,...NUM}}>
+                                    <span>Departments <b style={{color:INK}}>{itemShare.toFixed(2)}</b>{buf > 0 ? " (without Buffer)" : ""}</span>
+                                    {roundUp > 0.004 && <span>+ <b style={{color:INK}}>{roundUp.toFixed(2)}</b> rounded up to whole trucks</span>}
+                                    <span style={{whiteSpace:"nowrap"}}>{buf > 0 && <>= <b style={{color:INK}}>{itemWhole} + {buf} buffer</b> </>}= <b style={{color:INK}}>{trucks} truck{trucks===1?"":"s"}</b></span>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           </div>
                         );
@@ -5308,14 +5334,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       <div className="dc2-sum">
                         {[
                           { label: dcShowAllFns ? "Functions counted" : "Function", value: fns.length, foot: fnsWithTrucks === fns.length ? "all carry trucks" : `${fnsWithTrucks} with trucks` },
-                          { label: "Trucks", value: sumTrucks, foot: "billed across the booking" },
+                          { label: "Trucks", value: sumTrucks, foot: (sumBuf > 0 || sumRoundUp > 0.004) ? `${sumShare.toFixed(2)} dept + ${sumRoundUp.toFixed(2)} round-up${sumBuf > 0 ? ` + ${sumBuf} buffer` : ""}` : "billed across the booking" },
                           { label: "Tier", value: tierSeen.size === 1 ? [...tierSeen][0] : (tierSeen.size === 0 ? "—" : `${tierSeen.size} tiers`), foot: tierSeen.size > 1 ? "varies by function" : "venue rate band" },
                           { label: "Transport total", value: `₹${Math.round(sumCost).toLocaleString("en-IN")}`, foot: sumTrucks > 0 ? `≈ ₹${Math.round(sumCost / sumTrucks).toLocaleString("en-IN")} / truck` : null, tone: GOLD },
                         ].map((s, si) => (
                           <div key={si} className="dc2-card" style={{background:CARD_BG,border:`1px solid ${CARD_BORDER}`,borderRadius:11,boxShadow:CARD_SHADOW,padding:"9px 13px",minWidth:0}}>
                             <div style={{fontSize:9.5,fontWeight:700,letterSpacing:1,textTransform:"uppercase",color:INK_2,marginBottom:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.label}</div>
                             <div style={{fontSize:16.5,fontWeight:700,letterSpacing:-0.4,lineHeight:1.15,color:s.tone||INK,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",...NUM}}>{s.value}</div>
-                            {s.foot ? <div style={{fontSize:10,color:INK_3,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",...NUM}}>{s.foot}</div> : null}
+                            {s.foot ? <div title={s.foot} style={{fontSize:10,color:INK_3,marginTop:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",...NUM}}>{s.foot}</div> : null}
                           </div>
                         ))}
                       </div>
