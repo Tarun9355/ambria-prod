@@ -17,6 +17,6 @@ describe("event_orders load retries instead of failing for the session", () => {
     expect(app.split("await ensureEoLoaded();\n      if (blockIfEoNotLoaded())").length - 1 + app.split("await ensureEoLoaded();\r\n      if (blockIfEoNotLoaded())").length - 1).toBe(2);
   });
   it("a refusal starts another try and says so", () => {
-    expect(app).toContain("else { reloadEventOrders(); showMsg?.(\"Slow internet - try again in a few seconds, or reload."); // plain wording, owner 2026-12-27
+    expect(app).toContain("else { reloadEventOrders(); showMsg?.(\"Slow internet - try again in a few seconds, or reload"); // plain wording, owner 2026-12-27
   });
 });

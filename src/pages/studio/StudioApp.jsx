@@ -5212,7 +5212,7 @@ export default function StudioApp() {
           });
           if (belongsToAnother) {
             console.warn(`[persistDeptSnapshot] Function ${k + 1}'s type/date ("${patch.type}", ${patch.date}) matches a DIFFERENT function already on this order — refusing to overwrite its identity this cycle.`);
-            showMsg?.(`Function ${k + 1}: name/date looked wrong, IMS not updated. Check Event Info.`, "red");
+            showMsg?.(`Function ${k + 1}: name/date looked wrong, IMS not updated. Check Event Info`, "red");
             delete patch.type; delete patch.date; delete patch.venue;
           }
         }
@@ -7596,7 +7596,7 @@ export default function StudioApp() {
       if (warnedVideoPairsRef.current.has(key)) return;
       warnedVideoPairsRef.current.add(key);
       console.warn(`[duplicateSourceVideoFnIdxs] Function ${a + 1} and Function ${b + 1} now share the same reference video — if this wasn't deliberate, check both builds.`);
-      showMsg?.(`Function ${a + 1} and ${b + 1} have the same video. Check both if that's a mistake.`, "red");
+      showMsg?.(`Function ${a + 1} and ${b + 1} have the same video. Check both if that's a mistake`, "red");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allFunctionData]);
@@ -9207,7 +9207,7 @@ export default function StudioApp() {
     const run = async () => {
       let fresh;
       try { fresh = await readTransport(); }
-      catch (e) { console.warn("[saveTR] could not read the saved transport settings — not saving, so nothing is overwritten:", e?.message || e); showMsg && showMsg("Transport not saved. Try again.", "red"); return; }
+      catch (e) { console.warn("[saveTR] could not read the saved transport settings — not saving, so nothing is overwritten:", e?.message || e); showMsg && showMsg("Transport not saved. Try again", "red"); return; }
       if (!fresh && !trSettingsLoadedRef.current) { console.warn("[saveTR] transport settings never loaded — refusing to write the seed defaults"); return; }
       await reliableSave(RC_SK_TR, JSON.stringify(mergeTransport(fresh || local, patch)), "Transport");
     };
@@ -9840,7 +9840,7 @@ export default function StudioApp() {
   const stopBulkTagVideos = useCallback(() => { bulkVidStop.current = true; }, []);
   const runBulkTagVideos = useCallback(async () => {
     const targets = allVideos.filter(v => !hiddenVideos[v.id] && !ytVideoTags[v.id]);
-    if (!targets.length) { showMsg("No untagged videos — every video is already tagged.", "green"); return null; }
+    if (!targets.length) { showMsg("No untagged videos — every video is already tagged", "green"); return null; }
     bulkVidStop.current = false;
     setBulkVid({ running: true, done: 0, total: targets.length, ok: 0, fail: 0, finishedAt: 0 });
     // patch holds only the videos THIS run has newly tagged since the last flush — saveYtTags
@@ -9861,7 +9861,7 @@ export default function StudioApp() {
     await saveYtTags(patch);
     const stopped = bulkVidStop.current;
     setBulkVid({ running: false, done: targets.length, total: targets.length, ok, fail, finishedAt: Date.now() });
-    showMsg(`🎬 Video tagging ${stopped ? "stopped" : "complete"} — ${ok} tagged, ${fail} failed. Review them in Library → Videos → Needs review.`, "green");
+    showMsg(`🎬 Video tagging ${stopped ? "stopped" : "complete"} — ${ok} tagged, ${fail} failed. Review them in Library → Videos → Needs review`, "green");
     return { ok, fail };
   }, [allVideos, hiddenVideos, ytVideoTags, buildVideoTagFromAI, saveYtTags]);
 
@@ -9874,7 +9874,7 @@ export default function StudioApp() {
   const stopBulkTagVideoVenues = useCallback(() => { bulkVidVenueStop.current = true; }, []);
   const runBulkTagVideoVenues = useCallback(async () => {
     const targets = allVideos.filter(v => !hiddenVideos[v.id] && !ytVideoTags[v.id]?.venue);
-    if (!targets.length) { showMsg("Every video already has a venue tag.", "green"); return null; }
+    if (!targets.length) { showMsg("Every video already has a venue tag", "green"); return null; }
     bulkVidVenueStop.current = false;
     setBulkVidVenue({ running: true, done: 0, total: targets.length, ok: 0, skip: 0, fail: 0, finishedAt: 0 });
     // Same patch-only-what-changed approach as runBulkTagVideos above — prev falls back to this
@@ -9897,7 +9897,7 @@ export default function StudioApp() {
     await saveYtTags(patch);
     const stopped = bulkVidVenueStop.current;
     setBulkVidVenue({ running: false, done: targets.length, total: targets.length, ok, skip, fail, finishedAt: Date.now() });
-    showMsg(`🗺 Venue backfill ${stopped ? "stopped" : "complete"} — ${ok} tagged (unmatched filed under "Other"), ${skip} had no venue mentioned in their description, ${fail} failed.`, "green");
+    showMsg(`🗺 Venue backfill ${stopped ? "stopped" : "complete"} — ${ok} tagged (unmatched filed under "Other"), ${skip} had no venue mentioned in their description, ${fail} failed`, "green");
     return { ok, skip, fail };
   }, [allVideos, hiddenVideos, ytVideoTags, buildVideoTagFromAI, saveYtTags]);
 
@@ -10590,7 +10590,7 @@ export default function StudioApp() {
       liveIdx
     ).forEach((i) => {
       console.warn(`[saveSession] Function ${i + 1}'s decor content exactly matches another function's — refusing to save it this cycle to avoid overwriting it with a duplicate.`);
-      showMsg?.(`Function ${i + 1} looks like a copy of another function - not saved. Reload and check.`, "red");
+      showMsg?.(`Function ${i + 1} looks like a copy of another function - not saved. Reload and check`, "red");
       delete fnSnapshots[i];
     });
     // ── A FUNCTION NEVER DROPS OUT OF A SAVE JUST BECAUSE ITS BUILD ISN'T IN MEMORY ── (Yastika, 2026-12-10 15:17: the deal came up
@@ -10608,7 +10608,7 @@ export default function StudioApp() {
         console.warn("[saveSession] kept the last saved build of function(s)", [...cf.carried, ...cf.keptEmpty].map((i) => i + 1), "- not in memory / blank on screen");
         if (cf.keptEmpty.length && !emptyFnWarnedRef.current) {
           emptyFnWarnedRef.current = true;
-          showMsg?.(`Function ${cf.keptEmpty.map((i) => i + 1).join(", ")} looks empty, but its build is saved. Reload to see it.`, "red");
+          showMsg?.(`Function ${cf.keptEmpty.map((i) => i + 1).join(", ")} looks empty, but its build is saved. Reload to see it`, "red");
         }
       }
     }
@@ -10626,7 +10626,7 @@ export default function StudioApp() {
         .some((s) => (Array.isArray(s?._fnRows) && s._fnRows.length ? s._fnRows.some((r) => r && r.has_data) : Object.values(s?.fnSnapshots || {}).some((x) => fnSnapHasBuild(x))));
       if (!nowHasBuild && savedHasBuild) {
         console.warn("[saveSession] autosave kept its session back: nothing is built on screen, but this deal has a saved build - not laying an empty save over it.");
-        if (!emptySaveWarnedRef.current) { emptySaveWarnedRef.current = true; showMsg?.("This deal looks empty, but its build is saved. Go to Browse → Past sessions → Resume.", "red"); }
+        if (!emptySaveWarnedRef.current) { emptySaveWarnedRef.current = true; showMsg?.("This deal looks empty, but its build is saved. Go to Browse → Past sessions → Resume", "red"); }
         emptyOverBuilt = true;
       } else emptySaveWarnedRef.current = false;
     }
@@ -11520,7 +11520,7 @@ export default function StudioApp() {
         if (refusedWhy) {
           // eslint-disable-next-line no-console
           console.warn(`[reindexEventOrderForRemoval] refused (${refusedWhy}) — functionsDetail didn't match what Studio expected at index ${removedIdx}.`);
-          showMsg?.("Function removed, but IMS didn't update. Go to Summary → Apply Changes.", "red");
+          showMsg?.("Function removed, but IMS didn't update. Go to Summary → Apply Changes", "red");
         }
       } catch { /* best effort — Apply Changes (a full, trusted rebuild from Studio's live function list) is the backstop */ }
       finally { fnRemovalInFlightRef.current = Math.max(0, fnRemovalInFlightRef.current - 1); }
@@ -11801,8 +11801,8 @@ export default function StudioApp() {
   // why "still loading" and "genuinely failed" need different messages.
   const blockIfEoNotLoaded = () => {
     if (eoLoadStateRef.current === "ok") return false;
-    if (eoLoadStateRef.current === "loading") showMsg?.("Event orders are still loading — try again in a few seconds.", "red");
-    else { reloadEventOrders(); showMsg?.("Slow internet - try again in a few seconds, or reload.", "red"); }
+    if (eoLoadStateRef.current === "loading") showMsg?.("Event orders are still loading — try again in a few seconds", "red");
+    else { reloadEventOrders(); showMsg?.("Slow internet - try again in a few seconds, or reload", "red"); }
     return true;
   };
   const pushEventOrderPlan = useCallback(async (client, opts = {}) => {
@@ -11818,7 +11818,7 @@ export default function StudioApp() {
     // ── NEVER PUSH A FUNCTION EMPTY BY ACCIDENT ── (Yastika, 2026-12-10: Mehendi and Wedding were not in memory, Apply changes pushed
     // them empty and IMS logged every one of their items as "Removed"). Checked before anything is stamped or written.
     if (!allFnsLoadedRef.current) {
-      showMsg("Not sent to IMS - still loading. Try again in a moment.", "red");
+      showMsg("Not sent to IMS - still loading. Try again in a moment", "red");
       return false;
     }
     {
@@ -12010,7 +12010,7 @@ export default function StudioApp() {
         fnEOs[idx] = prior;
       } else {
         console.warn(`[pushEventOrderPlan] Function ${i + 1}'s decor content exactly matches another function's and there is no prior booked version to fall back to — booking it anyway (omitting it would be worse), but this needs a human look.`);
-        showMsg?.(`Function ${i + 1} looks like a copy of another function - booked, check it in IMS.`, "red");
+        showMsg?.(`Function ${i + 1} looks like a copy of another function - booked, check it in IMS`, "red");
       }
     });
     // ── REFUSE TO BOOK A DIFFERENT FUNCTION'S IDENTITY ONTO THIS ONE ──
@@ -12046,11 +12046,11 @@ export default function StudioApp() {
       if (!matchesSiblingInThisBooking && !matchesOtherInExisting) return;
       if (prior?.type && prior?.date) {
         console.warn(`[pushEventOrderPlan] Function ${idx + 1}'s type/date ("${f.type}", ${f.date}) matches a DIFFERENT function — booking the existing, already-booked identity instead.`);
-        showMsg?.(`Function ${idx + 1}: name/date looked wrong, kept the old one. Check Event Info.`, "red");
+        showMsg?.(`Function ${idx + 1}: name/date looked wrong, kept the old one. Check Event Info`, "red");
         fnEOs[idx] = { ...f, type: prior.type, date: prior.date, venue: prior.venue ?? f.venue };
       } else {
         console.warn(`[pushEventOrderPlan] Function ${idx + 1}'s type/date ("${f.type}", ${f.date}) matches a DIFFERENT function and there is no prior booked identity to fall back to — booking it anyway, but this needs a human look.`);
-        showMsg?.(`Function ${idx + 1} may have another function's name/date - booked, check it in IMS.`, "red");
+        showMsg?.(`Function ${idx + 1} may have another function's name/date - booked, check it in IMS`, "red");
       }
     });
     // Computed AFTER the substitution loop above, not before — these have to reflect whatever
@@ -13679,7 +13679,7 @@ export default function StudioApp() {
         const matchIdxs = curFns.filter((c) => c.type && c.date && c.type === activeSnap.fnType && c.date === activeSnap.fnDate).map((c) => c.i);
         const belongsToAnother = matchIdxs.length > 0 && !matchIdxs.includes(idx);
         if (belongsToAnother) {
-          showMsg(`Not opened: this save is for ${activeSnap.fnType} (${activeSnap.fnDate}), not Function ${idx + 1}.`, "red");
+          showMsg(`Not opened: this save is for ${activeSnap.fnType} (${activeSnap.fnDate}), not Function ${idx + 1}`, "red");
           return;
         }
       }
@@ -14286,11 +14286,11 @@ export default function StudioApp() {
   // Sets tagSource:"manual" so results appear in the Manual Tagged chip.
   const runTagSelected = useCallback(async (ids) => {
     if (!ids || !ids.length) return null;
-    if (bulkTag.running) { showMsg("Tagging already running — stop it first.", "orange"); return null; }
+    if (bulkTag.running) { showMsg("Tagging already running — stop it first", "orange"); return null; }
     const idSet = new Set(ids);
     await ensureLibItems(ids); // selections come from the visible page, but fetch on the off chance one isn't cached
     const targets = (libItemsRef.current || []).filter(i => idSet.has(i.id));
-    if (!targets.length) { showMsg("No matching images found.", "orange"); return null; }
+    if (!targets.length) { showMsg("No matching images found", "orange"); return null; }
     bulkTagStop.current = false;
     setBulkTag({ running: true, done: 0, total: targets.length, ok: 0, fail: 0, finishedAt: 0 });
     const patch = {};
@@ -14313,7 +14313,7 @@ export default function StudioApp() {
     flush();
     const stopped = bulkTagStop.current;
     setBulkTag({ running: false, done: targets.length, total: targets.length, ok, fail, finishedAt: Date.now() });
-    showMsg(`🤖 Done — ${ok} tagged, ${fail} failed. See Needs review.`, "green");
+    showMsg(`🤖 Done — ${ok} tagged, ${fail} failed. See Needs review`, "green");
     return { ok, fail };
   }, [bulkTag.running, aiTagImage, saveLib, showMsg, taxonomy, ensureLibItems]);
 
@@ -14328,7 +14328,7 @@ export default function StudioApp() {
     // whole in-memory library — bounded per run; resumable (skips already-tagged on the next run).
     const targets = await fetchUntaggedLibraryTargets();
     mergeLibItems(targets);
-    if (!targets.length) { showMsg("Nothing to tag — every photo is already AI-tagged or verified.", "green"); return null; }
+    if (!targets.length) { showMsg("Nothing to tag — every photo is already AI-tagged or verified", "green"); return null; }
     bulkTagStop.current = false;
     setBulkTag({ running: true, done: 0, total: targets.length, ok: 0, fail: 0, finishedAt: 0 });
     const patch = {}; // id -> changed fields only
@@ -14352,7 +14352,7 @@ export default function StudioApp() {
     flush();
     const stopped = bulkTagStop.current;
     setBulkTag({ running: false, done: targets.length, total: targets.length, ok, fail, finishedAt: Date.now() });
-    showMsg(`🤖 AI tagging ${stopped ? "stopped" : "complete"} — ${ok} tagged, ${fail} failed/empty. Review them in Library → Needs review.`, "green");
+    showMsg(`🤖 AI tagging ${stopped ? "stopped" : "complete"} — ${ok} tagged, ${fail} failed/empty. Review them in Library → Needs review`, "green");
     return { ok, fail };
   }, [aiTagImage, saveLib, showMsg, taxonomy, mergeLibItems]);
 
@@ -14389,7 +14389,7 @@ export default function StudioApp() {
     // Batched server existence check (not a full-table scan) drops URLs already in the Library.
     try { const existing = await checkExistingLibraryUrls(fresh.map(r => r.secure_url)); fresh = fresh.filter(r => !existing.has(r.secure_url)); } catch { /* best-effort; worst case a dupe slips through */ }
     const skipped = scanned - fresh.length;
-    if (!fresh.length) { showMsg(`Nothing new — all photo(s) under "${eventName}" are already in the Library.`, "orange"); return { added: 0, skipped, scanned, eventName }; }
+    if (!fresh.length) { showMsg(`Nothing new — all photo(s) under "${eventName}" are already in the Library`, "orange"); return { added: 0, skipped, scanned, eventName }; }
     const stamp = Date.now().toString(36);
     const newImgs = fresh.map((r, ix) => {
       const fname = (r.public_id || "").split("/").pop().replace(/[-_]/g, " ");
@@ -15333,7 +15333,7 @@ export default function StudioApp() {
       // opinion on price, only on how many units it will actually grant. The salesperson should know
       // the figures on screen right now might be stale, not silently trust an "available" that's
       // really just "couldn't check" (confirmed by regression review, 2026-11-15).
-      if (res.__fetchFailed) showMsg?.("Couldn't check stock - numbers may be old. Try again.", "red");
+      if (res.__fetchFailed) showMsg?.("Couldn't check stock - numbers may be old. Try again", "red");
     }).catch(() => { if (!cancelled) { setActiveBlocksForDate({}); setActiveBlocksDetailForDate({}); } });
     return () => { cancelled = true; };
   }, [activeFnMeta?.date, clientDate, loadAvailability, blocksVersion, showMsg]);
@@ -15686,9 +15686,9 @@ export default function StudioApp() {
       onSplit: (alloc) => {
         const el = (oosZoneElsRef.current?.[f.zoneKey] || [])[f.idx];
         const kit = el?.invId === f.invId ? (imsInventory || []).find((i) => i.id === el.invId) : null;
-        if (el && Array.isArray(el.paintAllocation) && el.paintAllocation.length) { showMsg(`${f.name} has a paint split - split it from its build card instead.`, "red"); return; }
+        if (el && Array.isArray(el.paintAllocation) && el.paintAllocation.length) { showMsg(`${f.name} has a paint split - split it from its build card instead`, "red"); return; }
         const rows = kit ? splitKitRow(el, kit, f.partId, alloc, imsInventory) : null;
-        if (!rows) { showMsg(`Could not split ${f.partName} - open ${f.name} in Build and try there.`, "red"); return; }
+        if (!rows) { showMsg(`Could not split ${f.partName} - open ${f.name} in Build and try there`, "red"); return; }
         const zoneLen = (oosZoneElsRef.current?.[f.zoneKey] || []).length;
         setZoneElements((p) => {
           const elems = [...(p[f.zoneKey] || [])];
@@ -15819,7 +15819,7 @@ export default function StudioApp() {
     if (known && known.invId === f.invId && Array.isArray(known.paintAllocation) && known.paintAllocation.length) {
       const inv = (imsInventory || []).find((i) => i.id === known.invId);
       const painted = normalizePaintAllocation(known, inv?.baseColour || "Ivory").reduce((s, a) => s + (Number(a.qty) || 0), 0);
-      if (painted > 0 && n < painted) { showMsg(`Can't go below ${painted} - a paint split is set. Change it on the build card.`, "red"); return; }
+      if (painted > 0 && n < painted) { showMsg(`Can't go below ${painted} - a paint split is set. Change it on the build card`, "red"); return; }
     }
     if (kind === "oos") setOosGateModal(null); else setLedgerStockGateModal(null);
     runGateFix(f.fnIdx, kind, () => setZoneElements((p) => {
@@ -15928,7 +15928,7 @@ export default function StudioApp() {
       if (!a) customBroken = true;
       return a || [];
     };
-    const splitBrokenMsg = () => showMsg("Split not saved - numbers don't add up. Open the picker again.", "warn");
+    const splitBrokenMsg = () => showMsg("Split not saved - numbers don't add up. Open the picker again", "warn");
     const { zoneKey, idx, items } = availModal;
     // Deal Check owns its own storage (card.split), so it commits the allocation itself rather
     // than having Build's zoneElements rewritten underneath it.
@@ -17746,7 +17746,7 @@ export default function StudioApp() {
             } else if (!silent) {
               /* every shortage here was already shown - nothing new to stop for */
             } else {
-              showMsg?.(`⚠ ${blockingOos.length} item${blockingOos.length === 1 ? "" : "s"} out of stock. Open Deal Check to fix.`, "red");
+              showMsg?.(`⚠ ${blockingOos.length} item${blockingOos.length === 1 ? "" : "s"} out of stock. Open Deal Check to fix`, "red");
             }
           }
         } else {
@@ -18499,7 +18499,7 @@ export default function StudioApp() {
                 setSaveError(null);
                 let r = null;
                 try { r = saveSessionRef.current?.({ auto: false, keepMine: true }); } catch { r = null; }
-                if (!r) { showMsg?.("Couldn't save your version - check your connection and try again.", "red"); return; }
+                if (!r) { showMsg?.("Couldn't save your version - check your connection and try again", "red"); return; }
                 Promise.resolve(r.savePromise).then((ok) => showMsg?.(ok === false ? "Couldn't save your version - try again." : `✓ Your version is saved. ${other} version is kept in Past saved builds.`, ok === false ? "red" : "green"));
               }} style={{ background: "#C9A96E", color: "#1A1A2E", border: "none", padding: "9px 16px", borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>Save my version too</button>
             </div>

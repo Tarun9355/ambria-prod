@@ -363,7 +363,7 @@ export default function ManageLibrary({ ctx }) {
   // between Studio screens, with a global progress pill + completion toast. This just confirms
   // and kicks it off. `bulkTag` (progress) / `stopBulkTag` come from ctx.
   const startTagAll = async () => {
-    if (untaggedCount === 0) { showMsg("Nothing to tag — every photo is already AI-tagged or verified.", "green"); return; }
+    if (untaggedCount === 0) { showMsg("Nothing to tag — every photo is already AI-tagged or verified", "green"); return; }
     if (!(await askConfirmAsync(`AI-tag ${untaggedCount} untagged photo${untaggedCount === 1 ? "" : "s"}?`, {
       note: "Runs in the background — keep working, progress shows in the corner. Stop any time; it resumes where it left off. A person still reviews and verifies afterwards.",
       yesLabel: "Start tagging",
@@ -414,7 +414,7 @@ export default function ManageLibrary({ ctx }) {
       const newImgs = fresh.filter(r => !existing.has(r.url));
       const skipped = totalScanned - newImgs.length;
       if (newImgs.length === 0) {
-        showMsg(`Library up to date — all ${totalScanned} Storage images already in Library.`, "green");
+        showMsg(`Library up to date — all ${totalScanned} Storage images already in Library`, "green");
         return;
       }
 
@@ -500,7 +500,7 @@ export default function ManageLibrary({ ctx }) {
   const openLinkedPhotoEditor = async (photoId) => {
     try {
       const full = await fetchLibraryItem(photoId);
-      if (!full) { showMsg("That photo no longer exists — it was deleted elsewhere.", "orange"); unlinkDeletedPhoto(photoId); return; }
+      if (!full) { showMsg("That photo no longer exists — it was deleted elsewhere", "orange"); unlinkDeletedPhoto(photoId); return; }
       setVideoPhotosModal(null);
       setLibEditImg(full);
       // The photo editor only renders inside the Images tab (LibraryBrowse) — opening it from a
@@ -509,7 +509,7 @@ export default function ManageLibrary({ ctx }) {
     } catch (e) { showMsg("Couldn't open that photo: " + (e?.message || e), "red"); }
   };
   const removeLinkedPhoto = async (photoId) => {
-    if (!ctx.canDelLib) { showMsg("View only — your access to Library doesn't include deleting.", "red"); return; }
+    if (!ctx.canDelLib) { showMsg("View only — your access to Library doesn't include deleting", "red"); return; }
     const res = await saveLib([], [photoId]);
     if (res?.ok === false) { showMsg("Delete failed — nothing was removed. (Check your Library access, or try again.)", "red"); return; }
     libPage.removeItem(photoId);
@@ -658,7 +658,7 @@ export default function ManageLibrary({ ctx }) {
       // Library row is orphaned. Bailing out here stops the UI offering to delete all of them.
       if (existingIds.size === 0) {
         setOrphanScan({ running: false, msg: "", result: null });
-        showMsg("Orphan scan aborted — Storage returned no files at all. Check the upload Edge Function is deployed.", "red");
+        showMsg("Orphan scan aborted — Storage returned no files at all. Check the upload Edge Function is deployed", "red");
         return;
       }
       setOrphanScan((s) => ({ ...s, msg: `Fetching Library rows…` }));
@@ -688,7 +688,7 @@ export default function ManageLibrary({ ctx }) {
       if (res && res.ok === false) { showMsg("Delete failed — nothing was removed. (Check your Library access, or try again.)", "red"); setOrphanDeleting(false); return; }
       ids.forEach((id) => { libPage.removeItem(id); unlinkDeletedPhoto(id); });
       logBulk(authUser, "photo.delete-orphans", ids.length, { ok: true }, { ids: ids.slice(0, 50) });
-      showMsg(`✓ Deleted ${ids.length} orphaned row(s).`, "green");
+      showMsg(`✓ Deleted ${ids.length} orphaned row(s)`, "green");
       setOrphanScan({ running: false, msg: "", result: null });
     } catch (e) {
       logBulk(authUser, "photo.delete-orphans", ids.length, { ok: false, error: e.message });
@@ -2798,7 +2798,7 @@ export default function ManageLibrary({ ctx }) {
                   e.stopPropagation();
                   // Edit Access/per-user override, Admin → Users & Roles → Library & Content tab —
                   // a raw Storage delete, not routed through any ctx function, so it needs its own check.
-                  if(!ctx.canDelLib){ showMsg("View only — your access to Library doesn't include deleting.","red"); return; }
+                  if(!ctx.canDelLib){ showMsg("View only — your access to Library doesn't include deleting","red"); return; }
                   if(!(await askConfirmAsync("Delete this photo?", { note: "Removed from Storage permanently. This can't be undone.", yesLabel: "Delete" }))) return;
                   try {
                     await deleteStorageObjects([img.public_id]);

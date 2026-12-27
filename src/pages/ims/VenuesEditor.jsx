@@ -238,7 +238,7 @@ export default function VenuesEditor({ showMsg }) {
     await supabase.from("fixed_venues").update({ name }).eq("property_id", id);
     setEditing(null);
     showMsg?.("✓ Renamed — updating references…", "green");
-    cascadeRename(orig, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}. Past events keep their original venue name for audit.`, "green"));
+    cascadeRename(orig, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}. Past events keep their original venue name for audit`, "green"));
   };
 
   const deleteProperty = async (id) => {
@@ -276,7 +276,7 @@ export default function VenuesEditor({ showMsg }) {
     await patchRow(id, { name });
     setEditing(null);
     showMsg?.("✓ Renamed — updating references…", "green");
-    cascadeRename(orig, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}.`, "green"));
+    cascadeRename(orig, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}`, "green"));
   };
 
   const deleteSubVenue = async (id, name) => {
@@ -309,7 +309,7 @@ export default function VenuesEditor({ showMsg }) {
     setEditing(null);
     if (name !== orig?.name) {
       showMsg?.("✓ Renamed — updating references…", "green");
-      cascadeRename(orig.name, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}.`, "green"));
+      cascadeRename(orig.name, name).then((r) => showMsg?.(`✓ Renamed${cascadeSummary(r)}`, "green"));
     }
   };
   const deleteOutdoorVenue = async (id, name) => {
