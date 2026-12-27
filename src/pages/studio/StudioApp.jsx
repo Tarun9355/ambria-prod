@@ -16281,6 +16281,10 @@ export default function StudioApp() {
   // ═══ Tier 2.2 — Deal Check cache writer (debounced, per-client) — VERBATIM ═══
   useEffect(() => {
     if (!activeClientId || !dcRun) return;
+    // IMS's hidden planning sync (#/studio?sweep=1) opens a deal only to refresh Planning; the draft is the salesperson's. Saved
+    // from there it went back without the deal's Buying/Production items, and the salesperson's open Studio put them back on its
+    // next save - the draft flipped 3 items / none every few minutes (mehak 27th Dec, 2026-12-27).
+    if (typeof window !== "undefined" && window.__AMBRIA_SWEEP__) return;
     const allEmpty =
       Object.keys(dcResolved).length === 0 &&
       Object.keys(dcCards).length === 0 &&

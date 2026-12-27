@@ -2873,7 +2873,11 @@ export default function DealCheckOverlay({ ctx }) {
             // the deal value / pending (Build's billed total): artificial stock running short moves it with no department total changing
             [_deptSnap.dealValue?.amount ?? null, _deptSnap.dealValue?.pending ?? null],
           ]);
-          if (dcDataReady && deptSyncRef.current !== _sig) { deptSyncRef.current = _sig; clearTimeout(deptSyncTimerRef.current); deptSyncTimerRef.current = setTimeout(() => { try { persistWithDetail(_deptSnap); } catch {} }, 200); }
+          // dcPriceSettled too (2026-12-27, mehak 27th Dec): a fresh open passes through a state with no Deal Check cards for well
+          // under a second (Furniture/Lighting ₹0, Floral rental 13,894 of 73,118) and that state went to IMS first, the right one
+          // 0.7 s later - every IMS background sync of the deal wrote both, and the sweep counts a deal done at the FIRST write.
+          // IMS now gets the figures once they have stood still for 1.5 s - the same moment this screen stops covering its prices.
+          if (dcDataReady && dcPriceSettled && deptSyncRef.current !== _sig) { deptSyncRef.current = _sig; clearTimeout(deptSyncTimerRef.current); deptSyncTimerRef.current = setTimeout(() => { try { persistWithDetail(_deptSnap); } catch {} }, 200); }
         }
 
         return (
