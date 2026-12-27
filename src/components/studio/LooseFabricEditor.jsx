@@ -59,7 +59,7 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
           // flex + wrap, not a fixed grid: on a narrow screen the colour button drops to its own line instead of being crushed
           return <div key={i} className="lfe-wrap"><div className="lfe-row" style={{ boxSizing: "border-box", padding: "7px 10px", borderRadius: 12, background: isDark ? "rgba(255,255,255,0.04)" : "#fff", border: `1px solid ${border}` }}>
             {/* which fabric: three pills on the row's own line (the app's chips-over-dropdowns rule) - a native <select> showed a tiny, unstyled list */}
-            <div role="radiogroup" aria-label="Fabric" className="lfe-kind" style={{ display: "inline-flex", gap: 2, padding: 3, borderRadius: 999, justifySelf: "start", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
+            <div role="radiogroup" aria-label="Fabric" className="lfe-kind" style={{ display: "inline-flex", maxWidth: "100%", gap: 2, padding: 3, borderRadius: 999, justifySelf: "start", background: isDark ? "rgba(255,255,255,0.06)" : "rgba(26,26,46,0.05)" }}>
               {LOOSE_FABRIC_KINDS.map((x) => {
                 const on = x.key === meta.key;
                 return <button key={x.key} type="button" role="radio" aria-checked={on} onClick={() => { if (!on) updRow(i, { kind: x.key, colour: "" }); }}
@@ -138,6 +138,11 @@ export default function LooseFabricEditor({ rows: rowsIn, onChange, fabricInv, u
 .lfe-price{grid-area:price;justify-self:end}
 .lfe-colour{grid-area:colour}
 .lfe-qty{grid-area:qty}
+/* narrow (e.g. the Fabric card in a 4-up row): the three fabric pills need the whole line - beside the price they overflowed their cell
+   and the price was drawn over "Curtain" (owner report 2026-12-27). Pills, then colour, then qty with the price on its right. */
+@container (max-width: 419px){
+  .lfe-row{grid-template-areas:"kind kind" "colour colour" "qty price"}
+}
 /* roomy: one line - kind, colour, qty, price; the price keeps its divider and the row hugs its content */
 @container (min-width: 660px){
   .lfe-row{grid-template-columns:auto minmax(150px,280px) auto auto;grid-template-areas:"kind colour qty price";width:fit-content;max-width:100%}
