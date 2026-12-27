@@ -26,6 +26,8 @@ import ThemedSelect from "./ThemedSelect.jsx";
 // opens (getOwnDeal - StudioApp's ownDealForCopy): a function of it copies into a NEW function, which always asks for its type.
 // A copy that would land as a type this deal already has (or that another copy is landing as) asks for a different one - two
 // "Wedding" pills on one deal is the confusion the owner named (lib/studio/copyBuildTypes).
+// Copy into (owner 2026-12-27: "copy into wala bana do"): a ticked copy can go into a function of this deal that has no build yet -
+// one made in Event Info, its date / venue / shift already set - instead of a new function; then nothing is asked.
 //
 // Scrolling: the list is the only thing that scrolls (overscroll-behavior: contain so a wheel at its end never drags the
 // page behind), the page behind is locked and its ambient animation paused while this is open (that churn under a
@@ -144,24 +146,42 @@ export default function CopyBuildModal({
     return !!(sameTypeKey && t && String(t).trim().toLowerCase() === sameTypeKey);
   };
 
+  // this deal's functions with nothing built on them yet - where a copy can go instead of a new function
+  const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];
+  const fnName = (f, i) => (f?.type && String(f.type).trim()) || `Function ${i + 1}`;
   const pickedIdxs = Object.keys(picks).map(Number);
   // Only ONE ticked function can load into the current session — there is only one slot. The
   // lowest-indexed same-type pick claims it; a second same-type pick (or any different-type pick)
   // falls back to the normal "new function" path and needs its own date/venue.
   const sameTypePicked = pickedIdxs.filter(isSameType).sort((a, b) => a - b);
   const claimedIdx = sameTypePicked.length ? sameTypePicked[0] : null;
+  // where each copy goes: a number = that function of this deal, "new" (default) = a new function
+  const intoOf = (i) => (Number.isInteger(picks[i]?.into) ? picks[i].into : "new");
+  // the function open here is already taken when a same-type copy loads into it
+  const targetsFor = (i) => emptyTargets.filter(({ i: t }) => !(claimedIdx != null && t === own?.activeIdx) && !(isOwn && t === i));
+  const targetTakenBy = (t, i) => pickedIdxs.some((j) => j !== i && j !== claimedIdx && intoOf(j) === t);
   // the type each copy lands as: this deal's own types are taken (the live list when Studio gave it, else the open function's)
   const takenTypes = own ? (own.functions || []).map((f) => f?.type) : [currentFnType];
-  const typeInfo = copyPickTypes({ picks, srcTypes: Object.fromEntries(pickedIdxs.map((i) => [i, fns[i]?.type || ""])), takenTypes, own: isOwn, claimedIdx });
-  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift && !typeInfo[i]?.error));
+  // only copies that become NEW functions need a type (one going into an existing function keeps that function's)
+  const newIdxs = pickedIdxs.filter((i) => i === claimedIdx || intoOf(i) === "new");
+  const typeInfo = copyPickTypes({ picks: Object.fromEntries(newIdxs.map((i) => [i, picks[i]])), srcTypes: Object.fromEntries(newIdxs.map((i) => [i, fns[i]?.type || ""])), takenTypes, own: isOwn, claimedIdx });
+  const allFilled = pickedIdxs.length > 0 && pickedIdxs.every((i) => i === claimedIdx || intoOf(i) !== "new" || (picks[i].date && !isPastFunction(picks[i].date) && venueFilled(picks[i]) && picks[i].shift && !typeInfo[i]?.error));
 
   const doCopy = () => {
     if (closing || !session || !allFilled) return;
     let intoCurrent = null;
     const newItems = [];
+    const intoExisting = [];
     pickedIdxs.sort((a, b) => a - b).forEach((idx) => {
       const build = session.fnSnapshots?.[idx];
       if (idx === claimedIdx) { intoCurrent = { build: JSON.parse(JSON.stringify(build)) }; return; }
+      const into = intoOf(idx);
+      if (into !== "new") {
+        // the function on screen takes it straight onto the canvas; any other goes into its own build slot
+        if (into === own?.activeIdx) intoCurrent = { build: JSON.parse(JSON.stringify(build)) };
+        else intoExisting.push({ fnIdx: into, build: JSON.parse(JSON.stringify(build)) });
+        return;
+      }
       const meta = fns[idx] || {};
       const venue = picks[idx].venue === "Others" ? (picks[idx].venueOther || "").trim() : picks[idx].venue;
       newItems.push({
@@ -175,7 +195,7 @@ export default function CopyBuildModal({
         },
       });
     });
-    onCopy({ intoCurrent, newItems });
+    onCopy({ intoCurrent, newItems, intoExisting });
     close();
   };
 
@@ -236,7 +256,7 @@ export default function CopyBuildModal({
               {isOwn ? "Copy from this deal" : pickedClient ? `Copy from ${pickedClient.name || "client"}` : "Copy a build"}
             </div>
             <div style={{ fontSize: 10.5, color: "rgba(201,169,110,0.85)", marginTop: 3 }}>
-              {isOwn ? "Each copy becomes a new function with its own type" : pickedClient ? "Tick the functions to bring over" : "From this deal or another client's"}
+              {isOwn ? "Into an empty function of this deal, or a new one" : pickedClient ? "Tick the functions to bring over" : "From this deal or another client's"}
             </div>
           </div>
           <button type="button" className="cbm-x" onClick={close} aria-label="Close"
@@ -291,8 +311,10 @@ export default function CopyBuildModal({
             <div className="cbm-list" style={{ padding: "0 20px 16px", flex: 1, minHeight: 0 }}>
               <div style={{ fontSize: 11.5, color: muted, margin: "14px 0 10px", lineHeight: 1.5 }}>
                 {isOwn
-                  ? "Only the zones and elements get copied. Give each copy a function type this deal doesn't have yet, and its own date, venue and shift."
-                  : "Only the zones and elements get copied. Give each function its own date, venue and shift for this deal."}
+                  ? "Only the zones and elements get copied. Put each copy into a function of this deal that has no build yet, or make it a new function with a type this deal doesn't have."
+                  : emptyTargets.length > 0
+                    ? "Only the zones and elements get copied. Put each one into a function of this deal that has no build yet, or make it a new function with its own date, venue and shift."
+                    : "Only the zones and elements get copied. Give each function its own date, venue and shift for this deal."}
               </div>
               {fns.map((f, idx) => {
                 const build = session?.fnSnapshots?.[idx];
@@ -333,7 +355,31 @@ export default function CopyBuildModal({
                       <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 41px", fontSize: 11, color: "#059669", lineHeight: 1.5 }}>
                         ↳ Loads directly into this session — keeps its current date, venue and shift. No new function is created.
                       </div>
-                    ) : checked && (
+                    ) : checked && (<>
+                      {targetsFor(idx).length > 0 && (
+                        <div className="ui-reveal-soft" style={{ padding: "2px 12px 10px" }}>
+                          <div style={eyebrow}>Copy into</div>
+                          <div role="radiogroup" aria-label="Copy into" style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+                            {[...targetsFor(idx).map(({ i: t, f: tf }) => ({ key: t, label: fnName(tf, t), sub: [fmtDate(tf.date), tf.shift].filter((x) => x && x !== "—").join(" · "), taken: targetTakenBy(t, idx) })),
+                              { key: "new", label: "New function", sub: "", taken: false }].map((o) => {
+                              const on = intoOf(idx) === o.key;
+                              return (
+                                <button key={o.key} type="button" role="radio" aria-checked={on} disabled={o.taken} className="cbm-btn"
+                                  title={o.taken ? "Another copy is already going here" : undefined}
+                                  onClick={() => setPickField(idx, "into", o.key)}
+                                  style={{ minHeight: 34, padding: "6px 12px", borderRadius: 999, border: `1px solid ${on ? accent : hair}`, background: on ? accent : (cardBg || field), color: on ? "#1a1a2e" : (textP || ink), fontSize: 12, fontWeight: on ? 700 : 600, cursor: o.taken ? "not-allowed" : "pointer", opacity: o.taken ? 0.45 : 1, display: "inline-flex", alignItems: "baseline", gap: 6, fontFamily: "inherit" }}>
+                                  {o.label}{o.sub && <span style={{ fontSize: 10.5, fontWeight: 500, opacity: 0.75 }}>{o.sub}</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      {intoOf(idx) !== "new" ? (
+                        <div className="ui-reveal-soft" style={{ padding: "0 12px 12px 12px", fontSize: 11, color: "#059669", lineHeight: 1.5 }}>
+                          ↳ Goes into {fnName(own.functions[intoOf(idx)], intoOf(idx))} - keeps the date, venue and shift set in Event Info. No new function is created.
+                        </div>
+                      ) : (
                       <div className="ui-reveal-soft" style={{ padding: "2px 12px 14px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
                         {typeInfo[idx]?.ask && (
                           <div style={{ gridColumn: "1 / -1" }}>
@@ -372,7 +418,8 @@ export default function CopyBuildModal({
                           )}
                         </div>
                       </div>
-                    )}
+                      )}
+                    </>)}
                   </div>
                 );
               })}

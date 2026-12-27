@@ -3018,7 +3018,9 @@ export default function StudioApp() {
   // the SAME function, just with a different deal's decor dropped in. `newItems` (a different
   // type, or any extra same-type pick beyond the one slot): unchanged, appended as brand-new
   // functions exactly like before.
-  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems, confirmed = false } = {}) => {
+  // `intoExisting` (owner 2026-12-27: "copy into wala bana do"): [{ fnIdx, build }] - a function of THIS deal that has no build
+  // yet (made in Event Info, its date/venue/shift already set) gets the copied build as-is; nothing about the function changes.
+  const copyBuildsFromClient = useCallback(({ intoCurrent, newItems: rawNewItems, intoExisting: rawIntoExisting, confirmed = false } = {}) => {
     // Loading into THIS function replaces everything built on it - zones, items, photos, notes. Ask first when there is
     // something to lose (review 2026-12-15: it replaced a full build with no confirm and no undo).
     // the open function is a booked deal's function that is over: it keeps its build (any new functions still copy)
@@ -3026,7 +3028,7 @@ export default function StudioApp() {
     if (intoCurrent?.build && !confirmed && fnSnapHasDataPure({ zoneElements, enabledEls, elSelectedPhoto })) {
       // eslint-disable-next-line no-use-before-define -- called on a click, after askConfirm (below) exists
       askConfirm("Replace this function's current build? Every zone, item, photo and note on it is swapped for the copied one.",
-        () => copyBuildsFromClient({ intoCurrent, newItems: rawNewItems, confirmed: true }), { yesLabel: "Replace build" });
+        () => copyBuildsFromClient({ intoCurrent, newItems: rawNewItems, intoExisting: rawIntoExisting, confirmed: true }), { yesLabel: "Replace build" });
       return;
     }
     // a truss FOC ("already at THAT venue") never travels to another client's event (lib/studio/foc.js)
@@ -3042,11 +3044,24 @@ export default function StudioApp() {
         return next;
       });
     }
+    // into a function of this deal that is not the one on screen: its build slot only (a past booked function keeps its own)
+    const fnLabelAt = (i) => ((i === 0 ? fn : extraFunctions[i - 1]?.type) || `Function ${i + 1}`);
+    const intoExisting = (Array.isArray(rawIntoExisting) ? rawIntoExisting : [])
+      .filter((it) => it && it.build && Number.isInteger(it.fnIdx) && it.fnIdx >= 0 && it.fnIdx <= extraFunctions.length && it.fnIdx !== committedFnIdxRef.current)
+      .filter((it) => { if (pastLockedFn(it.fnIdx)) { showMsg(BUILD_PAST_LOCK_NOTE, "red"); return false; } return true; });
+    if (intoExisting.length) {
+      setFnBuilds((prev) => {
+        const next = { ...prev };
+        intoExisting.forEach((it) => { next[it.fnIdx] = buildWithoutTrussFoc(it.build); });
+        return next;
+      });
+    }
     const parts = [];
     if (intoCurrent?.build) parts.push("loaded into this session");
+    if (intoExisting.length) parts.push(`copied into ${intoExisting.map((it) => fnLabelAt(it.fnIdx)).join(", ")}`);
     if (items.length) parts.push(`copied ${items.length} as new function${items.length === 1 ? "" : "s"} — switch to ${items.length === 1 ? "it" : "them"} from Browse or Event Info`);
     if (parts.length) showMsg(parts.join(" · "), "green");
-  }, [extraFunctions, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
+  }, [extraFunctions, fn, showMsg, zoneElements, enabledEls, elSelectedPhoto]); // eslint-disable-line react-hooks/exhaustive-deps -- askConfirm only opens the dialog
   // This deal's own functions for the copy picker (owner 2026-12-27: "isme apni khud ki deal nhi dikhri"): the live builds, not
   // the last save - the canvas on screen (snapshotBuildState, for the function it really holds) and every other function's build
   // in memory, else its saved one. Read once, when the picker opens.
@@ -3059,7 +3074,7 @@ export default function StudioApp() {
     const onCanvas = committedFnIdxRef.current;
     const snapshots = {};
     functions.forEach((_, i) => { snapshots[i] = i === onCanvas ? snapshotBuildState() : (fnBuilds[i] || saved[i] || null); });
-    return { name: clientName || "", functions, snapshots };
+    return { name: clientName || "", functions, snapshots, activeIdx: onCanvas };
   };
   // In-app confirm, so destructive actions ask in the app's own voice instead of a browser alert()
   // (which is unstyled, blocks the whole tab, and on some browsers offers "don't show again").

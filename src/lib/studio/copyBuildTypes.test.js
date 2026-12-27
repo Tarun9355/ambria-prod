@@ -56,3 +56,26 @@ describe("the copy picker lists this deal and applies the check (source pins)", 
     }
   });
 });
+
+// Owner 2026-12-27: "copy into wala bana do" - a copy can go into a function of this deal with no build yet (made in Event Info).
+describe("Copy into an empty function of this deal (source pins)", () => {
+  const modal = readFileSync(resolve(__dirname, "../../components/studio/CopyBuildModal.jsx"), "utf8").replace(/\r\n/g, "\n");
+  const app = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");
+  it("offers this deal's functions with nothing built yet, and New function", () => {
+    expect(modal).toContain("const emptyTargets = own ? (own.functions || []).map((f, i) => ({ i, f })).filter(({ i }) => !fnSnapHasData(own.snapshots?.[i])) : [];");
+    expect(modal).toContain('{ key: "new", label: "New function", sub: "", taken: false }');
+    expect(modal).toContain("const targetTakenBy = (t, i) => pickedIdxs.some((j) => j !== i && j !== claimedIdx && intoOf(j) === t);");
+  });
+  it("a copy going into an existing function asks nothing - no type, date, venue or shift", () => {
+    expect(modal).toContain('const newIdxs = pickedIdxs.filter((i) => i === claimedIdx || intoOf(i) === "new");');
+    expect(modal).toContain('i === claimedIdx || intoOf(i) !== "new" ||');
+  });
+  it("the function on screen takes it onto the canvas, any other into its own build slot", () => {
+    expect(modal).toContain("if (into === own?.activeIdx) intoCurrent = { build: JSON.parse(JSON.stringify(build)) };");
+    expect(modal).toContain("else intoExisting.push({ fnIdx: into, build: JSON.parse(JSON.stringify(build)) });");
+    expect(app).toContain("intoExisting.forEach((it) => { next[it.fnIdx] = buildWithoutTrussFoc(it.build); });");
+    expect(app).toMatch(/if \(pastLockedFn\(it\.fnIdx\)\) \{ showMsg\(BUILD_PAST_LOCK_NOTE, "red"\); return false; \}/);
+    expect(app).toContain("return { name: clientName || \"\", functions, snapshots, activeIdx: onCanvas };");
+  });
+});
+
