@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../lib/supabase";
+import { IN_HOUSE_LABOUR } from "../../lib/ims/deptCrew";
 
 // Faithful copy of the reference IMS DihariTimingsPanel (Admin → Settings → Dihari Timings).
 // Writes go to the `labour_types` TABLE (migration 041) now — one row per manpower type, shared
@@ -14,6 +15,19 @@ export default function DihariTimingsPanel({ settings }) {
   const [newTypeName, setNewTypeName] = useState("");
   const [winDraft, setWinDraft] = useState({});
   const [confirmRemove, setConfirmRemove] = useState("");
+  // The type whose price box should take the cursor once its card is on screen: the In-house
+  // labour button sets it, and the card only appears after the upsert comes back through realtime.
+  const [focusType, setFocusType] = useState("");
+  const rateRefs = useRef({});
+  const hasInHouse = !!schemes[IN_HOUSE_LABOUR];
+  useEffect(() => {
+    const el = focusType && rateRefs.current[focusType];
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.focus({ preventScroll: true });
+    el.select();
+    setFocusType("");
+  }, [focusType, hasInHouse]);
 
   const PHASES = [
     { id: "minusOne", label: "-1 Day (Early Setup)", emoji: "⏮️" },
@@ -47,6 +61,17 @@ export default function DihariTimingsPanel({ settings }) {
     });
     setNewTypeName("");
   };
+  // Our own staff as one labour type: created at ₹0 so nothing is costed until the price is typed
+  // in, then the cursor goes to its price box. Pressed again it just jumps to that price box.
+  const addInHouseLabour = () => {
+    if (!hasInHouse) {
+      upsertType(IN_HOUSE_LABOUR, {
+        dihari_rate: 0, dihari_windows: [{ id: "m", label: "9 AM – 5 PM" }],
+        default_windows: { minusOne: [], event: ["m"], dismantle: [] },
+      });
+    }
+    setFocusType(IN_HOUSE_LABOUR);
+  };
   const removeLabourType = (type) => {
     // Clears only the dihari-side columns — a type can still hold labourTiers config (tier/
     // minimum/subCatBatches, the OTHER admin panel's columns on this same row), so this must never
@@ -69,13 +94,17 @@ export default function DihariTimingsPanel({ settings }) {
         <p className="text-sm text-gray-500 mt-0.5">Define dihari windows + rate for each labour type. Pre-tick which windows apply per phase. Studio Deal Check uses these for booking-level day-wise manpower forecast.</p>
       </div>
 
-      <div className="flex gap-2 items-end bg-indigo-50 border border-indigo-200 rounded-xl p-3">
-        <div className="flex-1">
+      <div className="flex flex-wrap gap-2 items-end bg-indigo-50 border border-indigo-200 rounded-xl p-3">
+        <div className="flex-1 min-w-[12rem]">
           <label className="text-xs text-indigo-700 font-medium">+ Add labour type</label>
           <input value={newTypeName} onChange={(e) => setNewTypeName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addLabourType(); }}
             placeholder="e.g. Tent House Worker" className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm bg-white" />
         </div>
         <button onClick={addLabourType} disabled={!newTypeName.trim()} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white text-sm px-4 py-2 rounded-lg font-medium whitespace-nowrap">+ Add</button>
+        <button onClick={addInHouseLabour} title={hasInHouse ? "Go to the In-house Labour price" : "Add our own staff as a labour type, then type its price"}
+          className="bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-700 text-sm px-4 py-2 rounded-lg font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
+          👷 {hasInHouse ? "In-house labour price" : "+ In-house labour"}
+        </button>
       </div>
 
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">
@@ -101,9 +130,14 @@ export default function DihariTimingsPanel({ settings }) {
                 <span className="text-sm font-bold text-gray-800">👷 {type}</span>
                 <div className="flex items-center gap-1">
                   <span className="text-xs text-gray-500">₹</span>
-                  <input type="number" min="0" step="50" value={sc.rate} onChange={(e) => updScheme(type, (x) => ({ ...x, rate: parseInt(e.target.value) || 0 }))} className="w-24 border rounded px-2 py-1 text-sm font-bold text-indigo-700 text-center" />
+                  <input ref={(el) => { rateRefs.current[type] = el; }} type="number" min="0" step="50" value={sc.rate} onChange={(e) => updScheme(type, (x) => ({ ...x, rate: parseInt(e.target.value) || 0 }))} className={"w-24 border rounded px-2 py-1 text-sm font-bold text-indigo-700 text-center " + (type === IN_HOUSE_LABOUR && !(Number(sc.rate) > 0) ? "border-amber-400 ring-2 ring-amber-200" : "")} />
                   <span className="text-xs text-gray-500">/ dihari</span>
                 </div>
+                {type === IN_HOUSE_LABOUR && (
+                  <span className="basis-full text-xs text-gray-500">
+                    {Number(sc.rate) > 0 ? "Our own staff." : "Our own staff. Type the price per dihari."} Add them to a booking in Planning → Dept Ops → Manpower plan → "+ In-house labour"
+                  </span>
+                )}
               </div>
               {pendingRemove ? (
                 <div className="flex items-center gap-2">

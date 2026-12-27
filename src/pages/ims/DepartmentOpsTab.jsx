@@ -8,7 +8,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { splitTripLoad, tripLoadShown } from "../../lib/ims/tripLoadSplit";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
-import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps, DEPT_MP } from "../../lib/ims/deptCrew";
+import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps, DEPT_MP, IN_HOUSE_LABOUR } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
 import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates, fleetTrucksOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
@@ -2422,7 +2422,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const realMandiNum = Number(realMandi) || 0;
 
   const setMp = (i, key, val) => { const patch = setMpPatch(crew, i, key, val); if (patch) saveDept(patch); };
-  const addMp = () => saveDept(addMpPatch(crew));
+  const addMp = (type) => saveDept(addMpPatch(crew, type));
   // Undo a "+ Add crew type" click (e.g. an accidental double-click that left two identical rows) —
   // by the row's own index in mpExtra, not its type, so one of several same-type extras can be
   // removed without taking the others with it.
@@ -7854,10 +7854,18 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   column of filled cards, so drawing it as the outline of the card it would add
                   says what it does without a word of explanation — and gives it a target the
                   width of the rows it joins instead of the width of three words. */}
-              <div className="px-2.5 pb-2.5">
-                <button onClick={addMp} disabled={!canEditPlanning} className="w-full rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
+              {/* Our own staff sit beside it once Admin -> Settings -> Dihari Timings has the
+                  In-house Labour type: the line takes that type's price per dihari. */}
+              <div className="px-2.5 pb-2.5 flex flex-wrap gap-2">
+                <button onClick={() => addMp()} disabled={!canEditPlanning} className="flex-1 min-w-[10rem] rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
                   <span aria-hidden="true" className="text-base leading-none">+</span> Add crew type
                 </button>
+                {crew.dihari[IN_HOUSE_LABOUR] && (
+                  <button onClick={() => addMp(IN_HOUSE_LABOUR)} disabled={!canEditPlanning} title={`Our own staff at ₹${Number(crew.dihari[IN_HOUSE_LABOUR].rate) || 0} per dihari (Admin → Settings → Dihari Timings)`}
+                    className="flex-1 min-w-[10rem] rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
+                    <span aria-hidden="true" className="text-base leading-none">+</span> In-house labour
+                  </button>
+                )}
               </div>
               </fieldset>
             </div>

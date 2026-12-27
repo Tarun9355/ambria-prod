@@ -27,6 +27,13 @@ export const DEPT_MP = {
   Furniture: [],
 };
 
+// Our own staff, as one labour type with its own price (owner 2026-12-27: "inhouse ke labor ka price
+// khud daal sake"). Admin -> Settings -> Dihari Timings creates it with its "+ In-house labour"
+// button; a department head adds it to a booking with the Manpower plan's "+ In-house labour". No
+// department lists it in DEPT_MP and Studio plans 0 of it (manpowerCount's peopleDefault), so it
+// only ever comes in by hand.
+export const IN_HOUSE_LABOUR = "In-house Labour";
+
 const SHIFT_START_HOUR = { brunch: 11, morning: 9, lunch: 12, sundowner: 16, evening: 18, dinner: 20, night: 20, latenight: 22, "late night": 22 };
 const slotHours = (label) => {
   const m = [...String(label || "").matchAll(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/gi)].map(x => (Number(x[1]) % 12) + (x[3].toUpperCase() === "PM" ? 12 : 0) + (Number(x[2]) || 0) / 60);
@@ -262,8 +269,8 @@ export function setMpPatch(crew, i, key, val) {
   }
   return { mpOverrides: { ...crew.mpOverrides, [row.type]: { ...(crew.mpOverrides[row.type] || {}), [key]: val } } };
 }
-export function addMpPatch(crew) {
-  return { mpExtra: [...(Array.isArray(crew.deptData.mpExtra) ? crew.deptData.mpExtra : crew.mpExtra), { type: "Labours", count: "", rate: Number(crew.dihari["Labours"]?.rate) || 0 }] };
+export function addMpPatch(crew, type = "Labours") {
+  return { mpExtra: [...(Array.isArray(crew.deptData.mpExtra) ? crew.deptData.mpExtra : crew.mpExtra), { type, count: "", rate: Number(crew.dihari[type]?.rate) || 0 }] };
 }
 export function removeMpPatch(crew, row) {
   if (!row._addedExtra) return null;
