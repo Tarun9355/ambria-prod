@@ -91,6 +91,7 @@ import { reqByDateFrom } from "../../lib/studio/soldBlocksPlan";
 import MappingDetailModal, { itemPhotoOf } from "../../components/shared/MappingDetailModal.jsx";
 import GuestChallanForm from "./GuestChallanForm.jsx";
 import { reuseSourceDeals } from "../../lib/ims/flowerReuseSources"; // 🔄 Reuse flowers: last 2 days + search // "🧾 Guest challan" in the event picker header
+import { strayMandiLists } from "../../lib/ims/strayMandi"; // flower buying for a date not on the booking (warning on Floral)
 
 // ── THE SUMMARY TILE ROW ──
 // auto-FIT, not auto-fill. The difference only shows when there are fewer tiles than columns
@@ -6394,6 +6395,35 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
             })() : (
               <div className="bg-amber-50 rounded-lg px-4 py-3 text-xs text-amber-800">No Deal Check breakdown synced yet for this event. In Studio → Deal Check → <b>Dept Income</b>, click <b>📤 Sync to IMS Dept Ops</b> to push the numbers here.</div>
             )}
+
+            {/* ── FLOWER BUYING FOR A DATE NOT ON THIS BOOKING ── (owner ask 2026-12-27, mehak 27th Dec) an archived or
+                no-longer-matching mandi list whose date is not any date of this booking now - still counted in Actual cost, so it is
+                named here to be checked (lib/ims/strayMandi). */}
+            {(() => {
+              const stray = dept === "Floral" ? strayMandiLists(deptData, sel?.functionsDetail) : [];
+              if (!stray.length) return null;
+              const sum = stray.reduce((s, x) => s + x.total, 0);
+              const dayLabel = (d) => { const t = new Date(d + "T00:00:00"); return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }); };
+              return (
+                <div className="rounded-xl bg-white ring-1 ring-red-300 shadow-[0_1px_2px_rgba(16,24,40,0.05)] px-4 py-3 flex items-start gap-3" role="status">
+                  <span aria-hidden="true" className="w-6 h-6 shrink-0 rounded-full bg-red-50 text-red-600 flex items-center justify-center text-[13px]">⚠</span>
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-semibold text-red-800">{fmt(Math.round(sum))} of flower buying is for a date not on this booking</div>
+                    <ul className="mt-1 space-y-0.5">
+                      {stray.map((x, i) => (
+                        <li key={i} className="text-[12.5px] text-gray-700 flex flex-wrap items-baseline gap-x-1.5">
+                          <span className="font-medium text-gray-900">{x.label || "Function"}</span>
+                          <span>· {dayLabel(x.date)}{x.venue ? ` · ${x.venue}` : ""}</span>
+                          <span className="font-semibold text-gray-900 tabular-nums">{fmt(Math.round(x.total))}</span>
+                          {x.source === "archived" && <span className="text-gray-400">(archived list)</span>}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="mt-1 text-[11.5px] text-gray-500">It is counted in Actual cost. If it belongs to another booking, ask Admin to move it there.</div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ── CHANGED IN THE LAST 48 HOURS ── (owner ask 2026-11-15) what changed on this event, where and by whom - this
                 department's own lines first and clickable (they open their block); other departments' for context. */}
