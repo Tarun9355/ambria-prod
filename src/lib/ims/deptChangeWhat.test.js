@@ -33,8 +33,8 @@ describe("describeDeptChange - what a Dept Ops save changed", () => {
     expect(itemsSummary([{ name: "Wine palette", change: "palette_changed", from: "A", to: "B" }])).toBe("Wine palette: A → B");
   });
   it("a Build / palette log is never a late charge", () => {
-    const sel = { id: "e1", functionsDetail: [{ date: "2026-12-14" }] };
-    const at = Date.parse("2026-12-13T10:00:00");
+    const sel = { id: "e1", functionsDetail: [{ date: "2027-02-14" }] };
+    const at = Date.parse("2027-02-13T10:00:00");
     const reqs = [{ eventOrderId: "e1", department: "Tenting", status: "logged", source: "build", requestedAt: at, requestedBy: "Ashi",
       items: [{ name: "Batta", change: "removed", from: 40, to: 0, qty: 40 }] }];
     expect(lateChangesOf({ sel, dept: "Tenting", amendRequests: reqs, inventory: [{ name: "Batta", price: 10 }] }).charges).toEqual([]);

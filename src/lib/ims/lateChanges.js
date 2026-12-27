@@ -27,13 +27,19 @@
 // only a start, so a re-sync weeks after the event (Chivari Chair x72 and Quilted Ivory Chair x72 "removed" on 14-15 Dec for a
 // 30 Nov - 1 Dec event) billed as a late change on Kamal's Inventory rental. A background-found change log (StudioApp SYSTEM_SYNC_ACTOR) INSIDE the
 // window still counts: it can be a real person's change that a later background check found (their own tab closed before it logged it).
+// The charge starts on 28 Dec 2026 (owner 2026-12-27: "48hrs ki jo costing lagri thi vo saari hata do previous deals se vo ab
+// 28 dec se jo bhi build banenge aur 28 ke baad ke functions booked hai unme lagega"): a booking whose functions all ended before
+// then has none, and a change made before 28 Dec never bills, whatever the booking.
+export const LATE_CHARGES_FROM_DATE = "2026-12-28";
+export const LATE_CHARGES_FROM = Date.parse(LATE_CHARGES_FROM_DATE + "T00:00:00");
 export function lateChangesOf({ sel, dept, amendRequests, inventory, hours = 48 }) {
   const out = { swaps: new Map(), charges: [] };
   if (!sel) return out;
   const dates = [...(Array.isArray(sel.functionsDetail) ? sel.functionsDetail : []).map((f) => String(f?.date || "").slice(0, 10)), String(sel.date || "").slice(0, 10)]
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   if (!dates.length) return out;
-  const from = Date.parse(dates[0] + "T00:00:00") - hours * 3600 * 1000;
+  if (dates[dates.length - 1] < LATE_CHARGES_FROM_DATE) return out; // every function before 28 Dec 2026: no late charge
+  const from = Math.max(Date.parse(dates[0] + "T00:00:00") - hours * 3600 * 1000, LATE_CHARGES_FROM);
   const until = Date.parse(dates[dates.length - 1] + "T00:00:00") + 24 * 3600 * 1000; // end of the last function's day
   const STOCK_RECOUNT_BY = "System (stock re-count)"; // StudioApp's kit-part re-count log - nobody changed the deal
   const low = (s) => String(s || "").trim().toLowerCase();
