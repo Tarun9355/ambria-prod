@@ -41,14 +41,22 @@ const ctx = { depts, plDept, plActual, opsRows: [...ops, purchase, food], artifi
 const line = (key, c = ctx) => plCostLines(c).find((r) => r.key === key);
 
 describe("P&L cost lines (owner 2026-12-28 note)", () => {
-  it("rental / truss / fabric: Build planned, IMS Planning actual, each on its own line", () => {
-    expect(line("rental")).toMatchObject({ planned: 93284 + 81645 + 57625 + 61780 + 9595, forTotal: 93284 + 111645 + 57625 + 61780 + 9595 });
-    expect(line("truss")).toMatchObject({ planned: 21057, actual: 21057, delta: 0 });
-    expect(line("fabric")).toMatchObject({ planned: 44981, actual: 44981 });
+  it("rental is IMS's Inventory blocked per department, planned and actual, with the parts in the note (owner 2026-12-28)", () => {
+    const noBills = { ...ctx, plActual: { ...plActual, Structure: { ...plActual.Structure, purchaseTotal: 0, purchaseRows: [] } } };
+    const st = plDeptLine("rental", "Structure", noBills);
+    expect(st).toMatchObject({ planned: 62275, actual: 62275 });
+    expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items");
+    expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 54576, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 Liza / curtains" });
+    expect(plDeptLine("rental", "Tenting", ctx).note).toBe("IMS Inventory blocked ₹1,32,702: ₹81,645 rental + ₹21,057 truss · + ₹30,000 changed in the last 48 hours");
+    // truss / fabric / production / buying have no lines of their own
+    expect(plCostLines(ctx).map((r) => r.key)).not.toContain("truss");
+  });
+
+  it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
-    expect(st).toMatchObject({ planned: 57625, actual: 57625 });
-    expect(st.note).toBe("IMS Inventory blocked ₹62,275: + ₹4,650 bought items (Buying line)");
-    expect(plDeptLine("rental", "Tenting", ctx).note).toMatch(/^\+ ₹30,000 changed in the last 48 hours/);
+    expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });
+    expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items · bought items actual = Ops Purchase bills ₹1,200");
+    expect(plCostHow("rental", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200 }]);
   });
 
   it("florals / transport / power: IMS Planning planned, Ops bills actual", () => {
@@ -57,14 +65,9 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(line("power")).toMatchObject({ planned: 22000, actual: 25125, delta: 3125 });
   });
 
-  it("buying: Planning planned, Ops Purchase bills actual", () => {
-    expect(line("buying")).toMatchObject({ planned: 4650, actual: 1200, forTotal: 1200 });
-  });
-
   it("no Ops bill yet: actual blank, the total keeps the planned figure", () => {
     const c = { ...ctx, ops: {}, plActual: { ...plActual, Structure: { ...plActual.Structure, purchaseTotal: 0, purchaseRows: [] } } };
     expect(line("florals", c)).toMatchObject({ planned: 134640, actual: null, forTotal: 134640, delta: 0 });
-    expect(line("buying", c)).toMatchObject({ actual: null, forTotal: 4650 });
     expect(plDeptLine("power", "Lighting", c).note).toBe("no Ops bill yet - planned used in the total");
     const h = plCostHow("transport", c);
     expect(h.depts[0]).toMatchObject({ d: "Transport", planned: 176000, actual: null, delta: 0 });
@@ -89,12 +92,12 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
 
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
-    expect(all.map((r) => r.key)).toEqual(["rental", "truss", "fabric", "florals", "buying", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
+    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
+    expect(line("rental").planned).toBe(93284 + (81645 + 21057) + (57625 + 4650) + 61780 + (9595 + 44981));
   });
 
   it("how: bills behind the lines and plain words for blank actuals", () => {
     expect(plCostHow("florals", ctx).items.map((i) => i.amount)).toEqual([22800, 5000]);
-    expect(plCostHow("buying", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200 }]);
     expect(plCostHow("power", { ...ctx, opsRows: [] }).lines.join(" ")).toMatch(/No genset bill in Ambria Ops yet - Actual stays blank and the total uses the planned figure/);
     expect(plCostHow("mpInHouse", ctx).lines[1]).toMatch(/Ops has no bills for our own staff/);
   });

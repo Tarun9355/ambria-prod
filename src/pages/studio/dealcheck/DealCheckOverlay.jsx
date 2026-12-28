@@ -6577,7 +6577,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);
                   const totIncome = rows.reduce((s, r) => s + r.income, 0);
                   // One cost line per category, pooled across every department (lib/studio/plCostHow plCostLines - owner 2026-12-28, P&L
-                  // note): rental / truss / fabric / production Build vs IMS Planning; florals / buying / transport / power IMS Planning vs
+                  // note): Inventory rental = IMS's Inventory blocked (truss / fabric / production / bought items folded in) Build vs IMS
+                  // Planning, Ops Purchase bills standing in for the bought items once logged; florals / transport / power IMS Planning vs
                   // the Ops bills; Manpower split into in-house (Planning, no Ops) and vendor (Planning vs Ops Casual Labour); on-site
                   // expenses IMS typed vs those + Ops bills. A line with no Ops bill yet reads "—" and the totals use its planned figure.
                   const plCtx = { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0,

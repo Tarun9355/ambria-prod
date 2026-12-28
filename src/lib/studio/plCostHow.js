@@ -1,9 +1,12 @@
 // Deal Check → P&L → Project cost breakdown: each cost line's Planned / Actual, and the "how" under it (owner 2026-12-22: "how
 // button dedo isme taaki breakdown dikh jaye kese cost aayi kya add hua hai, kuch bhi confusing ni hona chaiye").
 // Where each line's figures come from (owner 2026-12-28, P&L note):
-//   Inventory rental, Truss, Fabric, Production   planned = Build                actual = IMS Planning (rental with late changes)
-//   Florals, Buying, Transport, Power / genset    planned = IMS Planning         actual = Ambria Ops bills (mandi, Purchase,
-//                                                                                          Conveyance & Cartage, Rental Genset)
+//   Inventory rental                              planned = Build                actual = IMS Planning (rental with late changes)
+//     = IMS's Inventory blocked figure: the department's truss, Liza / curtains, production and bought items fold into it (owner
+//     2026-12-28: "jese ye aara hai na toh total dikhao na yaha pe and planned ke niche bhi total aayega aur iss line mai yahi rahega
+//     breakdown"); once Ops Purchase bills are logged for a department they stand in for its bought items in the actual
+//   Florals, Transport, Power / genset            planned = IMS Planning         actual = Ambria Ops bills (mandi, Conveyance &
+//                                                                                          Cartage, Rental Genset)
 //   Manpower · in-house                           planned = Planning's own staff actual = the same (Ops has no bills for them)
 //   Manpower · vendor                             planned = Planning's vendor crew actual = Casual Labour paid through Ops
 //   On-site expenses                              planned = typed in IMS Dept Ops actual = those + the other Ops bills
@@ -14,15 +17,14 @@
 import { isMandiExpense, isConveyanceExpense, isGensetExpense, isPurchaseExpense } from "../ims/opsExpenses";
 
 export const PL_LINES = [
-  ["rental", "📦", "Inventory rental"], ["truss", "🏗️", "Truss"], ["fabric", "🧵", "Fabric / draping"], ["production", "🏭", "Production"],
-  ["florals", "🌸", "Florals (mandi)"], ["buying", "🛒", "Buying"], ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"],
+  ["rental", "📦", "Inventory rental"],
+  ["florals", "🌸", "Florals (mandi)"], ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"],
   ["mpInHouse", "🏠", "Manpower · in-house"], ["mpVendor", "👷", "Manpower · vendor"], ["expenses", "🧾", "On-site expenses"],
 ];
-const BUILD_LINES = new Set(["rental", "truss", "fabric", "production"]);
 // the Ops bill that is each line's actual, and the one department it lands on (where the plan carries it)
 const OPS_LINE = { florals: ["mandi", "Floral"], transport: ["conveyance", "Transport"], power: ["genset", "Lighting"] };
-// what IMS's Inventory blocked tile counts besides the rental, and the line each sits on here
-const INV_HELD = [["truss", "truss (Truss line)"], ["fabric", "Liza / curtains (Fabric line)"], ["production", "production (Production line)"], ["buying", "bought items (Buying line)"]];
+// what IMS's Inventory blocked tile counts besides the rental (DepartmentOpsTab income.invInIncome) - folded into the rental line
+const INV_HELD = [["truss", "truss"], ["fabric", "Liza / curtains"], ["production", "production"], ["buying", "bought items"]];
 const NO_BILL = "no Ops bill yet - planned used in the total";
 
 const num = (v) => Number(v) || 0;
@@ -53,17 +55,22 @@ const toItems = (rows, homeDept) => rows.map((e) => ({ label: opsItemLabel(e), s
 export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt = (n) => String(n) } = {}) {
   const b = plDept[d] || {};
   const a = plActual[d];
-  if (BUILD_LINES.has(key)) {
-    const planned = num(b[key]);
-    const actual = a ? num(a[key]) : planned;
-    let note = "";
-    if (key === "rental") {
-      const late = num(a?.lateChargesTotal);
-      const held = INV_HELD.map(([h, label]) => [num(a?.[h] ?? b[h]), label]).filter(([v]) => v > 0);
-      note = [late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : "",
-        held.length ? `IMS Inventory blocked ${fmt(actual + held.reduce((t, [v]) => t + v, 0))}: + ${held.map(([v, label]) => `${fmt(v)} ${label}`).join(", ")}` : ""].filter(Boolean).join(" · ");
-    }
-    if (!note && Math.round(actual) === Math.round(planned) && planned > 0) note = "IMS has the same as Build";
+  if (key === "rental") {
+    const parts = (src) => INV_HELD.map(([h, label]) => [h, num(src?.[h]), label]);
+    const planned = num(b.rental) + parts(b).reduce((t, [, v]) => t + v, 0);
+    if (!a) return { planned, actual: planned, forTotal: planned, note: "" };
+    const held = parts(a);
+    const ims = num(a.rental) + held.reduce((t, [, v]) => t + v, 0); // IMS's Inventory blocked tile
+    const bought = num(a.buying);
+    const paid = num(a.purchaseTotal);
+    const actual = paid > 0 ? ims - bought + paid : ims; // Ops Purchase bills stand in for the bought items once logged
+    const late = num(a.lateChargesTotal);
+    const shown = held.filter(([, v]) => v > 0);
+    const note = [
+      shown.length ? `IMS Inventory blocked ${fmt(ims)}: ${fmt(num(a.rental) - late)} rental + ${shown.map(([, v, label]) => `${fmt(v)} ${label}`).join(" + ")}` : "",
+      late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : "",
+      paid > 0 ? `bought items actual = Ops Purchase bills ${fmt(paid)}` : "",
+    ].filter(Boolean).join(" · ") || (Math.round(actual) === Math.round(planned) && planned > 0 ? "IMS has the same as Build" : "");
     return { planned, actual, forTotal: actual, note };
   }
   if (OPS_LINE[key]) {
@@ -72,12 +79,6 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
     const bill = d === home ? num(ops[opsKey]) : 0;
     const actual = bill > 0 ? bill : null;
     return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Ops bills" };
-  }
-  if (key === "buying") {
-    const planned = num(b.buying);
-    const bill = num(a?.purchaseTotal);
-    const actual = bill > 0 ? bill : null;
-    return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Ops Purchase bills" };
   }
   if (key === "mpInHouse") {
     const v = num(a?.crewInHouse);
@@ -129,23 +130,19 @@ export function plCostHow(key, ctx = {}) {
     : [`No ${label} bill in Ambria Ops yet - Actual stays blank and the total uses the planned figure.`];
 
   if (key === "rental") {
+    const rows = depts.flatMap((d) => plActual[d]?.purchaseRows || []);
     lines = [
-      "Planned: the inventory rental this deal books, as Build has it.",
-      "Actual: as IMS Planning has it - the same rental, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
-      "IMS's Inventory blocked tile also counts a department's truss, Liza / curtains, production and bought items; here they have their own lines.",
+      "Each department's figure is IMS's Inventory blocked: the inventory rental plus that department's truss, Liza / curtains, production and bought items. The note under it gives the parts.",
+      "Planned: as Build has it.",
+      "Actual: as IMS Planning has it - plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026), as that stock was already held for the deal. Once Ops Purchase bills are logged for a department they replace its bought items (not added on top).",
       ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock, planned and actual - they are counted here, not under Florals.`] : []),
     ];
-  } else if (BUILD_LINES.has(key)) {
-    lines = ["Planned: as Build has it. Actual: as IMS Planning has it - nothing is logged against it after the event."];
+    items = toItems(rows); itemsTitle = "Purchase bills from Ops";
   } else if (key === "florals") {
     const rows = opsRows.filter(isMandiExpense);
     lines = ["Planned: the real flowers the deal carries in IMS Planning.", ...billLines("mandi", rows, "mandi"),
       ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : [])];
     items = toItems(rows, "Floral"); itemsTitle = "Mandi bills from Ops";
-  } else if (key === "buying") {
-    const rows = depts.flatMap((d) => plActual[d]?.purchaseRows || []);
-    lines = ["Planned: the items bought for this deal, as IMS Planning has them.", ...billLines("Purchase", rows, "Purchase")];
-    items = toItems(rows); itemsTitle = "Purchase bills from Ops";
   } else if (key === "transport") {
     const rows = opsRows.filter(isConveyanceExpense);
     lines = ["Planned: the trucks in IMS Planning (the trips sent, once they have left).", ...billLines("vehicle (Conveyance & Cartage, Rental Transport)", rows, "vehicle"),
@@ -170,7 +167,7 @@ export function plCostHow(key, ctx = {}) {
   } else if (key === "expenses") {
     lines = [
       "Planned: the expenses typed in IMS Dept Ops.",
-      "Actual: those plus the other Ambria Ops bills (food, police, repairs, miscellaneous...) - mandi, Purchase, vehicles, genset and Casual Labour have their own lines above.",
+      "Actual: those plus the other Ambria Ops bills (food, police, repairs, miscellaneous...) - mandi, vehicles, genset and Casual Labour have their own lines above, and Purchase bills are in Inventory rental (bought items).",
     ];
     const all = depts.flatMap((d) => {
       const a = plActual[d];
