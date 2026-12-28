@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { DEPTS } from "../../lib/ims/deptClassify";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
-import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors } from "../../lib/ims/labourRates";
+import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors, groupTypesBySize } from "../../lib/ims/labourRates";
 
 // Admin → Settings → Labour Rates (owner 2026-12-28: "jese carpenter hai toh ek table banegi usme pehla column mai inhouse labor
 // hoga aur niche fir baaki carpenter vendor ke naam saare, fir next table bhi aese hi banenge"). One table per crew type from
@@ -138,6 +138,8 @@ export default function LabourRatesPanel({ settings, setSettings }) {
   // every change goes through the settings writer on the latest settings (s), so two quick edits never overwrite each other
   const save = (fn) => { if (canEdit) setSettings((s) => ({ ...s, labourRates: fn(labourRatesOf(s?.labourRates || emptyLabourRates())) })); };
   const unplaced = ops.state === "ok" ? unplacedOpsVendors(data, ops.list, types) : [];
+  const groups = groupTypesBySize(data, ops.list, types);
+  const table = (t) => <TypeTable key={t} type={t} data={data} ops={ops.list} types={types} canEdit={canEdit} save={save} />;
 
   return (
     <div className="space-y-4">
@@ -151,9 +153,9 @@ export default function LabourRatesPanel({ settings, setSettings }) {
         <div className="text-center py-6 text-gray-400 text-sm border border-dashed rounded-xl">No crew types yet - add them in 💰 Dihari Timings</div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">
-        {types.map((t) => <TypeTable key={t} type={t} data={data} ops={ops.list} types={types} canEdit={canEdit} save={save} />)}
-      </div>
+      {[groups.small, groups.big].filter((g) => g.length).map((g, i) => (
+        <div key={i} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">{g.map(table)}</div>
+      ))}
 
       {unplaced.length > 0 && (
         <div className="text-xs text-gray-500">

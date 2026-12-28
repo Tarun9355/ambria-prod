@@ -152,6 +152,15 @@ export const removeFromType = (data, type, key) => withEntry(data, type, (e) => 
   };
 });
 
+// Small tables together, big ones together ("saare chote tables ek sath bade wale ek sath", owner 2026-12-28) - the panel lays
+// each group out in its own grid, so a row never pairs a 4-line table with a 12-line one. Two groups (up to SMALL_TABLE vendors / more), not a sort by exact size, so a
+// table doesn't jump to a new place each time a vendor is added or removed; within a group Dihari Timings' order stays.
+export const SMALL_TABLE = 5;
+export const groupTypesBySize = (data, opsVendors, types) => {
+  const small = (t) => typeRows(data, t, opsVendors, types).length <= SMALL_TABLE;
+  return { small: types.filter(small), big: types.filter((t) => !small(t)) };
+};
+
 // Ops vendors that sit in no table (no trade word in their name, never added) - listed under the tables so none is missed
 export const unplacedOpsVendors = (data, opsVendors, types) => {
   const placed = new Set();

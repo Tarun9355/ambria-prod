@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, autoTypeFor, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors } from "./labourRates.js";
+import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, autoTypeFor, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors, groupTypesBySize } from "./labourRates.js";
 
 const TYPES = ["Drivers", "Labours", "Welders", "Flowerists", "Supervisors", "Electricians", "Truss Labour", "Fabric Bangali", "Carpenters", "Painters"];
 const OPS = mergeOpsVendors({
@@ -93,6 +93,13 @@ describe("table rows", () => {
   });
 });
 
+describe("table order", () => {
+  it("small tables in one group, big ones in another, each in Dihari Timings' order", () => {
+    const many = mergeOpsVendors({ Floral: Array.from({ length: 7 }, (_, i) => ({ id: 900 + i, name: `Florist ${i}` })), Structure: [{ id: 36, name: "Akib Carpentar Vendor FD" }] });
+    expect(groupTypesBySize(emptyLabourRates(), many, ["Flowerists", "Labours", "Carpenters", "Drivers"])).toEqual({ small: ["Labours", "Carpenters", "Drivers"], big: ["Flowerists"] });
+  });
+});
+
 describe("wiring", () => {
   const admin = readFileSync(new URL("../../pages/ims/AdminSettingsTab.jsx", import.meta.url), "utf8");
   const access = readFileSync(new URL("./tabAccess.js", import.meta.url), "utf8");
@@ -104,6 +111,8 @@ describe("wiring", () => {
   });
   it("one table per Dihari Timings crew type, saved to settings.labourRates", () => {
     expect(panel).toContain("crewTypesOf(settings?.dihariSchemes)");
+    expect(panel).toContain("groupTypesBySize(data, ops.list, types)");
+    expect(panel).toContain("[groups.small, groups.big]");
     expect(panel).toMatch(/labourRates: fn\(labourRatesOf\(s\?\.labourRates/);
     expect(panel).toContain("Remove {r.name} from {type}?");
   });
