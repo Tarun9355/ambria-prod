@@ -10,8 +10,21 @@ import { isMandiExpense, isConveyanceExpense, isGensetExpense } from "../ims/ops
 
 const NOT_LOGGED = "nothing logged yet - same as Build";
 const SAME_AS_PLAN = new Set(["truss", "fabric", "buying", "production"]);
-// what IMS's Inventory blocked tile counts besides the rental, and the line each sits on here
-const INV_HELD = [["truss", "truss (Truss line)"], ["fabric", "Liza / curtains (Fabric line)"], ["production", "production (Production line)"], ["buying", "bought items (Buying line)"]];
+// what IMS's Inventory blocked tile counts besides the rental; the P&L folds them into the Inventory rental line (invHeld)
+const INV_HELD = [["truss", "truss"], ["fabric", "Liza / curtains"], ["production", "production"], ["buying", "bought items"]];
+
+// The P&L's Inventory rental line is IMS's Inventory blocked figure (owner 2026-12-28): each department's truss, fabric,
+// production and buying fold into its rental, planned and actual, and keep their parts in invHeld (rentalOwn = the rental alone).
+// Totals are unchanged - the amounts only move between lines - so those four have no lines of their own in the breakdown.
+export function plFoldInvHeld(byDept = {}) {
+  return Object.fromEntries(Object.entries(byDept).map(([d, b]) => {
+    if (!b) return [d, b];
+    const invHeld = Object.fromEntries(INV_HELD.map(([k]) => [k, Number(b[k]) || 0]));
+    const held = INV_HELD.reduce((t, [k]) => t + invHeld[k], 0);
+    const own = Number(b.rental) || 0;
+    return [d, { ...b, ...Object.fromEntries(INV_HELD.map(([k]) => [k, 0])), rentalOwn: own, invHeld, rental: own + held }];
+  }));
+}
 
 const fmtDay = (v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ""));
@@ -55,12 +68,15 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
         over > 0 ? `+ ${fmt(over)} dihari paid beyond it` : cas > 0 ? `${fmt(cas)} of it paid through Ops` : ""].filter(Boolean).join(" · ");
     }
     else if (key === "rental") {
-      // IMS's Inventory blocked tile counts the list's truss, fabric, production and bought items with the rental (DepartmentOpsTab
-      // income.invInIncome); here they stay on their own lines, so the note gives the tile's figure (owner 2026-12-27).
-      const held = INV_HELD.map(([h, label]) => [Number(a?.[h]) || 0, label]).filter(([v]) => v > 0);
+      // The line is IMS's Inventory blocked figure (owner 2026-12-28: "idhar bhi count pura dikhao na total mai"): the rental plus
+      // the department's truss, Liza / curtains, production and bought items (DepartmentOpsTab income.invInIncome), folded in by
+      // Deal Check as invHeld. The note names the parts so the full figure is never a mystery.
+      const src = a || plDept[d] || {};
+      const held = INV_HELD.map(([h, label]) => [Number(src.invHeld?.[h]) || 0, label]).filter(([v]) => v > 0);
       const late = Number(a?.lateChargesTotal) || 0;
-      note = [held.length ? `IMS Inventory blocked ${fmt(actual + held.reduce((t, [v]) => t + v, 0))}: + ${held.map(([v, label]) => `${fmt(v)} ${label}`).join(", ")}` : "",
-        late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : ""].filter(Boolean).join(" · ") || (a?.hasActuals ? "no late changes" : (planned > 0 ? NOT_LOGGED : ""));
+      const own = Number(src.rentalOwn ?? src.rental) || 0;
+      note = [held.length ? `${fmt(own - late)} rental + ${held.map(([v, label]) => `${fmt(v)} ${label}`).join(" + ")}` : "",
+        late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : ""].filter(Boolean).join(" ") || (a?.hasActuals ? "no late changes" : (planned > 0 ? NOT_LOGGED : ""));
     }
     else if (!a?.hasActuals) note = planned > 0 ? NOT_LOGGED : "";
     else if (SAME_AS_PLAN.has(key)) note = "same as plan";
@@ -75,9 +91,9 @@ export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows
 
   if (key === "rental") {
     lines = [
-      "Planned: the inventory rental this deal books, as Build has it.",
-      "Actual: as IMS has it - the same rental, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
-      "IMS's Inventory blocked tile also counts a department's truss, Liza / curtains, production and bought items; here they stay on their own lines, and each department's note gives the tile's figure.",
+      "Each department's figure is IMS's Inventory blocked: the inventory rental plus that department's truss, Liza / curtains, production and bought items.",
+      "Planned: as Build has it.",
+      "Actual: as IMS has it - the same, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
       "Each of those items is listed under \"Changed in the 48 hours before the event\" below.",
       // the artificial flowers are our own stock and sit here, not under Florals (QA RC-299, 2026-12-24)
       ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock, planned and actual - they are counted here, not under Florals.`] : []),

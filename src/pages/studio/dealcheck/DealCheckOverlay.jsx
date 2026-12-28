@@ -121,7 +121,7 @@ import OpsStatusNote from "./OpsStatusNote";
 // Tabs that show one function at a time and so offer "🗂️ All functions" in the sidebar (owner 2026-12-22: "sab tabs mai hona
 // chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
 const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
-import { plCostHow } from "../../../lib/studio/plCostHow";
+import { plCostHow, plFoldInvHeld } from "../../../lib/studio/plCostHow";
 import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
@@ -6532,9 +6532,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
                   // Planned = Build's figures, each department as the Studio plan has it (owner 2026-12-27: "in planned column show the
                   // data from build and in actuals show the data from ims"); Actual = each line as IMS Planning has it (deptActual, below).
+                  // Inventory rental reads as IMS's Inventory blocked tile (owner 2026-12-28: "idhar bhi count pura dikhao na total mai"): IMS
+                  // counts a department's truss, Liza / curtains, production and bought items with its rental (DepartmentOpsTab
+                  // income.invInIncome), so here they fold into the rental line too, planned and actual, and have no lines of their own.
+                  // Each part is kept in invHeld for the line's "how"; the department totals are unchanged (only moved) - plFoldInvHeld.
                   const plBase = dcCostRollup.dept || {};
-                  const plDept = plBase.Floral ? { ...plBase, Floral: plShift(plBase.Floral, false) } : plBase;
-                  const plActual = dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {});
+                  const plDept = plFoldInvHeld(plBase.Floral ? { ...plBase, Floral: plShift(plBase.Floral, false) } : plBase);
+                  const plActual = plFoldInvHeld(dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {}));
                   const plDepts = dcCostRollup.DEPTS || [];
                   const fmt = (n) => n < 0 ? "−₹" + Math.round(Math.abs(n)).toLocaleString("en-IN") : "₹" + Math.round(n).toLocaleString("en-IN");
                   const pctStr = (n) => (n < 0 ? "−" : "") + (Math.abs(Math.round(n * 10) / 10)).toFixed(1) + "%";

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { plCostHow, opsItemLabel } from "./plCostHow";
+import { plCostHow, opsItemLabel, plFoldInvHeld } from "./plCostHow";
 
 const fmt = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
@@ -71,12 +71,23 @@ describe("P&L cost line 'how'", () => {
 
   it("rental: late changes named per department; a department with nothing logged uses its plan", () => {
     const h = plCostHow("rental", ctx);
-    // IMS's Inventory blocked tile counts the truss with the rental: the note gives that figure (111,645 + 21,057)
-    expect(h.depts.find((r) => r.d === "Tenting").note).toBe("IMS Inventory blocked ₹1,32,702: + ₹21,057 truss (Truss line) · + ₹30,000 changed in the last 48 hours");
-    // Simran's Structure (owner 2026-12-27: "yahan bhi toh 62 hona chaiye na"): rental 57,625 + bought items 4,650 = the tile's 62,275
-    const sim = plCostHow("rental", { ...ctx, depts: ["Structure"], plDept: { Structure: { rental: 57625, buying: 4650 } }, plActual: { Structure: { hasActuals: true, rental: 57625, buying: 4650, lateChargesTotal: 0 } } });
-    expect(sim.depts[0]).toEqual({ d: "Structure", planned: 57625, actual: 57625, note: "IMS Inventory blocked ₹62,275: + ₹4,650 bought items (Buying line)" });
+    expect(h.depts.find((r) => r.d === "Tenting").note).toBe("+ ₹30,000 changed in the last 48 hours");
+    // Folded as the P&L does (owner 2026-12-28: "idhar bhi count pura dikhao na total mai"): the line is IMS's Inventory blocked
+    const f = plCostHow("rental", { ...ctx, plDept: plFoldInvHeld(plDept), plActual: plFoldInvHeld(plActual) });
+    expect(f.depts.find((r) => r.d === "Tenting")).toEqual({ d: "Tenting", planned: 81645 + 21057, actual: 111645 + 21057, note: "₹81,645 rental + ₹21,057 truss + ₹30,000 changed in the last 48 hours" });
+    // Simran's Structure: rental 57,625 + bought items 4,650 = IMS's 62,275, planned and actual
+    const sim = plCostHow("rental", { ...ctx, depts: ["Structure"], plDept: plFoldInvHeld({ Structure: { rental: 57625, buying: 4650 } }), plActual: plFoldInvHeld({ Structure: { hasActuals: true, rental: 57625, buying: 4650, lateChargesTotal: 0 } }) });
+    expect(sim.depts[0]).toEqual({ d: "Structure", planned: 62275, actual: 62275, note: "₹57,625 rental + ₹4,650 bought items" });
     expect(h.depts.find((r) => r.d === "Fabric")).toEqual({ d: "Fabric", planned: 52120, actual: 52120, note: "nothing logged yet - same as Build" });
+  });
+
+  it("folding moves truss / fabric / production / buying into rental and leaves every total as it was", () => {
+    const pa = { Structure: { hasActuals: true, rental: 57625, buying: 4650, truss: 0, total: 96765 }, Fabric: { rental: 9595, fabric: 44981, total: 54576 }, X: null };
+    const f = plFoldInvHeld(pa);
+    expect(f.Structure).toMatchObject({ rental: 62275, rentalOwn: 57625, buying: 0, truss: 0, total: 96765, invHeld: { truss: 0, fabric: 0, production: 0, buying: 4650 } });
+    expect(f.Fabric).toMatchObject({ rental: 54576, fabric: 0, total: 54576 });
+    expect(f.X).toBe(null);
+    expect(pa.Structure.rental).toBe(57625); // the input is not changed
   });
 
   it("truss is never logged after the event: IMS has Build's figure", () => {
