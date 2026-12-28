@@ -115,11 +115,13 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
   it("on-site expenses: planned = typed in IMS, actual = those + Ops bills (Purchase is on Buying, not here)", () => {
     expect(line("expenses")).toMatchObject({ planned: 600, actual: 4002, delta: 3402 });
     const h = plCostHow("expenses", ctx);
-    // one clean row per bill (owner 2026-12-28): what it was · its department, (logged under ...) when another entered it
-    expect(h.items).toEqual([{ label: "Tea for crew · Tenting", amount: 600 }, { label: "Food Expenses · Tenting", amount: 3402 }]);
+    // one clean row per bill, grouped by the department that logged it (owner 2026-12-28: "dept wise dikha do")
+    expect(h.items).toEqual([{ label: "Tea for crew", group: "Tenting", amount: 600 }, { label: "Food Expenses", group: "Tenting", amount: 3402 }]);
     expect(h).toMatchObject({ itemsTitle: "On-site expenses logged", compact: true, itemsTotal: 4002 });
-    const moved = plCostHow("expenses", { ...ctx, plActual: { ...plActual, Tenting: { ...plActual.Tenting, expenses: [{ ...food, department: "Others", loggedDept: "Furniture" }] } } });
-    expect(moved.items).toEqual([{ label: "Food Expenses · Others (logged under Furniture)", amount: 3402 }]);
+    // a food bill Furniture logged (the P&L counts it on Others) is under Furniture; groups follow the department order
+    const others = { expenses: [{ ...food, department: "Others", loggedDept: "Furniture", amount: 1000 }, { ...food, department: "Others", loggedDept: "Floral", amount: 41000 }], expenseTotal: 42000, typedExpenseTotal: 0 };
+    const moved = plCostHow("expenses", { ...ctx, depts: ["Floral", "Furniture", "Tenting", "Others"], plActual: { ...plActual, Others: others } });
+    expect(moved.items.map((i) => `${i.group}: ${i.label} ${i.amount}`)).toEqual(["Floral: Food Expenses 41000", "Furniture: Food Expenses 1000", "Tenting: Tea for crew 600", "Tenting: Food Expenses 3402"]);
     expect(plCostHow("rental", ctx).compact).toBe(false);
     expect(h.depts.find((r) => r.d === "Tenting").note).toBe("₹600 typed in IMS + ₹3,402 Ops bills");
   });

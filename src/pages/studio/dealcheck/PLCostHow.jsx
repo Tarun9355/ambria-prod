@@ -39,13 +39,25 @@ export default function PLCostHow({ how, fmt }) {
       {how.items.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 6, borderTop: `1px dashed ${TILE_BORDER}` }}>
           <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px" }}>{how.itemsTitle} ({how.items.length})</div>
-          {how.compact ? how.items.map((it, i) => (
-            // one plain row per bill - what it was · its department, and the amount (the On-site expenses list, owner 2026-12-28)
-            <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 9px", borderRadius: 8, background: CARD_BG, border: `1px solid ${TILE_BORDER}`, fontSize: 12 }}>
-              <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere" }}>{it.label}</span>
-              <span style={{ flexShrink: 0, fontWeight: 650, color: INK, ...NUM }}>{fmt(it.amount)}</span>
-            </div>
-          )) : how.items.map((it, i) => (
+          {how.compact ? how.items.map((it, i) => {
+            // one plain row per bill under the department that logged it, which heads its group with the group's total (the On-site
+            // expenses list, owner 2026-12-28: "dept wise dikha do")
+            const head = it.group && (i === 0 || how.items[i - 1].group !== it.group);
+            const groupTotal = head ? how.items.filter((x) => x.group === it.group).reduce((s, x) => s + x.amount, 0) : 0;
+            return (
+              <div key={i} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                {head && (
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: i ? "8px 10px 1px" : "2px 10px 1px", fontSize: 11, fontWeight: 700, color: INK }}>
+                    <span>{it.group}</span><span style={{ color: INK_2, ...NUM }}>{fmt(groupTotal)}</span>
+                  </div>
+                )}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 9px", borderRadius: 8, background: CARD_BG, border: `1px solid ${TILE_BORDER}`, fontSize: 12 }}>
+                  <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere" }}>{it.label}</span>
+                  <span style={{ flexShrink: 0, fontWeight: 650, color: INK, ...NUM }}>{fmt(it.amount)}</span>
+                </div>
+              </div>
+            );
+          }) : how.items.map((it, i) => (
             <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "3px 4px", fontSize: 12 }}>
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span style={{ color: INK, overflowWrap: "anywhere" }}>{it.label}</span>

@@ -199,13 +199,13 @@ export function plCostHow(key, ctx = {}) {
       const purchases = new Set(a?.purchaseRows || []);
       return (a?.expenses || []).filter((e) => !purchases.has(e) && !isPurchaseExpense(e)).map((e) => ({ ...e, department: e?.department || d }));
     });
-    // one row per bill, as the old "On-site expenses logged" list had it (owner 2026-12-28: "jese ye ss mai dikhara hai na cleaned ui
-    // ekdum samjh aara hai, aese dikha do"): what it was · the department it is on (logged under the one that entered it, if another)
-    items = all.map((e) => {
-      const d = e.department || "";
-      const moved = e.loggedDept && e.loggedDept !== d ? ` (logged under ${e.loggedDept})` : "";
-      return { label: `${e.label || e.category || e.description || "Expense"}${d ? ` · ${d}` : ""}${moved}`, amount: num(e.amount) };
-    }).filter((i) => i.amount > 0);
+    // one plain row per bill, as the old "On-site expenses logged" list had it (owner 2026-12-28: "jese ye ss mai dikhara hai na
+    // cleaned ui ekdum samjh aara hai, aese dikha do"), grouped by the department that logged it ("dept wise dikha do logged under
+    // furniture likhne ki need nai hogi fir") - a food bill Furniture logged sits under Furniture though the P&L counts it on Others
+    const order = (g) => { const i = depts.indexOf(g); return i < 0 ? depts.length : i; };
+    items = all.map((e) => ({ label: e.label || e.category || e.description || "Expense", group: e.loggedDept || e.department || "Others", amount: num(e.amount) }))
+      .filter((i) => i.amount > 0)
+      .map((it, i) => ({ it, i })).sort((a, b) => (order(a.it.group) - order(b.it.group)) || (a.i - b.i)).map(({ it }) => it);
     itemsTitle = "On-site expenses logged"; compact = true;
   }
 
