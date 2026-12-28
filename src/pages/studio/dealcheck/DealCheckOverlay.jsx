@@ -6636,15 +6636,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const lateKey = "pl:latecharges";
                   const lateOpen = dcCollapsedFnBlocks[lateKey] !== undefined ? dcCollapsedFnBlocks[lateKey] : true;
                   const toggleLate = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [lateKey]: !lateOpen }));
-                  // Actually spent per department - the same figure IMS Planning's Dept Ops "Actual cost" card shows (spentByDept).
-                  const spentAll = dcCostRollup.spentByDept || {};
-                  const spentRows = plDepts.map((d) => ({ d, s: spentAll[d] })).filter((r) => r.s && (r.s.logged || (plDept[r.d]?.total || 0) > 0));
-                  const spentTotal = spentRows.reduce((t, r) => t + (r.s.logged ? r.s.total : 0), 0);
-                  const spentLogged = spentRows.filter((r) => r.s.logged).length;
-                  const spentKey = "pl:spent";
-                  const spentOpen = dcCollapsedFnBlocks[spentKey] !== undefined ? dcCollapsedFnBlocks[spentKey] : true;
-                  const toggleSpent = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [spentKey]: !spentOpen }));
-                  const SPENT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
 
                   return (
                     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -6752,48 +6743,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                           </div>}
                         </div>
                       </div>
-
-                      {/* ── ACTUALLY SPENT, AS IN PLANNING ── One line per department with the exact figure IMS Planning's Dept Ops
-                          "Actual cost" card shows (owner ask 2026-12-21), so the two screens never disagree. Logged spend only; the
-                          breakdown above is the full cost. */}
-                      {spentRows.length > 0 && (
-                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
-                        <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: "#2563EB" }} />
-                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                          <div onClick={toggleSpent} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px", cursor: "pointer", borderBottom: spentOpen ? `1px solid ${HAIRLINE}` : "none" }}>
-                            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#E8EEFC" }}>🧾</span>
-                            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                              <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Actually spent · as in Planning</div>
-                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>The same "Actual cost" each department shows in IMS Planning → Dept Ops: Ops expenses, expenses typed there, and the mandi list while Ops has no mandi. Rental, crew, truss and fabric are not in it.</div>
-                            </div>
-                            <div style={{ textAlign: "right", flexShrink: 0 }}>
-                              <div style={{ fontSize: 17, fontWeight: 750, color: spentLogged ? INK : INK_3, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</div>
-                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>{spentLogged ? `${spentLogged} of ${spentRows.length} dept${spentRows.length === 1 ? "" : "s"} logged` : "nothing logged yet"}</div>
-                            </div>
-                            <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: spentOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
-                          </div>
-                          {spentOpen && <div style={{ padding: "10px 15px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
-                            {spentRows.map(({ d, s: sp }) => {
-                              const parts = [sp.ops > 0 && `Ops ${fmt(sp.ops)}`, sp.typed > 0 && `typed in Dept Ops ${fmt(sp.typed)}`, sp.mandiList > 0 && `mandi list ${fmt(sp.mandiList)}`].filter(Boolean);
-                              return (
-                                <div key={d} className="dc2-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 8px", borderRadius: 9 }}>
-                                  <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{SPENT_ICON[d] || "🏦"}</span>
-                                  <span style={{ flex: "1 1 auto", minWidth: 0, display: "flex", flexDirection: "column", gap: 1 }}>
-                                    <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{d}</span>
-                                    {parts.length > 1 && <span style={{ fontSize: 10.5, color: INK_3 }}>{parts.join(" + ")}</span>}
-                                  </span>
-                                  <span style={{ flexShrink: 0, textAlign: "right", fontSize: 13, fontWeight: 650, color: sp.logged ? INK : INK_3, ...NUM }}>{sp.logged ? fmt(sp.total) : "Not logged yet"}</span>
-                                </div>
-                              );
-                            })}
-                            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "11px 8px 3px", marginTop: 4, borderTop: `1px solid ${HAIRLINE}` }}>
-                              <span style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>Actually spent</span>
-                              <span style={{ fontSize: 14, fontWeight: 750, color: spentLogged ? INK : INK_3, ...NUM }}>{spentLogged ? fmt(spentTotal) : "—"}</span>
-                            </div>
-                          </div>}
-                        </div>
-                      </div>
-                      )}
                     </div>
                   );
                 })() : dcActiveTab === "commission" ? (() => {

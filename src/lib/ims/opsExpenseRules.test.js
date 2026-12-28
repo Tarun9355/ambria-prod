@@ -264,7 +264,8 @@ describe("Deal Check 'Actually spent' = IMS Planning's Actual cost (owner ask 20
     expect(dc).toContain("const ops = (dcOpsExpenses || []).filter(e => e?.department === d).reduce(");
     expect(dc).toContain("const typed = (Array.isArray(aDeptOps?.[d]?.expenses) ? aDeptOps[d].expenses : []).reduce(");
     expect(dc).toContain('const mandiList = d === "Floral" && !(opsMandiTotal > 0) ? (Number(aDeptOps?.Floral?.realMandi) || 0) : 0;');
-    expect(dc).toContain("Actually spent · as in Planning");
+    // the "Actually spent · as in Planning" card is gone from the P&L (owner 2026-12-28: "remove this also"); the figures stay in the rollup
+    expect(dc).not.toContain("Actually spent · as in Planning");
   });
   // Mirror of both: Kamal's Transport after the Entertainment filter = conveyance ₹55,200 + police ₹800.
   it("Kamal Transport: ₹56,000 on both screens", () => {
