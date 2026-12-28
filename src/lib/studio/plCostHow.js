@@ -162,7 +162,7 @@ export function plCostHow(key, ctx = {}) {
     items = toItems(rows, "Lighting"); itemsTitle = "Genset bills from Ops";
   } else if (key === "mpInHouse") {
     lines = [
-      "Our own staff: the in-house count of each shift split into In-house / Vendor in IMS Planning → Dept Ops → Manpower plan, at the in-house price per dihari (Admin → Settings → Dihari Timings → In-house labour).",
+      "Our own staff: the in-house count of each shift split into In-house / Vendor in IMS Planning → Dept Ops → Manpower plan, at the crew's own rate.",
       "Ops has no bills for our own staff, so Actual is the same as Planned.",
     ];
   } else if (key === "mpVendor") {

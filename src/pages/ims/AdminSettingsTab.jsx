@@ -973,7 +973,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
           </div>
         </div>
       )}
-      {activePanel === "dihari" && <DihariTimingsPanel settings={settings} setSettings={canEdit ? setSettings : null} />}
+      {activePanel === "dihari" && <DihariTimingsPanel settings={settings} />}
       {activePanel === "mandi" && (
         <div className="space-y-5">
           {/* Artificial Flower Colours */}
