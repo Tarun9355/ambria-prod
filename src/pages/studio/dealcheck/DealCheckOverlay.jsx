@@ -33,6 +33,8 @@ import { newSplitGroupId, reconcileDealCheckIntoBuild } from "../../../lib/studi
 import { eventOrderFor, ownEventOrderIds } from "../../../lib/studio/eventOrderFor.js";
 import { tripsOf } from "../../../lib/ims/eventTrucks";
 import { sentTripsSummary, transportFromPlan } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
+import { makeEventPlans } from "../../../lib/ims/eventPlans"; // Tenting's Truss plan (its IMS edits move the list) - for imsListGapsOf
+import { imsListGapsOf } from "../../../lib/ims/imsListGap"; // IMS's Inventory blocked list vs the synced income, per department (P&L rental actual)
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
 import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense, isPurchaseExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
@@ -2510,6 +2512,22 @@ export default function DealCheckOverlay({ ctx }) {
             da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);
             (da.truckExtraRows || (da.truckExtraRows = [])).push(r);
           });
+          // What IMS's Inventory blocked list adds to or takes off the income it was synced with ("+₹X extra in list" / "−₹X less
+          // in list" on IMS's tile) - a Truss plan edit in IMS, a Custom ceiling / masking panel no income head carries. The P&L's
+          // Inventory rental actual counts it (owner 2026-12-28: "add on wala total aayega actuals mai and planned mai bina add on
+          // ke total"), so a department reads IMS's figure: Simran Tenting ₹80,017 in income, ₹77,737 in IMS. P&L only, like the
+          // truck extras above; worked out once a function's day has come (the P&L shows from then).
+          if (anyFnPassedForPL && dcEoActuals?.deptInventory) {
+            try {
+              const inv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
+              const tInv = dealCheckData?.trussInv;
+              const sel = { ...dcEoActuals, id: dcEoActuals.id || eventOrderFor(eventOrders, activeClientId)?.id };
+              let trussZones = null;
+              try { trussZones = makeEventPlans({ sel, inventory: inv, blocks: {}, eventOrders: null, settings: {}, trussInv: tInv }).trussPlanOf(); } catch { trussZones = null; }
+              const gaps = imsListGapsOf({ sel, inventory: inv, catToDept: (c) => sharedCatToDept(c, dealCheckData?.categoryDepartments || {}), trussInv: tInv, trussZones, depts: DEPTS });
+              Object.entries(gaps).forEach(([d, g]) => { if (deptActual[d]) Object.assign(deptActual[d], g); });
+            } catch (e) { console.warn("[deal-check] IMS list gaps", e); }
+          }
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
           // the artificial flowers sit in rental now (RC-299), and stay there once mandi is logged - our own stock's rental, as IMS's
           // Inventory blocked has it (owner 2026-12-27: "artificial ka alg mat dikha add krke dikha"; was left out from 2026-12-21)

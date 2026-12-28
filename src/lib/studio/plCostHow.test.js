@@ -63,6 +63,24 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.itemsTitle).toBe("Added on trucks + Purchase bills from Ops");
   });
 
+  it("what IMS's list holds beyond the income (Truss plan edits, ceiling / masking panels) is in the rental actual, not the planned (owner 2026-12-28)", () => {
+    // Simran Tenting: ₹80,017 in income, Truss plan edited in IMS -> ₹77,737 in IMS's list
+    const simran = { ...ctx, plDept: { ...plDept, Tenting: { rental: 57320, truss: 22697 } },
+      plActual: { ...plActual, Tenting: { hasActuals: true, rental: 57320, truss: 22697, lateChargesTotal: 0, trussPlanGap: -2280 } } };
+    const te = plDeptLine("rental", "Tenting", simran);
+    expect(te).toMatchObject({ planned: 80017, actual: 77737 });
+    expect(te.note).toBe("IMS Inventory blocked ₹77,737: ₹57,320 rental + ₹22,697 truss steel − ₹2,280 Truss plan changed in IMS");
+    expect(plCostHow("rental", simran).lines.join(" ")).toContain("A Truss plan changed in IMS");
+    // a Custom ceiling panel the list prices but no income head carries (Kamal: ₹5,000 canopy)
+    const panelRows = [{ name: "Ceiling Canopy", qty: 1, total: 5000, kind: "ceiling" }];
+    const fc = { ...ctx, plActual: { ...plActual, Fabric: { ...plActual.Fabric, panels: 5000, panelRows } } };
+    expect(plDeptLine("rental", "Fabric", fc)).toMatchObject({ planned: 54576, actual: 59576, note: "IMS Inventory blocked ₹59,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains) + ₹5,000 custom ceiling / masking panels" });
+    const h = plCostHow("rental", fc);
+    expect(h.items).toContainEqual({ label: "Ceiling Canopy ×1", sub: "custom ceiling panel · Fabric", amount: 5000 });
+    expect(h.lines.join(" ")).toContain("Custom ceiling / masking panels picked in Build are in the actual");
+    expect(plCostHow("rental", ctx).lines.join(" ")).not.toMatch(/Truss plan changed|Custom ceiling/);
+  });
+
   it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
     expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });
@@ -127,6 +145,10 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
+    expect(dc).toMatch(/const gaps = imsListGapsOf\(\{ sel, inventory: inv,/);
+    expect(dc).toContain("Object.entries(gaps).forEach(([d, g]) => { if (deptActual[d]) Object.assign(deptActual[d], g); });");
+    const studio = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");
+    expect(studio).toContain("id: eo.id, deptInventory: (d.deptInventory && typeof d.deptInventory === \"object\") ? d.deptInventory : null, deptIncome:");
     // the Truss pill says it is steel + cloth (owner 2026-12-28), and so does the Truss tab's total
     expect(dc).toContain("steel + ₹${Math.round(truss - trussSteel).toLocaleString(\"en-IN\")} cloth (Liza / masking / curtains)`");
     const tt = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/tabs/DCTrussTab.jsx"), "utf8");

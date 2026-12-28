@@ -5388,7 +5388,9 @@ export default function StudioApp() {
     const eo = eventOrderFor(eventOrders, activeClientId, clientName);
     if (!eo) { setDcEoActuals(null); return; }
     try { const { data } = await supabase.from("event_orders").select("data").eq("id", eo.id).maybeSingle(); const d = expandEoData(data?.data); setDcEoActuals(d ? { deptOps: d.deptOps || {}, floralPlan: d.floralPlan || null, // expanded (crew traces stored once - lib/eoCompact), + the crew snapshot IMS Planning builds its crew from (lib/ims/deptCrew buildDeptCrew), so Deal Check's crew = Planning's (owner 2026-12-22)
-      functionsDetail: Array.isArray(d.functionsDetail) ? d.functionsDetail : [], manpowerDetail: (d.manpowerDetail && typeof d.manpowerDetail === "object") ? d.manpowerDetail : null, manpowerPlan: Array.isArray(d.manpowerPlan) ? d.manpowerPlan : [] } : null); }
+      functionsDetail: Array.isArray(d.functionsDetail) ? d.functionsDetail : [], manpowerDetail: (d.manpowerDetail && typeof d.manpowerDetail === "object") ? d.manpowerDetail : null, manpowerPlan: Array.isArray(d.manpowerPlan) ? d.manpowerPlan : [],
+      // IMS's Inventory blocked list is built from these (lib/ims/imsListGap) - the P&L's rental actual reads IMS's figure
+      id: eo.id, deptInventory: (d.deptInventory && typeof d.deptInventory === "object") ? d.deptInventory : null, deptIncome: (d.deptIncome && typeof d.deptIncome === "object") ? d.deptIncome : null } : null); }
     catch { setDcEoActuals(null); }
   }, [eventOrders, activeClientId, clientName]);
   // Real on-site spend logged in the separate Ambria Ops app (fuel/labour/vendor/mandi, with
