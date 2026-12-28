@@ -7,7 +7,7 @@
 // the two screens' numbers — DepartmentOpsTab.jsx is wired to call these same functions, not a
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
-import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, inHouseRateOf, mpInHouseDelta } from "./helpers";
+import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, inHouseRateOf, mpInHouseDelta, mpInHouseCost } from "./helpers";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -241,13 +241,15 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     ? Math.round(r.schedule.reduce((s, d) => s + mpDayCost(r, d, mpDay, mpWin, mpWinCount, Number(r.rate) || 0), 0))
     : mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount)) + inHouseDelta(r);
   const mpCost = mpRows.reduce((s, r) => s + lineCost(r), 0);
+  // the part of mpCost that is our own staff (saved splits' in-house count at the in-house price) - Deal Check's P&L row
+  const mpInHouseCostTotal = Math.round(mpRows.reduce((s, r) => s + mpInHouseCost(r, mpWinSplit, inHouseRate(r.type), effShift, effWinIds), 0));
   const mpPlannedCost = mpRows.reduce((s, r) => s + (Number(r.sysCost) || 0), 0);
   const mpEdited = Object.keys(mpOverrides).length > 0 || Object.keys(mpDay).length > 0 || Object.keys(mpWin).length > 0 || Object.keys(mpWinCount).length > 0 || (Array.isArray(mpExtra) && mpExtra.length > 0);
 
   return {
     dept, deptData, deptTypes, mpFns, dihari, hasMpSnapshot, mpDetail, mpDetailRaw, autoSlots, sysPlan,
     mpOverrides, mpExtra, mpRows, mpDay, mpWin, mpWinCountRaw, mpWinBasis, mpWinCount, mpWinSplit,
-    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited, inHouseRate, inHouseDelta,
+    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited, inHouseRate, inHouseDelta, mpInHouseCost: mpInHouseCostTotal,
   };
 }
 

@@ -335,6 +335,28 @@ export function mpInHouseDelta(r, mpWinSplit, inRate, shiftCount, activeIds) {
   });
   return delta;
 }
+// What one crew line's in-house staff cost: Σ over saved split shifts of in-house count × (in-house price, else the line's rate).
+// Deal Check's P&L shows it as its own Manpower · in-house row (owner 2026-12-28); the rest of the crew is the vendor row. A
+// shift nobody split is vendor crew here, the same as it is priced at the vendor price.
+export function mpInHouseCost(r, mpWinSplit, inRate, shiftCount, activeIds) {
+  if (!Array.isArray(r?.schedule)) return 0;
+  const byDate = mpWinSplit && mpWinSplit[r.type];
+  if (!byDate) return 0;
+  const price = inRate != null ? inRate : (Number(r.rate) || 0);
+  let cost = 0;
+  r.schedule.forEach((d) => {
+    const wins = byDate[d.date];
+    if (!wins) return;
+    const ids = new Set(activeIds(r, d) || []);
+    Object.entries(wins).forEach(([id, s]) => {
+      if (!s || !ids.has(id)) return;
+      const total = Number(shiftCount(r, d, id)) || 0;
+      const vendor = Math.min(total, Math.max(0, Number(s.vendor) || 0));
+      cost += (total - vendor) * price;
+    });
+  });
+  return cost;
+}
 // The plain shift head-count and worked shifts (a head's per-shift count, else Deal Check's, else the day's crew) - for the two
 // rollups below that work without Planning's full buildDeptCrew.
 const plainShift = (mpDay, mpWinCount) => (r, d, id) => {

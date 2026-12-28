@@ -35,7 +35,7 @@ import { tripsOf } from "../../../lib/ims/eventTrucks";
 import { sentTripsSummary, transportFromPlan } from "../../../lib/ims/sentTrips"; // trips IMS actually sent (= Challan History) - shown beside the Transport estimate // a truck's trips (or its one legacy trip) - for the items IMS added on trucks
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
-import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
+import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense, isPurchaseExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -121,7 +121,7 @@ import OpsStatusNote from "./OpsStatusNote";
 // Tabs that show one function at a time and so offer "🗂️ All functions" in the sidebar (owner 2026-12-22: "sab tabs mai hona
 // chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
 const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
-import { plCostHow, plFoldInvHeld } from "../../../lib/studio/plCostHow";
+import { plCostHow, plCostLines } from "../../../lib/studio/plCostHow";
 import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
@@ -2381,12 +2381,19 @@ export default function DealCheckOverlay({ ctx }) {
           // withManualMinusOne's comment in lib/ims/helpers.js for why the deptMpReconciled fallback
           // below needs these (buildDeptCrew, the crewSel path, already threads them through itself).
           const mpFirstFnDate = fns.map(f => f.fnDate).filter(Boolean).sort()[0] || null;
-          const planningCrewCost = (d, dd) => {
+          // Worked out once per department (every caller passes that department's own aDeptOps row): the crew cost and the part
+          // of it that is our own staff (mpInHouseCost - the P&L's Manpower · in-house row, owner 2026-12-28).
+          const planningCrewMemo = {};
+          const planningCrew = (d, dd) => {
+            if (planningCrewMemo[d]) return planningCrewMemo[d];
+            let out = null;
             if (crewSel) {
-              try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
+              try { const c = buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }); out = { cost: c.mpCost, inHouse: c.mpInHouseCost || 0 }; } catch { /* fall back below */ }
             }
-            return deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari);
+            if (!out) out = { cost: deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari), inHouse: 0 };
+            return (planningCrewMemo[d] = out);
           };
+          const planningCrewCost = (d, dd) => planningCrew(d, dd).cost;
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d];
             // With the order's crew snapshot, every department's crew is billed as Planning works it out - edited or not (owner
@@ -2435,7 +2442,10 @@ export default function DealCheckOverlay({ ctx }) {
             const mpEdited = !!(dd && ((dd.mpOverrides && Object.keys(dd.mpOverrides).length) || (Array.isArray(dd.mpExtra) && dd.mpExtra.length) || (dd.mpDay && Object.keys(dd.mpDay).length) || (dd.mpWin && Object.keys(dd.mpWin).length) || (dd.mpWinCount && Object.keys(dd.mpWinCount).length) || (Array.isArray(dd.mp) && dd.mp.length)));
             const mpCost = (crewSel || mpEdited) ? planningCrewCost(d, dd) : planned.manpower; // Planning's crew whenever the snapshot is there (owner 2026-12-22)
             const casualLabour = casualByDept[d]?.total || 0; // Ops Casual Labour, on this Manpower line (owner 2026-12-27)
-            const expenses = [...(Array.isArray(dd?.expenses) ? dd.expenses : []), ...(opsExpByDept[d] || [])];
+            const typedExpenses = Array.isArray(dd?.expenses) ? dd.expenses : [];
+            const expenses = [...typedExpenses, ...(opsExpByDept[d] || [])];
+            // Ops Purchase bills - the P&L's Buying actual (owner 2026-12-28); still inside expenses for every other total
+            const purchaseRows = (opsExpByDept[d] || []).filter(isPurchaseExpense);
             const expenseTotal = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
@@ -2446,6 +2456,9 @@ export default function DealCheckOverlay({ ctx }) {
               rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
               power: powerActual, manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost, casualRows: casualByDept[d]?.rows || [],
               production: planned.production, buying: planned.buying,
+              crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,
+              typedExpenses, typedExpenseTotal: typedExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
+              purchaseRows, purchaseTotal: purchaseRows.reduce((s, e) => s + (Number(e.amount) || 0), 0),
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
               hasActuals: realMandi > 0 || realTransport > 0 || realPower > 0 || expenseTotal > 0 || casualLabour > 0 || mpEdited || lateChargesTotal > 0,
             };
@@ -2622,7 +2635,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, plGrandPlanned, plGrandActual, actualMandi, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, plGrandPlanned, plGrandActual, actualMandi, opsMandiTotal, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6532,13 +6545,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                       : { ...b, florals: Math.max(0, (Number(b.florals) || 0) - plArt), rental: (Number(b.rental) || 0) + plArt };
                   // Planned = Build's figures, each department as the Studio plan has it (owner 2026-12-27: "in planned column show the
                   // data from build and in actuals show the data from ims"); Actual = each line as IMS Planning has it (deptActual, below).
-                  // Inventory rental reads as IMS's Inventory blocked tile (owner 2026-12-28: "idhar bhi count pura dikhao na total mai"): IMS
-                  // counts a department's truss, Liza / curtains, production and bought items with its rental (DepartmentOpsTab
-                  // income.invInIncome), so here they fold into the rental line too, planned and actual, and have no lines of their own.
-                  // Each part is kept in invHeld for the line's "how"; the department totals are unchanged (only moved) - plFoldInvHeld.
                   const plBase = dcCostRollup.dept || {};
-                  const plDept = plFoldInvHeld(plBase.Floral ? { ...plBase, Floral: plShift(plBase.Floral, false) } : plBase);
-                  const plActual = plFoldInvHeld(dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {}));
+                  const plDept = plBase.Floral ? { ...plBase, Floral: plShift(plBase.Floral, false) } : plBase;
+                  const plActual = dcCostRollup.deptActual?.Floral ? { ...dcCostRollup.deptActual, Floral: plShift(dcCostRollup.deptActual.Floral, true) } : (dcCostRollup.deptActual || {});
                   const plDepts = dcCostRollup.DEPTS || [];
                   const fmt = (n) => n < 0 ? "−₹" + Math.round(Math.abs(n)).toLocaleString("en-IN") : "₹" + Math.round(n).toLocaleString("en-IN");
                   const pctStr = (n) => (n < 0 ? "−" : "") + (Math.abs(Math.round(n * 10) / 10)).toFixed(1) + "%";
@@ -6567,12 +6576,15 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // A Planning crew on a department the Studio plan left at ₹0 is billed deal-wide too (mpDelta), so it shows here.
                     .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);
                   const totIncome = rows.reduce((s, r) => s + r.income, 0);
-                  const totPlanned = rows.reduce((s, r) => s + r.planned, 0);
-                  // Actual = each line as IMS Planning has it (owner 2026-12-27: "IMS figures, every line"): the department's deptActual -
-                  // rental with late changes (from 28 Dec), truss / fabric / production / buying, Planning's crew (Casual Labour only beyond
-                  // it), mandi / vehicle / genset bills in place of their plan once logged, and on-site expenses. Its total is the actual
-                  // cost Net profitability works on.
-                  const totActual = rows.reduce((s, r) => s + (r.actual?.total ?? r.planned), 0);
+                  // One cost line per category, pooled across every department (lib/studio/plCostHow plCostLines - owner 2026-12-28, P&L
+                  // note): rental / truss / fabric / production Build vs IMS Planning; florals / buying / transport / power IMS Planning vs
+                  // the Ops bills; Manpower split into in-house (Planning, no Ops) and vendor (Planning vs Ops Casual Labour); on-site
+                  // expenses IMS typed vs those + Ops bills. A line with no Ops bill yet reads "—" and the totals use its planned figure.
+                  const plCtx = { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0,
+                    ops: { mandi: dcCostRollup.opsMandiTotal || 0, conveyance: dcCostRollup.opsConveyanceTotal || 0, genset: dcCostRollup.opsGensetTotal || 0 }, fmt };
+                  const catTotals = plCostLines(plCtx);
+                  const totPlanned = catTotals.reduce((s, r) => s + r.planned, 0);
+                  const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);
                   const anyActuals = rows.some((r) => r.actual?.hasActuals);
                   const pendingCount = rows.filter((r) => !r.actual?.hasActuals).length;
                   const projMargin = totIncome > 0 ? ((totIncome - totPlanned) / totIncome) * 100 : 0;
@@ -6599,24 +6611,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
 
                   const SUM_TILE = { background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 11, boxShadow: CARD_SHADOW, padding: "9px 13px", minWidth: 0 };
                   const EYEBROW = { fontSize: 9.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: INK_2, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
-                  const LINE_DEFS = [
-                    ["rental", "📦", "Inventory rental"], ["truss", "🏗️", "Truss"], ["fabric", "🧵", "Fabric / draping"],
-                    ["florals", "🌸", "Florals (mandi)"], ["production", "🏭", "Production"], ["buying", "🛒", "Buying"],
-                    ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"], ["manpower", "👷", "Manpower"],
-                  ];
                   const lateKindLabel = { removed: { text: "Removed", ink: BAD, soft: BAD_SOFT }, swapped: { text: "Swapped out", ink: GOLD, soft: GOLD_SOFT }, cut: { text: "Qty cut", ink: INK_2, soft: CHIP_BG } };
                   const lateWhen = (at) => at ? new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
-                  // One cost line per category, pooled across every department - the same category split the GYV & Buffer tab's own
-                  // "Project cost breakdown" shows.
-                  // Planned: Build's figure for the line. Actual: IMS Planning's (deptActual). Δ = actual - planned on every line.
-                  const catTotals = LINE_DEFS.map(([k, icon, label]) => {
-                    let planned = 0, actual = 0;
-                    rows.forEach(({ d }) => { planned += plDept[d]?.[k] || 0; actual += plActual[d]?.[k] || 0; });
-                    return { key: k, icon, label, planned, actual, delta: actual - planned };
-                  }).filter((r) => r.planned > 0 || r.actual > 0);
-                  // On-site expenses have no planned counterpart but are part of each department's actual total.
-                  const expenseActual = rows.reduce((s, { d }) => s + (plActual[d]?.expenseTotal || 0), 0);
-                  if (expenseActual > 0) catTotals.push({ key: "expenses", icon: "🧾", label: "On-site expenses", planned: 0, actual: expenseActual, delta: expenseActual });
                   const totDelta = totActual - totPlanned;
                   const allLateCharges = rows.flatMap(({ d }) => (plActual[d]?.lateCharges || []).filter((r) => (Number(r.total) || 0) > 0).map((r) => ({ ...r, dept: d })));
                   const allExpenses = rows.flatMap(({ d }) => (plActual[d]?.expenses || []).filter((e) => (Number(e.amount) || 0) > 0).map((e) => ({ ...e, dept: d })));
@@ -6652,7 +6648,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                         {[
                           { label: "Deal amount", value: fmt(dcDealAmount), foot: "sum of department income shares" },
                           { label: "Planned cost", value: fmt(totPlanned), foot: `${pctStr(projMargin)} projected margin` },
-                          { label: "Actual cost · as IMS has it", value: fmt(totActual), foot: anyActuals ? `${pendingCount} dept${pendingCount === 1 ? "" : "s"} nothing logged yet` : "nothing logged yet" },
+                          { label: "Actual cost", value: fmt(totActual), foot: anyActuals ? `${pendingCount} dept${pendingCount === 1 ? "" : "s"} nothing logged yet` : "nothing logged yet" },
                           { label: "Margin · projected → final", value: pctStr(finalMargin), foot: `planned ${pctStr(projMargin)}`, tone: deltaTone(totDelta) },
                         ].map((s, si) => (
                           <div key={si} className="dc2-card" style={SUM_TILE}>
@@ -6665,7 +6661,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
 
                       {!anyActuals && (
                         <div className="dc2-card" style={{ background: GOLD_SOFT, border: `1px solid ${GOLD}33`, borderRadius: 12, padding: "11px 14px", fontSize: 12, color: GOLD, fontWeight: 600 }}>
-                          Nothing logged yet - Actual is IMS Planning's figures until bills come in from Ambria Ops and IMS Dept Ops
+                          Nothing logged yet - lines waiting for an Ambria Ops bill show "—" and count their planned figure
                         </div>
                       )}
 
@@ -6680,11 +6676,11 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                             <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: "#EBE8F4" }}>💰</span>
                             <div style={{ flex: "1 1 auto", minWidth: 0 }}>
                               <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Project cost breakdown</div>
-                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>Planned = Build · Actual = as IMS Planning has it</div>
+                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>Build or IMS Planning vs IMS Planning or Ops bills - open "how" on a line</div>
                             </div>
                             <div style={{ textAlign: "right", flexShrink: 0 }}>
                               <div style={{ fontSize: 17, fontWeight: 750, color: INK, letterSpacing: -0.45, lineHeight: 1.1, ...NUM }}>{fmt(totActual)}</div>
-                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>actual · IMS</div>
+                              <div style={{ fontSize: 11, color: INK_3, marginTop: 2 }}>actual</div>
                             </div>
                             <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: breakdownOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
                           </div>
@@ -6710,10 +6706,10 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   </button>
                                 </span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
-                                <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }}>{fmt(r.actual)}</span>
+                                <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>
                                 <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
                               </div>
-                              {howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0, mandiSource: dcCostRollup.mandiSource || null, fmt })} />}
+                              {howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}
                               </Fragment>
                               );
                             })}

@@ -1,31 +1,31 @@
-// Deal Check → P&L → Project cost breakdown: the "how" under each cost line (owner 2026-12-22: "how button dedo isme taaki
-// breakdown dikh jaye kese cost aayi kya add hua hai, kuch bhi confusing ni hona chaiye").
-// Planned = Build's figure for the line; Actual = what IMS Planning has for it (owner 2026-12-27: "in planned column show the data
-// from build and in actuals show the data from ims" - IMS figures on every line): the department's deptActual.
-// Pure: given one cost line's key and the same rollup the breakdown itself reads, returns
-//   { lines: [plain-English sentences: where planned and actual come from],
-//     depts: [{ d, planned, actual, note }]   - the line split by department, the SAME rule the row's own total uses,
-//     items: [{ label, sub, amount }], itemsTitle, itemsTotal - the Ops bills / expenses behind the actual }.
-import { isMandiExpense, isConveyanceExpense, isGensetExpense } from "../ims/opsExpenses";
+// Deal Check → P&L → Project cost breakdown: each cost line's Planned / Actual, and the "how" under it (owner 2026-12-22: "how
+// button dedo isme taaki breakdown dikh jaye kese cost aayi kya add hua hai, kuch bhi confusing ni hona chaiye").
+// Where each line's figures come from (owner 2026-12-28, P&L note):
+//   Inventory rental, Truss, Fabric, Production   planned = Build                actual = IMS Planning (rental with late changes)
+//   Florals, Buying, Transport, Power / genset    planned = IMS Planning         actual = Ambria Ops bills (mandi, Purchase,
+//                                                                                          Conveyance & Cartage, Rental Genset)
+//   Manpower · in-house                           planned = Planning's own staff actual = the same (Ops has no bills for them)
+//   Manpower · vendor                             planned = Planning's vendor crew actual = Casual Labour paid through Ops
+//   On-site expenses                              planned = typed in IMS Dept Ops actual = those + the other Ops bills
+// A line whose Ops bill is not logged yet reads "—" and the total uses its planned figure, so a missing bill never looks like a
+// saving ("Actual blank, total uses planned").
+// Pure: plCostLines(ctx) gives the breakdown's rows; plCostHow(key, ctx) the "how" for one of them, split by department with the
+// SAME rule (plDeptLine), plus the Ops bills behind it.
+import { isMandiExpense, isConveyanceExpense, isGensetExpense, isPurchaseExpense } from "../ims/opsExpenses";
 
-const NOT_LOGGED = "nothing logged yet - same as Build";
-const SAME_AS_PLAN = new Set(["truss", "fabric", "buying", "production"]);
-// what IMS's Inventory blocked tile counts besides the rental; the P&L folds them into the Inventory rental line (invHeld)
-const INV_HELD = [["truss", "truss"], ["fabric", "Liza / curtains"], ["production", "production"], ["buying", "bought items"]];
+export const PL_LINES = [
+  ["rental", "📦", "Inventory rental"], ["truss", "🏗️", "Truss"], ["fabric", "🧵", "Fabric / draping"], ["production", "🏭", "Production"],
+  ["florals", "🌸", "Florals (mandi)"], ["buying", "🛒", "Buying"], ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"],
+  ["mpInHouse", "🏠", "Manpower · in-house"], ["mpVendor", "👷", "Manpower · vendor"], ["expenses", "🧾", "On-site expenses"],
+];
+const BUILD_LINES = new Set(["rental", "truss", "fabric", "production"]);
+// the Ops bill that is each line's actual, and the one department it lands on (where the plan carries it)
+const OPS_LINE = { florals: ["mandi", "Floral"], transport: ["conveyance", "Transport"], power: ["genset", "Lighting"] };
+// what IMS's Inventory blocked tile counts besides the rental, and the line each sits on here
+const INV_HELD = [["truss", "truss (Truss line)"], ["fabric", "Liza / curtains (Fabric line)"], ["production", "production (Production line)"], ["buying", "bought items (Buying line)"]];
+const NO_BILL = "no Ops bill yet - planned used in the total";
 
-// The P&L's Inventory rental line is IMS's Inventory blocked figure (owner 2026-12-28): each department's truss, fabric,
-// production and buying fold into its rental, planned and actual, and keep their parts in invHeld (rentalOwn = the rental alone).
-// Totals are unchanged - the amounts only move between lines - so those four have no lines of their own in the breakdown.
-export function plFoldInvHeld(byDept = {}) {
-  return Object.fromEntries(Object.entries(byDept).map(([d, b]) => {
-    if (!b) return [d, b];
-    const invHeld = Object.fromEntries(INV_HELD.map(([k]) => [k, Number(b[k]) || 0]));
-    const held = INV_HELD.reduce((t, [k]) => t + invHeld[k], 0);
-    const own = Number(b.rental) || 0;
-    return [d, { ...b, ...Object.fromEntries(INV_HELD.map(([k]) => [k, 0])), rentalOwn: own, invHeld, rental: own + held }];
-  }));
-}
-
+const num = (v) => Number(v) || 0;
 const fmtDay = (v) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ""));
   if (!m) return "";
@@ -44,123 +44,140 @@ const opsItemSub = (e, homeDept) => [
   fmtDay(e?.date),
   e?.loggedBy || "",
 ].filter(Boolean).join(" · ");
-const toItems = (rows, homeDept) => rows.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, homeDept), amount: Number(e?.amount) || 0 }))
+const toItems = (rows, homeDept) => rows.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, homeDept ?? e?.department) , amount: num(e?.amount) }))
   .filter((i) => i.amount > 0);
 
-export function plCostHow(key, { depts = [], plDept = {}, plActual = {}, opsRows = [], artificial = 0, mandiSource = null, fmt = (n) => String(n) } = {}) {
-  const deptRows = depts.map((d) => {
-    const a = plActual[d];
-    if (key === "expenses") {
-      const actual = a?.hasActuals ? (Number(a.expenseTotal) || 0) : 0;
-      return { d, planned: 0, actual, note: "" };
-    }
-    const planned = Number(plDept[d]?.[key]) || 0;
-    // Crew is Planning's for every department, logged or not (deptActual.manpower) - the same rule as the P&L line.
-    const crewLine = key === "manpower" && !!a;
-    const actual = a ? (Number(a[key]) || 0) : planned;
+// One line, one department: { planned, actual (null = no Ops bill yet), forTotal (what the total counts), note }.
+// plDept = Build's split (artificial flowers already under rental); plActual = deptActual as IMS Planning has it;
+// ops = the deal's Ops bill totals { mandi, conveyance, genset }.
+export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt = (n) => String(n) } = {}) {
+  const b = plDept[d] || {};
+  const a = plActual[d];
+  if (BUILD_LINES.has(key)) {
+    const planned = num(b[key]);
+    const actual = a ? num(a[key]) : planned;
     let note = "";
-    if (crewLine) {
-      // a.manpower = the larger of Planning's crew and the dihari Ops paid (Casual Labour is that crew's dihari, never added on top)
-      const crew = Number(a.crewManpower ?? a.manpower) || 0;
-      const cas = Number(a.casualLabour) || 0;
-      const over = Number(a.casualOver) || 0;
-      note = [Math.round(crew) === Math.round(planned) ? (planned > 0 ? "crew same as Build" : "") : "crew as in Planning",
-        over > 0 ? `+ ${fmt(over)} dihari paid beyond it` : cas > 0 ? `${fmt(cas)} of it paid through Ops` : ""].filter(Boolean).join(" · ");
+    if (key === "rental") {
+      const late = num(a?.lateChargesTotal);
+      const held = INV_HELD.map(([h, label]) => [num(a?.[h] ?? b[h]), label]).filter(([v]) => v > 0);
+      note = [late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : "",
+        held.length ? `IMS Inventory blocked ${fmt(actual + held.reduce((t, [v]) => t + v, 0))}: + ${held.map(([v, label]) => `${fmt(v)} ${label}`).join(", ")}` : ""].filter(Boolean).join(" · ");
     }
-    else if (key === "rental") {
-      // The line is IMS's Inventory blocked figure (owner 2026-12-28: "idhar bhi count pura dikhao na total mai"): the rental plus
-      // the department's truss, Liza / curtains, production and bought items (DepartmentOpsTab income.invInIncome), folded in by
-      // Deal Check as invHeld. The note names the parts so the full figure is never a mystery.
-      const src = a || plDept[d] || {};
-      const held = INV_HELD.map(([h, label]) => [Number(src.invHeld?.[h]) || 0, label]).filter(([v]) => v > 0);
-      const late = Number(a?.lateChargesTotal) || 0;
-      const own = Number(src.rentalOwn ?? src.rental) || 0;
-      note = [held.length ? `${fmt(own - late)} rental + ${held.map(([v, label]) => `${fmt(v)} ${label}`).join(" + ")}` : "",
-        late > 0 ? `+ ${fmt(late)} changed in the last 48 hours` : ""].filter(Boolean).join(" ") || (a?.hasActuals ? "no late changes" : (planned > 0 ? NOT_LOGGED : ""));
-    }
-    else if (!a?.hasActuals) note = planned > 0 ? NOT_LOGGED : "";
-    else if (SAME_AS_PLAN.has(key)) note = "same as plan";
-    else if (Math.round(actual) === Math.round(planned)) note = "same as plan";
-    return { d, planned, actual, note };
-  }).filter((r) => r.planned > 0 || r.actual > 0);
+    if (!note && Math.round(actual) === Math.round(planned) && planned > 0) note = "IMS has the same as Build";
+    return { planned, actual, forTotal: actual, note };
+  }
+  if (OPS_LINE[key]) {
+    const [opsKey, home] = OPS_LINE[key];
+    const planned = num(b[key]);
+    const bill = d === home ? num(ops[opsKey]) : 0;
+    const actual = bill > 0 ? bill : null;
+    return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Ops bills" };
+  }
+  if (key === "buying") {
+    const planned = num(b.buying);
+    const bill = num(a?.purchaseTotal);
+    const actual = bill > 0 ? bill : null;
+    return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Ops Purchase bills" };
+  }
+  if (key === "mpInHouse") {
+    const v = num(a?.crewInHouse);
+    return { planned: v, actual: v, forTotal: v, note: v > 0 ? "our own staff, as split in Planning" : "" };
+  }
+  if (key === "mpVendor") {
+    const crew = a ? num(a.crewManpower ?? a.manpower) : num(b.manpower);
+    const planned = Math.max(0, crew - num(a?.crewInHouse));
+    const paid = num(a?.casualLabour);
+    const actual = paid > 0 ? paid : null;
+    return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Casual Labour paid through Ops" };
+  }
+  if (key === "expenses") {
+    const typed = num(a?.typedExpenseTotal);
+    const opsBills = Math.max(0, num(a?.expenseTotal) - typed - num(a?.purchaseTotal));
+    const actual = typed + opsBills;
+    return { planned: typed, actual, forTotal: actual, note: [typed > 0 ? `${fmt(typed)} typed in IMS` : "", opsBills > 0 ? `${fmt(opsBills)} Ops bills` : ""].filter(Boolean).join(" + ") };
+  }
+  return { planned: 0, actual: 0, forTotal: 0, note: "" };
+}
 
-  const plannedAll = deptRows.reduce((s, r) => s + r.planned, 0);
+// The breakdown's rows: [{ key, icon, label, planned, actual (null = nothing logged on any department), forTotal, delta }].
+// delta = forTotal - planned, so a department with no bill yet adds nothing to it.
+export function plCostLines(ctx = {}) {
+  const depts = ctx.depts || [];
+  return PL_LINES.map(([key, icon, label]) => {
+    let planned = 0, forTotal = 0, logged = false;
+    depts.forEach((d) => {
+      const r = plDeptLine(key, d, ctx);
+      planned += r.planned; forTotal += r.forTotal;
+      if (r.actual != null && r.actual > 0) logged = true;
+    });
+    return { key, icon, label, planned, actual: logged ? forTotal : null, forTotal, delta: forTotal - planned };
+  }).filter((r) => r.planned > 0 || r.forTotal > 0);
+}
+
+export function plCostHow(key, ctx = {}) {
+  const { depts = [], plActual = {}, opsRows = [], artificial = 0, fmt = (n) => String(n) } = ctx;
+  const deptRows = depts.map((d) => {
+    const r = plDeptLine(key, d, ctx);
+    return { d, planned: r.planned, actual: r.actual, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note };
+  }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
+
   let lines = [];
   let items = [];
   let itemsTitle = "";
+  const billLines = (what, rows, label) => rows.length
+    ? [`Actual: the ${what} bills logged in Ambria Ops (${rows.length} bill${rows.length === 1 ? "" : "s"}). They replace the plan; it is not added on top.`]
+    : [`No ${label} bill in Ambria Ops yet - Actual stays blank and the total uses the planned figure.`];
 
   if (key === "rental") {
     lines = [
-      "Each department's figure is IMS's Inventory blocked: the inventory rental plus that department's truss, Liza / curtains, production and bought items.",
-      "Planned: as Build has it.",
-      "Actual: as IMS has it - the same, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
-      "Each of those items is listed under \"Changed in the 48 hours before the event\" below.",
-      // the artificial flowers are our own stock and sit here, not under Florals (QA RC-299, 2026-12-24)
+      "Planned: the inventory rental this deal books, as Build has it.",
+      "Actual: as IMS Planning has it - the same rental, plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026). That stock was already held for the deal, so it is still billed.",
+      "IMS's Inventory blocked tile also counts a department's truss, Liza / curtains, production and bought items; here they have their own lines.",
       ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock, planned and actual - they are counted here, not under Florals.`] : []),
     ];
-  } else if (SAME_AS_PLAN.has(key)) {
-    lines = ["IMS has the same figure as Build - nothing is logged against it after the event."];
+  } else if (BUILD_LINES.has(key)) {
+    lines = ["Planned: as Build has it. Actual: as IMS Planning has it - nothing is logged against it after the event."];
   } else if (key === "florals") {
-    const mandi = opsRows.filter(isMandiExpense);
-    if (mandiSource === "ops" && mandi.length) {
-      lines = [
-        `Actual: the real mandi bills logged in Ambria Ops (${mandi.length} bill${mandi.length === 1 ? "" : "s"}).`,
-        `They replace the planned florals (${fmt(plannedAll)}); the plan is not added on top.`,
-        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : []),
-      ];
-      items = toItems(mandi, "Floral");
-      itemsTitle = "Mandi bills from Ops";
-    } else if (mandiSource === "ims") {
-      lines = [
-        "Actual: the mandi list typed in IMS Dept Ops (Ops has no mandi bill for this deal yet).",
-        `It replaces the planned florals (${fmt(plannedAll)}); the plan is not added on top.`,
-        ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : []),
-      ];
-    } else {
-      lines = ["No mandi bill logged yet, so the planned florals are used.", ...(artificial > 0 ? ["Real flowers only: the artificial flowers from our own stock are under Inventory rental."] : [])];
-    }
+    const rows = opsRows.filter(isMandiExpense);
+    lines = ["Planned: the real flowers the deal carries in IMS Planning.", ...billLines("mandi", rows, "mandi"),
+      ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) come from our own stock: they are under Inventory rental, not here.`] : [])];
+    items = toItems(rows, "Floral"); itemsTitle = "Mandi bills from Ops";
+  } else if (key === "buying") {
+    const rows = depts.flatMap((d) => plActual[d]?.purchaseRows || []);
+    lines = ["Planned: the items bought for this deal, as IMS Planning has them.", ...billLines("Purchase", rows, "Purchase")];
+    items = toItems(rows); itemsTitle = "Purchase bills from Ops";
   } else if (key === "transport") {
-    const conv = opsRows.filter(isConveyanceExpense);
-    if (conv.length) {
-      lines = [
-        `Actual: the vehicle bills from Ambria Ops (Conveyance & Cartage, Rental Transport) - every department's, counted once here (${conv.length} bill${conv.length === 1 ? "" : "s"}).`,
-        `They replace the planned trucks (${fmt(plannedAll)}); the plan is not added on top.`,
-        "Police expenses are not in this line - they are under On-site expenses.",
-      ];
-      items = toItems(conv, "Transport");
-      itemsTitle = "Vehicle bills from Ops";
-    } else {
-      lines = ["No vehicle bill from Ops yet, so the planned trucks are used."];
-    }
+    const rows = opsRows.filter(isConveyanceExpense);
+    lines = ["Planned: the trucks in IMS Planning (the trips sent, once they have left).", ...billLines("vehicle (Conveyance & Cartage, Rental Transport)", rows, "vehicle"),
+      "Police expenses are not in this line - they are under On-site expenses."];
+    items = toItems(rows, "Transport"); itemsTitle = "Vehicle bills from Ops";
   } else if (key === "power") {
-    const gen = opsRows.filter(isGensetExpense);
-    if (gen.length) {
-      lines = [
-        `Actual: the Rental Genset bills from Ambria Ops (${gen.length} bill${gen.length === 1 ? "" : "s"}).`,
-        `They replace the planned genset (${fmt(plannedAll)}); the plan is not added on top.`,
-      ];
-      items = toItems(gen, "Lighting");
-      itemsTitle = "Genset bills from Ops";
-    } else {
-      lines = ["No genset bill from Ops yet, so the planned genset is used."];
-    }
-  } else if (key === "manpower") {
+    const rows = opsRows.filter(isGensetExpense);
+    lines = ["Planned: the genset in IMS Planning.", ...billLines("Rental Genset", rows, "genset")];
+    items = toItems(rows, "Lighting"); itemsTitle = "Genset bills from Ops";
+  } else if (key === "mpInHouse") {
     lines = [
-      "Planned: the crew in the Studio Build plan.",
-      "Actual: the crew as IMS Planning → Dept Ops works it out - what each department head set there (shift counts, days, rates) and Planning's own crew per shift.",
-      "Casual Labour paid through Ambria Ops is that crew's dihari, so it is not added again - only what was paid beyond a department's crew is.",
+      "Our own staff: the in-house count of each shift split into In-house / Vendor in IMS Planning → Dept Ops → Manpower plan, at the in-house price per dihari (Admin → Settings → Dihari Timings → In-house labour).",
+      "Ops has no bills for our own staff, so Actual is the same as Planned.",
     ];
-    const cas = depts.flatMap((d) => (plActual[d]?.casualRows || []).map((e) => ({ ...e, department: e?.department || d })));
-    items = cas.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, e.department), amount: Number(e?.amount) || 0 })).filter((i) => i.amount > 0);
-    itemsTitle = "Crew dihari paid through Ops";
+  } else if (key === "mpVendor") {
+    const rows = depts.flatMap((d) => (plActual[d]?.casualRows || []).map((e) => ({ ...e, department: e?.department || d })));
+    lines = [
+      "Planned: the crew in IMS Planning → Dept Ops (shift counts, days, rates) less our own staff - a shift nobody split counts as vendor crew.",
+      rows.length ? "Actual: the Casual Labour paid through Ambria Ops, department by department." : "No Casual Labour paid through Ambria Ops yet - Actual stays blank and the total uses the planned crew.",
+    ];
+    items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";
   } else if (key === "expenses") {
     lines = [
-      "Real spend logged after the event: Ambria Ops bills (except mandi, vehicles, genset and casual labour, which have their own lines above) and expenses typed in IMS Dept Ops.",
-      "Nothing is planned for these, so all of it is added to the cost.",
+      "Planned: the expenses typed in IMS Dept Ops.",
+      "Actual: those plus the other Ambria Ops bills (food, police, repairs, miscellaneous...) - mandi, Purchase, vehicles, genset and Casual Labour have their own lines above.",
     ];
-    const all = depts.flatMap((d) => (plActual[d]?.hasActuals ? (plActual[d]?.expenses || []) : []).map((e) => ({ ...e, department: e?.department || d })));
-    items = all.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, e.department), amount: Number(e?.amount) || 0 })).filter((i) => i.amount > 0);
-    itemsTitle = "Expenses";
+    const all = depts.flatMap((d) => {
+      const a = plActual[d];
+      const purchases = new Set(a?.purchaseRows || []);
+      return (a?.expenses || []).filter((e) => !purchases.has(e) && !isPurchaseExpense(e)).map((e) => ({ ...e, department: e?.department || d }));
+    });
+    items = toItems(all); itemsTitle = "Expenses";
   }
 
   const itemsTotal = items.reduce((s, i) => s + i.amount, 0);

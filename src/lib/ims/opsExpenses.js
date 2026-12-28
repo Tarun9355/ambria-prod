@@ -127,6 +127,9 @@ export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
 // Casual Labour rows (labour paid through Ops) count in Deal Check's P&L on their department's Manpower line, not as an on-site
 // expense (owner 2026-12-27: "casual labor uss dept ki manpower mai daaldo"). Added to the crew there, so the total cost is
 // unchanged. Food and every other category stay on-site expenses ("food expense on site mai hi rehne do").
+// Ops "Purchase" / "Purchase Expense" bills: the Buying line's actual in Deal Check's P&L (owner 2026-12-28: "buying ... ims
+// planning vs ops"), not an on-site expense there.
+export const isPurchaseExpense = (e) => !isConveyanceExpense(e) && !isMandiExpense(e) && /\bpurchase\b/i.test(String(e?.category || ""));
 export const isCasualLabourExpense = (e) => /casual\s*labou?r/i.test(String(e?.category || ""));
 // Food and Miscellaneous bills (crew meals, police and the like on site) are not the cost of the department that paid for them:
 // they count under Others, whoever logged them (owner 2026-12-27: "food expenses others mai jana chaiye na yahan thodi, dept ka

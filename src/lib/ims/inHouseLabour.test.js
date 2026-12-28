@@ -34,6 +34,13 @@ describe("in-house crew at its own price", () => {
     expect(c.inHouseRate("Labours")).toBe(500);
   });
 
+  it("mpInHouseCost: the in-house part of the crew for Deal Check's Manpower · in-house row (vendor = the rest)", () => {
+    const c = build(sel({ Structure: { mpWinSplit: split } }), { Labours: { rate: 500 } });
+    expect(c.mpInHouseCost).toBe(3 * 500);
+    expect(build(sel({ Structure: { mpWinSplit: split } }), {}).mpInHouseCost).toBe(3 * 700); // no in-house price: at the line's rate
+    expect(build(sel(), { Labours: { rate: 500 } }).mpInHouseCost).toBe(0); // nobody split: all vendor
+  });
+
   it("nothing changes without an in-house price, or on shifts nobody split", () => {
     const base = build(sel()).mpCost;
     expect(build(sel({ Structure: { mpWinSplit: split } }), {}).mpCost).toBe(base);
