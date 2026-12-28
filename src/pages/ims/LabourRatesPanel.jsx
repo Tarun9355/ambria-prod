@@ -111,11 +111,6 @@ export default function LabourRatesPanel({ settings, setSettings }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h3 className="text-base font-bold text-gray-900">🧾 Labour Rates</h3>
-        <p className="text-xs text-gray-500 mt-0.5">What we pay per dihari in each department - our own in-house labour first, then every vendor from Ambria Ops and any added here. A blank rate is not set yet.</p>
-      </div>
-
       <div className="flex items-start gap-2 flex-wrap">
         {canEdit && (
           <>
