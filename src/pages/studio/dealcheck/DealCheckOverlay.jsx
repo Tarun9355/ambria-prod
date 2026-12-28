@@ -2369,7 +2369,7 @@ export default function DealCheckOverlay({ ctx }) {
           const crewSel = dcEoActuals?.manpowerDetail && Object.keys(dcEoActuals.manpowerDetail).length
             ? { deptOps: aDeptOps, functionsDetail: dcEoActuals.functionsDetail || [], manpowerDetail: dcEoActuals.manpowerDetail, manpowerPlan: dcEoActuals.manpowerPlan || [] }
             : null;
-          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
+          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, inHouseDihari: dealCheckData?.inHouseDihari || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
           const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
@@ -2385,7 +2385,7 @@ export default function DealCheckOverlay({ ctx }) {
             if (crewSel) {
               try { return buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }).mpCost; } catch { /* fall back below */ }
             }
-            return deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase);
+            return deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari);
           };
           DEPTS.forEach(d => {
             const dd = aDeptOps?.[d];

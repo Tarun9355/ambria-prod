@@ -1,59 +1,77 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { buildDeptCrew, addMpPatch, setMpPatch, IN_HOUSE_LABOUR, DEPT_MP } from "./deptCrew";
+import { buildDeptCrew } from "./deptCrew";
 import { catToDept } from "./deptClassify";
-import { computePeopleRaw } from "../studio/manpowerCount";
+import { inHouseRateOf, mpInHouseDelta, deptMpReconciled, aggregateEventManpower } from "./helpers";
 
-// Owner 2026-12-27: "isme ek inhouse labor ke liye button bna do usko daba ke inhouse ke labor ka
-// price khud daal sake" - one In-house Labour type with its own price (Dihari Timings), added to a
-// booking by hand from the Manpower plan.
-const D1 = "2026-12-30";
+// Owner 2026-12-28: Dihari Timings gets an In-house labour set - our own staff's price per dihari for each labour type
+// (settings.inHouseDihari). The Manpower plan bills the in-house count of a shift's saved In-house / Vendor split at that price.
+const D1 = "2026-12-30", D2 = "2026-12-31";
+const labours = {
+  type: "Labours", count: 4, rate: 700, cost: 5600, shared: false,
+  schedule: [
+    { date: D1, phase: "event", count: 4, windows: 1, windowIds: ["w1"] },
+    { date: D2, phase: "event", count: 4, windows: 1, windowIds: ["w1"] },
+  ],
+};
 const sel = (deptOps = {}) => ({
   id: "E1",
-  functionsDetail: [{ date: D1, shift: "evening", type: "Wedding" }],
-  manpowerDetail: {
-    Floral: [
-      { type: "Flowerists", count: 3, rate: 600, cost: 1800, shared: false, schedule: null },
-      { type: "Labours", count: 4, rate: 500, cost: 2000, shared: false, schedule: null },
-    ],
-  },
+  functionsDetail: [{ date: D1, shift: "evening", type: "Wedding" }, { date: D2, shift: "evening", type: "Reception" }],
+  manpowerDetail: { Structure: [labours] },
   deptOps,
 });
-const settings = { dihariSchemes: { Labours: { rate: 500, windows: [] }, [IN_HOUSE_LABOUR]: { rate: 650, windows: [{ id: "m", label: "9 AM – 5 PM" }] } } };
-const build = (s, dept = "Floral") => buildDeptCrew({ sel: s, dept, settings, inventory: [], flowerPatterns: [], catToDept: (c) => catToDept(c, {}) });
-const write = (s, dept, patch) => ({ ...s, deptOps: { ...s.deptOps, [dept]: { ...(s.deptOps[dept] || {}), ...patch } } });
+const dihariSchemes = { Labours: { rate: 700, windows: [{ id: "w1", label: "9 AM - 6 PM" }] } };
+const build = (s, inHouseDihari) => buildDeptCrew({ sel: s, dept: "Structure", settings: { dihariSchemes, inHouseDihari }, inventory: [], flowerPatterns: [], catToDept: (c) => catToDept(c, {}) });
+// D1's shift split 3 in-house + 1 vendor
+const split = { Labours: { [D1]: { w1: { vendor: 1, vendorName: "Raju", vendorId: null } } } };
 
-describe("In-house labour", () => {
-  it("+ In-house labour adds a line of that type at the Dihari Timings price", () => {
-    const c0 = build(sel());
-    const patch = addMpPatch(c0, IN_HOUSE_LABOUR);
-    expect(patch.mpExtra).toEqual([{ type: IN_HOUSE_LABOUR, count: "", rate: 650 }]);
+describe("in-house crew at its own price", () => {
+  it("a saved split bills its in-house count at the in-house price, the vendor count at the line's rate", () => {
+    const base = build(sel()).mpCost;
+    expect(base).toBe(2 * 4 * 700);
+    const c = build(sel({ Structure: { mpWinSplit: split } }), { Labours: { rate: 500 } });
+    expect(c.mpCost).toBe(base + 3 * (500 - 700)); // 3 in-house on D1 at 500 instead of 700
+    expect(c.inHouseRate("Labours")).toBe(500);
   });
 
-  it("shows even where the plan already has Labours, and costs head-count x its price", () => {
-    const s1 = write(sel(), "Floral", addMpPatch(build(sel()), IN_HOUSE_LABOUR));
-    const c1 = build(s1);
-    const row = c1.mpRows.find((r) => r.type === IN_HOUSE_LABOUR);
-    expect(row && row._addedExtra).toBe(true);
-    const s2 = write(s1, "Floral", setMpPatch(c1, c1.mpRows.indexOf(row), "count", "3"));
-    const c2 = build(s2);
-    expect(c2.mpCost - build(sel()).mpCost).toBe(3 * 650);
+  it("nothing changes without an in-house price, or on shifts nobody split", () => {
+    const base = build(sel()).mpCost;
+    expect(build(sel({ Structure: { mpWinSplit: split } }), {}).mpCost).toBe(base);
+    expect(build(sel(), { Labours: { rate: 500 } }).mpCost).toBe(base); // no split saved: whole crew stays at the vendor price
   });
 
-  it("+ Add crew type still adds Labours", () => {
-    expect(addMpPatch(build(sel(), "Lighting")).mpExtra[0]).toMatchObject({ type: "Labours", rate: 500 });
+  it("a price of 0 is a real price (salaried staff); blank is not set", () => {
+    expect(inHouseRateOf({ Labours: { rate: 0 } }, "Labours")).toBe(0);
+    expect(inHouseRateOf({ Labours: { rate: "" } }, "Labours")).toBe(null);
+    expect(inHouseRateOf({}, "Labours")).toBe(null);
+    expect(inHouseRateOf(null, "Labours")).toBe(null);
   });
 
-  it("Studio never plans it on its own and no department lists it", () => {
-    expect(computePeopleRaw({ zones: {} }, IN_HOUSE_LABOUR, { labourTiers: {} })).toBe(0);
-    expect(Object.values(DEPT_MP).flat()).not.toContain(IN_HOUSE_LABOUR);
+  it("a split left on a shift no longer worked is not billed", () => {
+    const r = { type: "Labours", rate: 700, schedule: [{ date: D1 }] };
+    const sp = { Labours: { [D1]: { w2: { vendor: 0 } } } };
+    expect(mpInHouseDelta(r, sp, 500, () => 4, () => ["w1"])).toBe(0);
+    expect(mpInHouseDelta(r, sp, 500, () => 4, () => ["w2"])).toBe(4 * -200);
   });
 
-  it("Dihari Timings has the button, created at ₹0 so the price is typed in", () => {
-    const src = readFileSync(new URL("../../pages/ims/DihariTimingsPanel.jsx", import.meta.url), "utf8");
-    expect(src).toMatch(/upsertType\(IN_HOUSE_LABOUR, \{\s*dihari_rate: 0/);
-    expect(src).toContain("+ In-house labour");
-    const ops = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
-    expect(ops).toContain("addMp(IN_HOUSE_LABOUR)");
+  it("Deal Check's fallback and the Whole event manpower panel price it the same way", () => {
+    const dd = { mpWinSplit: split };
+    const ih = { Labours: { rate: 500 } };
+    expect(deptMpReconciled([labours], dd, D1, {}, ih) - deptMpReconciled([labours], dd, D1, {})).toBe(-600);
+    const agg = aggregateEventManpower({ Structure: [labours] }, { Structure: dd }, D1, {}, ih);
+    const aggBase = aggregateEventManpower({ Structure: [labours] }, { Structure: dd }, D1, {});
+    expect(agg.total - aggBase.total).toBe(-600);
+  });
+
+  it("wired through: Dihari Timings tab, Planning's split hint, Deal Check's crew settings", () => {
+    const panel = readFileSync(new URL("../../pages/ims/DihariTimingsPanel.jsx", import.meta.url), "utf8");
+    expect(panel).toContain("🏠 In-house labour");
+    expect(panel).toContain("inHouseDihari");
+    const admin = readFileSync(new URL("../../pages/ims/AdminSettingsTab.jsx", import.meta.url), "utf8");
+    expect(admin).toMatch(/<DihariTimingsPanel settings=\{settings\} setSettings=\{canEdit \? setSettings : null\} \/>/);
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    expect(dc).toContain("inHouseDihari: dealCheckData?.inHouseDihari || {}");
+    const studio = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    expect(studio).toMatch(/inHouseDihari: \(s\.inHouseDihari && typeof s\.inHouseDihari === "object"\)/);
   });
 });

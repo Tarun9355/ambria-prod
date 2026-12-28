@@ -7,7 +7,7 @@
 // the two screens' numbers — DepartmentOpsTab.jsx is wired to call these same functions, not a
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
-import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne } from "./helpers";
+import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, inHouseRateOf, mpInHouseDelta } from "./helpers";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -26,13 +26,6 @@ export const DEPT_MP = {
   Transport: ["Drivers"],
   Furniture: [],
 };
-
-// Our own staff, as one labour type with its own price (owner 2026-12-27: "inhouse ke labor ka price
-// khud daal sake"). Admin -> Settings -> Dihari Timings creates it with its "+ In-house labour"
-// button; a department head adds it to a booking with the Manpower plan's "+ In-house labour". No
-// department lists it in DEPT_MP and Studio plans 0 of it (manpowerCount's peopleDefault), so it
-// only ever comes in by hand.
-export const IN_HOUSE_LABOUR = "In-house Labour";
 
 const SHIFT_START_HOUR = { brunch: 11, morning: 9, lunch: 12, sundowner: 16, evening: 18, dinner: 20, night: 20, latenight: 22, "late night": 22 };
 const slotHours = (label) => {
@@ -239,9 +232,14 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     const vendor = s ? Math.min(total, Math.max(0, Number(s.vendor) || 0)) : 0;
     return { total, vendor, inHouse: total - vendor, vendorName: s?.vendorName || "", vendorId: s?.vendorId || null };
   };
-  const lineCost = (r) => r._scoped
+  // The in-house count of a saved In-house / Vendor split is billed at the type's in-house price (Admin -> Settings -> Dihari
+  // Timings -> In-house labour; helpers.js mpInHouseDelta has the rule).
+  const inHouseDihari = (settings?.inHouseDihari && typeof settings.inHouseDihari === "object") ? settings.inHouseDihari : {};
+  const inHouseRate = (type) => inHouseRateOf(inHouseDihari, type);
+  const inHouseDelta = (r) => Math.round(mpInHouseDelta(r, mpWinSplit, inHouseRate(r.type), effShift, effWinIds));
+  const lineCost = (r) => (r._scoped
     ? Math.round(r.schedule.reduce((s, d) => s + mpDayCost(r, d, mpDay, mpWin, mpWinCount, Number(r.rate) || 0), 0))
-    : mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount);
+    : mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount)) + inHouseDelta(r);
   const mpCost = mpRows.reduce((s, r) => s + lineCost(r), 0);
   const mpPlannedCost = mpRows.reduce((s, r) => s + (Number(r.sysCost) || 0), 0);
   const mpEdited = Object.keys(mpOverrides).length > 0 || Object.keys(mpDay).length > 0 || Object.keys(mpWin).length > 0 || Object.keys(mpWinCount).length > 0 || (Array.isArray(mpExtra) && mpExtra.length > 0);
@@ -249,7 +247,7 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
   return {
     dept, deptData, deptTypes, mpFns, dihari, hasMpSnapshot, mpDetail, mpDetailRaw, autoSlots, sysPlan,
     mpOverrides, mpExtra, mpRows, mpDay, mpWin, mpWinCountRaw, mpWinBasis, mpWinCount, mpWinSplit,
-    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited,
+    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited, inHouseRate, inHouseDelta,
   };
 }
 
@@ -269,8 +267,8 @@ export function setMpPatch(crew, i, key, val) {
   }
   return { mpOverrides: { ...crew.mpOverrides, [row.type]: { ...(crew.mpOverrides[row.type] || {}), [key]: val } } };
 }
-export function addMpPatch(crew, type = "Labours") {
-  return { mpExtra: [...(Array.isArray(crew.deptData.mpExtra) ? crew.deptData.mpExtra : crew.mpExtra), { type, count: "", rate: Number(crew.dihari[type]?.rate) || 0 }] };
+export function addMpPatch(crew) {
+  return { mpExtra: [...(Array.isArray(crew.deptData.mpExtra) ? crew.deptData.mpExtra : crew.mpExtra), { type: "Labours", count: "", rate: Number(crew.dihari["Labours"]?.rate) || 0 }] };
 }
 export function removeMpPatch(crew, row) {
   if (!row._addedExtra) return null;

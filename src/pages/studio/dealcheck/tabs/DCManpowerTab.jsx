@@ -210,7 +210,7 @@ export default function DCManpowerTab({ ctx }) {
                   // (deptOps[dept].mpManualMinusOne) counts toward this panel's totals too — see
                   // withManualMinusOne's comment in lib/ims/helpers.js.
                   const mpFirstFnDate = fns.map(f => f?.fnDate).filter(Boolean).sort()[0] || null;
-                  const opsManpower = opsMpEdited ? aggregateEventManpower(manpowerDetail, opsDeptOps, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase) : null;
+                  const opsManpower = opsMpEdited ? aggregateEventManpower(manpowerDetail, opsDeptOps, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari) : null;
 
                   // ── Settings (IMS Redis) ──────────────────────────────────
                   const dihariSchemes = dealCheckData?.dihariSchemes || {};

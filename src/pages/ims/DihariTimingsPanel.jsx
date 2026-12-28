@@ -1,33 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { IN_HOUSE_LABOUR } from "../../lib/ims/deptCrew";
 
 // Faithful copy of the reference IMS DihariTimingsPanel (Admin → Settings → Dihari Timings).
 // Writes go to the `labour_types` TABLE (migration 041) now — one row per manpower type, shared
 // with the Labour Tiers panel (AdminSettingsTab.jsx) which owns that same row's tier/minimum/
 // subCatBatches columns. Row-level upserts here only ever touch the dihari_rate/dihari_windows/
 // default_windows columns, so they never clobber that other panel's config for the same type.
-export default function DihariTimingsPanel({ settings }) {
+export default function DihariTimingsPanel({ settings, setSettings = null }) {
   const schemes = settings.dihariSchemes || {};
+  // Vendor labour (the labour_types rows below) or In-house labour: our own staff's price per dihari for each of the same types
+  // (owner 2026-12-28), kept in settings.inHouseDihari = { [type]: { rate } }. Planning's Manpower plan bills the in-house count
+  // of a shift's In-house / Vendor split at this price (lib/ims/helpers.js mpInHouseDelta).
+  const [mode, setMode] = useState("vendor");
+  const inHouse = (settings.inHouseDihari && typeof settings.inHouseDihari === "object") ? settings.inHouseDihari : {};
+  const setInHouseRate = (type, raw) => {
+    if (!setSettings) return;
+    setSettings((s) => {
+      const cur = { ...((s.inHouseDihari && typeof s.inHouseDihari === "object") ? s.inHouseDihari : {}) };
+      if (raw === "" || raw == null) delete cur[type];
+      else cur[type] = { ...(cur[type] || {}), rate: Math.max(0, parseInt(raw, 10) || 0) };
+      return { ...s, inHouseDihari: cur };
+    });
+  };
   const defaults = settings.defaultWindowsByPhase || {};
   const types = Object.keys(schemes);
+  const inHouseSet = types.filter((t) => inHouse[t] && inHouse[t].rate != null).length;
 
   const [newTypeName, setNewTypeName] = useState("");
   const [winDraft, setWinDraft] = useState({});
   const [confirmRemove, setConfirmRemove] = useState("");
-  // The type whose price box should take the cursor once its card is on screen: the In-house
-  // labour button sets it, and the card only appears after the upsert comes back through realtime.
-  const [focusType, setFocusType] = useState("");
-  const rateRefs = useRef({});
-  const hasInHouse = !!schemes[IN_HOUSE_LABOUR];
-  useEffect(() => {
-    const el = focusType && rateRefs.current[focusType];
-    if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.focus({ preventScroll: true });
-    el.select();
-    setFocusType("");
-  }, [focusType, hasInHouse]);
 
   const PHASES = [
     { id: "minusOne", label: "-1 Day (Early Setup)", emoji: "⏮️" },
@@ -61,17 +62,6 @@ export default function DihariTimingsPanel({ settings }) {
     });
     setNewTypeName("");
   };
-  // Our own staff as one labour type: created at ₹0 so nothing is costed until the price is typed
-  // in, then the cursor goes to its price box. Pressed again it just jumps to that price box.
-  const addInHouseLabour = () => {
-    if (!hasInHouse) {
-      upsertType(IN_HOUSE_LABOUR, {
-        dihari_rate: 0, dihari_windows: [{ id: "m", label: "9 AM – 5 PM" }],
-        default_windows: { minusOne: [], event: ["m"], dismantle: [] },
-      });
-    }
-    setFocusType(IN_HOUSE_LABOUR);
-  };
   const removeLabourType = (type) => {
     // Clears only the dihari-side columns — a type can still hold labourTiers config (tier/
     // minimum/subCatBatches, the OTHER admin panel's columns on this same row), so this must never
@@ -91,20 +81,75 @@ export default function DihariTimingsPanel({ settings }) {
     <div className="space-y-4">
       <div>
         <h4 className="font-semibold text-gray-800">💰 Dihari Timings</h4>
-        <p className="text-sm text-gray-500 mt-0.5">Define dihari windows + rate for each labour type. Pre-tick which windows apply per phase. Studio Deal Check uses these for booking-level day-wise manpower forecast.</p>
+        <p className="text-sm text-gray-500 mt-0.5">{mode === "vendor"
+          ? "Define dihari windows + rate for each labour type. Pre-tick which windows apply per phase. Studio Deal Check uses these for booking-level day-wise manpower forecast."
+          : "Our own staff's price per dihari for each labour type."}</p>
       </div>
 
-      <div className="flex flex-wrap gap-2 items-end bg-indigo-50 border border-indigo-200 rounded-xl p-3">
-        <div className="flex-1 min-w-[12rem]">
+      <div role="tablist" aria-label="Labour" className="flex flex-wrap gap-2">
+        {[["vendor", "🧑‍🔧 Vendor labour", types.length], ["inhouse", "🏠 In-house labour", inHouseSet]].map(([id, label, n]) => (
+          <button key={id} role="tab" aria-selected={mode === id} onClick={() => setMode(id)}
+            className={"text-sm px-4 py-2 rounded-full border font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 " + (mode === id ? "bg-indigo-600 border-indigo-700 text-white" : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50")}>
+            {label}{id === "inhouse" && <span className={"ml-1.5 text-xs " + (mode === id ? "text-indigo-200" : "text-gray-400")}>{n}/{types.length}</span>}
+          </button>
+        ))}
+      </div>
+
+      {mode === "inhouse" && (
+        <>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">
+            <p className="font-semibold mb-1">📖 How this works</p>
+            <ol className="list-decimal list-inside space-y-0.5">
+              <li><b>Price</b> — ₹ per dihari per person for our own staff of that type.</li>
+              <li><b>Where it is used</b> — Planning → Dept Ops → Manpower plan: split a shift into In-house / Vendor. The in-house count is billed at this price, the vendor count at the vendor price.</li>
+              <li><b>Blank</b> — the vendor price is used. A shift nobody split stays at the vendor price.</li>
+              <li><b>Shifts</b> — in-house staff work the same dihari windows as the vendor crew (set under Vendor labour).</li>
+            </ol>
+          </div>
+          {types.length === 0 && <div className="text-center py-10 text-gray-400 text-sm border border-dashed rounded-xl">No labour types yet. Add them under Vendor labour first.</div>}
+          {types.map((type) => {
+            const sc = schemes[type] || { rate: 0, windows: [] };
+            const ih = inHouse[type] && inHouse[type].rate != null ? inHouse[type].rate : "";
+            const wins = sc.windows || [];
+            return (
+              <div key={type} className="bg-white border rounded-xl overflow-hidden">
+                <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50 border-b flex-wrap">
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="text-sm font-bold text-gray-800">🏠 {type}</span>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-gray-500">₹</span>
+                      <input type="number" min="0" step="50" value={ih} placeholder={String(sc.rate || 0)} disabled={!setSettings}
+                        aria-label={`In-house ${type} price per dihari`}
+                        onChange={(e) => setInHouseRate(type, e.target.value)}
+                        className="w-24 border rounded px-2 py-1 text-sm font-bold text-indigo-700 text-center placeholder:text-gray-300 placeholder:font-normal disabled:opacity-50" />
+                      <span className="text-xs text-gray-500">/ dihari</span>
+                    </div>
+                    <span className="text-xs text-gray-400">{ih === "" ? `uses the vendor price ₹${Number(sc.rate || 0).toLocaleString("en-IN")}` : `vendor ₹${Number(sc.rate || 0).toLocaleString("en-IN")}`}</span>
+                  </div>
+                  {ih !== "" && setSettings && <button onClick={() => setInHouseRate(type, "")} className="text-gray-400 hover:text-red-500 text-sm">✕ Clear</button>}
+                </div>
+                <div className="px-4 py-3">
+                  <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">⏰ Dihari Windows <span className="normal-case font-normal text-gray-400 tracking-normal">· same as vendor</span></p>
+                  <div className="flex flex-wrap gap-2">
+                    {wins.map((w) => <span key={w.id} className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 font-medium text-gray-600">{w.label}</span>)}
+                    {wins.length === 0 && <span className="text-xs text-gray-300 italic">No windows defined</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </>
+      )}
+
+      {mode === "vendor" && (<>
+
+      <div className="flex gap-2 items-end bg-indigo-50 border border-indigo-200 rounded-xl p-3">
+        <div className="flex-1">
           <label className="text-xs text-indigo-700 font-medium">+ Add labour type</label>
           <input value={newTypeName} onChange={(e) => setNewTypeName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addLabourType(); }}
             placeholder="e.g. Tent House Worker" className="w-full border border-indigo-300 rounded-lg px-3 py-2 text-sm bg-white" />
         </div>
         <button onClick={addLabourType} disabled={!newTypeName.trim()} className="bg-indigo-600 hover:bg-indigo-700 disabled:bg-gray-300 text-white text-sm px-4 py-2 rounded-lg font-medium whitespace-nowrap">+ Add</button>
-        <button onClick={addInHouseLabour} title={hasInHouse ? "Go to the In-house Labour price" : "Add our own staff as a labour type, then type its price"}
-          className="bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-700 text-sm px-4 py-2 rounded-lg font-medium whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">
-          👷 {hasInHouse ? "In-house labour price" : "+ In-house labour"}
-        </button>
       </div>
 
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800">
@@ -130,14 +175,9 @@ export default function DihariTimingsPanel({ settings }) {
                 <span className="text-sm font-bold text-gray-800">👷 {type}</span>
                 <div className="flex items-center gap-1">
                   <span className="text-xs text-gray-500">₹</span>
-                  <input ref={(el) => { rateRefs.current[type] = el; }} type="number" min="0" step="50" value={sc.rate} onChange={(e) => updScheme(type, (x) => ({ ...x, rate: parseInt(e.target.value) || 0 }))} className={"w-24 border rounded px-2 py-1 text-sm font-bold text-indigo-700 text-center " + (type === IN_HOUSE_LABOUR && !(Number(sc.rate) > 0) ? "border-amber-400 ring-2 ring-amber-200" : "")} />
+                  <input type="number" min="0" step="50" value={sc.rate} onChange={(e) => updScheme(type, (x) => ({ ...x, rate: parseInt(e.target.value) || 0 }))} className="w-24 border rounded px-2 py-1 text-sm font-bold text-indigo-700 text-center" />
                   <span className="text-xs text-gray-500">/ dihari</span>
                 </div>
-                {type === IN_HOUSE_LABOUR && (
-                  <span className="basis-full text-xs text-gray-500">
-                    {Number(sc.rate) > 0 ? "Our own staff." : "Our own staff. Type the price per dihari."} Add them to a booking in Planning → Dept Ops → Manpower plan → "+ In-house labour"
-                  </span>
-                )}
               </div>
               {pendingRemove ? (
                 <div className="flex items-center gap-2">
@@ -203,6 +243,7 @@ export default function DihariTimingsPanel({ settings }) {
         <p className="font-semibold mb-1">💡 Studio integration</p>
         <p>Studio Deal Check fetches this on booking open. For each type, Studio computes people count per ceremony, takes cumulative MAX across days, multiplies by ticked windows × rate. Salesperson can untick any window for any day to model gaps.</p>
       </div>
+      </>)}
     </div>
   );
 }

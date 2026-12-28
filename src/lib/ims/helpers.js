@@ -303,6 +303,48 @@ export function mpDayCost(r, d, mpDay, mpWin, mpWinCount, rate) {
   return mpDayDihari(r, d, mpDay, mpWin, mpWinCount) * rate;
 }
 
+// ── IN-HOUSE CREW AT ITS OWN PRICE ──
+// Owner 2026-12-28: Admin -> Settings -> Dihari Timings -> "In-house labour" sets our own staff's price per dihari for each
+// labour type (settings.inHouseDihari = { [type]: { rate } }). The Manpower plan's In-house / Vendor split of a shift then bills
+// its in-house count at that price and the vendor count at the line's own rate. Only a shift whose split was saved changes: with
+// no split saved the whole shift reads as in-house (effSplit), and billing all of that at the in-house price would reprice every
+// crew the moment a price is typed in. A type with no in-house price uses the vendor price, so nothing changes.
+export function inHouseRateOf(inHouseDihari, type) {
+  const v = inHouseDihari && inHouseDihari[type] ? inHouseDihari[type].rate : null;
+  return v === "" || v == null || !Number.isFinite(Number(v)) ? null : Number(v);
+}
+// What the in-house price changes on one crew line: Σ over split shifts of in-house count × (in-house price − line rate).
+// shiftCount(r, d, winId) = the shift's head-count; activeIds(r, d) = the shifts worked that day (a split left on a shift that was
+// since removed is not billed).
+export function mpInHouseDelta(r, mpWinSplit, inRate, shiftCount, activeIds) {
+  if (inRate == null || !Array.isArray(r?.schedule)) return 0;
+  const byDate = mpWinSplit && mpWinSplit[r.type];
+  if (!byDate) return 0;
+  const rate = Number(r.rate) || 0;
+  let delta = 0;
+  r.schedule.forEach((d) => {
+    const wins = byDate[d.date];
+    if (!wins) return;
+    const ids = new Set(activeIds(r, d) || []);
+    Object.entries(wins).forEach(([id, s]) => {
+      if (!s || !ids.has(id)) return;
+      const total = Number(shiftCount(r, d, id)) || 0;
+      const vendor = Math.min(total, Math.max(0, Number(s.vendor) || 0));
+      delta += (total - vendor) * (inRate - rate);
+    });
+  });
+  return delta;
+}
+// The plain shift head-count and worked shifts (a head's per-shift count, else Deal Check's, else the day's crew) - for the two
+// rollups below that work without Planning's full buildDeptCrew.
+const plainShift = (mpDay, mpWinCount) => (r, d, id) => {
+  const wc = mpWinCount && mpWinCount[r.type] && mpWinCount[r.type][d.date];
+  if (wc && wc[id] != null) return Number(wc[id]) || 0;
+  if (d && d.winCount && d.winCount[id] != null) return Number(d.winCount[id]) || 0;
+  return Math.round(mpEffDay(r, d, mpDay));
+};
+const plainIds = (mpWin) => (r, d) => mpEffWinIds(d, mpWin, r.type) || [];
+
 // Reconciled cost for one crew row. SHARED rows stay the fixed split allocation UNTIL the head tunes a
 // day, the rate, the dihari timings, or a per-shift count, then become Sum(per-day shift cost); mapped rows scale.
 export function mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount) {
@@ -353,7 +395,7 @@ export function withManualMinusOne(rows, deptData, firstFnDate, defaultWindowsBy
 // Build a dept's editable crew rows from the Studio snapshot detail (manpowerDetail[dept]) + the
 // head's saved edits (deptOps[dept]), then total their reconciled cost. Mirrors IMS Dept Ops exactly
 // so Studio's P&L picks up head edits (incl. day-wise labour) instead of the stale legacy `.mp`.
-export function deptMpReconciled(detail, deptData, firstFnDate, defaultWindowsByPhase) {
+export function deptMpReconciled(detail, deptData, firstFnDate, defaultWindowsByPhase, inHouseDihari = null) {
   const data = deptData || {};
   const snap = withManualMinusOne(Array.isArray(detail) ? detail : [], data, firstFnDate, defaultWindowsByPhase);
   const snapTypes = new Set(snap.map((s) => s.type));
@@ -379,7 +421,9 @@ export function deptMpReconciled(detail, deptData, firstFnDate, defaultWindowsBy
     ...snap.map((s) => { const ov = mpOverrides[s.type] || {}; return { type: s.type, count: ov.count != null ? ov.count : (s.count ?? ""), rate: ov.rate != null ? ov.rate : (s.rate || 0), shared: !!s.shared, sysCount: s.count, sysRate: s.rate || 0, sysCost: s.cost || 0, splitInfo: s.splitInfo || null, schedule: s.schedule || null }; }),
     ...mpExtra.filter((r) => !snapTypes.has(r.type)).map((r) => ({ type: r.type, count: r.count ?? "", rate: r.rate || 0, shared: false, sysCount: null, sysRate: 0, sysCost: 0, splitInfo: null, schedule: null })),
   ];
-  return rows.reduce((s, r) => s + mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount), 0);
+  const split = (data.mpWinSplit && typeof data.mpWinSplit === "object") ? data.mpWinSplit : {};
+  return rows.reduce((s, r) => s + mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount)
+    + Math.round(mpInHouseDelta(r, split, inHouseRateOf(inHouseDihari, r.type), plainShift(mpDay, mpWinCount), plainIds(mpWin))), 0);
 }
 
 // Whole-booking manpower, every department's crew with that department's own IMS Dept Ops edits
@@ -394,7 +438,7 @@ export function deptMpReconciled(detail, deptData, firstFnDate, defaultWindowsBy
 // Deal Check, sel.manpowerDetail in IMS — same shape, built once at markSold/Apply and read by both).
 // deptOpsByDept = { [dept]: deptOps row } — each department's own saved mpDay/mpWin/mpWinCount/
 // mpOverrides/mpExtra edits (event_orders.data.deptOps in Deal Check's dcEoActuals, sel.deptOps in IMS).
-export function aggregateEventManpower(manpowerDetail, deptOpsByDept, firstFnDate, defaultWindowsByPhase) {
+export function aggregateEventManpower(manpowerDetail, deptOpsByDept, firstFnDate, defaultWindowsByPhase, inHouseDihari = null) {
   const md = (manpowerDetail && typeof manpowerDetail === "object") ? manpowerDetail : {};
   const dod = (deptOpsByDept && typeof deptOpsByDept === "object") ? deptOpsByDept : {};
   const phaseLbl = (d) => d.phase === "minusOne" ? "−1 setup" : d.phase === "dismantle" ? "+1 dismantle" : d.phase === "gap" ? "gap" : (d.date || "event");
@@ -409,9 +453,10 @@ export function aggregateEventManpower(manpowerDetail, deptOpsByDept, firstFnDat
     rows.forEach(s => {
       const ov = ovAll[s.type] || {};
       const r = { type: s.type, count: ov.count != null ? ov.count : (s.count ?? ""), rate: ov.rate != null ? ov.rate : (s.rate || 0), shared: !!s.shared, sysCount: s.count, sysRate: s.rate || 0, sysCost: s.cost || 0, schedule: s.schedule || null, splitInfo: s.splitInfo || null, trace: s.trace || null };
-      const cost = Number(mpLineCost(r, dd.mpDay || {}, ovAll, dd.mpWin || {}, dd.mpWinCount || {})) || 0;
+      const baseCost = Number(mpLineCost(r, dd.mpDay || {}, ovAll, dd.mpWin || {}, dd.mpWinCount || {})) || 0;
       const rate = Number(r.rate) || 0;
-      const dih = rate > 0 ? cost / rate : 0;
+      const dih = rate > 0 ? baseCost / rate : 0; // dihari count from the vendor-rate cost; the in-house price changes rupees, not dihari
+      const cost = baseCost + Math.round(mpInHouseDelta(r, dd.mpWinSplit || {}, inHouseRateOf(inHouseDihari, s.type), plainShift(dd.mpDay || {}, dd.mpWinCount || {}), plainIds(dd.mpWin || {})));
       dCost += cost; dDihari += dih; if (s.type === "Labours") dLab += dih;
       const t = byType.get(s.type) || { type: s.type, cost: 0, dihari: 0, peak: 0, shared: !!s.shared, rows: [] };
       t.cost += cost; t.dihari += dih;

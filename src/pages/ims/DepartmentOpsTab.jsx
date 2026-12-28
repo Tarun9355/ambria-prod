@@ -8,7 +8,7 @@ import { isLiveBlockStatus, blockEntryQty } from "../../lib/ims/liveBlocks";
 // the stock-ledger tag + ops for items added on a truck that are not in the deal (Studio's reconcile leaves the tag alone)
 import { splitTripLoad, tripLoadShown } from "../../lib/ims/tripLoadSplit";
 import { TRUCK_EXTRA_SRC, truckExtraBlockOps, truckExtraQtyByItem, isVirtualId } from "../../lib/ims/truckExtraBlocks";
-import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps, DEPT_MP, IN_HOUSE_LABOUR } from "../../lib/ims/deptCrew";
+import { buildDeptCrew, orderWinIds as orderWinIdsShared, flowerTraceForFn as flowerTraceForFnShared, setMpPatch, addMpPatch, removeMpPatch, actualCrewPatch, resetLinePatch, mpDayPatch, resetMpDayPatch, shiftCountPatch, shiftSplitPatch, addDihariPatch, removeDihariPatch, toggleManualMinusOnePatch, eventLabourInfo, eventLabourTotalDeptOps, DEPT_MP } from "../../lib/ims/deptCrew";
 import DismantleRoutingCard from "./DismantleRoutingCard.jsx"; // Dismantle & return routing (shared with the Site page)
 import { unroutedQty as unroutedQtyOf, planFor as planForOf, transferSiteCandidates, fleetTrucksOf } from "../../lib/ims/dismantleRouting";
 import { DEPTS as SHARED_DEPTS, catToDept as sharedCatToDept, userDepartments, poolLabourDept, poolLabourDeptLabel, makeSubcatDept } from "../../lib/ims/deptClassify";
@@ -2402,7 +2402,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Moved to lib/ims/helpers.js (aggregateEventManpower) so Deal Check's Manpower tab can show the
   // same ops-reconciled numbers — see its own comment for why.
   const mpFirstFnDate = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map(f => f?.date).filter(Boolean).map(d => String(d).slice(0, 10)).sort()[0] || null;
-  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps, mpFirstFnDate, settings?.defaultWindowsByPhase);
+  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps, mpFirstFnDate, settings?.defaultWindowsByPhase, settings?.inHouseDihari);
   const { eventLabourDihari, anyLabours } = eventLabourInfo(sel, settings);
   const setEventLabourTotal = (val) => {
     if (!sel || !canEditPlanning) return;
@@ -2422,7 +2422,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const realMandiNum = Number(realMandi) || 0;
 
   const setMp = (i, key, val) => { const patch = setMpPatch(crew, i, key, val); if (patch) saveDept(patch); };
-  const addMp = (type) => saveDept(addMpPatch(crew, type));
+  const addMp = () => saveDept(addMpPatch(crew));
   // Undo a "+ Add crew type" click (e.g. an accidental double-click that left two identical rows) —
   // by the row's own index in mpExtra, not its type, so one of several same-type extras can be
   // removed without taking the others with it.
@@ -4970,6 +4970,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     {ids.filter(id => splitOpen[`${r.type}|${d.date}|${id}`]).map(id => {
                       const wd = winDefs.find(w => w.id === id); const lbl = wd ? wd.label : "this shift";
                       const sp = effSplit(r, d, id); const splitKey = `${r.type}|${d.date}|${id}`;
+                      // our own staff's price per dihari for this type (Admin → Settings → Dihari Timings → In-house labour)
+                      const ihRate = crew.inHouseRate(r.type);
                       return (
                         <span key={"split-" + id} className="basis-full flex flex-wrap items-center gap-2 mt-1 p-2 rounded-md bg-indigo-50/60 ring-1 ring-indigo-100">
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
@@ -4978,6 +4980,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: Math.max(0, sp.total - (Number(e.target.value) || 0)), vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
+                            {ihRate != null && <span className="text-gray-400 tabular-nums" title="In-house price per dihari (Admin → Settings → Dihari Timings → In-house labour)">@ ₹{ihRate.toLocaleString("en-IN")}</span>}
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             Vendor
@@ -7854,18 +7857,10 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   column of filled cards, so drawing it as the outline of the card it would add
                   says what it does without a word of explanation — and gives it a target the
                   width of the rows it joins instead of the width of three words. */}
-              {/* Our own staff sit beside it once Admin -> Settings -> Dihari Timings has the
-                  In-house Labour type: the line takes that type's price per dihari. */}
-              <div className="px-2.5 pb-2.5 flex flex-wrap gap-2">
-                <button onClick={() => addMp()} disabled={!canEditPlanning} className="flex-1 min-w-[10rem] rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
+              <div className="px-2.5 pb-2.5">
+                <button onClick={addMp} disabled={!canEditPlanning} className="w-full rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
                   <span aria-hidden="true" className="text-base leading-none">+</span> Add crew type
                 </button>
-                {crew.dihari[IN_HOUSE_LABOUR] && (
-                  <button onClick={() => addMp(IN_HOUSE_LABOUR)} disabled={!canEditPlanning} title={`Our own staff at ₹${Number(crew.dihari[IN_HOUSE_LABOUR].rate) || 0} per dihari (Admin → Settings → Dihari Timings)`}
-                    className="flex-1 min-w-[10rem] rounded-xl border-2 border-dashed border-blue-200 hover:border-blue-300 hover:bg-blue-50/50 text-blue-600 text-[13px] font-semibold py-2.5 flex items-center justify-center gap-1.5 transition-colors">
-                    <span aria-hidden="true" className="text-base leading-none">+</span> In-house labour
-                  </button>
-                )}
               </div>
               </fieldset>
             </div>
@@ -9936,7 +9931,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             <div className="text-[10px] text-gray-400">Set the crew per day & per dihari (shift). Add a dihari to split a day — e.g. 2 in the day shift + 1 in the evening; each shift is billed. Set 0 or remove to drop one.</div>
                             {sched.map((d, di) => {
                               const ids = orderWinIds(effWinIds(r, d) || [], winDefs, d.date);
-                              const dayCost = mpDayCost(r, d, mpDay, mpWin, mpWinCount, rate);
+                              const dayCost = mpDayCost(r, d, mpDay, mpWin, mpWinCount, rate) + crew.inHouseDelta({ ...r, schedule: [d] }); // + split in-house crew at its own price
                               const hasSlots = winDefs.length > 0 || ids.length > 0;
                               return (
                                 <div key={di} className="flex items-start gap-2 flex-wrap text-[11px] py-1.5">
