@@ -6624,43 +6624,18 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const projMargin = totIncome > 0 ? ((totIncome - totPlanned) / totIncome) * 100 : 0;
                   const finalMargin = totIncome > 0 ? ((totIncome - totActual) / totIncome) * 100 : 0;
 
-                  // ── NET PROFITABILITY (deal-wide, not the department income-share view above) ──
-                  // What the owner actually asks after an event: what did the deal clear against
-                  // real cost, not the projection. Reads the same deal-wide fields the GYV & Buffer
-                  // tab's own "Net profitability" card does (dcCostRollup.grand/grandActual/
-                  // commissionTotal/dealAmount) rather than the plDept/plActual rollup above — GYV
-                  // fixed and buffer are company-level overhead, never split to a department, so
-                  // they're invisible to that rollup.
-                  // Planning's figures only (plGrandPlanned / plGrandActual): with nothing logged yet the actual is Planning's, not Build's projection.
-                  const { plGrandPlanned: projInternalCost, plGrandActual: actualInternalCost, hasActuals: dealHasActuals, commissionTotal, venueDiscount } = dcCostRollup;
-                  const netProfitActual = dcDealAmount - commissionTotal - actualInternalCost;
-                  const profitPctActual = dcDealAmount > 0 ? Math.round((netProfitActual / dcDealAmount) * 100) : 0;
-                  const health2 = profitPctActual >= 20
-                    ? { ink: GOOD, soft: GOOD_SOFT, label: "Healthy" }
-                    : profitPctActual >= 10
-                      ? { ink: GOLD, soft: GOLD_SOFT, label: "Moderate" }
-                      : profitPctActual >= 0
-                        ? { ink: BAD, soft: BAD_SOFT, label: "Low" }
-                        : { ink: BAD, soft: BAD_SOFT, label: "Loss" };
-
                   const SUM_TILE = { background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 11, boxShadow: CARD_SHADOW, padding: "9px 13px", minWidth: 0 };
                   const EYEBROW = { fontSize: 9.5, fontWeight: 700, letterSpacing: 1, textTransform: "uppercase", color: INK_2, marginBottom: 4, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
                   const lateKindLabel = { removed: { text: "Removed", ink: BAD, soft: BAD_SOFT }, swapped: { text: "Swapped out", ink: GOLD, soft: GOLD_SOFT }, cut: { text: "Qty cut", ink: INK_2, soft: CHIP_BG } };
                   const lateWhen = (at) => at ? new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
                   const totDelta = totActual - totPlanned;
                   const allLateCharges = rows.flatMap(({ d }) => (plActual[d]?.lateCharges || []).filter((r) => (Number(r.total) || 0) > 0).map((r) => ({ ...r, dept: d })));
-                  const allExpenses = rows.flatMap(({ d }) => (plActual[d]?.expenses || []).filter((e) => (Number(e.amount) || 0) > 0).map((e) => ({ ...e, dept: d })));
                   const breakdownKey = "pl:breakdown";
                   const breakdownOpen = dcCollapsedFnBlocks[breakdownKey] !== undefined ? dcCollapsedFnBlocks[breakdownKey] : true;
                   const toggleBreakdown = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [breakdownKey]: !breakdownOpen }));
                   const lateKey = "pl:latecharges";
                   const lateOpen = dcCollapsedFnBlocks[lateKey] !== undefined ? dcCollapsedFnBlocks[lateKey] : true;
                   const toggleLate = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [lateKey]: !lateOpen }));
-                  // On-site expenses list: closed by default (owner 2026-12-22), header keeps the count + total.
-                  const expKey = "pl:onsiteexp";
-                  const expOpen = dcCollapsedFnBlocks[expKey] === true;
-                  const toggleExp = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [expKey]: !expOpen }));
-                  const expTotal = allExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
                   // Actually spent per department - the same figure IMS Planning's Dept Ops "Actual cost" card shows (spentByDept).
                   const spentAll = dcCostRollup.spentByDept || {};
                   const spentRows = plDepts.map((d) => ({ d, s: spentAll[d] })).filter((r) => r.s && (r.s.logged || (plDept[r.d]?.total || 0) > 0));
@@ -6670,9 +6645,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const spentOpen = dcCollapsedFnBlocks[spentKey] !== undefined ? dcCollapsedFnBlocks[spentKey] : true;
                   const toggleSpent = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [spentKey]: !spentOpen }));
                   const SPENT_ICON = { Furniture: "🛋️", Floral: "🌸", Structure: "🏛️", Tenting: "⛺", Transport: "🚚", Lighting: "💡", Fabric: "🧵", Others: "📦" };
-                  const profitKey = "pl:profit";
-                  const profitOpen = dcCollapsedFnBlocks[profitKey] !== undefined ? dcCollapsedFnBlocks[profitKey] : true;
-                  const toggleProfit = () => setDcCollapsedFnBlocks((prev) => ({ ...prev, [profitKey]: !profitOpen }));
 
                   return (
                     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -6777,21 +6749,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                 })}
                               </div>
                             )}
-                            {allExpenses.length > 0 && (
-                              <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px dashed ${TILE_BORDER}` }}>
-                                <button type="button" onClick={toggleExp} aria-expanded={expOpen} style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: 0, border: "none", background: "transparent", cursor: "pointer", textAlign: "left", font: "inherit", marginBottom: expOpen ? 6 : 0 }}>
-                                  <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, flex: "1 1 auto" }}>On-site expenses logged ({allExpenses.length})</span>
-                                  <span style={{ fontSize: 11, fontWeight: 650, color: INK_2, flexShrink: 0, ...NUM }}>{fmt(expTotal)}</span>
-                                  <span aria-hidden="true" style={{ fontSize: 10, color: INK_3, flexShrink: 0, display: "inline-block", transform: expOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
-                                </button>
-                                {expOpen && allExpenses.map((e, ei) => (
-                                  <div key={ei} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "6px 9px", borderRadius: 8, background: TILE_BG, fontSize: 12, marginTop: ei ? 4 : 0 }}>
-                                    <span style={{ color: INK_2 }}>{(e.label || e.category || "Expense")}{e.dept ? ` · ${e.dept}` : ""}{e.loggedDept && e.loggedDept !== e.dept ? ` (logged under ${e.loggedDept})` : ""}</span>
-                                    <span style={{ fontWeight: 650, ...NUM }}>{fmt(Number(e.amount) || 0)}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
                           </div>}
                         </div>
                       </div>
@@ -6837,58 +6794,6 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                         </div>
                       </div>
                       )}
-
-                      {/* ── NET PROFITABILITY ── Same card the GYV & Buffer tab shows, set against
-                          actual cost instead of the live/smart-quote figure — this tab is a
-                          retrospective, not a planning tool, so there's no margin slider here. */}
-                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, boxShadow: CARD_SHADOW, overflow: "hidden", display: "flex" }}>
-                        <div aria-hidden="true" style={{ width: 4, flexShrink: 0, background: health2.ink }} />
-                        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                          <div onClick={toggleProfit} className="dc2-hd" style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px", cursor: "pointer", borderBottom: profitOpen ? `1px solid ${HAIRLINE}` : "none" }}>
-                            <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 36, height: 36, borderRadius: 10, flexShrink: 0, fontSize: 17, lineHeight: 1, background: health2.soft }}>📊</span>
-                            <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-                              <div style={{ fontSize: 15.5, fontWeight: 700, color: INK, letterSpacing: -0.35, lineHeight: 1.2 }}>Net profitability</div>
-                              <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3 }}>What is left after the project cost and commission come out of the client quote — against {dealHasActuals ? "actual" : "planned (no actuals logged yet)"} cost.</div>
-                            </div>
-                            <span style={{ flexShrink: 0, fontSize: 10, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", padding: "4px 10px", borderRadius: 999, background: health2.soft, color: health2.ink, whiteSpace: "nowrap", ...NUM }}>{health2.label} · {profitPctActual}%</span>
-                            <span aria-hidden="true" style={{ fontSize: 11, color: INK_3, flexShrink: 0, display: "inline-block", transform: profitOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>
-                          </div>
-                          {profitOpen && <div style={{ padding: "12px 15px 14px", display: "flex", flexDirection: "column", gap: 12 }}>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 12 }}>
-                              {[
-                                { k: "Client quote", sub: venueDiscount > 0 ? `after −${fmt(venueDiscount)} venue discount` : (Number(cli?.negotiatedAmount) > 0 ? "negotiated" : "from Build screen"), v: fmt(dcDealAmount), tone: INK },
-                                { k: "Planned internal cost", sub: "as IMS Planning has it · base + GYV + buffer, no commission", v: fmt(projInternalCost), tone: INK },
-                                { k: "Commission", sub: "set per venue in IMS", v: fmt(commissionTotal), tone: INK },
-                                { k: "Actual internal cost", sub: dealHasActuals ? "full cost: rental, crew and bills" : "nothing logged yet · Planning figures", v: fmt(actualInternalCost), tone: dealHasActuals ? INK : INK_3 },
-                                { k: "Net profit", sub: `${profitPctActual}% margin`, v: fmt(netProfitActual), tone: health2.ink },
-                              ].map(x => (
-                                <div key={x.k} className="dc2-row" style={{ borderRadius: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}`, padding: "10px 12px" }}>
-                                  <div style={{ fontSize: 10.5, fontWeight: 700, color: INK, letterSpacing: 0.8, textTransform: "uppercase" }}>{x.k}</div>
-                                  <div style={{ fontSize: 17, fontWeight: 750, color: x.tone, letterSpacing: -0.45, lineHeight: 1.1, marginTop: 6, ...NUM }}>{x.v}</div>
-                                  <div style={{ fontSize: 10, color: INK_3, marginTop: 3 }}>{x.sub}</div>
-                                </div>
-                              ))}
-                            </div>
-                            <div>
-                              <div style={{ height: 7, borderRadius: 999, background: TILE_BG, border: `1px solid ${TILE_BORDER}`, overflow: "hidden" }}>
-                                <div style={{ height: "100%", background: health2.ink, width: `${Math.min(100, Math.max(0, profitPctActual))}%`, transition: "width 0.3s ease" }} />
-                              </div>
-                              <div style={{ textAlign: "right", marginTop: 7, fontSize: 11, color: INK_3, ...NUM }}>Bar is margin against a 100% scale</div>
-                            </div>
-                          </div>}
-                        </div>
-                      </div>
-
-                      <div className="dc2-card" style={{ background: CARD_BG, border: `1px solid ${CARD_BORDER}`, borderRadius: 14, padding: "13px 15px", fontSize: 11.5, color: INK_3, lineHeight: 1.6 }}>
-                        Each cost line pools every department's planned and actual cost for that category — the same split
-                        the <b style={{ color: INK_2 }}>GYV &amp; Buffer</b> tab uses, just set beside the actual Ops has logged
-                        instead of collapsed into one deal-wide figure. Actual cost is whatever Ops has entered so far in
-                        IMS Dept Ops and the Site tab — real mandi bills, on-site expenses, any crew a dept head changed, and
-                        the rental of inventory removed, cut or swapped out in the 48 hours before the event (the stock was
-                        already held, so it is still billed; a swap bills the item taken out on top of the one brought in).
-                        Late changes to truss, fabric, carpets and prints aren't logged, so they don't show here. A cost
-                        line shows its planned figure as actual until Ops logs something real for it.
-                      </div>
                     </div>
                   );
                 })() : dcActiveTab === "commission" ? (() => {

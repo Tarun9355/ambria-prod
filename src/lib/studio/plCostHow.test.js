@@ -145,6 +145,8 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
+    // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
+    expect(dc).not.toContain("On-site expenses logged");
     expect(dc).toMatch(/const gaps = imsListGapsOf\(\{ sel, inventory: inv,/);
     expect(dc).toContain("Object.entries(gaps).forEach(([d, g]) => { if (deptActual[d]) Object.assign(deptActual[d], g); });");
     const studio = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");

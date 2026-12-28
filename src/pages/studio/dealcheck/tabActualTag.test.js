@@ -30,7 +30,11 @@ describe("Deal Check P&L: Build plans the breakdown, Net profitability on Planni
   it("planned and actual internal cost are Planning's: Planning crew in the plan, and Planning's figure where nothing is logged", () => {
     expect(dc).toContain("const plBasePlanned = base + mpDelta;");
     expect(dc).toContain("const plGrandActual = baseActual + Math.round(baseActual * 0.05) + Math.round(baseActual * 0.03);");
-    expect(dc).toContain("const { plGrandPlanned: projInternalCost, plGrandActual: actualInternalCost, hasActuals: dealHasActuals, commissionTotal, venueDiscount } = dcCostRollup;");
     expect(dc).not.toContain("dealHasActuals ? actualInternalCostLogged : projInternalCost");
+  });
+  it("the P&L tab has no Net profitability card or closing note any more (owner 2026-12-28: \"remove these sections also\")", () => {
+    expect(dc).not.toContain("── NET PROFITABILITY ── Same card the GYV & Buffer tab shows");
+    expect(dc).not.toContain("Each cost line pools every department's planned and actual cost");
+    expect(dc).not.toContain('const profitKey = "pl:profit";');
   });
 });
