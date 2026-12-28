@@ -74,7 +74,7 @@ describe("IMS Dept Ops shows Casual Labour with Manpower", () => {
   it("splits the Ops rows: Casual Labour for the Manpower panel, the rest for the Actuals list", () => {
     expect(src).toMatch(/const opsCasual = opsExpenses\.filter\(isCasualLabourExpense\);/);
     expect(src).toMatch(/const opsOtherExpenses = opsExpenses\.filter\(\(e\) => !isCasualLabourExpense\(e\)\);/);
-    expect(src).toMatch(/return opsOtherExpenses\.map\(\(ex, i\) => \(/); // wrapped to show each bill's receipt (Ops note 2026-12-28)
+    expect(src).toMatch(/\{opsOtherExpenses\.map\(\(ex, i\) => \(/);
     expect(src).not.toMatch(/\{opsExpenses\.map\(\(ex, i\) => \(/);
   });
   it("Actual cost still counts every Ops row (Net unchanged) and the crew figure is not touched", () => {

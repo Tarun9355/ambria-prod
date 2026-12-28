@@ -15,17 +15,3 @@ export function receiptFilesOf(e) {
   });
   return out;
 }
-
-// One bill split across departments comes back as several rows, each with the same files: in one list its files show once,
-// on the first of its rows. Returns the files per row, in the rows' order.
-export function receiptsOncePerExpense(rows) {
-  const shown = new Set();
-  return (Array.isArray(rows) ? rows : []).map((e) => {
-    const files = receiptFilesOf(e);
-    const id = e?.expenseId;
-    if (id == null || id === "") return files;
-    if (shown.has(id)) return [];
-    if (files.length) shown.add(id);
-    return files;
-  });
-}

@@ -85,7 +85,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
     expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });
     expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items · bought items actual = Ops Purchase bills ₹1,200");
-    expect(plCostHow("rental", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200 }]);
+    expect(plCostHow("rental", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200, bill: true }]);
   });
 
   it("florals / transport / power: IMS Planning planned, Ops bills actual", () => {
@@ -109,7 +109,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     // a department nobody paid through Ops yet keeps its planned crew in the total
     expect(v.depts.find((r) => r.d === "Floral")).toMatchObject({ planned: 29860, actual: null, delta: 0 });
     expect(line("mpVendor").forTotal).toBe(29860 + 14600 + 34490 + 10200);
-    expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600 }]);
+    expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600, bill: true }]);
   });
 
   it("on-site expenses: planned = typed in IMS, actual = those + Ops bills (Purchase is on Buying, not here)", () => {
@@ -138,7 +138,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const paid = plCostLines(c(240000, [bill])).find((r) => r.key === "commission");
     expect(paid).toMatchObject({ planned: 250000, actual: 240000, forTotal: 240000, delta: -10000 });
     const h = plCostHow("commission", c(240000, [bill]));
-    expect(h.items).toEqual([{ label: "Commission On Decor", sub: "Others · 20 Dec · Ajay", amount: 240000 }]);
+    expect(h.items).toEqual([{ label: "Commission On Decor", sub: "Others · 20 Dec · Ajay", amount: 240000, bill: true }]);
     expect(h.depts).toEqual([]);
     expect(h.lines).toEqual(["From Ambria Ops: the commission bill logged there. Deal Check's own commission (₹2,50,000) is not used."]);
     // after On-site expenses, and in the project cost

@@ -23,7 +23,7 @@ import { fetchOpsExpensesHomed, opsExpensesKey, peekOpsExpensesHomed, isMandiExp
 import { opsContractNosFor } from "../../lib/studio/lmsRelink.js";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
 import ReceiptFiles from "../../components/shared/ReceiptFiles"; // an Ops bill's receipt photo / voice note (Ops note 2026-12-28)
-import { receiptsOncePerExpense } from "../../lib/ims/receipts";
+import { receiptFilesOf } from "../../lib/ims/receipts";
 import { venueWithParent, venueCalendarColor, VENUE_CALENDAR_LEGEND, siteSupervisorsFor, normVenue } from "../../lib/ims/fixedVenues";
 import { useInhouseVenues } from "./SupervisorVenues.jsx";
 import { carpetStockFor, validDecision, carpetNotesForRows, carpetPrefNotesForRows } from "../../lib/ims/carpetPlan";
@@ -7656,16 +7656,16 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                   </div>
                   <div className="mt-0.5 text-[11px] text-gray-500 leading-snug">{mpScoped ? "For the whole booking - see All functions" : mpCasualOver > 0 ? `The crew's dihari - ${fmt(mpCasualOver)} more than the crew above, so that much is added` : "The crew's dihari - part of the crew above, not added again"}</div>
                   <ul className="mt-2 divide-y divide-indigo-100/80">
-                    {(() => { const casualReceipts = receiptsOncePerExpense(opsCasual); return opsCasual.map((ex, i) => (
+                    {opsCasual.map((ex, i) => (
                       <li key={"cas" + i} className="py-1.5 flex items-start justify-between gap-2">
                         <span className="min-w-0">
                           <span className="block text-[12.5px] text-gray-800 truncate" title={ex.remarks || ex.description || ""}>{ex.remarks || ex.description || ex.category || "Casual labour"}</span>
                           <span className="block text-[11px] text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}{ex.loggedDept && ex.loggedDept !== dept ? ` · logged under ${ex.loggedDept}` : ""}</span>
-                          <ReceiptFiles files={casualReceipts[i]} className="mt-1" />
+                          <ReceiptFiles files={receiptFilesOf(ex)} className="mt-1" size="sm" />
                         </span>
                         <span className="shrink-0 text-[12.5px] font-semibold tabular-nums text-gray-800">{fmt(Number(ex.amount) || 0)}</span>
                       </li>
-                    )); })()}
+                    ))}
                   </ul>
                 </div>
               )}
@@ -8260,7 +8260,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         <span className="shrink-0 text-sm font-semibold tabular-nums text-gray-800">{fmt(opsCasualTotal)}</span>
                       </button>
                     )}
-                    {(() => { const otherReceipts = receiptsOncePerExpense(opsOtherExpenses); return opsOtherExpenses.map((ex, i) => (
+                    {opsOtherExpenses.map((ex, i) => (
                       <div key={"ops" + i} className="bg-blue-50/60 rounded-lg px-3 py-2 flex flex-col gap-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="shrink-0 max-w-[70%] truncate text-[11px] font-semibold text-blue-700 bg-blue-100 rounded px-2 py-0.5" title={ex.category || ""}>{ex.category || "Expense"}</span>
@@ -8268,9 +8268,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         </div>
                         {ex.remarks && <div className="text-sm text-gray-700 truncate" title={ex.remarks}>{ex.remarks}</div>}
                         <div className="text-xs text-gray-400">{ex.date || ""}{ex.loggedBy ? ` · ${ex.loggedBy}` : ""}{ex.loggedDept && ex.loggedDept !== dept ? ` · logged under ${ex.loggedDept}` : ""}</div>
-                        <ReceiptFiles files={otherReceipts[i]} />
+                        <ReceiptFiles files={receiptFilesOf(ex)} />
                       </div>
-                    )); })()}
+                    ))}
                   </>
                 )}
                 {expenses.length > 0 && (
