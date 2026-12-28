@@ -6619,7 +6619,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   const plCtx = { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0,
                     ops: { mandi: dcCostRollup.opsMandiTotal || 0, conveyance: dcCostRollup.opsConveyanceTotal || 0, genset: dcCostRollup.opsGensetTotal || 0 },
                     // the Commission line: the deal's own commission (the Commission pill) until Ops logs a commission bill (owner 2026-12-28)
-                    commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }, fmt };
+                    commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 },
+                    // the GYV line: the GYV & Buffer tab's GYV fixed (5% of its base cost, no buffer - owner 2026-12-28: "gyv tab wala hi dikhao")
+                    gyv: { amount: dcCostRollup.gyvFixed || 0, base: dcCostRollup.hasActuals ? (dcCostRollup.baseActual || 0) : (dcCostRollup.base || 0) }, fmt };
                   const catTotals = plCostLines(plCtx);
                   const totPlanned = catTotals.reduce((s, r) => s + r.planned, 0);
                   const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);
@@ -6712,7 +6714,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                 </span>
                                 {single ? (
                                   // one figure: Ops' commission bill once logged, else the deal's own commission - no planned / actual (owner 2026-12-28)
-                                  <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.key === "gyv" ? "5% GYV on the cost lines above - no buffer" : r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
+                                  <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.key === "gyv" ? "The GYV & Buffer tab's GYV fixed (5%) - no buffer" : r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
                                 ) : (<>
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>

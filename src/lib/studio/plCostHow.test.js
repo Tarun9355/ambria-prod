@@ -143,25 +143,24 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.lines).toEqual(["From Ambria Ops: the commission bill logged there. Deal Check's own commission (₹2,50,000) is not used."]);
     // after On-site expenses, and in the project cost
     const all = plCostLines(c(240000, [bill]));
-    expect(all.slice(-2).map((r) => r.key)).toEqual(["commission", "gyv"]); // after On-site expenses, GYV last
+    expect(all[all.length - 1].key).toBe("commission"); // after On-site expenses (GYV follows when given)
     // no commission anywhere: no line
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("commission");
   });
 
-  it("GYV: 5% of the cost lines above, commission not counted, no buffer (owner 2026-12-28)", () => {
-    const c = { ...ctx, commission: { planned: 250000, ops: 0 } };
+  it("GYV: the GYV & Buffer tab's GYV fixed (5% of its base cost), no buffer (owner 2026-12-28: \"han gyv tab wala hi dikhao\")", () => {
+    // Simran 1 Dec: GYV fixed ₹48,850 = 5% of the tab's base cost ₹9,77,000
+    const c = { ...ctx, commission: { planned: 250000, ops: 0 }, gyv: { amount: 48850, base: 977000 } };
     const all = plCostLines(c);
-    const costs = all.filter((r) => !["commission", "gyv"].includes(r.key));
-    const g = all.find((r) => r.key === "gyv");
-    expect(g.forTotal).toBe(Math.round(costs.reduce((s, r) => s + r.forTotal, 0) * 0.05));
-    expect(g.planned).toBe(Math.round(costs.reduce((s, r) => s + r.planned, 0) * 0.05));
+    expect(all.find((r) => r.key === "gyv")).toMatchObject({ label: "GYV", planned: 48850, actual: 48850, forTotal: 48850, delta: 0 });
     expect(all.slice(-2).map((r) => r.key)).toEqual(["commission", "gyv"]);
-    expect(plCostHow("gyv", c).lines).toEqual([`5% of the cost lines above (${fmt(g.base)}) - commission is not counted. The 3% buffer is not added here.`]);
+    expect(plCostHow("gyv", c).lines).toEqual(["The GYV & Buffer tab's GYV fixed: 5% of that tab's base cost (₹9,77,000). The 3% buffer is not added here."]);
+    expect(plCostLines(ctx).map((r) => r.key)).not.toContain("gyv"); // none given: no line
   });
 
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
-    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses", "gyv"]);
+    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
     expect(line("rental").planned).toBe(93284 + (81645 + 21057) + (57625 + 4650) + 61780 + (9595 + 44981));
   });
 
@@ -192,6 +191,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }");
     // Commission shows one figure (what the total counts); its "how" says only where it comes from (owner 2026-12-28)
     expect(dc).toContain('const single = r.key === "commission" || r.key === "gyv";');
+    expect(dc).toContain("gyv: { amount: dcCostRollup.gyvFixed || 0, base: dcCostRollup.hasActuals ? (dcCostRollup.baseActual || 0) : (dcCostRollup.base || 0) }");
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toMatch(/gridColumn: "2 \/ span 2"[^\n]*\{fmt\(r\.forTotal\)\}/);
     const how = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
