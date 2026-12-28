@@ -2402,7 +2402,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   // Moved to lib/ims/helpers.js (aggregateEventManpower) so Deal Check's Manpower tab can show the
   // same ops-reconciled numbers — see its own comment for why.
   const mpFirstFnDate = (Array.isArray(sel?.functionsDetail) ? sel.functionsDetail : []).map(f => f?.date).filter(Boolean).map(d => String(d).slice(0, 10)).sort()[0] || null;
-  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps, mpFirstFnDate, settings?.defaultWindowsByPhase, settings?.inHouseDihari);
+  const eventManpower = () => aggregateEventManpower(sel?.manpowerDetail, sel?.deptOps, mpFirstFnDate, settings?.defaultWindowsByPhase, settings?.inHouseDihari, settings?.dihariSchemes);
   const { eventLabourDihari, anyLabours } = eventLabourInfo(sel, settings);
   const setEventLabourTotal = (val) => {
     if (!sel || !canEditPlanning) return;
@@ -4972,6 +4972,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const sp = effSplit(r, d, id); const splitKey = `${r.type}|${d.date}|${id}`;
                       // our own staff's price per dihari for this type (Admin → Settings → Dihari Timings → In-house labour)
                       const ihRate = crew.inHouseRate(r.type);
+                      const ihMult = crew.inHouseMult(r.type, id);
                       return (
                         <span key={"split-" + id} className="basis-full flex flex-wrap items-center gap-2 mt-1 p-2 rounded-md bg-indigo-50/60 ring-1 ring-indigo-100">
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
@@ -4980,7 +4981,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canEditCrew || lock.locked}
                               onChange={e => setSplit(r.type, d.date, id, { vendor: Math.max(0, sp.total - (Number(e.target.value) || 0)), vendorName: sp.vendorName, vendorId: sp.vendorId })}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
-                            {ihRate != null && <span className="text-gray-400 tabular-nums" title="In-house price per dihari (Admin → Settings → Dihari Timings → In-house labour)">@ ₹{ihRate.toLocaleString("en-IN")}</span>}
+                            {(ihRate != null || ihMult > 1) && <span className="text-gray-400 tabular-nums" title="In-house price per dihari and the in-house dihari this shift's hours touch (Admin → Settings → Dihari Timings → In-house labour)">@ ₹{(ihRate != null ? ihRate : Number(r.rate) || 0).toLocaleString("en-IN")}{ihMult > 1 ? ` × ${ihMult} dihari` : ""}</span>}
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             Vendor

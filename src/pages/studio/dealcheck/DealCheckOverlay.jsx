@@ -2390,7 +2390,7 @@ export default function DealCheckOverlay({ ctx }) {
             if (crewSel) {
               try { const c = buildDeptCrew({ sel: crewSel, dept: d, settings: crewSettings, inventory: crewInv, flowerPatterns: dealCheckData?.flowerPatterns || [], catToDept }); out = { cost: c.mpCost, inHouse: c.mpInHouseCost || 0 }; } catch { /* fall back below */ }
             }
-            if (!out) out = { cost: deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari), inHouse: 0 };
+            if (!out) out = { cost: deptMpReconciled(manpowerDetail[d], dd, mpFirstFnDate, dealCheckData?.defaultWindowsByPhase, dealCheckData?.inHouseDihari, dealCheckData?.dihariSchemes), inHouse: 0 };
             return (planningCrewMemo[d] = out);
           };
           const planningCrewCost = (d, dd) => planningCrew(d, dd).cost;

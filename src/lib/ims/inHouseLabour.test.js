@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildDeptCrew } from "./deptCrew";
 import { catToDept } from "./deptClassify";
-import { inHouseRateOf, mpInHouseDelta, deptMpReconciled, aggregateEventManpower } from "./helpers";
+import { inHouseRateOf, mpInHouseDelta, deptMpReconciled, aggregateEventManpower, windowHours, inHouseDihariMult } from "./helpers";
 
 // Owner 2026-12-28: Dihari Timings gets an In-house labour set - our own staff's price per dihari for each labour type
 // (settings.inHouseDihari). The Manpower plan bills the in-house count of a shift's saved In-house / Vendor split at that price.
@@ -45,6 +45,34 @@ describe("in-house crew at its own price", () => {
     const base = build(sel()).mpCost;
     expect(build(sel({ Structure: { mpWinSplit: split } }), {}).mpCost).toBe(base);
     expect(build(sel(), { Labours: { rate: 500 } }).mpCost).toBe(base); // no split saved: whole crew stays at the vendor price
+  });
+
+  it("in-house timings: one dihari per in-house window the split shift's hours touch (owner 2026-12-28)", () => {
+    expect(windowHours("9 AM – 6 PM")).toEqual({ s: 9, e: 18 });
+    expect(windowHours("6PM-2AM")).toEqual({ s: 18, e: 26 });
+    expect(windowHours("12 AM-9 AM")).toEqual({ s: 0, e: 9 });
+    expect(windowHours("Full day")).toEqual({ s: 0, e: 24 });
+    expect(windowHours("morning")).toBe(null);
+    const vendor = { Labours: { rate: 700, windows: [{ id: "w1", label: "9 AM - 6 PM" }, { id: "w2", label: "6 PM - 2 AM" }, { id: "w3", label: "evening" }] } };
+    const ih = { Labours: { rate: 500, windows: [{ id: "h1", label: "9 AM – 5 PM" }, { id: "h2", label: "5 PM – 11 PM" }] } };
+    expect(inHouseDihariMult(ih, vendor, "Labours", "w1")).toBe(2); // 9-6 touches 9-5 and 5-11
+    expect(inHouseDihariMult(ih, vendor, "Labours", "w2")).toBe(1); // 6 PM-2 AM touches only 5-11
+    expect(inHouseDihariMult(ih, vendor, "Labours", "w3")).toBe(1); // unreadable hours: 1
+    expect(inHouseDihariMult({ Labours: { rate: 500 } }, vendor, "Labours", "w1")).toBe(1); // no own timings: the vendor's, 1 each
+    expect(inHouseDihariMult({ Labours: { windows: [{ id: "x", label: "2 AM - 9 AM" }] } }, vendor, "Labours", "w1")).toBe(1); // touches none: still 1
+    // ends touching (6 PM / 6 PM) do not count as overlap
+    expect(inHouseDihariMult({ Labours: { windows: [{ id: "a", label: "6 PM - 11 PM" }, { id: "b", label: "9 AM - 6 PM" }] } }, vendor, "Labours", "w1")).toBe(1);
+  });
+
+  it("the crew bills those in-house dihari: 3 in-house on a 9 AM-6 PM shift over two in-house windows = 6 dihari at the in-house price", () => {
+    const schemes = { Labours: { rate: 700, windows: [{ id: "w1", label: "9 AM - 6 PM" }] } };
+    const ih = { Labours: { rate: 500, windows: [{ id: "h1", label: "9 AM – 5 PM" }, { id: "h2", label: "5 PM – 11 PM" }] } };
+    const s = sel({ Structure: { mpWinSplit: split } });
+    const c = buildDeptCrew({ sel: s, dept: "Structure", settings: { dihariSchemes: schemes, inHouseDihari: ih }, inventory: [], flowerPatterns: [], catToDept: (x) => catToDept(x, {}) });
+    expect(c.inHouseMult("Labours", "w1")).toBe(2);
+    expect(c.mpCost).toBe(2 * 4 * 700 + 3 * (500 * 2 - 700));
+    expect(c.mpInHouseCost).toBe(3 * 500 * 2);
+    expect(deptMpReconciled([labours], { mpWinSplit: split }, D1, {}, ih, schemes) - deptMpReconciled([labours], { mpWinSplit: split }, D1, {})).toBe(3 * (1000 - 700));
   });
 
   it("a price of 0 is a real price (salaried staff); blank is not set", () => {

@@ -8,23 +8,54 @@ import { supabase } from "../../lib/supabase";
 // default_windows columns, so they never clobber that other panel's config for the same type.
 export default function DihariTimingsPanel({ settings, setSettings = null }) {
   const schemes = settings.dihariSchemes || {};
-  // Vendor labour (the labour_types rows below) or In-house labour: our own staff's price per dihari for each of the same types
-  // (owner 2026-12-28), kept in settings.inHouseDihari = { [type]: { rate } }. Planning's Manpower plan bills the in-house count
-  // of a shift's In-house / Vendor split at this price (lib/ims/helpers.js mpInHouseDelta).
+  // Vendor labour (the labour_types rows below) or In-house labour: our own staff's price per dihari and dihari timings for each of
+  // the same types (owner 2026-12-28), kept in the settings row inHouseDihari = { [type]: { rate?, windows?, defaults? } } - no
+  // windows = the vendor timings. Planning's Manpower plan bills the in-house count of a shift's In-house / Vendor split at this
+  // price, one dihari per in-house window the shift's hours touch (lib/ims/helpers.js mpInHouseDelta / inHouseDihariMult).
   const [mode, setMode] = useState("vendor");
+  const defaults = settings.defaultWindowsByPhase || {};
   const inHouse = (settings.inHouseDihari && typeof settings.inHouseDihari === "object") ? settings.inHouseDihari : {};
-  const setInHouseRate = (type, raw) => {
+  // One type's in-house entry, written back through the settings writer (one settings row, only that key changes). A type left
+  // with nothing of its own is dropped, so it reads the vendor price and timings again.
+  const updInHouse = (type, mutator) => {
     if (!setSettings) return;
     setSettings((s) => {
       const cur = { ...((s.inHouseDihari && typeof s.inHouseDihari === "object") ? s.inHouseDihari : {}) };
-      if (raw === "" || raw == null) delete cur[type];
-      else cur[type] = { ...(cur[type] || {}), rate: Math.max(0, parseInt(raw, 10) || 0) };
+      const next = mutator({ ...(cur[type] || {}) });
+      Object.keys(next).forEach((k) => { if (next[k] == null) delete next[k]; });
+      if (Object.keys(next).length) cur[type] = next; else delete cur[type];
       return { ...s, inHouseDihari: cur };
     });
   };
-  const defaults = settings.defaultWindowsByPhase || {};
+  const setInHouseRate = (type, raw) => updInHouse(type, (x) => ({ ...x, rate: raw === "" || raw == null ? null : Math.max(0, parseInt(raw, 10) || 0) }));
+  // Timings: the first edit starts from a copy of the vendor timings (same window ids, so the default ticks carry over).
+  const ihWins = (type) => (Array.isArray(inHouse[type]?.windows) ? inHouse[type].windows : (schemes[type]?.windows || []));
+  const ihDefaults = (type) => (inHouse[type]?.defaults && typeof inHouse[type].defaults === "object" ? inHouse[type].defaults : (defaults[type] || { minusOne: [], event: [], dismantle: [] }));
+  const ownTimings = (type) => Array.isArray(inHouse[type]?.windows);
+  const updInHouseTimings = (type, mutator) => updInHouse(type, (x) => {
+    const base = { windows: (Array.isArray(x.windows) ? x.windows : (schemes[type]?.windows || [])).map((w) => ({ ...w })),
+      defaults: JSON.parse(JSON.stringify(x.defaults || defaults[type] || { minusOne: [], event: [], dismantle: [] })) };
+    return { ...x, ...mutator(base) };
+  });
+  const resetInHouseTimings = (type) => updInHouse(type, (x) => ({ ...x, windows: null, defaults: null }));
+  const [ihDraft, setIhDraft] = useState({});
+  const addInHouseWindow = (type) => {
+    const label = (ihDraft[type] || "").trim();
+    if (!label) return;
+    const id = "h" + Date.now().toString(36).slice(-5);
+    updInHouseTimings(type, (b) => ({ ...b, windows: [...b.windows, { id, label }] }));
+    setIhDraft((prev) => ({ ...prev, [type]: "" }));
+  };
+  const removeInHouseWindow = (type, id) => updInHouseTimings(type, (b) => (b.windows.length <= 1 ? b : {
+    windows: b.windows.filter((w) => w.id !== id),
+    defaults: Object.fromEntries(Object.entries(b.defaults).map(([ph, ids]) => [ph, (Array.isArray(ids) ? ids : []).filter((z) => z !== id)])),
+  }));
+  const toggleInHousePhase = (type, phase, id) => updInHouseTimings(type, (b) => {
+    const cur = Array.isArray(b.defaults[phase]) ? b.defaults[phase] : [];
+    return { ...b, defaults: { ...b.defaults, [phase]: cur.includes(id) ? cur.filter((z) => z !== id) : [...cur, id] } };
+  });
   const types = Object.keys(schemes);
-  const inHouseSet = types.filter((t) => inHouse[t] && inHouse[t].rate != null).length;
+  const inHouseSet = types.filter((t) => inHouse[t] && (inHouse[t].rate != null || Array.isArray(inHouse[t].windows))).length;
 
   const [newTypeName, setNewTypeName] = useState("");
   const [winDraft, setWinDraft] = useState({});
@@ -83,7 +114,7 @@ export default function DihariTimingsPanel({ settings, setSettings = null }) {
         <h4 className="font-semibold text-gray-800">💰 Dihari Timings</h4>
         <p className="text-sm text-gray-500 mt-0.5">{mode === "vendor"
           ? "Define dihari windows + rate for each labour type. Pre-tick which windows apply per phase. Studio Deal Check uses these for booking-level day-wise manpower forecast."
-          : "Our own staff's price per dihari for each labour type."}</p>
+          : "Our own staff's price per dihari and dihari timings for each labour type."}</p>
       </div>
 
       <div role="tablist" aria-label="Labour" className="flex flex-wrap gap-2">
@@ -103,14 +134,15 @@ export default function DihariTimingsPanel({ settings, setSettings = null }) {
               <li><b>Price</b> — ₹ per dihari per person for our own staff of that type.</li>
               <li><b>Where it is used</b> — Planning → Dept Ops → Manpower plan: split a shift into In-house / Vendor. The in-house count is billed at this price, the vendor count at the vendor price.</li>
               <li><b>Blank</b> — the vendor price is used. A shift nobody split stays at the vendor price.</li>
-              <li><b>Shifts</b> — in-house staff work the same dihari windows as the vendor crew (set under Vendor labour).</li>
+              <li><b>Windows</b> — in-house dihari timings. Until you change one they are the vendor timings. A split shift is billed one in-house dihari per in-house window its hours touch (vendor 9 AM – 6 PM over in-house 9 AM – 5 PM and 5 PM – 11 PM = 2 dihari).</li>
             </ol>
           </div>
           {types.length === 0 && <div className="text-center py-10 text-gray-400 text-sm border border-dashed rounded-xl">No labour types yet. Add them under Vendor labour first.</div>}
           {types.map((type) => {
             const sc = schemes[type] || { rate: 0, windows: [] };
             const ih = inHouse[type] && inHouse[type].rate != null ? inHouse[type].rate : "";
-            const wins = sc.windows || [];
+            const wins = ihWins(type);
+            const ihd = ihDefaults(type);
             return (
               <div key={type} className="bg-white border rounded-xl overflow-hidden">
                 <div className="flex items-center justify-between gap-3 px-4 py-3 bg-gray-50 border-b flex-wrap">
@@ -128,11 +160,51 @@ export default function DihariTimingsPanel({ settings, setSettings = null }) {
                   </div>
                   {ih !== "" && setSettings && <button onClick={() => setInHouseRate(type, "")} className="text-gray-400 hover:text-red-500 text-sm">✕ Clear</button>}
                 </div>
-                <div className="px-4 py-3">
-                  <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">⏰ Dihari Windows <span className="normal-case font-normal text-gray-400 tracking-normal">· same as vendor</span></p>
-                  <div className="flex flex-wrap gap-2">
-                    {wins.map((w) => <span key={w.id} className="text-xs bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 font-medium text-gray-600">{w.label}</span>)}
+                <div className="px-4 py-3 border-b">
+                  <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                    <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide">⏰ Dihari Windows {!ownTimings(type) && <span className="normal-case font-normal text-gray-400 tracking-normal">· same as vendor until you change one</span>}</p>
+                    {ownTimings(type) && setSettings && <button onClick={() => resetInHouseTimings(type)} className="text-xs text-gray-400 hover:text-indigo-700">↺ Use vendor timings</button>}
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    {wins.map((w, wi) => (
+                      <div key={w.id} className="flex items-center gap-1 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1">
+                        <input value={w.label} disabled={!setSettings} aria-label={`In-house ${type} window ${wi + 1}`}
+                          onChange={(e) => updInHouseTimings(type, (bb) => ({ ...bb, windows: bb.windows.map((x) => (x.id === w.id ? { ...x, label: e.target.value } : x)) }))}
+                          className="text-xs bg-transparent border-none outline-none w-28 font-medium text-indigo-800" />
+                        {wins.length > 1 && setSettings && <button onClick={() => removeInHouseWindow(type, w.id)} aria-label={`Remove ${w.label}`} className="text-indigo-400 hover:text-red-500 text-xs leading-none">×</button>}
+                      </div>
+                    ))}
                     {wins.length === 0 && <span className="text-xs text-gray-300 italic">No windows defined</span>}
+                    {setSettings && (
+                      <div className="flex items-center gap-1">
+                        <input value={ihDraft[type] || ""} onChange={(e) => setIhDraft((prev) => ({ ...prev, [type]: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") addInHouseWindow(type); }}
+                          placeholder="+ Window label (Enter)" className="text-xs border border-dashed border-indigo-300 rounded-lg px-2 py-1 w-40 focus:w-48 transition-all focus:border-indigo-400 outline-none placeholder-indigo-300" />
+                        {(ihDraft[type] || "").trim() && <button onClick={() => addInHouseWindow(type)} className="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-2 py-1 rounded font-bold">✓</button>}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-gray-400 mt-2">Write times like "9 AM – 5 PM". A split shift is billed one in-house dihari per window its hours touch.</p>
+                </div>
+                <div className="px-4 py-3">
+                  <p className="text-xs font-semibold text-gray-600 uppercase tracking-wide mb-2">✅ Default Windows Per Phase</p>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {PHASES.map((ph) => (
+                      <div key={ph.id} className="border border-gray-200 bg-gray-50 rounded-lg p-2">
+                        <p className="text-xs font-bold text-gray-700 mb-1">{ph.emoji} {ph.label}</p>
+                        <div className="flex flex-wrap gap-1">
+                          {wins.map((w) => {
+                            const on = (ihd[ph.id] || []).includes(w.id);
+                            return (
+                              <button key={w.id} onClick={() => toggleInHousePhase(type, ph.id, w.id)} disabled={!setSettings}
+                                className={"text-[10px] px-2 py-0.5 rounded-full border font-medium " + (on ? "bg-indigo-600 border-indigo-700 text-white" : "bg-white border-gray-200 text-gray-400")}>
+                                {on ? "✓ " : ""}{w.label}
+                              </button>
+                            );
+                          })}
+                          {wins.length === 0 && <span className="text-[10px] text-gray-300 italic">No windows defined</span>}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
