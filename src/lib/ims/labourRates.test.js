@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { emptyLabourRates, labourRatesOf, setInHouseRate, setVendorRate, addVendor, renameVendor, removeVendor } from "./labourRates.js";
+import { emptyLabourRates, labourRatesOf, mergeOpsVendors, vendorTables, setTableRate, hideOpsVendor, showOpsVendor, setInHouseRate, setVendorRate, addVendor, renameVendor, removeVendor } from "./labourRates.js";
 
 describe("labourRatesOf", () => {
   it("fills the full shape from nothing", () => {
     expect(labourRatesOf(undefined)).toEqual(emptyLabourRates());
-    expect(labourRatesOf("junk")).toEqual({ inHouse: {}, vendors: [] });
+    expect(labourRatesOf("junk")).toEqual({ inHouse: {}, vendors: [], hiddenOps: [] });
   });
   it("keeps real rates (0 included), drops blank / negative / text", () => {
     const d = labourRatesOf({ inHouse: { Floral: 800, Fabric: 0, Lighting: "", Tenting: -5, Others: "abc", Structure: "950" } });
@@ -71,6 +71,65 @@ describe("add / rename / remove vendor", () => {
   });
 });
 
+describe("Ambria Ops vendors (one table each)", () => {
+  const ops = mergeOpsVendors({
+    Floral: [{ id: 5, name: "Pintu Florist Vendor" }, { id: 458, name: "Sivender Labour Vendor" }],
+    Structure: [{ id: 458, name: "Sivender  Labour Vendor" }, { id: 12, name: "Satpal Labour Vendor" }],
+    Transport: [],
+  });
+  it("merges a vendor listed under several departments, A-Z", () => {
+    expect(ops.map((o) => [o.opsId, o.name, o.depts])).toEqual([
+      ["5", "Pintu Florist Vendor", ["Floral"]],
+      ["12", "Satpal Labour Vendor", ["Structure"]],
+      ["458", "Sivender Labour Vendor", ["Floral", "Structure"]],
+    ]);
+  });
+  it("every Ops vendor gets a table, hand-added ones after", () => {
+    const d = addVendor(emptyLabourRates(), "Mohan Crew", ops).next;
+    const t = vendorTables(d, ops);
+    expect(t.map((x) => x.name)).toEqual(["Pintu Florist Vendor", "Satpal Labour Vendor", "Sivender Labour Vendor", "Mohan Crew"]);
+    expect(t[0]).toMatchObject({ opsId: "5", entryId: null, rates: {}, fromOps: true });
+    expect(t[3]).toMatchObject({ opsId: null, fromOps: false });
+  });
+  it("a rate on an Ops vendor saves an entry tied to its Ops id", () => {
+    let d = emptyLabourRates();
+    d = setTableRate(d, vendorTables(d, ops)[0], "Floral", "700");
+    expect(d.vendors).toHaveLength(1);
+    expect(d.vendors[0]).toMatchObject({ opsId: "5", name: "Pintu Florist Vendor", rates: { Floral: 700 } });
+    d = setTableRate(d, vendorTables(d, ops)[0], "Others", 500);
+    expect(d.vendors).toHaveLength(1);
+    expect(vendorTables(d, ops)[0].rates).toEqual({ Floral: 700, Others: 500 });
+  });
+  it("a hand-added vendor that Ops later lists is linked by name, not shown twice", () => {
+    let d = { ...emptyLabourRates(), vendors: [{ id: "x", name: "pintu florist vendor", rates: { Floral: 650 } }] };
+    const t = vendorTables(d, ops);
+    expect(t.filter((x) => /pintu/i.test(x.name))).toHaveLength(1);
+    expect(t[0]).toMatchObject({ entryId: "x", rates: { Floral: 650 } });
+    d = setTableRate(d, t[0], "Floral", 680);
+    expect(d.vendors[0]).toMatchObject({ id: "x", opsId: "5", rates: { Floral: 680 } });
+  });
+  it("removing an Ops vendor hides it and keeps its rates; adding its name back restores it", () => {
+    let d = setTableRate(emptyLabourRates(), vendorTables(emptyLabourRates(), ops)[0], "Floral", 700);
+    d = hideOpsVendor(d, "5");
+    expect(vendorTables(d, ops).map((x) => x.name)).not.toContain("Pintu Florist Vendor");
+    const r = addVendor(d, "PINTU florist vendor", ops);
+    expect(r.restored).toBe("Pintu Florist Vendor");
+    expect(vendorTables(r.next, ops)[0].rates).toEqual({ Floral: 700 });
+    expect(showOpsVendor(d, "5").hiddenOps).toEqual([]);
+  });
+  it("an Ops name can't be added or used as a rename", () => {
+    const d = addVendor(emptyLabourRates(), "Mohan", ops).next;
+    expect(addVendor(d, "satpal labour vendor", ops).error).toMatch(/Ambria Ops/);
+    expect(renameVendor(d, d.vendors[0].id, "Satpal Labour Vendor", ops).error).toMatch(/Ambria Ops/);
+  });
+  it("if Ops' list doesn't load, saved Ops vendors with rates still show", () => {
+    const d = setTableRate(emptyLabourRates(), vendorTables(emptyLabourRates(), ops)[1], "Structure", 800);
+    const t = vendorTables(d, []);
+    expect(t).toHaveLength(1);
+    expect(t[0]).toMatchObject({ name: "Satpal Labour Vendor", opsId: "12", rates: { Structure: 800 } });
+  });
+});
+
 describe("wiring", () => {
   const admin = readFileSync(new URL("../../pages/ims/AdminSettingsTab.jsx", import.meta.url), "utf8");
   const access = readFileSync(new URL("./tabAccess.js", import.meta.url), "utf8");
@@ -85,5 +144,7 @@ describe("wiring", () => {
   it("the panel saves to settings.labourRates through the shared rules", () => {
     expect(panel).toMatch(/labourRates: fn\(labourRatesOf\(s\?\.labourRates/);
     expect(panel).toContain("DEPTS");
+    expect(panel).toMatch(/fetchOpsVendors\(d\)/);
+    expect(panel).toContain("vendorTables(data, ops.list)");
   });
 });
