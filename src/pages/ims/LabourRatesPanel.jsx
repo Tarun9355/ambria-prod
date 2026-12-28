@@ -18,6 +18,7 @@ function RateInput({ id, value, onChange, canEdit, label }) {
       <span className="text-xs text-gray-400" aria-hidden="true">₹</span>
       <input id={id} type="number" inputMode="numeric" min="0" step="50" placeholder="—" disabled={!canEdit} aria-label={label}
         value={value ?? ""} onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (["e", "E", "+", "-"].includes(e.key)) e.preventDefault(); }}
         className="w-24 border rounded px-2 py-1 text-sm font-semibold text-right tabular-nums text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-300 disabled:bg-gray-50 disabled:text-gray-500" />
     </span>
   );
@@ -65,7 +66,7 @@ function TypeTable({ type, data, ops, types, canEdit, save }) {
             <td />
           </tr>
           {rows.map((r) => (confirmKey === r.key ? (
-            <tr key={r.key} className="border-t border-red-100 bg-red-50">
+            <tr key={r.key} className="border-t border-red-100 bg-red-50" onKeyDown={(e) => { if (e.key === "Escape") setConfirmKey(""); }}>
               <td colSpan={3} className="px-4 py-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs text-red-700 font-medium">Remove {r.name} from {type}?</span>
@@ -153,8 +154,8 @@ export default function LabourRatesPanel({ settings, setSettings }) {
         <div className="text-center py-6 text-gray-400 text-sm border border-dashed rounded-xl">No crew types yet - add them in 💰 Dihari Timings</div>
       )}
 
-      {[groups.small, groups.big].filter((g) => g.length).map((g, i) => (
-        <div key={i} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">{g.map(table)}</div>
+      {[["small", groups.small], ["big", groups.big]].filter(([, g]) => g.length).map(([k, g]) => (
+        <div key={k} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">{g.map(table)}</div>
       ))}
 
       {unplaced.length > 0 && (

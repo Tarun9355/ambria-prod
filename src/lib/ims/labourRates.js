@@ -33,7 +33,9 @@ const cleanType = (t) => {
 
 // whatever is stored (missing, half-written, an older shape) -> { types: { [type]: full entry } }
 export function labourRatesOf(raw) {
-  const r = raw && typeof raw === "object" ? raw : {};
+  let v = raw;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch { v = null; } } // a settings value can come back as JSON text
+  const r = v && typeof v === "object" ? v : {};
   const types = {};
   if (r.types && typeof r.types === "object") Object.entries(r.types).forEach(([t, v]) => { types[t] = cleanType(v); });
   return { types };

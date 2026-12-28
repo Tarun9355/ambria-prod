@@ -18,6 +18,10 @@ describe("shape", () => {
     const d = labourRatesOf({ types: { Carpenters: { inHouse: "900", rates: { "ops:36": 950, "ops:1": "", "ops:2": -1 }, added: ["own:x", "own:x"], removed: 5 } } });
     expect(d.types.Carpenters).toEqual({ inHouse: 900, rates: { "ops:36": 950 }, names: {}, added: ["own:x"], removed: [] });
   });
+  it("reads a value stored as JSON text too", () => {
+    expect(labourRatesOf(JSON.stringify({ types: { Painters: { inHouse: 700 } } })).types.Painters.inHouse).toBe(700);
+    expect(labourRatesOf("not json")).toEqual(emptyLabourRates());
+  });
   it("crew types come from Dihari Timings, without the old In-house Labour type", () => {
     expect(crewTypesOf({ Labours: {}, Carpenters: {}, "In-house Labour": {} })).toEqual(["Labours", "Carpenters"]);
     expect(crewTypesOf(null)).toEqual([]);
@@ -112,7 +116,7 @@ describe("wiring", () => {
   it("one table per Dihari Timings crew type, saved to settings.labourRates", () => {
     expect(panel).toContain("crewTypesOf(settings?.dihariSchemes)");
     expect(panel).toContain("groupTypesBySize(data, ops.list, types)");
-    expect(panel).toContain("[groups.small, groups.big]");
+    expect(panel).toContain('[["small", groups.small], ["big", groups.big]]');
     expect(panel).toMatch(/labourRates: fn\(labourRatesOf\(s\?\.labourRates/);
     expect(panel).toContain("Remove {r.name} from {type}?");
   });
