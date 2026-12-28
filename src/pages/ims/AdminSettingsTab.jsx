@@ -18,6 +18,7 @@ import { MANPOWER_TYPES, SIT_MULT_DEFAULTS, SIT_MULT_TYPES, DUMPING_LEVELS, EVEN
 import ImsTransportPanel from "./ImsTransportPanel.jsx";
 import { INV_CATS } from "../../lib/inventory/constants";
 import DihariTimingsPanel from "./DihariTimingsPanel.jsx";
+import LabourRatesPanel from "./LabourRatesPanel.jsx"; // in-house + vendor rate per department (owner 2026-12-28)
 import FloralReuseSeasonsPanel from "./FloralReuseSeasonsPanel.jsx";
 import FixedVenuesEditor from "./FixedVenuesEditor.jsx";
 import VenuesEditor from "./VenuesEditor.jsx";
@@ -500,6 +501,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
     { id: "venuemin", label: "🏛️ Fixed Venues" },
     { id: "venuedumping", label: "🚛 Venue Dumping" },
     { id: "dihari", label: "💰 Dihari Timings" },
+    { id: "labourrates", label: "🧾 Labour Rates" },
     { id: "supervisors", label: "👷 Supervisors" },
     { id: "synonyms", label: "🔤 AI Synonyms" },
     { id: "masterdata", label: "🗂️ Master Data" },
@@ -974,6 +976,7 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
         </div>
       )}
       {activePanel === "dihari" && <DihariTimingsPanel settings={settings} />}
+      {activePanel === "labourrates" && <LabourRatesPanel settings={settings} setSettings={canEdit ? setSettings : null} />}
       {activePanel === "mandi" && (
         <div className="space-y-5">
           {/* Artificial Flower Colours */}
