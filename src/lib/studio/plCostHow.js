@@ -203,7 +203,13 @@ export function plCostHow(key, ctx = {}) {
     // cleaned ui ekdum samjh aara hai, aese dikha do"), grouped by the department that logged it ("dept wise dikha do logged under
     // furniture likhne ki need nai hogi fir") - a food bill Furniture logged sits under Furniture though the P&L counts it on Others
     const order = (g) => { const i = depts.indexOf(g); return i < 0 ? depts.length : i; };
-    items = all.map((e) => ({ label: e.label || e.category || e.description || "Expense", group: e.loggedDept || e.department || "Others", amount: num(e.amount) }))
+    // Ops' own note beside it (owner 2026-12-28: "isme note bhi toh tha na vo bhi likho sabke aage jo bhi ops se aaya hai"), unless it
+    // only repeats the category ("auto", "mandi", "Food")
+    const noteOf = (e, label) => {
+      const n = String(e.description || "").trim().replace(/\s+/g, " ");
+      return !n || n === label || /^(auto|mandi)$/i.test(n) || String(e.category || "").toLowerCase().includes(n.toLowerCase()) ? "" : n;
+    };
+    items = all.map((e) => { const label = e.label || e.category || e.description || "Expense"; return { label, note: noteOf(e, label), group: e.loggedDept || e.department || "Others", amount: num(e.amount) }; })
       .filter((i) => i.amount > 0)
       .map((it, i) => ({ it, i })).sort((a, b) => (order(a.it.group) - order(b.it.group)) || (a.i - b.i)).map(({ it }) => it);
     itemsTitle = "On-site expenses logged"; compact = true;

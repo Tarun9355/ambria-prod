@@ -52,7 +52,10 @@ export default function PLCostHow({ how, fmt }) {
                   </div>
                 )}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 9px", borderRadius: 8, background: CARD_BG, border: `1px solid ${TILE_BORDER}`, fontSize: 12 }}>
-                  <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere" }}>{it.label}</span>
+                  <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere" }}>
+                    {it.label}
+                    {it.note && <span style={{ color: INK_3 }}> · {it.note}</span>}
+                  </span>
                   <span style={{ flexShrink: 0, fontWeight: 650, color: INK, ...NUM }}>{fmt(it.amount)}</span>
                 </div>
               </div>

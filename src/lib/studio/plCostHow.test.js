@@ -116,7 +116,10 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(line("expenses")).toMatchObject({ planned: 600, actual: 4002, delta: 3402 });
     const h = plCostHow("expenses", ctx);
     // one clean row per bill, grouped by the department that logged it (owner 2026-12-28: "dept wise dikha do")
-    expect(h.items).toEqual([{ label: "Tea for crew", group: "Tenting", amount: 600 }, { label: "Food Expenses", group: "Tenting", amount: 3402 }]);
+    expect(h.items).toEqual([{ label: "Tea for crew", note: "", group: "Tenting", amount: 600 }, { label: "Food Expenses", note: "kaara farm expenese by sanjay", group: "Tenting", amount: 3402 }]);
+    // Ops' note beside each bill, unless it only repeats the category
+    const n = (description) => plCostHow("expenses", { ...ctx, plActual: { ...plActual, Tenting: { ...plActual.Tenting, expenses: [{ ...food, description }] } } }).items[0].note;
+    expect(n("auto")).toBe(""); expect(n("food")).toBe(""); expect(n("  ")).toBe(""); expect(n("lunch  for 40 labour")).toBe("lunch for 40 labour");
     expect(h).toMatchObject({ itemsTitle: "On-site expenses logged", compact: true, itemsTotal: 4002 });
     // a food bill Furniture logged (the P&L counts it on Others) is under Furniture; groups follow the department order
     const others = { expenses: [{ ...food, department: "Others", loggedDept: "Furniture", amount: 1000 }, { ...food, department: "Others", loggedDept: "Floral", amount: 41000 }], expenseTotal: 42000, typedExpenseTotal: 0 };
