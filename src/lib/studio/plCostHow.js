@@ -202,13 +202,12 @@ export function plCostHow(key, ctx = {}) {
     ];
     items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";
   } else if (key === "commission") {
+    // where the one figure comes from (owner 2026-12-28: "how mai dikha de ops se aara hai ya deal check se commission")
     const rows = opsRows.filter(isCommissionExpense);
-    lines = [
-      "Planned: the deal's commission, as the Commission tab has it (each venue's % from IMS, or the amount set there).",
-      ...(rows.length
-        ? [`Actual: the commission bills logged in Ambria Ops (${rows.length} bill${rows.length === 1 ? "" : "s"}). They replace the deal's commission; it is not added on top.`]
-        : ["No commission bill in Ambria Ops yet - Actual stays blank and the total uses the deal's commission."]),
-    ];
+    const own = num(ctx.commission?.planned);
+    lines = rows.length
+      ? [`From Ambria Ops: the commission ${rows.length === 1 ? "bill" : `bills (${rows.length})`} logged there. Deal Check's own commission${own > 0 ? ` (${fmt(own)})` : ""} is not used.`]
+      : [`From Deal Check: the deal's commission as the Commission tab has it (each venue's % from IMS, or the amount set there). No commission bill in Ambria Ops yet - once one is logged, it is used instead.`];
     items = toItems(rows); itemsTitle = "Commission bills from Ops";
   } else if (key === "expenses") {
     lines = [

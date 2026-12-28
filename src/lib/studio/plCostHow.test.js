@@ -133,13 +133,14 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const c = (opsCommission, extraOps = []) => ({ ...ctx, opsRows: [...ctx.opsRows, ...extraOps], commission: { planned: 250000, ops: opsCommission } });
     const none = plCostLines(c(0)).find((r) => r.key === "commission");
     expect(none).toMatchObject({ label: "Commission", planned: 250000, actual: null, forTotal: 250000, delta: 0 });
-    expect(plCostHow("commission", c(0)).lines.join(" ")).toContain("No commission bill in Ambria Ops yet");
+    expect(plCostHow("commission", c(0)).lines).toEqual(["From Deal Check: the deal's commission as the Commission tab has it (each venue's % from IMS, or the amount set there). No commission bill in Ambria Ops yet - once one is logged, it is used instead."]);
     const bill = { department: "Others", loggedDept: "Others", category: "Commission On Decor", description: "commission", amount: 240000, date: "2026-12-20", loggedBy: "Ajay" };
     const paid = plCostLines(c(240000, [bill])).find((r) => r.key === "commission");
     expect(paid).toMatchObject({ planned: 250000, actual: 240000, forTotal: 240000, delta: -10000 });
     const h = plCostHow("commission", c(240000, [bill]));
     expect(h.items).toEqual([{ label: "Commission On Decor", sub: "Others · 20 Dec · Ajay", amount: 240000 }]);
     expect(h.depts).toEqual([]);
+    expect(h.lines).toEqual(["From Ambria Ops: the commission bill logged there. Deal Check's own commission (₹2,50,000) is not used."]);
     // last line, after On-site expenses, and in the project cost
     const all = plCostLines(c(240000, [bill]));
     expect(all[all.length - 1].key).toBe("commission");
@@ -170,7 +171,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);");
     expect(dc).toContain("{r.actual == null ? \"—\" : fmt(r.actual)}");
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
-    expect(dc).toContain("{howOpen && !single && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
+    expect(dc).not.toContain("{!single && (");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
@@ -178,9 +179,9 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     // Ops commission bills are the Commission line, never an on-site expense too
     expect(dc).toContain("isCrewLabour(e) || isCommissionExpense(e)) return;");
     expect(dc).toContain("commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }");
-    // Commission shows one figure (what the total counts) and has no "how" (owner 2026-12-28)
+    // Commission shows one figure (what the total counts); its "how" says only where it comes from (owner 2026-12-28)
     expect(dc).toContain('const single = r.key === "commission";');
-    expect(dc).toContain("{howOpen && !single && <PLCostHow");
+    expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toMatch(/gridColumn: "2 \/ span 2"[^\n]*\{fmt\(r\.forTotal\)\}/);
     const how = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
     expect(how).toContain("how.compact");

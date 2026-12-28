@@ -6695,7 +6695,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               const howKey = `pl:how:${r.key}`;
                               const howOpen = dcCollapsedFnBlocks[howKey] === true;
                               const toggleHow = (e) => { e.stopPropagation(); setDcCollapsedFnBlocks((prev) => ({ ...prev, [howKey]: !howOpen })); };
-                              // Commission is one figure with no "how" (owner 2026-12-28: "commission mai planned actual nhi show krna and how button bhi nahi")
+                              // Commission is one figure (owner 2026-12-28: "commission mai planned actual nhi show krna"); its "how" says only whether it comes
+                              // from Ops or Deal Check ("how mai dikha de ops se aara hai ya deal check se commission")
                               const single = r.key === "commission";
                               return (
                               <Fragment key={r.key}>
@@ -6703,12 +6704,10 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                 <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                                   <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{r.icon}</span>
                                   <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{r.label}</span>
-                                {!single && (
                                   <button type="button" onClick={toggleHow} aria-expanded={howOpen} title={howOpen ? "Hide how this cost is worked out" : "Show how this cost is worked out"}
-                                      className="dc2-how" style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, border: `1px solid ${howOpen ? "#6F63A8" : TILE_BORDER}`, background: howOpen ? "#EBE8F4" : "transparent", color: "#6F63A8", fontSize: 10.5, fontWeight: 700, cursor: "pointer", lineHeight: 1.4 }}>
-                                      <span aria-hidden="true" style={{ display: "inline-block", fontSize: 8, transform: howOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
-                                    </button>
-                                  )}
+                                    className="dc2-how" style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", gap: 4, padding: "2px 8px", borderRadius: 999, border: `1px solid ${howOpen ? "#6F63A8" : TILE_BORDER}`, background: howOpen ? "#EBE8F4" : "transparent", color: "#6F63A8", fontSize: 10.5, fontWeight: 700, cursor: "pointer", lineHeight: 1.4 }}>
+                                    <span aria-hidden="true" style={{ display: "inline-block", fontSize: 8, transform: howOpen ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
+                                  </button>
                                 </span>
                                 {single ? (
                                   // one figure: Ops' commission bill once logged, else the deal's own commission - no planned / actual (owner 2026-12-28)
@@ -6719,7 +6718,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
                                 </>)}
                               </div>
-                              {howOpen && !single && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}
+                              {howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}
                               </Fragment>
                               );
                             })}
