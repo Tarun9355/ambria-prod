@@ -63,7 +63,6 @@ export const SETTINGS_PANELS = [
   { id: "venuemin", label: "🏛️ Fixed Venues" },
   { id: "venuedumping", label: "🚛 Venue Dumping" },
   { id: "dihari", label: "💰 Dihari Timings" },
-  { id: "labourrates", label: "🧾 Labour Rates" },
   { id: "supervisors", label: "👷 Supervisors" },
   { id: "synonyms", label: "🔤 AI Synonyms" },
   { id: "masterdata", label: "🗂️ Master Data" },
