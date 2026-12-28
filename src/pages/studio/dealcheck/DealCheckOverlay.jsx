@@ -6697,7 +6697,8 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               const toggleHow = (e) => { e.stopPropagation(); setDcCollapsedFnBlocks((prev) => ({ ...prev, [howKey]: !howOpen })); };
                               // Commission is one figure (owner 2026-12-28: "commission mai planned actual nhi show krna"); its "how" says only whether it comes
                               // from Ops or Deal Check ("how mai dikha de ops se aara hai ya deal check se commission")
-                              const single = r.key === "commission";
+                              // GYV too: one figure, 5% of the cost lines, no buffer ("gyv ke liye bhi ek line banao jese commission ka banaya hai")
+                              const single = r.key === "commission" || r.key === "gyv";
                               return (
                               <Fragment key={r.key}>
                               <div className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
@@ -6711,7 +6712,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                 </span>
                                 {single ? (
                                   // one figure: Ops' commission bill once logged, else the deal's own commission - no planned / actual (owner 2026-12-28)
-                                  <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
+                                  <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.key === "gyv" ? "5% GYV on the cost lines above - no buffer" : r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
                                 ) : (<>
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>

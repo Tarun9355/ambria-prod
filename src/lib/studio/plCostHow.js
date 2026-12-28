@@ -14,6 +14,8 @@
 //                                                  commission (Commission pill)    "agar commission ops se nahi aaya abhi tak toh jo
 //                                                                                  deal check pe hai vo dikhega and if ops se aara hai
 //                                                                                  toh hmari app wala nhi dikhana sirf ops wala")
+//   GYV (the whole deal)                           5% of the cost lines above it, commission not counted, no 3% buffer (owner
+//                                                  2026-12-28: "gyv hoga bina buffer amount ke bas 5% ke sath gyv aayega")
 // A line whose Ops bill is not logged yet reads "—" and the total uses its planned figure, so a missing bill never looks like a
 // saving ("Actual blank, total uses planned").
 // Pure: plCostLines(ctx) gives the breakdown's rows; plCostHow(key, ctx) the "how" for one of them, split by department with the
@@ -25,7 +27,10 @@ export const PL_LINES = [
   ["florals", "🌸", "Florals (mandi)"], ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"],
   ["mpInHouse", "🏠", "Manpower · in-house"], ["mpVendor", "👷", "Manpower · vendor"], ["expenses", "🧾", "On-site expenses"],
   ["commission", "🤝", "Commission"],
+  ["gyv", "🏢", "GYV"],
 ];
+export const GYV_PCT = 5; // the same 5% the GYV & Buffer tab takes; the 3% buffer is left out of the P&L
+const COST_KEYS = ["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]; // what GYV is taken on
 // the Ops bill that is each line's actual, and the one department it lands on (where the plan carries it)
 const OPS_LINE = { florals: ["mandi", "Floral"], transport: ["conveyance", "Transport"], power: ["genset", "Lighting"] };
 // what IMS's Inventory blocked tile counts besides the rental (DepartmentOpsTab income.invInIncome) - folded into the rental line
@@ -122,7 +127,8 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
 // delta = forTotal - planned, so a department with no bill yet adds nothing to it.
 export function plCostLines(ctx = {}) {
   const depts = ctx.depts || [];
-  return PL_LINES.map(([key, icon, label]) => {
+  const rows = PL_LINES.map(([key, icon, label]) => {
+    if (key === "gyv") return { key, icon, label, planned: 0, actual: null, forTotal: 0, delta: 0 }; // filled in below, off the cost lines
     if (key === "commission") {
       // the whole deal's: the deal's own commission until Ops logs a commission bill, then Ops' figure only (not added on top)
       const planned = num(ctx.commission?.planned);
@@ -137,7 +143,15 @@ export function plCostLines(ctx = {}) {
       if (r.actual != null && r.actual > 0) logged = true;
     });
     return { key, icon, label, planned, actual: logged ? forTotal : null, forTotal, delta: forTotal - planned };
-  }).filter((r) => r.planned > 0 || r.forTotal > 0);
+  });
+  const gyv = rows.find((r) => r.key === "gyv");
+  const costs = rows.filter((r) => COST_KEYS.includes(r.key));
+  gyv.planned = Math.round(costs.reduce((s, r) => s + r.planned, 0) * GYV_PCT / 100);
+  gyv.forTotal = Math.round(costs.reduce((s, r) => s + r.forTotal, 0) * GYV_PCT / 100);
+  gyv.actual = gyv.forTotal;
+  gyv.delta = gyv.forTotal - gyv.planned;
+  gyv.base = costs.reduce((s, r) => s + r.forTotal, 0);
+  return rows.filter((r) => r.planned > 0 || r.forTotal > 0);
 }
 
 export function plCostHow(key, ctx = {}) {
@@ -201,6 +215,9 @@ export function plCostHow(key, ctx = {}) {
       rows.length ? "Actual: the Casual Labour paid through Ambria Ops, department by department." : "No Casual Labour paid through Ambria Ops yet - Actual stays blank and the total uses the planned crew.",
     ];
     items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";
+  } else if (key === "gyv") {
+    const g = plCostLines(ctx).find((r) => r.key === "gyv");
+    lines = [`${GYV_PCT}% of the cost lines above (${fmt(g ? g.base : 0)}) - commission is not counted. The 3% buffer is not added here.`];
   } else if (key === "commission") {
     // where the one figure comes from (owner 2026-12-28: "how mai dikha de ops se aara hai ya deal check se commission")
     const rows = opsRows.filter(isCommissionExpense);
