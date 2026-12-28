@@ -52,6 +52,17 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("truss");
   });
 
+  it("items added on trucks at dispatch are in the rental actual, as IMS's Inventory blocked has them (owner 2026-12-28)", () => {
+    const tr = { name: "Pearl mala", qty: 12, total: 10800, dept: "Lighting", where: "DL1MV7164 · Raju" };
+    const c = { ...ctx, plActual: { ...plActual, Lighting: { ...plActual.Lighting, truckExtras: 10800, truckExtraRows: [tr] } } };
+    const li = plDeptLine("rental", "Lighting", c);
+    expect(li).toMatchObject({ planned: 61780, actual: 61780 + 10800 });
+    expect(li.note).toBe("IMS Inventory blocked ₹72,580: ₹61,780 rental + ₹10,800 added on trucks");
+    const h = plCostHow("rental", c);
+    expect(h.items[0]).toEqual({ label: "Pearl mala ×12", sub: "added on trucks · Lighting · DL1MV7164 · Raju", amount: 10800 });
+    expect(h.itemsTitle).toBe("Added on trucks + Purchase bills from Ops");
+  });
+
   it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
     expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });
@@ -115,6 +126,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
+    expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the Truss pill says it is steel + cloth (owner 2026-12-28), and so does the Truss tab's total
     expect(dc).toContain("steel + ₹${Math.round(truss - trussSteel).toLocaleString(\"en-IN\")} cloth (Liza / masking / curtains)`");
     const tt = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/tabs/DCTrussTab.jsx"), "utf8");

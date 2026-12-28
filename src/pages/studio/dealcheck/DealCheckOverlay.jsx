@@ -2493,13 +2493,23 @@ export default function DealCheckOverlay({ ctx }) {
           // Items IMS ops added on a truck at dispatch (not in the deal) - their rent is a cost of doing this event, so it is in
           // the internal cost (and so in the margin), never in what the client is billed (owner ask 2026-11-25: "internal cost
           // mai jod do"). Same rows the Inventory tab's "Added on trucks at dispatch" box lists (lib/ims/truckExtraBlocks).
-          const truckExtrasCost = (() => {
+          const truckExtraRowsAll = (() => {
             try {
               const eoTrucks = eventOrderFor(eventOrders, activeClientId)?.trucks;
               const inv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
-              return truckExtraRowsOf(eoTrucks, inv, tripsOf, dealCheckData?.trussInv).reduce((s, r) => s + r.total, 0);
-            } catch { return 0; }
+              return truckExtraRowsOf(eoTrucks, inv, tripsOf, dealCheckData?.trussInv);
+            } catch { return []; }
           })();
+          const truckExtrasCost = truckExtraRowsAll.reduce((s, r) => s + r.total, 0);
+          // Per department too, for the P&L's Inventory rental actual (owner 2026-12-28: "jo extra addons hai vo bhi p&l mai add
+          // hoke dikhao") - IMS's Inventory blocked tile counts each department's own (₹35,890 in income + ₹10,800 added on trucks).
+          // Kept beside deptActual's total, which stays as it was (the deal-wide actual already has truckExtrasCost).
+          truckExtraRowsAll.forEach((r) => {
+            const da = deptActual[r.dept];
+            if (!da) return;
+            da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);
+            (da.truckExtraRows || (da.truckExtraRows = [])).push(r);
+          });
           const base = rental + florals + transport + genset + manpower + truss + buyTotal + produceTotal + truckExtrasCost;
           // the artificial flowers sit in rental now (RC-299), and stay there once mandi is logged - our own stock's rental, as IMS's
           // Inventory blocked has it (owner 2026-12-27: "artificial ka alg mat dikha add krke dikha"; was left out from 2026-12-21)
@@ -6579,7 +6589,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // an unplanned truck a dept head still logged a bill for) must still show up, or
                     // its actual cost silently vanishes from this tab while the GYV tab still counts it.
                     // A Planning crew on a department the Studio plan left at ₹0 is billed deal-wide too (mpDelta), so it shows here.
-                    .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0);
+                    .filter((r) => r.planned > 0 || r.actual?.hasActuals || (r.actual?.manpower || 0) > 0 || (r.actual?.truckExtras || 0) > 0);
                   const totIncome = rows.reduce((s, r) => s + r.income, 0);
                   // One cost line per category, pooled across every department (lib/studio/plCostHow plCostLines - owner 2026-12-28, P&L
                   // note): Inventory rental = IMS's Inventory blocked (truss / fabric / production / bought items folded in) Build vs IMS
