@@ -22,6 +22,7 @@
 // Pure: plCostLines(ctx) gives the breakdown's rows; plCostHow(key, ctx) the "how" for one of them, split by department with the
 // SAME rule (plDeptLine), plus the Ops bills behind it.
 import { isMandiExpense, isConveyanceExpense, isGensetExpense, isPurchaseExpense, isCommissionExpense } from "../ims/opsExpenses";
+import { receiptsOncePerExpense } from "../ims/receipts"; // each Ops bill's receipt photo / voice note (Ops note 2026-12-28)
 
 export const PL_LINES = [
   ["rental", "📦", "Inventory rental"],
@@ -56,8 +57,11 @@ const opsItemSub = (e, homeDept) => [
   fmtDay(e?.date),
   e?.loggedBy || "",
 ].filter(Boolean).join(" · ");
-const toItems = (rows, homeDept) => rows.map((e) => ({ label: opsItemLabel(e), sub: opsItemSub(e, homeDept ?? e?.department) , amount: num(e?.amount) }))
-  .filter((i) => i.amount > 0);
+const toItems = (rows, homeDept) => {
+  const receipts = receiptsOncePerExpense(rows); // the bill's photo, once per bill
+  return rows.map((e, k) => ({ label: opsItemLabel(e), sub: opsItemSub(e, homeDept ?? e?.department), amount: num(e?.amount), ...(receipts[k].length ? { receipts: receipts[k] } : {}) }))
+    .filter((i) => i.amount > 0);
+};
 
 // One line, one department: { planned, actual (null = no Ops bill yet), forTotal (what the total counts), note }.
 // plDept = Build's split (artificial flowers already under rental); plActual = deptActual as IMS Planning has it;
@@ -242,7 +246,8 @@ export function plCostHow(key, ctx = {}) {
       const n = String(e.description || "").trim().replace(/\s+/g, " ");
       return !n || n === label || /^(auto|mandi)$/i.test(n) || String(e.category || "").toLowerCase().includes(n.toLowerCase()) ? "" : n;
     };
-    items = all.map((e) => { const label = e.label || e.category || e.description || "Expense"; return { label, note: noteOf(e, label), group: e.loggedDept || e.department || "Others", amount: num(e.amount) }; })
+    const receipts = receiptsOncePerExpense(all); // Ops bills' photos (a typed IMS row has none)
+    items = all.map((e, k) => { const label = e.label || e.category || e.description || "Expense"; return { label, note: noteOf(e, label), group: e.loggedDept || e.department || "Others", amount: num(e.amount), ...(receipts[k].length ? { receipts: receipts[k] } : {}) }; })
       .filter((i) => i.amount > 0)
       .map((it, i) => ({ it, i })).sort((a, b) => (order(a.it.group) - order(b.it.group)) || (a.i - b.i)).map(({ it }) => it);
     itemsTitle = "On-site expenses logged"; compact = true;

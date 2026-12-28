@@ -2,6 +2,7 @@
 // lib/studio/plCostHow; this only lays it out. Inline styles, like the rest of DealCheckOverlay, with
 // the same colour tokens (lib/studio/dcTokens) so the panel sits in the card without a second palette.
 import { TILE_BG, TILE_BORDER, CARD_BG, INK, INK_2, INK_3, GOOD, BAD } from "../../../lib/studio/dcTokens";
+import ReceiptFiles from "../../../components/shared/ReceiptFiles";
 
 const NUM = { fontVariantNumeric: "tabular-nums" };
 
@@ -52,9 +53,12 @@ export default function PLCostHow({ how, fmt }) {
                   </div>
                 )}
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, padding: "6px 9px", borderRadius: 8, background: CARD_BG, border: `1px solid ${TILE_BORDER}`, fontSize: 12 }}>
-                  <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere" }}>
-                    {it.label}
-                    {it.note && <span style={{ color: INK_3 }}> · {it.note}</span>}
+                  <span style={{ color: INK_2, minWidth: 0, overflowWrap: "anywhere", display: "flex", flexDirection: "column", gap: 5 }}>
+                    <span>
+                      {it.label}
+                      {it.note && <span style={{ color: INK_3 }}> · {it.note}</span>}
+                    </span>
+                    <ReceiptFiles files={it.receipts} />
                   </span>
                   <span style={{ flexShrink: 0, fontWeight: 650, color: INK, ...NUM }}>{fmt(it.amount)}</span>
                 </div>
@@ -65,6 +69,7 @@ export default function PLCostHow({ how, fmt }) {
               <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                 <span style={{ color: INK, overflowWrap: "anywhere" }}>{it.label}</span>
                 {it.sub && <span style={{ fontSize: 10.5, color: INK_3 }}>{it.sub}</span>}
+                <ReceiptFiles files={it.receipts} className="mt-1" />
               </span>
               <span style={{ flexShrink: 0, fontWeight: 600, color: INK, ...NUM }}>{fmt(it.amount)}</span>
             </div>
