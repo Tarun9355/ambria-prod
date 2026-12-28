@@ -46,8 +46,8 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const st = plDeptLine("rental", "Structure", noBills);
     expect(st).toMatchObject({ planned: 62275, actual: 62275 });
     expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items");
-    expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 54576, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 Liza / curtains" });
-    expect(plDeptLine("rental", "Tenting", ctx).note).toBe("IMS Inventory blocked ₹1,32,702: ₹81,645 rental + ₹21,057 truss · + ₹30,000 changed in the last 48 hours");
+    expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 54576, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains)" });
+    expect(plDeptLine("rental", "Tenting", ctx).note).toBe("IMS Inventory blocked ₹1,32,702: ₹81,645 rental + ₹21,057 truss steel · + ₹30,000 changed in the last 48 hours");
     // truss / fabric / production / buying have no lines of their own
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("truss");
   });
@@ -115,5 +115,9 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
+    // the Truss pill says it is steel + cloth (owner 2026-12-28), and so does the Truss tab's total
+    expect(dc).toContain("steel + ₹${Math.round(truss - trussSteel).toLocaleString(\"en-IN\")} cloth (Liza / masking / curtains)`");
+    const tt = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/tabs/DCTrussTab.jsx"), "utf8");
+    expect(tt).toContain("= {fmtRs(fnSteel)} steel + {fmtRs(fnCloth)} cloth (Liza / masking / curtains)");
   });
 });

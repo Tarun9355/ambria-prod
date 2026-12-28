@@ -451,6 +451,9 @@ export default function DCTrussTab({ ctx }) {
                         const fnPalette = fn.fnPalette || "Custom";
                         const anchors = anchorsForPalette(imsPaletteCatalogue, fnPalette);
                         let fnGrand = 0;
+                        // the two parts of Truss total, named on the header (owner 2026-12-28: the pill read ₹67,678 while the P&L showed
+                        // ₹22,697 truss - the rest was the cloth): steel (truss/pillar/beam/batta) and cloth (Liza / masking / curtains)
+                        let fnSteel = 0, fnCloth = 0;
                         // Per-preview-row fabric cost, kept alongside so the collapsed zone card
                         // below can show the SAME truss+fabric total this header sums, instead of
                         // only its own truss/pillar/beam/batta portion with fabric silently missing
@@ -459,6 +462,7 @@ export default function DCTrussTab({ ctx }) {
                         const fabricCostByPreviewIdx = [];
                         previews.forEach(({ zk, pv, row, rowIdx }, idx) => {
                           fnGrand += pv?.costs?.actual || 0; // already halved above for a repeat zone
+                          fnSteel += pv?.costs?.actual || 0;
                           const photoUrl = (fn.elSelectedPhoto || {})[zk];
                           let density = "moderate";
                           if (photoUrl) { const li = libItems.find(l => l.url === photoUrl); if (li?.dims?.drapeDensity) density = li.dims.drapeDensity; }
@@ -473,6 +477,7 @@ export default function DCTrussTab({ ctx }) {
                           const fabCost = calcZoneFabricCost(row, trussInv, anchors, row.drapeDensity || density, row.dcFabricMult, fabricOverflow?.[fn.fnIdx ?? fi]?.[`${zk}|${rowIdx || 0}`]) * (pv?.costs?.isRepeat ? 0.75 : 1); // Old stock first, then New (StudioApp fabricOverflow)
                           fabricCostByPreviewIdx[idx] = fabCost;
                           fnGrand += fabCost;
+                          fnCloth += fabCost;
                         });
                         return (
                         <div key={fi} style={{display:"flex",flexDirection:"column",gap:10}}>
@@ -481,9 +486,10 @@ export default function DCTrussTab({ ctx }) {
                               {fn?.fnType || `Function ${fi+1}`} · {fn?.fnDate || "—"} · {fn?.fnVenue || "—"}
                             </div>
                             {fnGrand > 0 && (
-                              <div style={{display:"flex",alignItems:"baseline",gap:7}}>
+                              <div style={{display:"flex",alignItems:"baseline",gap:7,flexWrap:"wrap",justifyContent:"flex-end"}}>
                                 <span style={{fontSize:10.5,fontWeight:700,letterSpacing:0.6,textTransform:"uppercase",color:INK_2}}>Truss total</span>
                                 <span style={{...NUM,fontSize:16,fontWeight:700,letterSpacing:-0.3,color:"#059669"}}>{fmtRs(fnGrand)}</span>
+                                {fnCloth > 0 && <span style={{...NUM,fontSize:11,color:INK_3}}>= {fmtRs(fnSteel)} steel + {fmtRs(fnCloth)} cloth (Liza / masking / curtains)</span>}
                               </div>
                             )}
                           </div>

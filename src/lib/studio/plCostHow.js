@@ -24,7 +24,7 @@ export const PL_LINES = [
 // the Ops bill that is each line's actual, and the one department it lands on (where the plan carries it)
 const OPS_LINE = { florals: ["mandi", "Floral"], transport: ["conveyance", "Transport"], power: ["genset", "Lighting"] };
 // what IMS's Inventory blocked tile counts besides the rental (DepartmentOpsTab income.invInIncome) - folded into the rental line
-const INV_HELD = [["truss", "truss"], ["fabric", "Liza / curtains"], ["production", "production"], ["buying", "bought items"]];
+const INV_HELD = [["truss", "truss steel"], ["fabric", "truss cloth (Liza / curtains)"], ["production", "production"], ["buying", "bought items"]];
 const NO_BILL = "no Ops bill yet - planned used in the total";
 
 const num = (v) => Number(v) || 0;

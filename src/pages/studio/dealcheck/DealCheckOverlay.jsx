@@ -3269,8 +3269,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // left them sitting at different heights next to each other.
                     const amount = TAB_AMOUNTS[t.id];
                     const on = dcActiveTab === t.id;
+                    // Truss = steel + the cloth on it (owner 2026-12-28: ₹67,678 here vs ₹22,697 "truss" in the P&L was confusing)
+                    const trussSteel = t.id === "truss" ? Object.values(dcCostRollup.dept || {}).reduce((s, x) => s + (Number(x?.truss) || 0), 0) : 0;
+                    const pillTitle = t.id === "truss" && truss > trussSteel && trussSteel > 0
+                      ? `Truss ₹${Math.round(truss).toLocaleString("en-IN")} = ₹${Math.round(trussSteel).toLocaleString("en-IN")} steel + ₹${Math.round(truss - trussSteel).toLocaleString("en-IN")} cloth (Liza / masking / curtains)`
+                      : undefined;
                     return (
-                      <button key={t.id} className="dc-tab" data-on={on?"1":"0"} onClick={()=>setDcActiveTab(t.id)} style={{padding:"6px 11px 5px",borderRadius:999,border:on?"1px solid #221C42":"1px solid rgba(26,26,46,0.10)",cursor:"pointer",fontSize:13,fontWeight:on?700:500,background:on?"#221C42":"#FFFFFF",color:on?"#F5F1E7":textS,whiteSpace:"nowrap",letterSpacing:0.2,position:"relative",display:"inline-flex",flexDirection:"column",alignItems:"flex-start",gap:1,lineHeight:1,flexShrink:0}}>
+                      <button key={t.id} className="dc-tab" data-on={on?"1":"0"} onClick={()=>setDcActiveTab(t.id)} title={pillTitle} style={{padding:"6px 11px 5px",borderRadius:999,border:on?"1px solid #221C42":"1px solid rgba(26,26,46,0.10)",cursor:"pointer",fontSize:13,fontWeight:on?700:500,background:on?"#221C42":"#FFFFFF",color:on?"#F5F1E7":textS,whiteSpace:"nowrap",letterSpacing:0.2,position:"relative",display:"inline-flex",flexDirection:"column",alignItems:"flex-start",gap:1,lineHeight:1,flexShrink:0}}>
                         <span style={{display:"inline-flex",alignItems:"center",gap:6}}>
                           <span style={{fontSize:14,lineHeight:1}}>{t.icon}</span>{t.label}
                           {!t.live && <span style={{marginLeft:6,fontSize:10,padding:"2px 5px",borderRadius:4,background:"rgba(245,158,11,0.18)",color:"#F59E0B",fontWeight:700,letterSpacing:0.4}}>{t.ship}</span>}
