@@ -129,6 +129,24 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.depts.find((r) => r.d === "Tenting").note).toBe("₹600 typed in IMS + ₹3,402 Ops bills");
   });
 
+  it("Commission: the deal's own commission until Ops logs a commission bill, then Ops' figure only (owner 2026-12-28)", () => {
+    const c = (opsCommission, extraOps = []) => ({ ...ctx, opsRows: [...ctx.opsRows, ...extraOps], commission: { planned: 250000, ops: opsCommission } });
+    const none = plCostLines(c(0)).find((r) => r.key === "commission");
+    expect(none).toMatchObject({ label: "Commission", planned: 250000, actual: null, forTotal: 250000, delta: 0 });
+    expect(plCostHow("commission", c(0)).lines.join(" ")).toContain("No commission bill in Ambria Ops yet");
+    const bill = { department: "Others", loggedDept: "Others", category: "Commission On Decor", description: "commission", amount: 240000, date: "2026-12-20", loggedBy: "Ajay" };
+    const paid = plCostLines(c(240000, [bill])).find((r) => r.key === "commission");
+    expect(paid).toMatchObject({ planned: 250000, actual: 240000, forTotal: 240000, delta: -10000 });
+    const h = plCostHow("commission", c(240000, [bill]));
+    expect(h.items).toEqual([{ label: "Commission On Decor", sub: "Others · 20 Dec · Ajay", amount: 240000 }]);
+    expect(h.depts).toEqual([]);
+    // last line, after On-site expenses, and in the project cost
+    const all = plCostLines(c(240000, [bill]));
+    expect(all[all.length - 1].key).toBe("commission");
+    // no commission anywhere: no line
+    expect(plCostLines(ctx).map((r) => r.key)).not.toContain("commission");
+  });
+
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
     expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
@@ -157,6 +175,9 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
     expect(dc).not.toContain("On-site expenses logged (");
+    // Ops commission bills are the Commission line, never an on-site expense too
+    expect(dc).toContain("isCrewLabour(e) || isCommissionExpense(e)) return;");
+    expect(dc).toContain("commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }");
     const how = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
     expect(how).toContain("how.compact");
     expect(dc).toMatch(/const gaps = imsListGapsOf\(\{ sel, inventory: inv,/);

@@ -37,7 +37,7 @@ import { makeEventPlans } from "../../../lib/ims/eventPlans"; // Tenting's Truss
 import { imsListGapsOf } from "../../../lib/ims/imsListGap"; // IMS's Inventory blocked list vs the synced income, per department (P&L rental actual)
 import { truckExtraRowsOf, truckExtraElements, withTruckExtraZone, truckExtraFnIdx } from "../../../lib/ims/truckExtraBlocks"; // those items as rows: shown on the Inventory tab, costed in the internal cost; and counted in the crew
 import { reindexFnIdxPrefixedSet } from "../../../lib/studio/dealCheckReindex.js";
-import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense, isPurchaseExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
+import { isMandiExpense, isConveyanceExpense, isGensetExpense, isCasualLabourExpense, isPurchaseExpense, isCommissionExpense } from "../../../lib/ims/opsExpenses"; // flower-mandi rows from Ambria Ops = the Floral mandi actual (owner 2026-12-18); Conveyance & Cartage = the Transport actual (owner 2026-12-21); Rental Genset = the Power actual (QA 2026-12-21)
 import { lateChargesByDept } from "../../../lib/ims/lateChanges"; // the 48 hours before the event: removed, cut or swapped-out items still cost their rental
 import { buildDealFabricPlan } from "../../../lib/studio/dealFabricPlan.js";
 import { kitClothHomeDept } from "../../../lib/studio/kitFabric.js"; // a kit carrying Fabric Stock cloth files under its main part's department // same fabric-demand aggregation IMS's fabricNeed/fabricGroups read, now shared instead of a second copy
@@ -2324,6 +2324,8 @@ export default function DealCheckOverlay({ ctx }) {
           // cost stayed on the Power line AND the same genset's Ops bill was added again as an on-site expense (Kamal: ₹22,000
           // planned + ₹25,125 Ops). The planned figure only stands in while Ops has none - the Transport rule above.
           const opsGensetTotal = (dcOpsExpenses || []).filter(isGensetExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
+          // Ops commission bills: the P&L's Commission line (owner 2026-12-28), not an on-site expense
+          const opsCommissionTotal = (dcOpsExpenses || []).filter(isCommissionExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
           const effGenset = opsGensetTotal > 0 ? opsGensetTotal : genset;
           const gensetSource = opsGensetTotal > 0 ? "ops" : null;
           // Casual Labour rows from Ops are the crew's own dihari paid through Ops (owner 2026-12-27: "crew ki dihari hi hai ops se,
@@ -2347,7 +2349,7 @@ export default function DealCheckOverlay({ ctx }) {
           const opsExpByDept = {};
           // Mandi rows are the Florals line, Conveyance & Cartage rows the Transport line (effTransport) and Rental Genset rows the
           // Power line (effGenset), so none of them is an on-site expense too.
-          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e) || isCrewLabour(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
+          (dcOpsExpenses || []).forEach(e => { const d = e?.department; if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e) || isCrewLabour(e) || isCommissionExpense(e)) return; (opsExpByDept[d] || (opsExpByDept[d] = [])).push(e); });
           // What each department ACTUALLY SPENT, worked out exactly the way IMS Planning's Dept Ops "Actual cost" card is (owner ask
           // 2026-12-21: "jo planning mai hai wahi dikhne chaiye deal check mai bhi"): that department's Ops rows (already homed -
           // Conveyance & Cartage under Transport, mandi under Floral), the expense rows typed in Dept Ops, and for Floral the mandi
@@ -2362,7 +2364,7 @@ export default function DealCheckOverlay({ ctx }) {
           });
           let actualExpenses = 0;
           Object.values(aDeptOps).forEach(o => { (o?.expenses || []).forEach(e => { actualExpenses += Number(e.amount) || 0; }); });
-          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && !isCrewLabour(e)) actualExpenses += Number(e.amount) || 0; });
+          (dcOpsExpenses || []).forEach(e => { if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && !isCrewLabour(e) && !isCommissionExpense(e)) actualExpenses += Number(e.amount) || 0; }); // commission bills are commission, not cost (GYV subtracts commission on its own)
           // A department's crew cost exactly as IMS Planning → Dept Ops works it out: the same buildDeptCrew (lib/ims/deptCrew)
           // over the event order's synced crew snapshot (dcEoActuals, expanded so its crew traces are back) + the head's edits.
           // deptMpReconciled skips Planning's function-driven per-shift defaults, the setup shift and the edit-basis check, so Deal
@@ -2663,7 +2665,7 @@ export default function DealCheckOverlay({ ctx }) {
           const liveCommissionTotal = (smartQuoteActive && dealAmount > 0) ? Math.round(commissionTotal * (liveQuote / dealAmount)) : commissionTotal;
           return { rental, florals, transport, genset, manpower, truss, buyTotal, produceTotal, truckExtrasCost, base, gyvFixed, bufferCost, grand, clientRevenue, venueDiscount, agencyFee, agencyFeePct, dealAmount, profitPct, fns, dept, DEPTS, deptInv, deptMp, mpRateByType, byFn,
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
-            hasActuals, plGrandPlanned, plGrandActual, actualMandi, opsMandiTotal, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
+            hasActuals, plGrandPlanned, plGrandActual, actualMandi, opsMandiTotal, opsCommissionTotal, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
             smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
         })();
@@ -6615,7 +6617,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // the Ops bills; Manpower split into in-house (Planning, no Ops) and vendor (Planning vs Ops Casual Labour); on-site
                   // expenses IMS typed vs those + Ops bills. A line with no Ops bill yet reads "—" and the totals use its planned figure.
                   const plCtx = { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0,
-                    ops: { mandi: dcCostRollup.opsMandiTotal || 0, conveyance: dcCostRollup.opsConveyanceTotal || 0, genset: dcCostRollup.opsGensetTotal || 0 }, fmt };
+                    ops: { mandi: dcCostRollup.opsMandiTotal || 0, conveyance: dcCostRollup.opsConveyanceTotal || 0, genset: dcCostRollup.opsGensetTotal || 0 },
+                    // the Commission line: the deal's own commission (the Commission pill) until Ops logs a commission bill (owner 2026-12-28)
+                    commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }, fmt };
                   const catTotals = plCostLines(plCtx);
                   const totPlanned = catTotals.reduce((s, r) => s + r.planned, 0);
                   const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);

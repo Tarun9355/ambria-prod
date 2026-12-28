@@ -10,16 +10,21 @@
 //   Manpower · in-house                           planned = Planning's own staff actual = the same (Ops has no bills for them)
 //   Manpower · vendor                             planned = Planning's vendor crew actual = Casual Labour paid through Ops
 //   On-site expenses                              planned = typed in IMS Dept Ops actual = those + the other Ops bills
+//   Commission (the whole deal, not by department) planned = the deal's own     actual = Ops commission bills (owner 2026-12-28:
+//                                                  commission (Commission pill)    "agar commission ops se nahi aaya abhi tak toh jo
+//                                                                                  deal check pe hai vo dikhega and if ops se aara hai
+//                                                                                  toh hmari app wala nhi dikhana sirf ops wala")
 // A line whose Ops bill is not logged yet reads "—" and the total uses its planned figure, so a missing bill never looks like a
 // saving ("Actual blank, total uses planned").
 // Pure: plCostLines(ctx) gives the breakdown's rows; plCostHow(key, ctx) the "how" for one of them, split by department with the
 // SAME rule (plDeptLine), plus the Ops bills behind it.
-import { isMandiExpense, isConveyanceExpense, isGensetExpense, isPurchaseExpense } from "../ims/opsExpenses";
+import { isMandiExpense, isConveyanceExpense, isGensetExpense, isPurchaseExpense, isCommissionExpense } from "../ims/opsExpenses";
 
 export const PL_LINES = [
   ["rental", "📦", "Inventory rental"],
   ["florals", "🌸", "Florals (mandi)"], ["transport", "🚚", "Transport"], ["power", "⚡", "Power / genset"],
   ["mpInHouse", "🏠", "Manpower · in-house"], ["mpVendor", "👷", "Manpower · vendor"], ["expenses", "🧾", "On-site expenses"],
+  ["commission", "🤝", "Commission"],
 ];
 // the Ops bill that is each line's actual, and the one department it lands on (where the plan carries it)
 const OPS_LINE = { florals: ["mandi", "Floral"], transport: ["conveyance", "Transport"], power: ["genset", "Lighting"] };
@@ -118,6 +123,13 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
 export function plCostLines(ctx = {}) {
   const depts = ctx.depts || [];
   return PL_LINES.map(([key, icon, label]) => {
+    if (key === "commission") {
+      // the whole deal's: the deal's own commission until Ops logs a commission bill, then Ops' figure only (not added on top)
+      const planned = num(ctx.commission?.planned);
+      const bill = num(ctx.commission?.ops);
+      const forTotal = bill > 0 ? bill : planned;
+      return { key, icon, label, planned, actual: bill > 0 ? bill : null, forTotal, delta: forTotal - planned };
+    }
     let planned = 0, forTotal = 0, logged = false;
     depts.forEach((d) => {
       const r = plDeptLine(key, d, ctx);
@@ -189,15 +201,24 @@ export function plCostHow(key, ctx = {}) {
       rows.length ? "Actual: the Casual Labour paid through Ambria Ops, department by department." : "No Casual Labour paid through Ambria Ops yet - Actual stays blank and the total uses the planned crew.",
     ];
     items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";
+  } else if (key === "commission") {
+    const rows = opsRows.filter(isCommissionExpense);
+    lines = [
+      "Planned: the deal's commission, as the Commission tab has it (each venue's % from IMS, or the amount set there).",
+      ...(rows.length
+        ? [`Actual: the commission bills logged in Ambria Ops (${rows.length} bill${rows.length === 1 ? "" : "s"}). They replace the deal's commission; it is not added on top.`]
+        : ["No commission bill in Ambria Ops yet - Actual stays blank and the total uses the deal's commission."]),
+    ];
+    items = toItems(rows); itemsTitle = "Commission bills from Ops";
   } else if (key === "expenses") {
     lines = [
       "Planned: the expenses typed in IMS Dept Ops.",
-      "Actual: those plus the other Ambria Ops bills (food, police, repairs, miscellaneous...) - mandi, vehicles, genset and Casual Labour have their own lines above, and Purchase bills are in Inventory rental (bought items).",
+      "Actual: those plus the other Ambria Ops bills (food, police, repairs, miscellaneous...) - mandi, vehicles, genset, Casual Labour and commission have their own lines, and Purchase bills are in Inventory rental (bought items).",
     ];
     const all = depts.flatMap((d) => {
       const a = plActual[d];
       const purchases = new Set(a?.purchaseRows || []);
-      return (a?.expenses || []).filter((e) => !purchases.has(e) && !isPurchaseExpense(e)).map((e) => ({ ...e, department: e?.department || d }));
+      return (a?.expenses || []).filter((e) => !purchases.has(e) && !isPurchaseExpense(e) && !isCommissionExpense(e)).map((e) => ({ ...e, department: e?.department || d }));
     });
     // one plain row per bill, as the old "On-site expenses logged" list had it (owner 2026-12-28: "jese ye ss mai dikhara hai na
     // cleaned ui ekdum samjh aara hai, aese dikha do"), grouped by the department that logged it ("dept wise dikha do logged under

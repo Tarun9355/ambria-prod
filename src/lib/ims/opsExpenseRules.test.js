@@ -113,8 +113,8 @@ describe("wired into Deal Check, Studio and IMS", () => {
 
   it("Deal Check takes mandi from Ops first and never counts those rows again as an expense", () => {
     expect(dc).toContain("const actualMandi = opsMandiTotal > 0 ? opsMandiTotal : (Number(aDeptOps?.Floral?.realMandi) || 0);");
-    expect(dc).toContain("if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e) || isCrewLabour(e)) return;"); // + Casual Labour -> Manpower (2026-12-27)
-    expect(dc).toContain("if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && !isCrewLabour(e)) actualExpenses +=");
+    expect(dc).toContain("if (!d || isMandiExpense(e) || isConveyanceExpense(e) || isGensetExpense(e) || isCrewLabour(e) || isCommissionExpense(e)) return;"); // + Casual Labour -> Manpower (2026-12-27), commission -> its own line (2026-12-28)
+    expect(dc).toContain("if (!isMandiExpense(e) && !isConveyanceExpense(e) && !isGensetExpense(e) && !isCrewLabour(e) && !isCommissionExpense(e)) actualExpenses +=");
   });
 
   it("Deal Check takes Power from the Ops Rental Genset first, instead of the planned genset plus the same genset as an expense", () => {

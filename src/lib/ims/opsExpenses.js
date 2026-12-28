@@ -131,6 +131,10 @@ export const isGensetExpense = (e) => /genset/i.test(String(e?.category || ""));
 // planning vs ops"), not an on-site expense there.
 export const isPurchaseExpense = (e) => !isConveyanceExpense(e) && !isMandiExpense(e) && /\bpurchase\b/i.test(String(e?.category || ""));
 export const isCasualLabourExpense = (e) => /casual\s*labou?r/i.test(String(e?.category || ""));
+// Ops commission bills ("Commission On Decor"): Deal Check's P&L Commission line, which then takes Ops' figure instead of the deal's
+// own commission (owner 2026-12-28: "if ops se commission aara hai toh hmari app wala nhi dikhana sirf ops wala dikhega") - never
+// an on-site expense there.
+export const isCommissionExpense = (e) => /\bcommission\b/i.test(String(e?.category || ""));
 // Food and Miscellaneous bills (crew meals, police and the like on site) are not the cost of the department that paid for them:
 // they count under Others, whoever logged them (owner 2026-12-27: "food expenses others mai jana chaiye na yahan thodi, dept ka
 // part thodi hai"; then of Miscellaneous Expenses: "ye bhi toh others mai jayega").

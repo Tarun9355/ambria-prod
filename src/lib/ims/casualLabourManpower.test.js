@@ -55,8 +55,8 @@ describe("Casual Labour is manpower in the P&L", () => {
   it("Deal Check's rollup is wired this way (source pins)", () => {
     const src = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
     expect(src).toMatch(/const isCrewLabour = \(e\) => isCasualLabourExpense\(e\) && !isMandiExpense\(e\) && !isConveyanceExpense\(e\) && !isGensetExpense\(e\) && DEPTS\.includes\(e\?\.department\);/);
-    expect(src).toMatch(/isGensetExpense\(e\) \|\| isCrewLabour\(e\)\) return; \(opsExpByDept/); // not an on-site expense of its dept
-    expect(src).toMatch(/!isGensetExpense\(e\) && !isCrewLabour\(e\)\) actualExpenses \+=/); // nor deal-wide
+    expect(src).toMatch(/isGensetExpense\(e\) \|\| isCrewLabour\(e\) \|\| isCommissionExpense\(e\)\) return; \(opsExpByDept/); // not an on-site expense of its dept
+    expect(src).toMatch(/!isGensetExpense\(e\) && !isCrewLabour\(e\) && !isCommissionExpense\(e\)\) actualExpenses \+=/); // nor deal-wide
     // the bills are the crew's own dihari (owner 2026-12-27: "double count mat karo"): only what is paid beyond the crew adds
     expect(src).toMatch(/const crewActual = Math\.max\(mpCost, casualLabour\);/);
     expect(src).toMatch(/manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost/);
