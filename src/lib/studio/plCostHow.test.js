@@ -115,7 +115,12 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
   it("on-site expenses: planned = typed in IMS, actual = those + Ops bills (Purchase is on Buying, not here)", () => {
     expect(line("expenses")).toMatchObject({ planned: 600, actual: 4002, delta: 3402 });
     const h = plCostHow("expenses", ctx);
-    expect(h.items.map((i) => i.amount).sort()).toEqual([3402, 600]);
+    // one clean row per bill (owner 2026-12-28): what it was · its department, (logged under ...) when another entered it
+    expect(h.items).toEqual([{ label: "Tea for crew · Tenting", amount: 600 }, { label: "Food Expenses · Tenting", amount: 3402 }]);
+    expect(h).toMatchObject({ itemsTitle: "On-site expenses logged", compact: true, itemsTotal: 4002 });
+    const moved = plCostHow("expenses", { ...ctx, plActual: { ...plActual, Tenting: { ...plActual.Tenting, expenses: [{ ...food, department: "Others", loggedDept: "Furniture" }] } } });
+    expect(moved.items).toEqual([{ label: "Food Expenses · Others (logged under Furniture)", amount: 3402 }]);
+    expect(plCostHow("rental", ctx).compact).toBe(false);
     expect(h.depts.find((r) => r.d === "Tenting").note).toBe("₹600 typed in IMS + ₹3,402 Ops bills");
   });
 
@@ -146,7 +151,9 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
-    expect(dc).not.toContain("On-site expenses logged");
+    expect(dc).not.toContain("On-site expenses logged (");
+    const how = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
+    expect(how).toContain("how.compact");
     expect(dc).toMatch(/const gaps = imsListGapsOf\(\{ sel, inventory: inv,/);
     expect(dc).toContain("Object.entries(gaps).forEach(([d, g]) => { if (deptActual[d]) Object.assign(deptActual[d], g); });");
     const studio = readFileSync(resolve(__dirname, "../../pages/studio/StudioApp.jsx"), "utf8");

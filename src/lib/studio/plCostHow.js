@@ -138,6 +138,7 @@ export function plCostHow(key, ctx = {}) {
   let lines = [];
   let items = [];
   let itemsTitle = "";
+  let compact = false; // one plain row per item (label · department, amount) - the On-site expenses list
   const billLines = (what, rows, label) => rows.length
     ? [`Actual: the ${what} bills logged in Ambria Ops (${rows.length} bill${rows.length === 1 ? "" : "s"}). They replace the plan; it is not added on top.`]
     : [`No ${label} bill in Ambria Ops yet - Actual stays blank and the total uses the planned figure.`];
@@ -198,9 +199,16 @@ export function plCostHow(key, ctx = {}) {
       const purchases = new Set(a?.purchaseRows || []);
       return (a?.expenses || []).filter((e) => !purchases.has(e) && !isPurchaseExpense(e)).map((e) => ({ ...e, department: e?.department || d }));
     });
-    items = toItems(all); itemsTitle = "Expenses";
+    // one row per bill, as the old "On-site expenses logged" list had it (owner 2026-12-28: "jese ye ss mai dikhara hai na cleaned ui
+    // ekdum samjh aara hai, aese dikha do"): what it was · the department it is on (logged under the one that entered it, if another)
+    items = all.map((e) => {
+      const d = e.department || "";
+      const moved = e.loggedDept && e.loggedDept !== d ? ` (logged under ${e.loggedDept})` : "";
+      return { label: `${e.label || e.category || e.description || "Expense"}${d ? ` · ${d}` : ""}${moved}`, amount: num(e.amount) };
+    }).filter((i) => i.amount > 0);
+    itemsTitle = "On-site expenses logged"; compact = true;
   }
 
   const itemsTotal = items.reduce((s, i) => s + i.amount, 0);
-  return { lines, depts: deptRows, items, itemsTitle, itemsTotal };
+  return { lines, depts: deptRows, items, itemsTitle, itemsTotal, compact };
 }
