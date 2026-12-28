@@ -170,7 +170,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);");
     expect(dc).toContain("{r.actual == null ? \"—\" : fmt(r.actual)}");
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
-    expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
+    expect(dc).toContain("{howOpen && !single && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
@@ -178,6 +178,10 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     // Ops commission bills are the Commission line, never an on-site expense too
     expect(dc).toContain("isCrewLabour(e) || isCommissionExpense(e)) return;");
     expect(dc).toContain("commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }");
+    // Commission shows one figure (what the total counts) and has no "how" (owner 2026-12-28)
+    expect(dc).toContain('const single = r.key === "commission";');
+    expect(dc).toContain("{howOpen && !single && <PLCostHow");
+    expect(dc).toMatch(/gridColumn: "2 \/ span 2"[^\n]*\{fmt\(r\.forTotal\)\}/);
     const how = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
     expect(how).toContain("how.compact");
     expect(dc).toMatch(/const gaps = imsListGapsOf\(\{ sel, inventory: inv,/);
