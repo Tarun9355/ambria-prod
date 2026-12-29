@@ -41,12 +41,12 @@ const ctx = { depts, plDept, plActual, opsRows: [...ops, purchase, food], artifi
 const line = (key, c = ctx) => plCostLines(c).find((r) => r.key === key);
 
 describe("P&L cost lines (owner 2026-12-28 note)", () => {
-  it("rental is IMS's Inventory blocked per department, planned and actual, with the parts in the note (owner 2026-12-28)", () => {
+  it("rental: planned is the inventory rental alone, actual is IMS's Inventory blocked with the add-ons, the parts in the note (owner 2026-12-29)", () => {
     const noBills = { ...ctx, plActual: { ...plActual, Structure: { ...plActual.Structure, purchaseTotal: 0, purchaseRows: [] } } };
     const st = plDeptLine("rental", "Structure", noBills);
-    expect(st).toMatchObject({ planned: 62275, actual: 62275 });
+    expect(st).toMatchObject({ planned: 57625, actual: 62275 });
     expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items");
-    expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 54576, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains)" });
+    expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 9595, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains)" });
     expect(plDeptLine("rental", "Tenting", ctx).note).toBe("IMS Inventory blocked ₹1,32,702: ₹81,645 rental + ₹21,057 truss steel · + ₹30,000 changed in the last 48 hours");
     // truss / fabric / production / buying have no lines of their own
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("truss");
@@ -68,13 +68,13 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const simran = { ...ctx, plDept: { ...plDept, Tenting: { rental: 57320, truss: 22697 } },
       plActual: { ...plActual, Tenting: { hasActuals: true, rental: 57320, truss: 22697, lateChargesTotal: 0, trussPlanGap: -2280 } } };
     const te = plDeptLine("rental", "Tenting", simran);
-    expect(te).toMatchObject({ planned: 80017, actual: 77737 });
+    expect(te).toMatchObject({ planned: 57320, actual: 77737 });
     expect(te.note).toBe("IMS Inventory blocked ₹77,737: ₹57,320 rental + ₹22,697 truss steel − ₹2,280 Truss plan changed in IMS");
     expect(plCostHow("rental", simran).lines.join(" ")).toContain("A Truss plan changed in IMS");
     // a Custom ceiling panel the list prices but no income head carries (Kamal: ₹5,000 canopy)
     const panelRows = [{ name: "Ceiling Canopy", qty: 1, total: 5000, kind: "ceiling" }];
     const fc = { ...ctx, plActual: { ...plActual, Fabric: { ...plActual.Fabric, panels: 5000, panelRows } } };
-    expect(plDeptLine("rental", "Fabric", fc)).toMatchObject({ planned: 54576, actual: 59576, note: "IMS Inventory blocked ₹59,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains) + ₹5,000 custom ceiling / masking panels" });
+    expect(plDeptLine("rental", "Fabric", fc)).toMatchObject({ planned: 9595, actual: 59576, note: "IMS Inventory blocked ₹59,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains) + ₹5,000 custom ceiling / masking panels" });
     const h = plCostHow("rental", fc);
     expect(h.items).toContainEqual({ label: "Ceiling Canopy ×1", sub: "custom ceiling panel · Fabric", amount: 5000 });
     expect(h.lines.join(" ")).toContain("Custom ceiling / masking panels picked in Build are in the actual");
@@ -96,7 +96,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
 
   it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
-    expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });
+    expect(st).toMatchObject({ planned: 57625, actual: 57625 + 1200 });
     expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items · bought items actual = Ops Purchase bills ₹1,200");
     expect(plCostHow("rental", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200, bill: true }]);
   });
@@ -174,7 +174,8 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
     expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
-    expect(line("rental").planned).toBe(93284 + (81645 + 21057) + (57625 + 4650) + 61780 + (9595 + 44981));
+    // planned: each department's inventory rental alone; truss / cloth / bought items are add-ons in the actual
+    expect(line("rental").planned).toBe(93284 + 81645 + 57625 + 61780 + 9595);
   });
 
   it("how: bills behind the lines and plain words for blank actuals", () => {

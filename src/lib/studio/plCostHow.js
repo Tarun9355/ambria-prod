@@ -71,8 +71,11 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
   const a = plActual[d];
   if (key === "rental") {
     const parts = (src) => INV_HELD.map(([h, label]) => [h, num(src?.[h]), label]);
-    const planned = num(b.rental) + parts(b).reduce((t, [, v]) => t + v, 0);
-    if (!a) return { planned, actual: planned, forTotal: planned, note: "" };
+    // planned is the inventory rental alone; truss steel / cloth, production, bought items, items added on trucks and custom panels
+    // are add-ons, in the actual only (owner 2026-12-29: "62k add on mila ke toh ye ho gya actual aur jo bina add ke amount hai 57k
+    // wala vo planned mai jayega"; truss parts too: "Planned = rental only")
+    const planned = num(b.rental);
+    if (!a) { const full = planned + parts(b).reduce((t, [, v]) => t + v, 0); return { planned, actual: full, forTotal: full, note: "" }; }
     const held = parts(a);
     const onTrucks = num(a.truckExtras); // items IMS ops added on trucks at dispatch - not in Build, so actual only
     // what IMS's list holds beyond the synced income (lib/ims/imsListGap): a Truss plan edit made in IMS, and Custom ceiling /
@@ -184,8 +187,9 @@ export function plCostHow(key, ctx = {}) {
     const panels = depts.flatMap((d) => (plActual[d]?.panelRows || []).map((r) => ({ ...r, dept: d })));
     lines = [
       "Each department's figure is IMS's Inventory blocked: the inventory rental plus that department's truss, Liza / curtains, production and bought items. The note under it gives the parts.",
-      "Planned: as Build has it.",
-      "Actual: as IMS Planning has it - plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026), as that stock was already held for the deal. Once Ops Purchase bills are logged for a department they replace its bought items (not added on top).",
+      "Planned: the inventory rental alone, as Build has it - no add-ons.",
+      "Actual: the full Inventory blocked figure with the add-ons (truss steel / cloth, production, bought items and the rest in the note).",
+      "It is as IMS Planning has it - plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026), as that stock was already held for the deal. Once Ops Purchase bills are logged for a department they replace its bought items (not added on top).",
       ...(trucks.length ? ["Items ops added on trucks at dispatch are in the actual too, at their rent: they were not in Build, and the client is not billed for them."] : []),
       ...(depts.some((d) => num(plActual[d]?.trussPlanGap)) ? ["A Truss plan changed in IMS (pillars / beams) changes the actual by what IMS's list changed - planned stays Build's."] : []),
       ...(panels.length ? ["Custom ceiling / masking panels picked in Build are in the actual at their rent, as IMS's list has them: Build's cost split leaves them out, so planned does not have them."] : []),
