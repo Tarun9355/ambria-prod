@@ -81,6 +81,19 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(plCostHow("rental", ctx).lines.join(" ")).not.toMatch(/Truss plan changed|Custom ceiling/);
   });
 
+  it("the department table has a Total: planned without add-ons, actual with them, as the P&L line counts (owner 2026-12-29)", () => {
+    const panelRows = [{ name: "Frill ceiling", qty: 12, total: 1200, kind: "ceiling" }];
+    const c = { ...ctx, plActual: { ...plActual, Fabric: { ...plActual.Fabric, panels: 1200, panelRows } } };
+    const h = plCostHow("rental", c);
+    const line = plCostLines(c).find((r) => r.key === "rental");
+    expect(h.deptTotal.planned).toBe(h.depts.reduce((s, r) => s + r.planned, 0));
+    expect(h.deptTotal).toEqual({ planned: line.planned, actual: line.forTotal, delta: line.delta });
+    expect(h.deptTotal.actual - plCostHow("rental", ctx).deptTotal.actual).toBe(1200);
+    expect(h.deptTotal.planned).toBe(plCostHow("rental", ctx).deptTotal.planned);
+    // one department: no Total row
+    expect(plCostHow("rental", { ...c, depts: ["Fabric"] }).deptTotal).toBeNull();
+  });
+
   it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
     const st = plDeptLine("rental", "Structure", ctx);
     expect(st).toMatchObject({ planned: 62275, actual: 57625 + 1200 });

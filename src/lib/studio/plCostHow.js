@@ -159,8 +159,16 @@ export function plCostHow(key, ctx = {}) {
   const { depts = [], plActual = {}, opsRows = [], artificial = 0, fmt = (n) => String(n) } = ctx;
   const deptRows = depts.map((d) => {
     const r = plDeptLine(key, d, ctx);
-    return { d, planned: r.planned, actual: r.actual, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note };
+    return { d, planned: r.planned, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note };
   }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
+  // the table's Total row, as the P&L line counts it: planned is Build's / the plan's (no add-ons), actual is what each department
+  // has with its add-ons, a department with nothing logged counting its planned (owner 2026-12-29: "addon ke sath add hoke pura amt
+  // dikhega actuals mai and bina addons ke planned mai")
+  const deptTotal = deptRows.length > 1 ? (() => {
+    const planned = deptRows.reduce((s, r) => s + r.planned, 0);
+    const actual = deptRows.reduce((s, r) => s + num(r.forTotal), 0);
+    return { planned, actual, delta: actual - planned };
+  })() : null;
 
   let lines = [];
   let items = [];
@@ -255,5 +263,5 @@ export function plCostHow(key, ctx = {}) {
   }
 
   const itemsTotal = items.reduce((s, i) => s + i.amount, 0);
-  return { lines, depts: deptRows, items, itemsTitle, itemsTotal, compact };
+  return { lines, depts: deptRows, deptTotal, items, itemsTitle, itemsTotal, compact };
 }

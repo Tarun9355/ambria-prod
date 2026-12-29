@@ -58,6 +58,19 @@ export default function PLCostHow({ how, fmt }) {
               </div>
             );
           })}
+          {how.deptTotal && (() => {
+            // the departments summed: planned without add-ons, actual with them - the line's own Planned / Actual (owner 2026-12-29)
+            const t = how.deptTotal;
+            const s = sign(t.delta);
+            return (
+              <div className="dc2-howgrid" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 84px 84px 72px", gap: 8, alignItems: "baseline", padding: "6px 4px 2px", marginTop: 2, borderTop: `1px solid ${TILE_BORDER}`, fontSize: 12, fontWeight: 700 }}>
+                <span style={{ color: INK }}>Total</span>
+                <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(t.planned)}</span>
+                <span style={{ textAlign: "right", color: INK, ...NUM }}>{fmt(t.actual)}</span>
+                <span style={{ textAlign: "right", color: s ? (t.delta > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -81,7 +94,7 @@ export default function PLCostHow({ how, fmt }) {
             );
           }) : how.items.map((it, i) => <ItemRow key={i} it={it} fmt={fmt} thumbs={thumbs} />)}
           <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: how.compact ? "4px 10px 0" : "4px 6px 0", fontSize: 12, fontWeight: 700, color: INK }}>
-            <span>Total</span><span style={NUM}>{fmt(how.itemsTotal)}</span>
+            <span>{how.deptTotal ? "List total" : "Total"}</span><span style={NUM}>{fmt(how.itemsTotal)}</span>
           </div>
         </div>
       )}
