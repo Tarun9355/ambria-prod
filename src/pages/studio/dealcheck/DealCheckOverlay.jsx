@@ -6723,8 +6723,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                     <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }}>
                                       {fmt(r.actual)}
                                       <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="In-house: the heads split to our own staff in IMS Planning, at Labour Rates' In-house rate">🏠 {fmt(r.actualInHouse)}</span>
-                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor: the rest of IMS Planning's crew, at the picked vendor's Labour Rates rate">👷 {fmt(r.actualVendor)}</span>
-                                      {r.actualOps > 0 && <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Casual Labour paid through Ops beyond the department's crew">🧾 {fmt(r.actualOps)}</span>}
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor: the Casual Labour paid through Ops; a department Ops has not paid yet at IMS Planning's vendor crew">👷 {fmt(r.actualVendor)}</span>
                                     </span>
                                   ) : <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>}
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
