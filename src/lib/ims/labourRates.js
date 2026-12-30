@@ -180,15 +180,38 @@ export const unplacedOpsVendors = (data, opsVendors, types) => {
 // according"): side "inHouse" -> that crew type's In-house rate; side "vendor" -> the picked vendor's rate in that type's table, found
 // by its Ops id, else by the name it was saved / typed under. null = not set, so the caller keeps its own rate (Dihari Timings).
 export function labourRateFor(data, type, side, split = {}) {
-  const e = data?.types?.[type];
-  if (!e) return null;
-  if (side === "inHouse") return isRate(e.inHouse) ? Number(e.inHouse) : null;
-  const rates = e.rates || {};
-  const id = split?.vendorId;
+  if (side === "inHouse") {
+    const e = data?.types?.[type];
+    return e && isRate(e.inHouse) ? Number(e.inHouse) : null;
+  }
+  return vendorRateFrom(data, type, split)?.rate ?? null;
+}
+
+// One table's rate for the split's vendor: by Ops id, then by name.
+function vendorRateIn(e, id, nk) {
+  const rates = e?.rates || {};
   if (id != null && id !== "" && isRate(rates[`ops:${id}`])) return Number(rates[`ops:${id}`]);
-  const nk = nameKey(split?.vendorName);
   if (!nk) return null;
   if (isRate(rates[`ops:name:${nk}`])) return Number(rates[`ops:name:${nk}`]);
-  const hit = Object.entries(e.names || {}).find(([k, n]) => nameKey(n) === nk && isRate(rates[k]));
+  const hit = Object.entries(e?.names || {}).find(([k, n]) => nameKey(n) === nk && isRate(rates[k]));
   return hit ? Number(rates[hit[0]]) : null;
+}
+
+/**
+ * The vendor side's rate and the table it came from. The shift's own crew type first; a vendor not in that table takes
+ * their rate from another table they are in (owner 2026-12-30, fallback: Pintu Florist picked on a Labours shift is
+ * priced at the Florists rate), the first such table in the page's order. null when no table has them.
+ */
+export function vendorRateFrom(data, type, split = {}) {
+  const id = split?.vendorId;
+  const nk = nameKey(split?.vendorName);
+  const types = data?.types || {};
+  const own = types[type] ? vendorRateIn(types[type], id, nk) : null;
+  if (own != null) return { rate: own, type, fallback: false };
+  for (const [t, e] of Object.entries(types)) {
+    if (t === type) continue;
+    const r = vendorRateIn(e, id, nk);
+    if (r != null) return { rate: r, type: t, fallback: true };
+  }
+  return null;
 }

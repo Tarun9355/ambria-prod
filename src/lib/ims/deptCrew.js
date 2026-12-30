@@ -8,7 +8,7 @@
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
 import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, mpSplitCost } from "./helpers";
-import { labourRatesOf, labourRateFor, labourRatesIn } from "./labourRates";
+import { labourRatesOf, labourRateFor, labourRatesIn, vendorRateFrom } from "./labourRates";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -249,7 +249,9 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     const s = (mpWinSplit[r.type] && mpWinSplit[r.type][d.date] && mpWinSplit[r.type][d.date][winId]) || {};
     const own = Number(r.rate) || 0;
     const rIn = rateOf(r.type, "inHouse", s), rV = rateOf(r.type, "vendor", s);
-    return { inHouse: rIn ?? own, vendor: rV ?? own, inHouseSet: rIn != null, vendorSet: rV != null };
+    // vendorFrom: the other crew type's table the vendor's rate came from (fallback), or null
+    const vf = rV != null ? vendorRateFrom(labourRates, r.type, s) : null;
+    return { inHouse: rIn ?? own, vendor: rV ?? own, inHouseSet: rIn != null, vendorSet: rV != null, vendorFrom: vf?.fallback ? vf.type : null };
   };
   const mpCost = mpRows.reduce((s, r) => s + lineCost(r), 0);
   // the part of mpCost that is our own staff (saved splits' in-house heads, at the In-house rate) - Deal Check's P&L Manpower in-house

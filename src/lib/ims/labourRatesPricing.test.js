@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildDeptCrew } from "./deptCrew";
 import { catToDept } from "./deptClassify";
-import { labourRateFor, LABOUR_RATES_KEY, labourRatesIn } from "./labourRates";
+import { labourRateFor, vendorRateFrom, LABOUR_RATES_KEY, labourRatesIn } from "./labourRates";
 
 // Labour Rates price the Manpower plan (owner 2026-12-30: "unka rate aayega hmare jo new table banaya hai uske according"):
 // a split shift's in-house heads at the crew type's In-house rate, its vendor heads at the picked vendor's rate; a side the table
@@ -42,7 +42,7 @@ describe("Labour Rates price the split shifts", () => {
     const r = c.mpRows[0];
     expect(c.lineBaseCost(r)).toBe(BASE);
     expect(c.lineRateAdj(r)).toBe(600);
-    expect(c.splitRates(r, r.schedule[0], "w1")).toEqual({ inHouse: 900, vendor: 700, inHouseSet: true, vendorSet: false });
+    expect(c.splitRates(r, r.schedule[0], "w1")).toEqual({ inHouse: 900, vendor: 700, inHouseSet: true, vendorSet: false, vendorFrom: null });
   });
 
   it("the picked vendor at its rate - by Ops id, or by the name it was saved under", () => {
@@ -53,9 +53,16 @@ describe("Labour Rates price the split shifts", () => {
     expect(byName.mpCost).toBe(BASE + 100);
   });
 
-  it("a shift nobody split, and another type's rates, change nothing", () => {
+  it("a shift nobody split, and another type's In-house rate, change nothing", () => {
     expect(build({}, { types: { Labours: { inHouse: 900, rates: { "ops:1": 500 } } } }).mpCost).toBe(BASE);
-    expect(build(split({ vendorId: 470 }), { types: { Carpenters: { inHouse: 2000, rates: { "ops:470": 3000 } } } }).mpCost).toBe(BASE);
+    expect(build(split({ vendorId: 999 }), { types: { Carpenters: { inHouse: 2000, rates: { "ops:470": 3000 } } } }).mpCost).toBe(BASE);
+  });
+
+  it("a vendor not in the shift's table is priced from the table they are in, and IMS is told which (owner 2026-12-30)", () => {
+    const c = build(split({ vendorName: "Saddik Carpenter Vendor", vendorId: 470 }), { types: { Carpenters: { inHouse: 2000, rates: { "ops:470": 750 } } } });
+    expect(c.mpCost).toBe(BASE + 1 * (750 - 700));
+    const r = c.mpRows[0];
+    expect(c.splitRates(r, r.schedule[0], "w1")).toEqual({ inHouse: 700, vendor: 750, inHouseSet: false, vendorSet: true, vendorFrom: "Carpenters" });
   });
 
   it("a settings value stored as JSON text still prices", () => {
@@ -76,6 +83,25 @@ describe("labourRateFor", () => {
     expect(labourRateFor(data, "Labours", "vendor", { vendorName: "ajay crew" })).toBe(820);
     expect(labourRateFor(data, "Labours", "vendor", { vendorName: "Nobody" })).toBeNull();
     expect(labourRateFor(data, "Labours", "vendor", {})).toBeNull();
+  });
+  it("a vendor not in the shift's own table takes their rate from another table they are in (owner 2026-12-30)", () => {
+    const d = { types: {
+      Labours: { inHouse: 500, rates: { "ops:1": 600 }, names: { "ops:1": "Satpal Labour Vendor" } },
+      Flowerists: { inHouse: 800, rates: { "ops:9": 1100 }, names: { "ops:9": "Pintu Florist Vendor" } },
+      "Fabric Bangali": { inHouse: 450, rates: { "ops:5": 650 }, names: { "ops:5": "Sunil Kumar Bangali Vendor" } },
+      Painters: { inHouse: 600, rates: { "ops:9": 900 }, names: { "ops:9": "Pintu Florist Vendor" } },
+    } };
+    // Pintu Florist on a Labours shift: the Florists rate (the first table they are in), by id or by name
+    expect(vendorRateFrom(d, "Labours", { vendorId: 9 })).toEqual({ rate: 1100, type: "Flowerists", fallback: true });
+    expect(labourRateFor(d, "Labours", "vendor", { vendorName: "pintu florist vendor" })).toBe(1100);
+    // Sunil Kumar Bangali on a Truss Labour shift, with no Truss Labour table at all
+    expect(labourRateFor(d, "Truss Labour", "vendor", { vendorId: 5 })).toBe(650);
+    // the shift's own table still wins
+    expect(vendorRateFrom(d, "Painters", { vendorId: 9 })).toEqual({ rate: 900, type: "Painters", fallback: false });
+    expect(vendorRateFrom(d, "Labours", { vendorId: 1 })).toEqual({ rate: 600, type: "Labours", fallback: false });
+    // in no table: no rate (the crew's own rate stays); the in-house side never borrows
+    expect(labourRateFor(d, "Labours", "vendor", { vendorName: "Puran Singh Labour Vendor" })).toBeNull();
+    expect(labourRateFor(d, "Truss Labour", "inHouse")).toBeNull();
   });
 });
 
@@ -98,6 +124,7 @@ describe("wiring", () => {
   it("IMS shows the split's rates and counts dihari from the crew's own rate", () => {
     const ims = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
     expect(ims).toContain("const sr = splitRates(r, d, id);");
+    expect(ims).toContain("{sr.vendorFrom ? ` (${sr.vendorFrom} rate)` : \"\"}");
     expect(ims).toContain("const actDihari = rate > 0 ? Math.round(baseCost / rate) : 0;");
     expect(ims).toContain("Labour Rates on split shifts");
     // a shift nobody split is vendor crew at the crew's rate - its box says so; an all in-house split shows as split

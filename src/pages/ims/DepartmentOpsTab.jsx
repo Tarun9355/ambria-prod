@@ -5018,7 +5018,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             return (
                               <span className="inline-flex flex-wrap items-center gap-x-2 text-[11.5px] text-gray-500 tabular-nums">
                                 <span title={tip(sr.inHouseSet)}>In-house {fmt(sr.inHouse)}/dihari{sr.inHouseSet ? "" : "*"}</span>
-                                {sp.vendor > 0 && <span title={tip(sr.vendorSet)}>Vendor {fmt(sr.vendor)}/dihari{sr.vendorSet ? "" : "*"}</span>}
+                                {sp.vendor > 0 && <span title={sr.vendorFrom ? `Not in the ${r.type} table - their rate from the ${sr.vendorFrom} table in Labour Rates` : tip(sr.vendorSet)}>Vendor {fmt(sr.vendor)}/dihari{sr.vendorSet ? "" : "*"}{sr.vendorFrom ? ` (${sr.vendorFrom} rate)` : ""}</span>}
                               </span>
                             );
                           })()}
