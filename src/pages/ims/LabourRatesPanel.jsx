@@ -9,6 +9,23 @@ import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, typeRows
 // each with its rate per dihari. A table can add a vendor (from Ops' list or a typed name) and remove one, with a confirm.
 // Saved in the settings row labourRates through IMS's settings writer. Nothing reads these rates yet.
 const OPS_DEPTS = DEPTS.filter((d) => d !== "Others"); // Ambria Ops has no "Others" category
+
+// The tables are drawn only once Ops' vendor list is in, so they appear whole instead of in-house rows first and the vendors a moment
+// later (owner 2026-12-30: "ye ek baar mai load nhi hota ... pehle adha hota hai fir puri tables"). The list is kept for the session
+// (10 minutes), so reopening the tab is instant; one slow Ops call gives up after 8 seconds instead of holding the page.
+const OPS_CACHE_MS = 10 * 60 * 1000;
+const OPS_WAIT_MS = 8000;
+let opsCache = null; // { at, list }
+const withTimeout = (p, ms) => Promise.race([p, new Promise((res) => setTimeout(() => res([]), ms))]);
+function loadOpsVendorsOnce(now = Date.now()) {
+  if (opsCache && now - opsCache.at < OPS_CACHE_MS) return Promise.resolve(opsCache.list);
+  return Promise.all(OPS_DEPTS.map((d) => withTimeout(fetchOpsVendors(d), OPS_WAIT_MS))).then((lists) => {
+    const list = mergeOpsVendors(Object.fromEntries(OPS_DEPTS.map((d, i) => [d, lists[i]])));
+    if (list.length) opsCache = { at: Date.now(), list }; // an empty (failed) answer is not kept, so the next open tries again
+    return list;
+  });
+}
+const cachedOps = () => (opsCache && Date.now() - opsCache.at < OPS_CACHE_MS ? opsCache.list : null);
 const TYPE_ICON = { Carpenters: "🪚", Painters: "🎨", Welders: "🔥", Labours: "👷", Electricians: "💡", Flowerists: "🌸", "Truss Labour": "🏗️", "Fabric Bangali": "🧵", Drivers: "🚚", Supervisors: "🧑‍💼" };
 const slug = (s) => String(s).replace(/[^a-z0-9]+/gi, "-");
 
@@ -123,14 +140,14 @@ export default function LabourRatesPanel({ settings, setSettings }) {
   const canEdit = typeof setSettings === "function";
   const data = labourRatesOf(settings?.labourRates);
   const types = crewTypesOf(settings?.dihariSchemes);
-  const [ops, setOps] = useState({ state: "loading", list: [] }); // Ambria Ops' vendors, merged across departments
+  const [ops, setOps] = useState(() => { const c = cachedOps(); return c ? { state: "ok", list: c } : { state: "loading", list: [] }; }); // Ambria Ops' vendors, merged across departments
   const [showUnplaced, setShowUnplaced] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all(OPS_DEPTS.map((d) => fetchOpsVendors(d))).then((lists) => {
+    if (cachedOps()) return undefined;
+    loadOpsVendorsOnce().then((list) => {
       if (cancelled) return;
-      const list = mergeOpsVendors(Object.fromEntries(OPS_DEPTS.map((d, i) => [d, lists[i]])));
       setOps({ state: list.length ? "ok" : "empty", list });
     });
     return () => { cancelled = true; };
@@ -144,17 +161,28 @@ export default function LabourRatesPanel({ settings, setSettings }) {
 
   return (
     <div className="space-y-4">
-      {ops.state === "loading" && <p className="text-xs text-gray-500" role="status">Loading the vendor list from Ambria Ops…</p>}
+      {ops.state === "loading" && (
+        // placeholders in the tables' own grid until the vendor list is in - then every table appears at once
+        <div role="status" aria-label="Loading the vendor list from Ambria Ops" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">
+          {Array.from({ length: Math.max(3, Math.min(types.length, 9)) }, (_, i) => (
+            <div key={i} className="bg-white border border-gray-200 rounded-xl p-4 space-y-3 motion-safe:animate-pulse">
+              <div className="h-4 w-32 rounded bg-gray-100" />
+              {[0, 1, 2, 3].map((j) => <div key={j} className="h-7 rounded bg-gray-50" />)}
+            </div>
+          ))}
+          <span className="sr-only">Loading the vendor list from Ambria Ops…</span>
+        </div>
+      )}
       {ops.state === "empty" && (
         <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" role="status">
           Ambria Ops&apos; vendor list didn&apos;t load right now - showing the vendors saved here. Reload the page to try again.
         </p>
       )}
-      {types.length === 0 && (
+      {ops.state !== "loading" && types.length === 0 && (
         <div className="text-center py-6 text-gray-400 text-sm border border-dashed rounded-xl">No crew types yet - add them in 💰 Dihari Timings</div>
       )}
 
-      {[["small", groups.small], ["big", groups.big]].filter(([, g]) => g.length).map(([k, g]) => (
+      {ops.state !== "loading" && [["small", groups.small], ["big", groups.big]].filter(([, g]) => g.length).map(([k, g]) => (
         <div key={k} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 items-start">{g.map(table)}</div>
       ))}
 

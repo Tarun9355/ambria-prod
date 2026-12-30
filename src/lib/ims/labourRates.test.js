@@ -120,4 +120,11 @@ describe("wiring", () => {
     expect(panel).toMatch(/labourRates: fn\(labourRatesOf\(s\?\.labourRates/);
     expect(panel).toContain("Remove {r.name} from {type}?");
   });
+  it("the tables appear at once, after Ops' vendor list is in; the list is kept for the session (owner 2026-12-30)", () => {
+    expect(panel).toContain('ops.state !== "loading" && [["small", groups.small], ["big", groups.big]]');
+    expect(panel).toContain('ops.state !== "loading" && types.length === 0');
+    expect(panel).toContain("loadOpsVendorsOnce().then(");
+    expect(panel).toContain("withTimeout(fetchOpsVendors(d), OPS_WAIT_MS)");
+    expect(panel).toContain("if (list.length) opsCache = ");
+  });
 });
