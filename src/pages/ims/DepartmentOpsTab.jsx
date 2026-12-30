@@ -4980,7 +4980,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       // (they read "In-house 12 · Vendor 0" before, the opposite of how it is costed - owner check 2026-12-30)
                       const sp0 = effSplit(r, d, id); const splitKey = `${r.type}|${d.date}|${id}`;
                       const sp = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total };
-                      const named = !!String(sp.vendorName || "").trim();
+                      // red only on a saved split: an unsplit shift viewed here (plan locked, or no edit right) is not missing a vendor
+                      const named = !sp0.saved || !!String(sp.vendorName || "").trim();
                       // "02" / "00" left in a box after clearing it and typing (the number is the same, so React keeps the text) - trimmed here
                       const noLeadZero = (e) => { const s = e.target.value.replace(/^0+(?=\d)/, ""); if (s !== e.target.value) e.target.value = s; };
                       // the vendor count saves with or without a vendor named; with none, the name box and the shift's pill stay red until one is
@@ -5038,7 +5039,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           })()}
                           <span className="ml-auto inline-flex items-center gap-3">
                             {sp.saved && canEditCrew && !lock.locked && (
-                              <button onClick={() => setSplit(r.type, d.date, id, { clear: true })} title="Back to not split - costed as vendor crew at the crew's own rate"
+                              <button onClick={() => { setSplit(r.type, d.date, id, { clear: true }); setSplitOpen(o => ({ ...o, [splitKey]: false })); }} title="Back to not split - costed as vendor crew at the crew's own rate"
                                 className="text-[11px] text-gray-400 hover:text-rose-600">unsplit</button>
                             )}
                             <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: false }))} className="text-[11px] text-gray-400 hover:text-gray-600">done</button>

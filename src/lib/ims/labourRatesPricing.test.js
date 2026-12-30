@@ -138,6 +138,9 @@ describe("wiring", () => {
     expect(ims).toContain('noVendor ? "bg-rose-50 ring-2 ring-rose-400"');
     expect(ims).toContain('placeholder="Vendor name (required)"');
     expect(ims).toContain("setSplit(r.type, d.date, id, { clear: true })");
+    // unsplit closes the box, and an unsplit shift seen in the box is never marked "Vendor not picked"
+    expect(ims).toContain("setSplit(r.type, d.date, id, { clear: true }); setSplitOpen(o => ({ ...o, [splitKey]: false }));");
+    expect(ims).toContain('const named = !sp0.saved || !!String(sp.vendorName || "").trim();');
     expect(ims).toContain('{sp.vendor > 0 ? `${sp.vendor}v` : sp.saved ? "in-house" : "split"}');
   });
   it("effSplit says whether a split is saved", () => {
