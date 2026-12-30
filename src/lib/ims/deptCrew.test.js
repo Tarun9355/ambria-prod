@@ -105,7 +105,7 @@ describe("shiftSplitPatch / effSplit — in-house vs vendor split of one shift's
   it("an unsplit shift is entirely in-house", () => {
     const crew = ctx(baseSel(), "Structure");
     const row = crew.mpRows.find(r => r.type === "Labours");
-    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 6, vendor: 0, inHouse: 6, vendorName: "", vendorId: null });
+    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 6, vendor: 0, inHouse: 6, vendorName: "", vendorId: null, saved: false });
   });
 
   it("splitting 4 (1 in-house, 3 vendor) stores only the vendor side", () => {
@@ -116,7 +116,7 @@ describe("shiftSplitPatch / effSplit — in-house vs vendor split of one shift's
     const eo2 = applyDeptOpsPatch(sel, "Structure", patch, "Ajay");
     const crew2 = ctx(eo2, "Structure");
     const row2 = crew2.mpRows.find(r => r.type === "Labours");
-    expect(crew2.effSplit(row2, row2.schedule[0], "w1")).toEqual({ total: 4, vendor: 3, inHouse: 1, vendorName: "Sharma Tent House", vendorId: null });
+    expect(crew2.effSplit(row2, row2.schedule[0], "w1")).toEqual({ total: 4, vendor: 3, inHouse: 1, vendorName: "Sharma Tent House", vendorId: null, saved: true });
   });
 
   it("a later edit to the shift's own total re-balances in-house without touching the stored vendor count", () => {
@@ -126,12 +126,12 @@ describe("shiftSplitPatch / effSplit — in-house vs vendor split of one shift's
     } } });
     const crew = ctx(sel, "Structure");
     const row = crew.mpRows.find(r => r.type === "Labours");
-    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 4, vendor: 3, inHouse: 1, vendorName: "Sharma Tent House", vendorId: null });
+    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 4, vendor: 3, inHouse: 1, vendorName: "Sharma Tent House", vendorId: null, saved: true });
     // Shift bumped from 4 to 6 — vendor's own 3 is untouched, in-house absorbs the difference (1 -> 3).
     const sel2 = { ...sel, deptOps: { Structure: { ...sel.deptOps.Structure, mpWinCount: { Labours: { "2026-12-04": { w1: 6 } } } } } };
     const crew2 = ctx(sel2, "Structure");
     const row2 = crew2.mpRows.find(r => r.type === "Labours");
-    expect(crew2.effSplit(row2, row2.schedule[0], "w1")).toEqual({ total: 6, vendor: 3, inHouse: 3, vendorName: "Sharma Tent House", vendorId: null });
+    expect(crew2.effSplit(row2, row2.schedule[0], "w1")).toEqual({ total: 6, vendor: 3, inHouse: 3, vendorName: "Sharma Tent House", vendorId: null, saved: true });
   });
 
   it("vendor can never exceed the shift's own total, even if stale data says otherwise", () => {
@@ -141,7 +141,7 @@ describe("shiftSplitPatch / effSplit — in-house vs vendor split of one shift's
     } } });
     const crew = ctx(sel, "Structure");
     const row = crew.mpRows.find(r => r.type === "Labours");
-    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 2, vendor: 2, inHouse: 0, vendorName: "X", vendorId: null });
+    expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 2, vendor: 2, inHouse: 0, vendorName: "X", vendorId: null, saved: true });
   });
 
   it("clearing the vendor count (and name) drops the split entirely rather than storing a zero entry", () => {

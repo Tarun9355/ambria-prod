@@ -231,7 +231,7 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     const total = effShift(r, d, winId);
     const s = mpWinSplit[r.type] && mpWinSplit[r.type][d.date] && mpWinSplit[r.type][d.date][winId];
     const vendor = s ? Math.min(total, Math.max(0, Number(s.vendor) || 0)) : 0;
-    return { total, vendor, inHouse: total - vendor, vendorName: s?.vendorName || "", vendorId: s?.vendorId || null };
+    return { total, vendor, inHouse: total - vendor, vendorName: s?.vendorName || "", vendorId: s?.vendorId || null, saved: !!s };
   };
   // the line at its own rate (dihari x the Dihari Timings / head's rate) ...
   const lineBaseCost = (r) => r._scoped

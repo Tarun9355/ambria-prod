@@ -4952,9 +4952,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                         <span className="text-[12.5px] text-gray-500 whitespace-nowrap">{lbl}</span>
                         <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed" />
                         <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: !o[splitKey] }))}
-                          title={sp.vendor > 0 ? `${sp.inHouse} in-house · ${sp.vendor} vendor${sp.vendorName ? ` (${sp.vendorName})` : ""} — click to edit` : "Split this shift's crew between in-house staff and a vendor"}
-                          className={"text-[10.5px] font-semibold rounded px-1 py-0 leading-none whitespace-nowrap " + (splitOpen[splitKey] ? "bg-indigo-600 text-white" : sp.vendor > 0 ? "bg-indigo-100 text-indigo-700" : "text-gray-300 hover:text-indigo-500")}>
-                          {sp.vendor > 0 ? `${sp.vendor}v` : "split"}
+                          title={sp.saved ? `${sp.inHouse} in-house · ${sp.vendor} vendor${sp.vendor > 0 && sp.vendorName ? ` (${sp.vendorName})` : ""} — click to edit` : "Split this shift's crew between in-house staff and a vendor"}
+                          className={"text-[10.5px] font-semibold rounded px-1 py-0 leading-none whitespace-nowrap " + (splitOpen[splitKey] ? "bg-indigo-600 text-white" : sp.saved ? "bg-indigo-100 text-indigo-700" : "text-gray-300 hover:text-indigo-500")}>
+                          {sp.vendor > 0 ? `${sp.vendor}v` : sp.saved ? "in-house" : "split"}
                         </button>
                         {ids.length > 1 && <button onClick={() => removeDihari(r.type, d.date, id, ids)} className="w-4 h-4 rounded text-gray-300 hover:text-red-500 text-[13.5px] leading-none" title="remove this dihari">×</button>}
                       </span>
@@ -4971,7 +4971,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     </datalist>
                     {ids.filter(id => splitOpen[`${r.type}|${d.date}|${id}`]).map(id => {
                       const wd = winDefs.find(w => w.id === id); const lbl = wd ? wd.label : "this shift";
-                      const sp = effSplit(r, d, id); const splitKey = `${r.type}|${d.date}|${id}`;
+                      // a shift nobody split yet is all vendor crew in the cost, so its boxes start at In-house 0 / Vendor = the shift
+                      // (they read "In-house 12 · Vendor 0" before, the opposite of how it is costed - owner check 2026-12-30)
+                      const sp0 = effSplit(r, d, id); const sp = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total }; const splitKey = `${r.type}|${d.date}|${id}`;
                       return (
                         <span key={"split-" + id} className="basis-full flex flex-wrap items-center gap-2 mt-1 p-2 rounded-md bg-indigo-50/60 ring-1 ring-indigo-100">
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
@@ -5011,6 +5013,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                             // the rates this split is priced at (Labour Rates, owner 2026-12-30); no rate in the table = the crew's own rate
                             const sr = splitRates(r, d, id);
                             const tip = (set) => set ? "From IMS Admin → Settings → Labour Rates" : "No rate in Labour Rates - the crew's own rate";
+                            // a shift nobody split yet is costed as vendor crew at the crew's own rate - say so, not the in-house rate
+                            if (!sp.saved) return <span className="text-[11.5px] text-gray-500 tabular-nums">Not split yet - costed as vendor crew at {fmt(Number(r.rate) || 0)}/dihari</span>;
                             return (
                               <span className="inline-flex flex-wrap items-center gap-x-2 text-[11.5px] text-gray-500 tabular-nums">
                                 <span title={tip(sr.inHouseSet)}>In-house {fmt(sr.inHouse)}/dihari{sr.inHouseSet ? "" : "*"}</span>

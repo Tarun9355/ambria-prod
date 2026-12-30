@@ -91,5 +91,15 @@ describe("wiring", () => {
     expect(ims).toContain("const sr = splitRates(r, d, id);");
     expect(ims).toContain("const actDihari = rate > 0 ? Math.round(baseCost / rate) : 0;");
     expect(ims).toContain("Labour Rates on split shifts");
+    // a shift nobody split is vendor crew at the crew's rate - its box says so; an all in-house split shows as split
+    expect(ims).toContain("if (!sp.saved) return <span");
+    expect(ims).toContain("const sp = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total };");
+    expect(ims).toContain('{sp.vendor > 0 ? `${sp.vendor}v` : sp.saved ? "in-house" : "split"}');
+  });
+  it("effSplit says whether a split is saved", () => {
+    const c = build(split({ vendorId: null }), null);
+    const r = c.mpRows[0];
+    expect(c.effSplit(r, r.schedule[0], "w1")).toMatchObject({ total: 4, vendor: 1, inHouse: 3, saved: true });
+    expect(c.effSplit(r, r.schedule[1], "w1")).toMatchObject({ total: 4, vendor: 0, inHouse: 4, saved: false });
   });
 });
