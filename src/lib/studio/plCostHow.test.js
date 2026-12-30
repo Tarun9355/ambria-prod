@@ -122,14 +122,20 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(keys).not.toContain("mpVendor");
     const v = plCostHow("manpower", ctx);
     expect(v.splitPlanned).toBe(true);
-    // Tenting: 84,300 crew = 4,300 own staff + 80,000 vendor; 14,600 Casual Labour paid -> actual 4,300 + 14,600
-    expect(v.depts.find((r) => r.d === "Tenting")).toMatchObject({ planned: 84300, plannedInHouse: 4300, plannedVendor: 80000, actual: 4300 + 14600, delta: 4300 + 14600 - 84300 });
+    // Tenting: 84,300 crew = 4,300 own staff + 80,000 vendor; 14,600 Casual Labour paid -> actual 14,600 (vendor side only),
+    // Δ = Actual − Vendor - our own staff are on salary (owner 2026-12-30); their 4,300 still counts in the line's total
+    const te = v.depts.find((r) => r.d === "Tenting");
+    expect(te).toMatchObject({ planned: 84300, plannedInHouse: 4300, plannedVendor: 80000, actual: 14600, forTotal: 4300 + 14600, delta: 14600 - 80000 });
+    expect(te.actual - te.plannedVendor).toBe(te.delta);
     // a department nobody paid through Ops yet keeps its planned crew in the total
     expect(v.depts.find((r) => r.d === "Floral")).toMatchObject({ planned: 29860, plannedInHouse: 0, plannedVendor: 29860, actual: null, delta: 0 });
     const l = line("manpower");
     expect(l).toMatchObject({ plannedInHouse: 4300, plannedVendor: 29860 + 80000 + 34490 + 10200, planned: 29860 + 84300 + 34490 + 10200 });
     expect(l.forTotal).toBe(29860 + (4300 + 14600) + 34490 + 10200);
-    expect(v.deptTotal).toMatchObject({ plannedInHouse: l.plannedInHouse, plannedVendor: l.plannedVendor, planned: l.planned, actual: l.forTotal });
+    // the Total row: Actual = the vendor side (a department with no bill at its planned vendor crew), Δ = Actual − Vendor = the line's Δ
+    expect(v.deptTotal).toMatchObject({ plannedInHouse: l.plannedInHouse, plannedVendor: l.plannedVendor, planned: l.planned, actual: 29860 + 14600 + 34490 + 10200 });
+    expect(v.deptTotal.delta).toBe(v.deptTotal.actual - v.deptTotal.plannedVendor);
+    expect(v.deptTotal.delta).toBe(l.delta);
     expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600, bill: true }]);
     expect(plCostHow("rental", ctx).splitPlanned).toBe(false);
   });
