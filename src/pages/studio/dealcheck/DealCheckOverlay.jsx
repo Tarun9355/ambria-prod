@@ -2456,10 +2456,12 @@ export default function DealCheckOverlay({ ctx }) {
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
             // Manpower actual, the P&L's rule (owner 2026-12-30: "gyv tab mai bhi same rule laga do"): our own staff as IMS Planning has
-            // them (on salary, no Ops bills) + the vendor side - the Casual Labour Ops paid once it has paid ("wahi real hai"), Planning's
-            // vendor crew until then. casualOver is what that moves the crew by (either way), so the GYV tab and its base read it too.
+            // them (on salary, no Ops bills) + the vendor side - the Casual Labour Ops paid ("wahi real hai"), ₹0 until Ops has a bill
+            // ("agar ops se nahi aaya bill toh zero hona chaiye vendor column mai") - once a function's day has come (anyFnPassedForPL,
+            // when the P&L shows); before that the crew stays as planned, so a deal's estimate never loses its vendor crew to bills that
+            // cannot exist yet. casualOver is what that moves the crew by, so the GYV tab and its base read it too.
             const crewInHouse = (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0;
-            const crewActual = crewInHouse + (casualLabour > 0 ? casualLabour : Math.max(0, mpCost - crewInHouse));
+            const crewActual = anyFnPassedForPL ? crewInHouse + casualLabour : Math.max(mpCost, casualLabour);
             const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + crewActual + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
               rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
@@ -6244,11 +6246,10 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     ...(dcCostRollup.effGenset > 0 ? [{ icon: "⚡", label: "Power", value: dcCostRollup.effGenset,
                       flag: dcCostRollup.gensetSource ? "actual" : null,
                       note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),
-                    // the P&L's Manpower actual (owner 2026-12-30): in-house as Planning has it + the vendor side, Ops Casual Labour where Ops has
-                    // paid, Planning's vendor crew elsewhere
+                    // the P&L's Manpower actual (owner 2026-12-30): in-house as Planning has it + the Casual Labour paid through Ops (₹0 until paid)
                     { icon: "👷", label: "Manpower",   value: (mpDelta ? effManpower : manpower) + (casualOverAll || 0),
                       flag: opsCasualTotal > 0 ? "actual" : mpDelta ? "adjusted" : null,
-                      note: [mpDelta ? `IMS Planning's crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `vendor = ${fmt(opsCasualTotal)} Casual Labour paid through Ops where paid` : null].filter(Boolean).join(" · ") || null },
+                      note: [mpDelta ? `IMS Planning's crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `vendor = ${fmt(opsCasualTotal)} Casual Labour paid through Ops` : null].filter(Boolean).join(" · ") || null },
                     { icon: "🛒", label: "Buying",     value: buyTotal },
                     { icon: "🏭", label: "Production", value: produceTotal },
                     // items IMS ops added on trucks at dispatch (not in the deal): our cost, not the client's
@@ -6729,7 +6730,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                     <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }}>
                                       {fmt(r.actual)}
                                       <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="In-house: the heads split to our own staff in IMS Planning, at Labour Rates' In-house rate">🏠 {fmt(r.actualInHouse)}</span>
-                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor: the Casual Labour paid through Ops; a department Ops has not paid yet at IMS Planning's vendor crew">👷 {fmt(r.actualVendor)}</span>
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor: the Casual Labour paid through Ops (₹0 until Ops has a bill)">👷 {fmt(r.actualVendor)}</span>
                                     </span>
                                   ) : <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>}
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>

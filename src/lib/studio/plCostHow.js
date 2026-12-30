@@ -10,8 +10,8 @@
 //   Manpower                                      planned = Build (the Manpower pill)
 //                                                 actual = IMS Planning's crew, as In-house (the heads split to our own staff,
 //                                                 Labour Rates' In-house rate) + Vendor (the rest: the picked vendor's Labour
-//                                                 Rates rate, an unsplit shift at the crew's own rate); once Ops has paid a
-//                                                 department's Casual Labour, that is its Vendor figure - owner 2026-12-30
+//                                                 Rates rate) + Vendor: the Casual Labour paid through Ops, ₹0 until Ops has
+//                                                 a bill - owner 2026-12-30
 //   On-site expenses                              planned = typed in IMS Dept Ops actual = those + the other Ops bills
 //   Commission (the whole deal, not by department) planned = the deal's own     actual = Ops commission bills (owner 2026-12-28:
 //                                                  commission (Commission pill)    "agar commission ops se nahi aaya abhi tak toh jo
@@ -118,19 +118,19 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
     // wale column mai ye [the pill] aayega bas jo 2 columns hai vo actuals mai aaynge ... inhouse wale mai jo humne split maare hai
     // planning mai vo and vendor wale mai aayega jo bina split ke hai"): In-house = the heads split to our own staff, at Labour
     // Rates' In-house rate; Vendor = the rest of the crew (a picked vendor at its Labour Rates rate, an unsplit shift at the crew's
-    // own rate). Once Ops has paid the department's Casual Labour, that is the Vendor figure instead of Planning's - it is the real
-    // pay (owner 2026-12-30: "jab ops se data aa jayega toh wahan show hoga kyunki wahi real hai"); our own staff are on salary, so
-    // In-house stays Planning's. Δ = Actual − Planned.
+    // own rate). Vendor is the Casual Labour paid through Ops - the real pay (owner 2026-12-30: "jab ops se data aa jayega toh wahan
+    // show hoga kyunki wahi real hai") - and ₹0 until Ops has a bill ("agar ops se nahi aaya bill toh zero hona chaiye vendor column
+    // mai"); our own staff are on salary, so In-house stays Planning's. Δ = Actual − Planned.
     const planned = num(b.manpower);
     if (!a) return { planned, actual: null, forTotal: planned, note: planned > 0 ? "not in IMS Planning yet - planned used in the total" : "" };
     const crew = num(a.crewManpower ?? a.manpower);
     const inHouse = Math.min(crew, num(a.crewInHouse));
     const planVendor = Math.max(0, crew - inHouse);
     const paid = num(a.casualLabour);
-    const vendor = paid > 0 ? paid : planVendor;
+    const vendor = paid;
     const actual = inHouse + vendor;
     const note = paid > 0 ? `Vendor paid via Ops · Planning ${planVendor > 0 ? fmt(planVendor) : "had none"}`
-      : planVendor > 0 ? "Vendor from Planning · no Ops bill yet"
+      : planVendor > 0 ? `No Ops bill yet · Planning ${fmt(planVendor)}`
       : crew === 0 && planned > 0 ? "no crew in IMS Planning" : "";
     return { planned, actual, actualInHouse: inHouse, actualVendor: vendor, vendorFromOps: paid > 0, forTotal: actual, note };
   }
@@ -245,7 +245,7 @@ export function plCostHow(key, ctx = {}) {
     lines = [
       "Planned: the manpower in Build, as the Manpower pill has it.",
       "Actual, in two parts. In-house: the heads each shift was split to our own staff in IMS Planning → Dept Ops → Manpower plan, at the crew type's In-house rate in IMS Admin → Settings → Labour Rates (they are on salary - Ops has no bills for them).",
-      "Vendor: the Casual Labour paid through Ambria Ops for that department - the real pay. A department Ops has not paid yet shows IMS Planning's vendor crew: a picked vendor at its Labour Rates rate, a shift nobody split at the crew's own rate (a rate missing from Labour Rates stays at the Dihari Timings rate).",
+      "Vendor: the Casual Labour paid through Ambria Ops for that department - the real pay. A department with no Ops bill yet reads ₹0; its note gives IMS Planning's vendor crew for reference.",
       "Δ = Actual − Planned.",
     ].filter(Boolean);
     items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";

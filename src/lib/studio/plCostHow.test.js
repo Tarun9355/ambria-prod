@@ -115,7 +115,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.depts[0]).toMatchObject({ d: "Transport", planned: 176000, actual: null, delta: 0 });
   });
 
-  it("manpower: Planned = Build, Actual = In-house (Planning) + Vendor (Ops Casual Labour, else Planning's crew) (owner 2026-12-30)", () => {
+  it("manpower: Planned = Build, Actual = In-house (Planning) + Vendor (Ops Casual Labour, ₹0 until paid) (owner 2026-12-30)", () => {
     const keys = plCostLines(ctx).map((r) => r.key);
     expect(keys).toContain("manpower");
     const v = plCostHow("manpower", ctx);
@@ -124,12 +124,12 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const te = v.depts.find((r) => r.d === "Tenting");
     expect(te).toMatchObject({ planned: 45750, actualInHouse: 4300, actualVendor: 14600, vendorFromOps: true, actual: 4300 + 14600, forTotal: 4300 + 14600, delta: 4300 + 14600 - 45750 });
     expect(te.note).toBe("Vendor paid via Ops · Planning ₹80,000");
-    // Floral: no Ops bill yet -> Planning's vendor crew
+    // Floral: no Ops bill yet -> Vendor ₹0 (owner 2026-12-30: "agar ops se nahi aaya bill toh zero hona chaiye vendor column mai")
     const fl = v.depts.find((r) => r.d === "Floral");
-    expect(fl).toMatchObject({ planned: 20860, actualInHouse: 0, actualVendor: 29860, vendorFromOps: false, actual: 29860, delta: 9000 });
-    expect(fl.note).toBe("Vendor from Planning · no Ops bill yet");
+    expect(fl).toMatchObject({ planned: 20860, actualInHouse: 0, actualVendor: 0, vendorFromOps: false, actual: 0, delta: -20860 });
+    expect(fl.note).toBe("No Ops bill yet · Planning ₹29,860");
     const l = line("manpower");
-    const build = 20860 + 45750 + 30000 + 10200, vendor = 29860 + 14600 + 34490 + 10200;
+    const build = 20860 + 45750 + 30000 + 10200, vendor = 14600;
     expect(l).toMatchObject({ planned: build, actualInHouse: 4300, actualVendor: vendor, actual: 4300 + vendor, forTotal: 4300 + vendor, delta: 4300 + vendor - build });
     expect(l.actualInHouse + l.actualVendor).toBe(l.actual);
     expect(v.deptTotal).toMatchObject({ planned: build, actualInHouse: 4300, actualVendor: vendor, actual: l.actual, delta: l.delta });

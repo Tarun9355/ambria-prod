@@ -57,9 +57,10 @@ describe("Casual Labour is manpower in the P&L", () => {
     expect(src).toMatch(/const isCrewLabour = \(e\) => isCasualLabourExpense\(e\) && !isMandiExpense\(e\) && !isConveyanceExpense\(e\) && !isGensetExpense\(e\) && DEPTS\.includes\(e\?\.department\);/);
     expect(src).toMatch(/isGensetExpense\(e\) \|\| isCrewLabour\(e\) \|\| isCommissionExpense\(e\)\) return; \(opsExpByDept/); // not an on-site expense of its dept
     expect(src).toMatch(/!isGensetExpense\(e\) && !isCrewLabour\(e\) && !isCommissionExpense\(e\)\) actualExpenses \+=/); // nor deal-wide
-    // the P&L's rule (owner 2026-12-30): in-house as Planning has it + the vendor side, Ops Casual Labour once paid, Planning's
-    // vendor crew until then - never crew + bills (owner 2026-12-27: "double count mat karo")
-    expect(src).toMatch(/const crewActual = crewInHouse \+ \(casualLabour > 0 \? casualLabour : Math\.max\(0, mpCost - crewInHouse\)\);/);
+    // the P&L's rule (owner 2026-12-30): in-house as Planning has it + the Casual Labour paid through Ops - never crew + bills
+    // (owner 2026-12-27: "double count mat karo")
+    // after the event: vendor = the bills, ₹0 until paid; before it the crew stays as planned
+    expect(src).toMatch(/const crewActual = anyFnPassedForPL \? crewInHouse \+ casualLabour : Math\.max\(mpCost, casualLabour\);/);
     expect(src).toMatch(/manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost/);
     expect(src).toMatch(/effManpower \+ casualOverAll \+ truss/);
     expect(src).not.toMatch(/effManpower \+ opsCasualTotal/);

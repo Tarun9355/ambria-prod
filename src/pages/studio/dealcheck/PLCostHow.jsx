@@ -33,13 +33,13 @@ export default function PLCostHow({ how, fmt }) {
   const thumbs = how.items.some((it) => it.receipts?.length);
   const sign = (n) => (Math.round(n) === 0 ? null : (n > 0 ? "+" : "−") + fmt(Math.abs(n)));
   // Manpower: Actual in two sub-columns, IMS Planning's own staff and vendor crew (owner 2026-12-30)
-  // (Vendor: Ops Casual Labour once paid, else Planning's vendor crew - the department's note says which)
+  // (Vendor: the Casual Labour paid through Ops, ₹0 until Ops has a bill)
   const split = !!how.splitActual;
   const GRID_CLS = split ? "dc2-howgrid5" : "dc2-howgrid";
   const COLS = split ? "minmax(0,1fr) 84px 80px 84px 72px" : "minmax(0,1fr) 84px 84px 72px";
   const sub = (v, strong, title) => <span style={{ textAlign: "right", color: INK, fontWeight: strong ? 700 : 600, ...NUM }} title={title}>{fmt(v || 0)}</span>;
   const actualCells = (r, strong) => split ? (r.actual == null && !strong ? <span style={{ gridColumn: "span 2", textAlign: "right", color: INK_3, fontWeight: 600 }}>—</span> : <>
-    {sub(r.actualInHouse, strong)}{sub(r.actualVendor, strong, strong ? undefined : r.vendorFromOps ? "Casual Labour paid through Ops" : "IMS Planning's vendor crew - no Ops bill yet")}
+    {sub(r.actualInHouse, strong)}{sub(r.actualVendor, strong, strong ? undefined : r.vendorFromOps ? "Casual Labour paid through Ops" : "No Ops bill yet")}
   </>) : <span style={{ textAlign: "right", color: r.actual > 0 ? INK : INK_3, fontWeight: 600, ...NUM }}>{r.actual > 0 ? fmt(r.actual) : "—"}</span>;
   return (
     <div className="dc2-howbox" style={{ padding: "10px 12px", borderRadius: 10, background: TILE_BG, border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -58,7 +58,7 @@ export default function PLCostHow({ how, fmt }) {
           <div className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px 3px" }}>
             <span>{split ? "Dept" : "Department"}</span>
             <span style={{ textAlign: "right" }}>Planned</span>
-            {split ? <><span style={{ textAlign: "right" }} title="Our own staff - Labour Rates' In-house rate">In-house</span><span style={{ textAlign: "right" }} title="Casual Labour paid through Ops; else IMS Planning's vendor crew">Vendor</span></> : <span style={{ textAlign: "right" }}>Actual</span>}
+            {split ? <><span style={{ textAlign: "right" }} title="Our own staff - Labour Rates' In-house rate">In-house</span><span style={{ textAlign: "right" }} title="Casual Labour paid through Ops (₹0 until Ops has a bill)">Vendor</span></> : <span style={{ textAlign: "right" }}>Actual</span>}
             <span style={{ textAlign: "right" }}>Δ</span>
           </div>
           {how.depts.map((r) => {
