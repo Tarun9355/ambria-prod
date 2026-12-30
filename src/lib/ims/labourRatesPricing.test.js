@@ -129,13 +129,15 @@ describe("wiring", () => {
     expect(ims).toContain("Labour Rates on split shifts");
     // a shift nobody split is vendor crew at the crew's rate - its box says so; an all in-house split shows as split
     expect(ims).toContain("if (!sp.saved) return <span");
-    expect(ims).toContain("const spBase = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total };");
-    // pressing split on an unsplit shift saves it all in-house (owner 2026-12-30); vendor heads wait for a vendor name
-    expect(ims).toContain("if (!splitOpen[splitKey] && !sp0.saved".replace("sp0", "sp"));
+    expect(ims).toContain("const sp = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total };");
+    // pressing split on an unsplit shift saves it all in-house (owner 2026-12-30); a vendor count saves with no vendor named, and the
+    // name box and the shift's pill read red until one is picked
+    expect(ims).toContain("if (!splitOpen[splitKey] && !sp.saved");
     expect(ims).toContain("setSplit(r.type, d.date, id, { vendor: 0 }); setSplitOpen(");
-    expect(ims).toContain("if (v > 0 && !named) {");
+    expect(ims).toContain("const noVendor = sp.saved && sp.vendor > 0 && !String(sp.vendorName || \"\").trim();");
+    expect(ims).toContain('noVendor ? "bg-rose-50 ring-2 ring-rose-400"');
     expect(ims).toContain('placeholder="Vendor name (required)"');
-    expect(ims).toContain("setSplit(r.type, d.date, id, { clear: true });");
+    expect(ims).toContain("setSplit(r.type, d.date, id, { clear: true })");
     expect(ims).toContain('{sp.vendor > 0 ? `${sp.vendor}v` : sp.saved ? "in-house" : "split"}');
   });
   it("effSplit says whether a split is saved", () => {
