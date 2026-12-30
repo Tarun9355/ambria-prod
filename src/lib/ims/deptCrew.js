@@ -8,7 +8,7 @@
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
 import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, mpSplitCost } from "./helpers";
-import { labourRatesOf, labourRateFor } from "./labourRates";
+import { labourRatesOf, labourRateFor, labourRatesIn } from "./labourRates";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -239,7 +239,7 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     : mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount);
   // ... and what Labour Rates moves it by on its split shifts: in-house heads at the type's In-house rate, vendor heads at the picked
   // vendor's rate (owner 2026-12-30; lib/ims/labourRates, helpers mpSplitCost). No rate in the table = the line's own rate.
-  const labourRates = labourRatesOf(settings?.labourRates);
+  const labourRates = labourRatesOf(labourRatesIn(settings));
   const rateOf = (type, side, s) => labourRateFor(labourRates, type, side, s);
   const splitCost = (r) => mpSplitCost(r, mpWinSplit, effShift, effWinIds, rateOf);
   const lineRateAdj = (r) => Math.round(splitCost(r).adjust);

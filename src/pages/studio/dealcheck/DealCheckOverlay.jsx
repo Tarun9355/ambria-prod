@@ -124,7 +124,8 @@ import OpsStatusNote from "./OpsStatusNote";
 // chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
 const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
 import { plCostHow, plCostLines } from "../../../lib/studio/plCostHow";
-import { buildDeptCrew } from "../../../lib/ims/deptCrew"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
+import { buildDeptCrew } from "../../../lib/ims/deptCrew";
+import { LABOUR_RATES_KEY } from "../../../lib/ims/labourRates"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
 import { rentalSplit, availableAtVenue, isStandingAt, fixedVenueFor, standingReductionBySubcat, fixedVenueDealDiscount, reservedByVenueToday, venueSlackFor, combineAvailability, fixedVenueOverlap, fixedVenueOverlapOnDate } from "../../../lib/ims/fixedVenues";
 import { getSharingAwareAvailable, collapsedDealShiftFor, adjacentBlocksArg } from "../../../lib/ims/fixedVenueSharing";
@@ -2373,7 +2374,7 @@ export default function DealCheckOverlay({ ctx }) {
           const crewSel = dcEoActuals?.manpowerDetail && Object.keys(dcEoActuals.manpowerDetail).length
             ? { deptOps: aDeptOps, functionsDetail: dcEoActuals.functionsDetail || [], manpowerDetail: dcEoActuals.manpowerDetail, manpowerPlan: dcEoActuals.manpowerPlan || [] }
             : null;
-          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {}, labourRates: dealCheckData?.labourRates || null }; // labourRates: the split shifts' in-house / vendor rates, as IMS (owner 2026-12-30)
+          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {}, [LABOUR_RATES_KEY]: dealCheckData?.labourRates || null }; // labourRates: the split shifts' in-house / vendor rates, as IMS (owner 2026-12-30)
           const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;

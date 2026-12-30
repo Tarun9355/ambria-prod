@@ -31,6 +31,12 @@ const cleanType = (t) => {
   return out;
 };
 
+// The settings row the rates live in. Localhost (vite dev) keeps its own row, labourRatesDev, so test rates typed there never
+// price the live site's deals - both run on the one database (owner 2026-12-30: "main pe clear rahega localhost pe dummy data").
+// Tests and the built site read labourRates.
+export const LABOUR_RATES_KEY = import.meta.env?.MODE === "development" ? "labourRatesDev" : "labourRates";
+export const labourRatesIn = (settings) => settings?.[LABOUR_RATES_KEY];
+
 // whatever is stored (missing, half-written, an older shape) -> { types: { [type]: full entry } }
 export function labourRatesOf(raw) {
   let v = raw;

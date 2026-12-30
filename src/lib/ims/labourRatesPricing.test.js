@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { buildDeptCrew } from "./deptCrew";
 import { catToDept } from "./deptClassify";
-import { labourRateFor } from "./labourRates";
+import { labourRateFor, LABOUR_RATES_KEY, labourRatesIn } from "./labourRates";
 
 // Labour Rates price the Manpower plan (owner 2026-12-30: "unka rate aayega hmare jo new table banaya hai uske according"):
 // a split shift's in-house heads at the crew type's In-house rate, its vendor heads at the picked vendor's rate; a side the table
@@ -82,9 +82,18 @@ describe("labourRateFor", () => {
 describe("wiring", () => {
   it("Deal Check passes Labour Rates into the crew build, and Studio loads them", () => {
     const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
-    expect(dc).toContain("labourRates: dealCheckData?.labourRates || null");
+    expect(dc).toContain("[LABOUR_RATES_KEY]: dealCheckData?.labourRates || null");
     const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
-    expect(app).toContain("labourRates: s.labourRates ?? null");
+    expect(app).toContain("labourRates: labourRatesIn(s) ?? null");
+  });
+  it("localhost keeps its own rates row, so test rates never price the live site (owner 2026-12-30)", () => {
+    // vitest runs in mode "test": the live key
+    expect(LABOUR_RATES_KEY).toBe("labourRates");
+    expect(labourRatesIn({ labourRates: { types: {} }, labourRatesDev: { x: 1 } })).toEqual({ types: {} });
+    const lib = readFileSync(new URL("./labourRates.js", import.meta.url), "utf8");
+    expect(lib).toContain('import.meta.env?.MODE === "development" ? "labourRatesDev" : "labourRates"');
+    const crew = readFileSync(new URL("./deptCrew.js", import.meta.url), "utf8");
+    expect(crew).toContain("labourRatesOf(labourRatesIn(settings))");
   });
   it("IMS shows the split's rates and counts dihari from the crew's own rate", () => {
     const ims = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");

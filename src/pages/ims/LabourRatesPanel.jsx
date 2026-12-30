@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { DEPTS } from "../../lib/ims/deptClassify";
 import { fetchOpsVendors } from "../../lib/ims/opsVendors";
-import { emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors, groupTypesBySize } from "../../lib/ims/labourRates";
+import { LABOUR_RATES_KEY, labourRatesIn, emptyLabourRates, labourRatesOf, crewTypesOf, mergeOpsVendors, typeRows, setInHouseRate, setVendorRate, addToType, removeFromType, unplacedOpsVendors, groupTypesBySize } from "../../lib/ims/labourRates";
 
 // Admin → Settings → Labour Rates (owner 2026-12-28: "jese carpenter hai toh ek table banegi usme pehla column mai inhouse labor
 // hoga aur niche fir baaki carpenter vendor ke naam saare, fir next table bhi aese hi banenge"). One table per crew type from
 // Dihari Timings; first row In-house labour, then that type's vendors from Ambria Ops (placed by name - lib/ims/labourRates),
 // each with its rate per dihari. A table can add a vendor (from Ops' list or a typed name) and remove one, with a confirm.
-// Saved in the settings row labourRates through IMS's settings writer. Nothing reads these rates yet.
+// Saved in the settings row labourRates (labourRatesDev on localhost) through IMS's settings writer. Nothing reads these rates yet.
 const OPS_DEPTS = DEPTS.filter((d) => d !== "Others"); // Ambria Ops has no "Others" category
 
 // The tables are drawn only once Ops' vendor list is in, so they appear whole instead of in-house rows first and the vendors a moment
@@ -138,7 +138,7 @@ function TypeTable({ type, data, ops, types, canEdit, save }) {
 
 export default function LabourRatesPanel({ settings, setSettings }) {
   const canEdit = typeof setSettings === "function";
-  const data = labourRatesOf(settings?.labourRates);
+  const data = labourRatesOf(labourRatesIn(settings));
   const types = crewTypesOf(settings?.dihariSchemes);
   const [ops, setOps] = useState(() => { const c = cachedOps(); return c ? { state: "ok", list: c } : { state: "loading", list: [] }; }); // Ambria Ops' vendors, merged across departments
   const [showUnplaced, setShowUnplaced] = useState(false);
@@ -154,7 +154,7 @@ export default function LabourRatesPanel({ settings, setSettings }) {
   }, []);
 
   // every change goes through the settings writer on the latest settings (s), so two quick edits never overwrite each other
-  const save = (fn) => { if (canEdit) setSettings((s) => ({ ...s, labourRates: fn(labourRatesOf(s?.labourRates || emptyLabourRates())) })); };
+  const save = (fn) => { if (canEdit) setSettings((s) => ({ ...s, [LABOUR_RATES_KEY]: fn(labourRatesOf(labourRatesIn(s) || emptyLabourRates())) })); };
   const unplaced = ops.state === "ok" ? unplacedOpsVendors(data, ops.list, types) : [];
   const groups = groupTypesBySize(data, ops.list, types);
   const table = (t) => <TypeTable key={t} type={t} data={data} ops={ops.list} types={types} canEdit={canEdit} save={save} />;
