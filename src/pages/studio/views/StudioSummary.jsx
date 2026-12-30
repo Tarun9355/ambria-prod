@@ -205,7 +205,7 @@ export default function StudioSummary({ ctx }) {
     // client / venue meta
     venue, clientName, fn, clientDate, allVenueData, activeClient, meetingNumber,
     // admin-only client delete (same helper the Client Tracker uses)
-    isAdmin, clientLedger, saveClientLedger, eventOrders, activeClientId, askConfirm,
+    isAdmin, clientLedger, saveClientLedger, eventOrders, activeClientId, askConfirm, askChoiceAsync,
     // events / cost sheet
     eventGrandTotal, pricingReady, collectAllFunctionData, calcFunctionBreakdown,
     buildCombinedCostSheetData, applyCostSheetQty, csData, setCsData, saveSession, showMsg, syncDealValueNow,
@@ -500,7 +500,7 @@ export default function StudioSummary({ ctx }) {
   // deleted. One copy on ctx, both call sites use it.
   const startNew = startNewDeal;
   const deleteClient = makeDeleteClient({
-    clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, startNewDeal, askConfirm, showMsg,
+    clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, startNewDeal, askConfirm, askChoiceAsync, showMsg,
   });
 
   const exportPDF = (combined) => {

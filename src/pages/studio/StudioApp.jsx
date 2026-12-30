@@ -18055,7 +18055,7 @@ export default function StudioApp() {
     authUser, isAdmin, hasPerm, doLogout, teamData, setTeamData, userVenueScope, studioSettingsAllowed, studioLibraryAllowed,
     canEditDesign: canDesignEdit, canDelDesign: canDesignDel,
     // app mode + steps
-    mode, setMode, canManageAny, step, setStep, manageTab, setManageTab, toast, setToast, showMsg, askConfirm, askConfirmAsync, dealSentTrips, loaded, setLoaded, saveError, setSaveError,
+    mode, setMode, canManageAny, step, setStep, manageTab, setManageTab, toast, setToast, showMsg, askConfirm, askConfirmAsync, askChoiceAsync, dealSentTrips, loaded, setLoaded, saveError, setSaveError,
     // events
     events, setEvents, editEv, setEditEv, save, filteredEvents,
     // admin / library state

@@ -22,7 +22,7 @@ export default function ManageSettings({ ctx }) {
     S, isDark, accent, border, textS, textP, accentText, cardBg, fmt,
     // taxonomy
     taxonomy, saveTax, taxEditCat, setTaxEditCat, taxNewTag, setTaxNewTag, taxNewCat, setTaxNewCat,
-    addTagWithAreaZoneSync, showMsg, askConfirm,
+    addTagWithAreaZoneSync, showMsg, askConfirm, askChoiceAsync,
     // settings routing
     settingsView, setSettingsView,
     // auth
@@ -375,13 +375,13 @@ export default function ManageSettings({ ctx }) {
         // Admin only — everyone else gets Ongoing/Dead, which is reversible. Shared with the
         // Summary footer so the two entry points cannot drift apart.
         const deleteClient = makeDeleteClient({
-          clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, askConfirm, showMsg,
+          clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, askConfirm, askChoiceAsync, showMsg,
           // Deleting the deal that is currently open from HERE has to close it too — without this
           // the auto-save re-created the client a few seconds later. See clientDelete.js.
           startNewDeal,
         });
         const deleteClients = makeDeleteClients({
-          clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, askConfirm, showMsg,
+          clientLedger, saveClientLedger, eventOrders, activeClientId, setActiveClientId, askConfirm, askChoiceAsync, showMsg,
           startNewDeal,
           onDeleted: () => setCtSel([]),
         });
