@@ -2455,13 +2455,17 @@ export default function DealCheckOverlay({ ctx }) {
             const late = lateByDept[d];
             const lateChargesTotal = Number(late?.total) || 0;
             const rentalActual = planned.rental + lateChargesTotal;
-            const crewActual = Math.max(mpCost, casualLabour); // casual labour is crew dihari: only what is paid beyond the crew adds
+            // Manpower actual, the P&L's rule (owner 2026-12-30: "gyv tab mai bhi same rule laga do"): our own staff as IMS Planning has
+            // them (on salary, no Ops bills) + the vendor side - the Casual Labour Ops paid once it has paid ("wahi real hai"), Planning's
+            // vendor crew until then. casualOver is what that moves the crew by (either way), so the GYV tab and its base read it too.
+            const crewInHouse = (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0;
+            const crewActual = crewInHouse + (casualLabour > 0 ? casualLabour : Math.max(0, mpCost - crewInHouse));
             const total = rentalActual + florals + planned.truss + planned.fabric + transportActual + powerActual + crewActual + planned.production + planned.buying + expenseTotal;
             deptActual[d] = {
               rental: rentalActual, florals, truss: planned.truss, fabric: planned.fabric, transport: transportActual,
               power: powerActual, manpower: crewActual, crewManpower: mpCost, casualLabour, casualOver: crewActual - mpCost, casualRows: casualByDept[d]?.rows || [],
               production: planned.production, buying: planned.buying,
-              crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,
+              crewInHouse,
               typedExpenses, typedExpenseTotal: typedExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0),
               purchaseRows, purchaseTotal: purchaseRows.reduce((s, e) => s + (Number(e.amount) || 0), 0),
               expenses, expenseTotal, lateCharges: late?.rows || [], lateChargesTotal, total,
@@ -2475,7 +2479,8 @@ export default function DealCheckOverlay({ ctx }) {
           // silently dropping a real, already-billed cost from the GYV tab's and P&L's own
           // deal-wide Net profitability (QA agent catch, 2026-12-01).
           const lateChargesTotalAll = Object.values(deptActual).reduce((s, da) => s + (da?.lateChargesTotal || 0), 0);
-          // Crew dihari Ops paid beyond each department's crew - the only part of Casual Labour that is a cost on top (owner 2026-12-27).
+          // How far the Manpower actual moves off Planning's crew once Ops' Casual Labour stands in for the vendor side (owner 2026-12-30) -
+          // negative when Ops paid less than the vendor crew Planning had.
           const casualOverAll = Object.values(deptActual).reduce((s, da) => s + (da?.casualOver || 0), 0);
           // What the Department Income panel shows: the same income, but with each department's manpower as
           // IMS Planning works it out (planningCrewCost - head edits and Planning's own per-shift defaults)
@@ -6239,10 +6244,11 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     ...(dcCostRollup.effGenset > 0 ? [{ icon: "⚡", label: "Power", value: dcCostRollup.effGenset,
                       flag: dcCostRollup.gensetSource ? "actual" : null,
                       note: dcCostRollup.gensetSource ? `rental genset (Ops) · projected ${fmt(genset)}` : "gensets, our cost" }] : []),
-                    // + Casual Labour paid through Ops (owner 2026-12-27: it is manpower, not an on-site expense)
+                    // the P&L's Manpower actual (owner 2026-12-30): in-house as Planning has it + the vendor side, Ops Casual Labour where Ops has
+                    // paid, Planning's vendor crew elsewhere
                     { icon: "👷", label: "Manpower",   value: (mpDelta ? effManpower : manpower) + (casualOverAll || 0),
-                      flag: mpDelta ? "adjusted" : null,
-                      note: [mpDelta ? `dept heads changed the crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `${fmt(opsCasualTotal)} dihari paid through Ops${casualOverAll > 0 ? ` · ${fmt(casualOverAll)} more than the crew` : ""}` : null].filter(Boolean).join(" · ") || null },
+                      flag: opsCasualTotal > 0 ? "actual" : mpDelta ? "adjusted" : null,
+                      note: [mpDelta ? `IMS Planning's crew · projected ${fmt(manpower)}` : null, opsCasualTotal > 0 ? `vendor = ${fmt(opsCasualTotal)} Casual Labour paid through Ops where paid` : null].filter(Boolean).join(" · ") || null },
                     { icon: "🛒", label: "Buying",     value: buyTotal },
                     { icon: "🏭", label: "Production", value: produceTotal },
                     // items IMS ops added on trucks at dispatch (not in the deal): our cost, not the client's

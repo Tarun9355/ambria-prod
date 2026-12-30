@@ -216,7 +216,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("{r.actual == null ? \"—\" : fmt(r.actual)}");
     expect(dc).toContain("const howKey = `pl:how:${r.key}`;");
     expect(dc).not.toContain("{!single && (");
-    expect(dc).toContain("crewInHouse: (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0,");
+    expect(dc).toContain("const crewInHouse = (crewSel || mpEdited) ? Math.min(mpCost, planningCrew(d, dd).inHouse) : 0;");
     expect(dc).toContain("da.truckExtras = (da.truckExtras || 0) + (Number(r.total) || 0);");
     // the separate "On-site expenses logged" list is gone (owner 2026-12-28: "on site exp logged hata do") - the line's "how" lists the bills
     expect(dc).not.toContain("On-site expenses logged (");
