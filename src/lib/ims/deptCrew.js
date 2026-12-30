@@ -336,14 +336,15 @@ export function shiftCountPatch(crew, type, date, winId, val, curIds) {
 }
 // Set ONE shift's in-house/vendor split (owner ask, 2026-11-11: split a dihari's headcount between
 // staff and a vendor's own crew). Only `vendor` (+ the vendor identity) is ever stored — see effSplit's
-// own comment for why in-house is never a separate stored number. vendor<=0 and no vendor picked
-// clears the entry entirely, so an un-split shift carries no split data at all (same "absence means
-// default" convention mpWinCount/mpWin already use).
-export function shiftSplitPatch(crew, type, date, winId, { vendor, vendorName, vendorId } = {}) {
+// own comment for why in-house is never a separate stored number. A typed 0 is stored too - the whole
+// shift on our own staff (owner 2026-12-30: "mai 0 ni kr para fields ko manually" - a vendor 0 with no
+// name used to clear the entry, and the unsplit shift read Vendor = the shift again); only `clear`
+// (the editor's "unsplit") drops the entry, so the shift is costed as unsplit vendor crew again.
+export function shiftSplitPatch(crew, type, date, winId, { vendor, vendorName, vendorId, clear } = {}) {
   const t = { ...(crew.mpWinSplit[type] || {}) };
   t[date] = { ...(t[date] || {}) };
   const v = Math.max(0, Number(vendor) || 0);
-  if (v <= 0 && !vendorName && !vendorId) delete t[date][winId];
+  if (clear) delete t[date][winId];
   else t[date][winId] = { vendor: v, vendorName: vendorName || "", vendorId: vendorId || null };
   return { mpWinSplit: { ...crew.mpWinSplit, [type]: t } };
 }

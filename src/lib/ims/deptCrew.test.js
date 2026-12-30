@@ -144,11 +144,20 @@ describe("shiftSplitPatch / effSplit — in-house vs vendor split of one shift's
     expect(crew.effSplit(row, row.schedule[0], "w1")).toEqual({ total: 2, vendor: 2, inHouse: 0, vendorName: "X", vendorId: null, saved: true });
   });
 
-  it("clearing the vendor count (and name) drops the split entirely rather than storing a zero entry", () => {
-    const sel = baseSel({ deptOps: { Structure: { mpWinSplit: { Labours: { "2026-12-04": { w1: { vendor: 3, vendorName: "Sharma Tent House" } } } } } } });
+  it("a typed 0 is stored (the whole shift in-house); only unsplit (clear) drops the split (owner 2026-12-30: \"mai 0 ni kr para\")", () => {
+    const sel = baseSel({ deptOps: { Structure: {
+      mpWinCount: { Labours: { "2026-12-04": { w1: 4 } } },
+      mpWinSplit: { Labours: { "2026-12-04": { w1: { vendor: 3, vendorName: "Sharma Tent House" } } } },
+    } } });
     const crew = ctx(sel, "Structure");
-    const patch = shiftSplitPatch(crew, "Labours", "2026-12-04", "w1", { vendor: 0, vendorName: "" });
-    expect(patch.mpWinSplit.Labours["2026-12-04"].w1).toBeUndefined();
+    const zero = shiftSplitPatch(crew, "Labours", "2026-12-04", "w1", { vendor: 0, vendorName: "" });
+    expect(zero.mpWinSplit.Labours["2026-12-04"].w1).toEqual({ vendor: 0, vendorName: "", vendorId: null });
+    const crew2 = ctx(applyDeptOpsPatch(sel, "Structure", zero, "Ajay"), "Structure");
+    const row2 = crew2.mpRows.find(r => r.type === "Labours");
+    expect(crew2.effSplit(row2, row2.schedule[0], "w1")).toMatchObject({ total: 4, vendor: 0, inHouse: 4, saved: true });
+    // an emptied box (the user clearing it to type) is a 0 too, never the split going away
+    expect(shiftSplitPatch(crew, "Labours", "2026-12-04", "w1", { vendor: "" }).mpWinSplit.Labours["2026-12-04"].w1).toEqual({ vendor: 0, vendorName: "", vendorId: null });
+    expect(shiftSplitPatch(crew, "Labours", "2026-12-04", "w1", { clear: true }).mpWinSplit.Labours["2026-12-04"].w1).toBeUndefined();
   });
 
   it("removeDihariPatch drops that shift's split along with its count", () => {

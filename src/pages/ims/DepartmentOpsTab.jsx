@@ -1165,6 +1165,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const [deckView, setDeckView] = useState(null); // null | {url, name} — url is a blob: URL
   const [mpDayHow, setMpDayHow] = useState({}); // which per-day rows have their "how" derivation expanded
   const [splitOpen, setSplitOpen] = useState({}); // which dihari pills (type|date|winId) have their in-house/vendor split editor expanded
+  // vendor heads typed before a vendor is named, per split (type|date|winId): not saved until a name is picked (owner 2026-12-30:
+  // "mark vendor name mandatory without that it should not save the vendor data")
+  const [splitDraft, setSplitDraft] = useState({});
   const [routeDraft, setRouteDraft] = useState({}); // dismantle routing draft per item: {qty, type, toEventId}
   const [osMp, setOsMp] = useState({}); // on-site crew rows expanded to the per-day / per-shift editor
   const [showFleet, setShowFleet] = useState(false); // toggle the own-fleet manager
@@ -4951,7 +4954,9 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       <span key={id} className="inline-flex items-center gap-1 rounded-md bg-gray-50 ring-1 ring-gray-200 pl-1.5 pr-0.5 py-0.5">
                         <span className="text-[12.5px] text-gray-500 whitespace-nowrap">{lbl}</span>
                         <input type="number" min="0" value={effShift(r, d, id)} onChange={e => setShiftCount(r.type, d.date, id, e.target.value, ids)} disabled={!canEditPlanning || lock.locked} className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13.5px] font-semibold text-center text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed" />
-                        <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: !o[splitKey] }))}
+                        {/* opening the split on a shift nobody split puts the whole shift in-house (owner 2026-12-30: "by default inhouse mai jana
+                            chaiye abhi vendor mai chla jata h split daba ke") - saved, so the boxes and the cost agree; "unsplit" takes it back */}
+                        <button onClick={() => { if (!splitOpen[splitKey] && !sp.saved && canEditCrew && !lock.locked) setSplit(r.type, d.date, id, { vendor: 0 }); setSplitOpen(o => ({ ...o, [splitKey]: !o[splitKey] })); }}
                           title={sp.saved ? `${sp.inHouse} in-house · ${sp.vendor} vendor${sp.vendor > 0 && sp.vendorName ? ` (${sp.vendorName})` : ""} — click to edit` : "Split this shift's crew between in-house staff and a vendor"}
                           className={"text-[10.5px] font-semibold rounded px-1 py-0 leading-none whitespace-nowrap " + (splitOpen[splitKey] ? "bg-indigo-600 text-white" : sp.saved ? "bg-indigo-100 text-indigo-700" : "text-gray-300 hover:text-indigo-500")}>
                           {sp.vendor > 0 ? `${sp.vendor}v` : sp.saved ? "in-house" : "split"}
@@ -4973,27 +4978,49 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                       const wd = winDefs.find(w => w.id === id); const lbl = wd ? wd.label : "this shift";
                       // a shift nobody split yet is all vendor crew in the cost, so its boxes start at In-house 0 / Vendor = the shift
                       // (they read "In-house 12 · Vendor 0" before, the opposite of how it is costed - owner check 2026-12-30)
-                      const sp0 = effSplit(r, d, id); const sp = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total }; const splitKey = `${r.type}|${d.date}|${id}`;
+                      const sp0 = effSplit(r, d, id); const splitKey = `${r.type}|${d.date}|${id}`;
+                      const spBase = sp0.saved ? sp0 : { ...sp0, inHouse: 0, vendor: sp0.total };
+                      const draft = splitDraft[splitKey];
+                      const sp = draft != null ? { ...spBase, vendor: Math.min(spBase.total, draft), inHouse: spBase.total - Math.min(spBase.total, draft) } : spBase;
+                      const named = !!String(sp.vendorName || "").trim();
+                      // "02" / "00" left in a box after clearing it and typing (the number is the same, so React keeps the text) - trimmed here
+                      const noLeadZero = (e) => { const s = e.target.value.replace(/^0+(?=\d)/, ""); if (s !== e.target.value) e.target.value = s; };
+                      const dropDraft = () => setSplitDraft(o => { const n = { ...o }; delete n[splitKey]; return n; });
+                      // vendor heads need a vendor: without a name they wait here (the shift stays all in-house in the data and the cost)
+                      const putVendor = (raw) => {
+                        const v = Math.max(0, Math.min(sp.total, Number(raw) || 0));
+                        if (v > 0 && !named) {
+                          setSplitDraft(o => ({ ...o, [splitKey]: v }));
+                          if (!sp0.saved || sp0.vendor !== 0) setSplit(r.type, d.date, id, { vendor: 0, vendorName: "", vendorId: null });
+                          return;
+                        }
+                        dropDraft();
+                        setSplit(r.type, d.date, id, { vendor: v, vendorName: sp.vendorName, vendorId: sp.vendorId });
+                      };
                       return (
                         <span key={"split-" + id} className="basis-full flex flex-wrap items-center gap-2 mt-1 p-2 rounded-md bg-indigo-50/60 ring-1 ring-indigo-100">
                           <span className="text-[12px] font-semibold text-indigo-700 whitespace-nowrap">Split {lbl} ({sp.total}):</span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             In-house
                             <input type="number" min="0" max={sp.total} value={sp.inHouse} disabled={!canEditCrew || lock.locked}
-                              onChange={e => setSplit(r.type, d.date, id, { vendor: Math.max(0, sp.total - (Number(e.target.value) || 0)), vendorName: sp.vendorName, vendorId: sp.vendorId })}
+                              onFocus={e => e.target.select()} onChange={e => { noLeadZero(e); putVendor(sp.total - (Number(e.target.value) || 0)); }}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           <span className="inline-flex items-center gap-1 text-[12px] text-gray-600">
                             Vendor
                             <input type="number" min="0" max={sp.total} value={sp.vendor} disabled={!canEditCrew || lock.locked}
-                              onChange={e => setSplit(r.type, d.date, id, { vendor: e.target.value, vendorName: sp.vendorName, vendorId: sp.vendorId })}
+                              onFocus={e => e.target.select()} onChange={e => { noLeadZero(e); putVendor(e.target.value); }}
                               className="w-11 rounded bg-white ring-1 ring-gray-200 px-1 py-0 text-[13px] font-semibold text-center text-gray-900 disabled:opacity-50" />
                           </span>
                           {sp.vendor > 0 && (
                             <>
-                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name" value={sp.vendorName} disabled={!canEditCrew || lock.locked}
+                              <input type="text" list={`ops-vendor-list-${dept}`} placeholder="Vendor name (required)" value={sp.vendorName} disabled={!canEditCrew || lock.locked}
+                                required aria-invalid={!named} aria-label="Vendor name (required)"
                                 onChange={e => {
                                   const name = e.target.value;
+                                  // no name, no vendor heads saved: they go back to waiting for one
+                                  if (!name.trim()) { setSplitDraft(o => ({ ...o, [splitKey]: sp.vendor })); setSplit(r.type, d.date, id, { vendor: 0, vendorName: "", vendorId: null }); return; }
+                                  dropDraft();
                                   // A name matching an Ops vendor carries its id along; typing anything
                                   // else (a vendor Ops doesn't have yet, or a correction) clears vendorId
                                   // rather than keeping a stale one — id-matching against logged expenses
@@ -5003,7 +5030,8 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                                   setSplit(r.type, d.date, id, { vendor: sp.vendor, vendorName: name, vendorId: match ? match.id : null });
                                 }}
                                 title={opsVendors.length ? "Pick from Ops' vendor list, or type a name Ops doesn't have yet" : "Free-text — Ops vendor list unavailable right now"}
-                                className="flex-1 min-w-[120px] rounded bg-white ring-1 ring-gray-200 px-2 py-0.5 text-[12.5px] text-gray-900 disabled:opacity-50" />
+                                className={"flex-1 min-w-[120px] rounded bg-white px-2 py-0.5 text-[12.5px] text-gray-900 disabled:opacity-50 " + (named ? "ring-1 ring-gray-200" : "ring-2 ring-rose-400 placeholder:text-rose-400")} />
+                              {!named && <span role="alert" className="text-[11.5px] font-semibold text-rose-600 whitespace-nowrap">Pick the vendor - {sp.vendor} vendor not saved yet</span>}
                               <datalist id={`ops-vendor-list-${dept}`}>
                                 {opsVendors.map(v => <option key={v.id} value={v.name} />)}
                               </datalist>
@@ -5022,7 +5050,13 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               </span>
                             );
                           })()}
-                          <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: false }))} className="ml-auto text-[11px] text-gray-400 hover:text-gray-600">done</button>
+                          <span className="ml-auto inline-flex items-center gap-3">
+                            {sp.saved && canEditCrew && !lock.locked && (
+                              <button onClick={() => { dropDraft(); setSplit(r.type, d.date, id, { clear: true }); }} title="Back to not split - costed as vendor crew at the crew's own rate"
+                                className="text-[11px] text-gray-400 hover:text-rose-600">unsplit</button>
+                            )}
+                            <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: false }))} className="text-[11px] text-gray-400 hover:text-gray-600">done</button>
+                          </span>
                         </span>
                       );
                     })}
