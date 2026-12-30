@@ -141,9 +141,11 @@ describe("wiring", () => {
 });
 
 describe("P&L Manpower line's Actual cell", () => {
-  it("shows the vendor side, with the in-house part under it (Simran 30 Dec)", () => {
+  it("shows IMS Planning's crew, with its In-house and Vendor parts under it (owner 2026-12-30)", () => {
     const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
-    expect(dc).toContain("{r.actualVendor != null ? (");
-    expect(dc).toContain("+ 🏠 {fmt(r.plannedInHouse)}</span>}");
+    expect(dc).toContain("{r.actualInHouse != null && r.actual != null ? (");
+    expect(dc).toContain("🏠 {fmt(r.actualInHouse)}</span>");
+    expect(dc).toContain("👷 {fmt(r.actualVendor)}</span>");
+    expect(dc).not.toContain("r.plannedInHouse");
   });
 });

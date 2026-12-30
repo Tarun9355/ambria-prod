@@ -7,9 +7,10 @@
 //     breakdown"); once Ops Purchase bills are logged for a department they stand in for its bought items in the actual
 //   Florals, Transport, Power / genset            planned = IMS Planning         actual = Ambria Ops bills (mandi, Conveyance &
 //                                                                                          Cartage, Rental Genset)
-//   Manpower                                      planned = Planning's crew, as In-house (own staff, Labour Rates' In-house rate)
-//                                                 + Vendor (the rest, the picked vendor's Labour Rates rate)
-//                                                 actual = in-house as planned + Casual Labour paid through Ops
+//   Manpower                                      planned = Build (the Manpower pill)
+//                                                 actual = IMS Planning's crew, as In-house (the heads split to our own staff,
+//                                                 Labour Rates' In-house rate) + Vendor (the rest: the picked vendor's Labour
+//                                                 Rates rate, an unsplit shift at the crew's own rate) - owner 2026-12-30
 //   On-site expenses                              planned = typed in IMS Dept Ops actual = those + the other Ops bills
 //   Commission (the whole deal, not by department) planned = the deal's own     actual = Ops commission bills (owner 2026-12-28:
 //                                                  commission (Commission pill)    "agar commission ops se nahi aaya abhi tak toh jo
@@ -112,22 +113,18 @@ export function plDeptLine(key, d, { plDept = {}, plActual = {}, ops = {}, fmt =
     return { planned, actual, forTotal: actual ?? planned, note: actual == null ? (planned > 0 ? NO_BILL : "") : "Ops bills" };
   }
   if (key === "manpower") {
-    // one line, its Planned in two parts (owner 2026-12-30: "inhouse and manpower vendor wala alag alag nahi banega, ek hi rakho ...
-    // planned column ke andar 2 sub columns ... inhouse ka ek and bahar wale vendors ka alag"): our own staff (the split shifts'
-    // in-house heads at Labour Rates' In-house rate) and the vendor crew (the rest of IMS Planning's crew - picked vendors at their
-    // Labour Rates rate, an unsplit shift at the crew's own rate). Actual: in-house as planned (Ops has no bills for our staff) +
-    // the Casual Labour paid through Ops; with no Casual Labour bill yet it stays blank and the total uses the planned figure.
-    const crew = a ? num(a.crewManpower ?? a.manpower) : num(b.manpower);
-    const inHouse = Math.min(crew, num(a?.crewInHouse));
+    // Planned = Build's manpower, the Manpower pill's figure; Actual = IMS Planning's crew in two parts (owner 2026-12-30: "PLANNED
+    // wale column mai ye [the pill] aayega bas jo 2 columns hai vo actuals mai aaynge ... inhouse wale mai jo humne split maare hai
+    // planning mai vo and vendor wale mai aayega jo bina split ke hai"): In-house = the heads split to our own staff, at Labour
+    // Rates' In-house rate; Vendor = the rest of the crew (a picked vendor at its Labour Rates rate, an unsplit shift at the crew's
+    // own rate). Δ = In-house + Vendor − Planned. Ops Casual Labour bills are not in this line.
+    const planned = num(b.manpower);
+    if (!a) return { planned, actual: null, forTotal: planned, note: planned > 0 ? "not in IMS Planning yet - planned used in the total" : "" };
+    const crew = num(a.crewManpower ?? a.manpower);
+    const inHouse = Math.min(crew, num(a.crewInHouse));
     const vendor = Math.max(0, crew - inHouse);
-    const planned = inHouse + vendor;
-    // Actual is the vendor side only - the Casual Labour paid through Ops; our own staff are on salary, so Δ = Actual − Vendor
-    // (owner 2026-12-30: "actual minus vendor hoga delta wale column mai usme inhouse include nai hoga kyunki vo toh salary basis pe
-    // kaam krte hai"). The in-house cost still counts in the line's total, at its planned figure.
-    const paid = num(a?.casualLabour);
-    const actual = paid > 0 ? paid : null;
-    const note = actual == null ? (vendor > 0 ? NO_BILL : inHouse > 0 ? "our own staff only - on salary, no Ops bills" : "") : "Casual Labour paid through Ops";
-    return { planned, plannedInHouse: inHouse, plannedVendor: vendor, actual, forTotal: inHouse + (actual ?? vendor), note };
+    const note = crew === 0 && planned > 0 ? "no crew in IMS Planning" : "";
+    return { planned, actual: crew, actualInHouse: inHouse, actualVendor: vendor, forTotal: crew, note };
   }
   if (key === "expenses") {
     const typed = num(a?.typedExpenseTotal);
@@ -158,13 +155,11 @@ export function plCostLines(ctx = {}) {
     let planned = 0, forTotal = 0, logged = false, inH = 0, ven = 0;
     depts.forEach((d) => {
       const r = plDeptLine(key, d, ctx);
-      planned += r.planned; forTotal += r.forTotal; inH += num(r.plannedInHouse); ven += num(r.plannedVendor);
+      planned += r.planned; forTotal += r.forTotal; inH += num(r.actualInHouse); ven += num(r.actualVendor);
       if (r.actual != null && r.actual > 0) logged = true;
     });
-    // Manpower: actualVendor is the vendor side alone (Ops Casual Labour, a department with none at its planned vendor crew), what
-    // the Actual cell shows, so Actual − Vendor reads as the Δ beside it; the in-house part is added under it (Simran 30 Dec showed
-    // Actual ₹1,84,820 = ₹24,000 in-house + ₹1,60,820 vendor against Vendor ₹2,64,710 and Δ −1,03,890)
-    const split = key === "manpower" ? { plannedInHouse: inH, plannedVendor: ven, actualVendor: logged ? forTotal - inH : null } : {};
+    // Manpower: the Actual cell's two parts, IMS Planning's In-house and Vendor crew (owner 2026-12-30)
+    const split = key === "manpower" ? { actualInHouse: inH, actualVendor: ven } : {};
     return { key, icon, label, planned, ...split, actual: logged ? forTotal : null, forTotal, delta: forTotal - planned };
   });
   return rows.filter((r) => r.planned > 0 || r.forTotal > 0);
@@ -174,23 +169,21 @@ export function plCostHow(key, ctx = {}) {
   const { depts = [], plActual = {}, opsRows = [], artificial = 0, fmt = (n) => String(n) } = ctx;
   const deptRows = depts.map((d) => {
     const r = plDeptLine(key, d, ctx);
-    const split = r.plannedInHouse != null ? { plannedInHouse: r.plannedInHouse, plannedVendor: r.plannedVendor } : {};
-    // Manpower: Δ against the vendor crew only (in-house are on salary)
-    const against = r.plannedInHouse != null ? r.plannedVendor : r.planned;
-    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - against, note: r.note };
+    const split = r.actualInHouse != null ? { actualInHouse: r.actualInHouse, actualVendor: r.actualVendor } : {};
+    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note };
   }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
-  const splitPlanned = key === "manpower"; // Planned shown as In-house | Vendor
+  const splitActual = key === "manpower"; // Actual shown as In-house | Vendor
   // the table's Total row, as the P&L line counts it: planned is Build's / the plan's (no add-ons), actual is what each department
   // has with its add-ons, a department with nothing logged counting its planned (owner 2026-12-29: "addon ke sath add hoke pura amt
   // dikhega actuals mai and bina addons ke planned mai")
   const deptTotal = deptRows.length > 1 ? (() => {
     const planned = deptRows.reduce((s, r) => s + r.planned, 0);
-    if (splitPlanned) {
-      // Manpower: Actual is the vendor side (Ops Casual Labour, a department with none at its planned vendor crew), Δ = Actual − Vendor
-      const plannedInHouse = deptRows.reduce((s, r) => s + num(r.plannedInHouse), 0);
-      const plannedVendor = deptRows.reduce((s, r) => s + num(r.plannedVendor), 0);
-      const actual = deptRows.reduce((s, r) => s + (r.actual ?? num(r.plannedVendor)), 0);
-      return { planned, plannedInHouse, plannedVendor, actual, delta: actual - plannedVendor };
+    if (splitActual) {
+      // Manpower: Actual = IMS Planning's In-house + Vendor, Δ = Actual − Planned (Build)
+      const actualInHouse = deptRows.reduce((s, r) => s + num(r.actualInHouse), 0);
+      const actualVendor = deptRows.reduce((s, r) => s + num(r.actualVendor), 0);
+      const actual = deptRows.reduce((s, r) => s + num(r.forTotal), 0);
+      return { planned, actualInHouse, actualVendor, actual, delta: actual - planned };
     }
     const actual = deptRows.reduce((s, r) => s + num(r.forTotal), 0);
     return { planned, actual, delta: actual - planned };
@@ -240,13 +233,11 @@ export function plCostHow(key, ctx = {}) {
     lines = ["Planned: the genset in IMS Planning.", ...billLines("Rental Genset", rows, "genset")];
     items = toItems(rows, "Lighting"); itemsTitle = "Genset bills from Ops";
   } else if (key === "manpower") {
-    const rows = depts.flatMap((d) => (plActual[d]?.casualRows || []).map((e) => ({ ...e, department: e?.department || d })));
     lines = [
-      "Planned: the crew in IMS Planning → Dept Ops → Manpower plan (shift counts, days), in two parts. In-house: the heads each shift was split to our own staff, at the crew type's In-house rate in IMS Admin → Settings → Labour Rates. Vendor: the rest of the crew - a picked vendor at its Labour Rates rate, a shift nobody split at the crew's own rate.",
-      "A rate missing from Labour Rates stays at the Dihari Timings rate.",
-      rows.length ? "Actual: the Casual Labour paid through Ambria Ops, department by department - the vendor side only. Our own staff are on salary, so Δ is Actual − Vendor; their planned cost still counts in the line's total." : "No Casual Labour paid through Ambria Ops yet - Actual stays blank and the total uses the planned crew.",
+      "Planned: the manpower in Build, as the Manpower pill has it.",
+      "Actual: the crew in IMS Planning → Dept Ops → Manpower plan (shift counts, days), in two parts. In-house: the heads each shift was split to our own staff, at the crew type's In-house rate in IMS Admin → Settings → Labour Rates. Vendor: the rest of the crew - a picked vendor at its Labour Rates rate, a shift nobody split at the crew's own rate.",
+      "A rate missing from Labour Rates stays at the Dihari Timings rate. Δ = In-house + Vendor − Planned.",
     ];
-    items = toItems(rows); itemsTitle = "Casual Labour paid through Ops";
   } else if (key === "gyv") {
     lines = [`The GYV & Buffer tab's GYV fixed: ${GYV_PCT}% of that tab's base cost (${fmt(num(ctx.gyv?.base))}). The 3% buffer is not added here.`];
   } else if (key === "commission") {
@@ -286,5 +277,5 @@ export function plCostHow(key, ctx = {}) {
   }
 
   const itemsTotal = items.reduce((s, i) => s + i.amount, 0);
-  return { lines, depts: deptRows, deptTotal, splitPlanned, items, itemsTitle, itemsTotal, compact };
+  return { lines, depts: deptRows, deptTotal, splitActual, items, itemsTitle, itemsTotal, compact };
 }

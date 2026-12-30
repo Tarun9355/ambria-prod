@@ -6717,20 +6717,13 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   // one figure: Ops' commission bill once logged, else the deal's own commission - no planned / actual (owner 2026-12-28)
                                   <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.key === "gyv" ? "The GYV & Buffer tab's GYV fixed (5%) - no buffer" : r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
                                 ) : (<>
-                                  {r.plannedInHouse != null ? (
-                                    // Manpower: one line, its Planned as our own staff + the vendor crew (owner 2026-12-30)
-                                    <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>
-                                      {fmt(r.planned)}
-                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="In-house: our own staff, at Labour Rates' In-house rate">🏠 {fmt(r.plannedInHouse)}</span>
-                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor crew, at the picked vendor's Labour Rates rate">👷 {fmt(r.plannedVendor)}</span>
-                                    </span>
-                                  ) : <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>}
-                                  {r.actualVendor != null ? (
-                                    // Manpower: Actual is the vendor side (Ops Casual Labour), so Actual − Vendor = Δ; our own staff are on salary and
-                                    // added under it at the planned figure, so the column still adds up to the project cost (owner 2026-12-30)
-                                    <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title="Casual Labour paid through Ops (a department with no bill yet at its planned vendor crew)">
-                                      {fmt(r.actualVendor)}
-                                      {r.plannedInHouse > 0 && <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="Our own staff are on salary: not in Actual or Δ, but counted in the project cost at the planned figure">+ 🏠 {fmt(r.plannedInHouse)}</span>}
+                                  <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
+                                  {r.actualInHouse != null && r.actual != null ? (
+                                    // Manpower: Planned is Build's, Actual is IMS Planning's crew as our own staff + the vendor crew (owner 2026-12-30)
+                                    <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }}>
+                                      {fmt(r.actual)}
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="In-house: the heads split to our own staff in IMS Planning, at Labour Rates' In-house rate">🏠 {fmt(r.actualInHouse)}</span>
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor: the rest of IMS Planning's crew, at the picked vendor's Labour Rates rate">👷 {fmt(r.actualVendor)}</span>
                                     </span>
                                   ) : <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>}
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>

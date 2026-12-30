@@ -32,14 +32,14 @@ function ItemRow({ it, fmt, thumbs, card }) {
 export default function PLCostHow({ how, fmt }) {
   const thumbs = how.items.some((it) => it.receipts?.length);
   const sign = (n) => (Math.round(n) === 0 ? null : (n > 0 ? "+" : "−") + fmt(Math.abs(n)));
-  // Manpower: Planned in two sub-columns, our own staff and the vendor crew (owner 2026-12-30)
-  const split = !!how.splitPlanned;
+  // Manpower: Actual in two sub-columns, IMS Planning's own staff and vendor crew (owner 2026-12-30)
+  const split = !!how.splitActual;
   const GRID_CLS = split ? "dc2-howgrid5" : "dc2-howgrid";
-  const COLS = split ? "minmax(0,1fr) 80px 84px 84px 72px" : "minmax(0,1fr) 84px 84px 72px";
-  const plannedCells = (r, strong) => split ? (<>
-    <span style={{ textAlign: "right", color: INK_2, fontWeight: strong ? 700 : 400, ...NUM }}>{fmt(r.plannedInHouse || 0)}</span>
-    <span style={{ textAlign: "right", color: INK_2, fontWeight: strong ? 700 : 400, ...NUM }}>{fmt(r.plannedVendor || 0)}</span>
-  </>) : <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(r.planned)}</span>;
+  const COLS = split ? "minmax(0,1fr) 84px 80px 84px 72px" : "minmax(0,1fr) 84px 84px 72px";
+  const actualCells = (r, strong) => split ? (r.actual == null && !strong ? <span style={{ gridColumn: "span 2", textAlign: "right", color: INK_3, fontWeight: 600 }}>—</span> : <>
+    <span style={{ textAlign: "right", color: INK, fontWeight: strong ? 700 : 600, ...NUM }}>{fmt(r.actualInHouse || 0)}</span>
+    <span style={{ textAlign: "right", color: INK, fontWeight: strong ? 700 : 600, ...NUM }}>{fmt(r.actualVendor || 0)}</span>
+  </>) : <span style={{ textAlign: "right", color: r.actual > 0 ? INK : INK_3, fontWeight: 600, ...NUM }}>{r.actual > 0 ? fmt(r.actual) : "—"}</span>;
   return (
     <div className="dc2-howbox" style={{ padding: "10px 12px", borderRadius: 10, background: TILE_BG, border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
@@ -50,14 +50,15 @@ export default function PLCostHow({ how, fmt }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
           {split && (
             <div className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px" }}>
-              <span />
-              <span style={{ gridColumn: "2 / span 2", textAlign: "center", paddingBottom: 2, borderBottom: `1px solid ${TILE_BORDER}` }}>Planned</span>
+              <span /><span />
+              <span style={{ gridColumn: "3 / span 2", textAlign: "center", paddingBottom: 2, borderBottom: `1px solid ${TILE_BORDER}` }}>Actual</span>
             </div>
           )}
           <div className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.5, textTransform: "uppercase", color: INK_3, padding: "0 4px 3px" }}>
             <span>{split ? "Dept" : "Department"}</span>
-            {split ? <><span style={{ textAlign: "right" }} title="Our own staff - Labour Rates' In-house rate">In-house</span><span style={{ textAlign: "right" }} title="Vendor crew - the picked vendor's Labour Rates rate">Vendor</span></> : <span style={{ textAlign: "right" }}>Planned</span>}
-            <span style={{ textAlign: "right" }}>Actual</span><span style={{ textAlign: "right" }}>Δ</span>
+            <span style={{ textAlign: "right" }}>Planned</span>
+            {split ? <><span style={{ textAlign: "right" }} title="Our own staff - Labour Rates' In-house rate">In-house</span><span style={{ textAlign: "right" }} title="Vendor crew - the picked vendor's Labour Rates rate">Vendor</span></> : <span style={{ textAlign: "right" }}>Actual</span>}
+            <span style={{ textAlign: "right" }}>Δ</span>
           </div>
           {how.depts.map((r) => {
             const dl = r.delta ?? (r.actual - r.planned);
@@ -68,8 +69,8 @@ export default function PLCostHow({ how, fmt }) {
                   <span style={{ fontWeight: 600, color: INK }}>{r.d}</span>
                   {r.note && <span style={{ color: INK_3, fontSize: 10.5 }}>{r.note}</span>}
                 </span>
-                {plannedCells(r)}
-                <span style={{ textAlign: "right", color: r.actual > 0 ? INK : INK_3, fontWeight: 600, ...NUM }}>{r.actual > 0 ? fmt(r.actual) : "—"}</span>
+                <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(r.planned)}</span>
+                {actualCells(r)}
                 <span style={{ textAlign: "right", fontWeight: 600, color: s ? (dl > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
             );
@@ -81,8 +82,8 @@ export default function PLCostHow({ how, fmt }) {
             return (
               <div className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, alignItems: "baseline", padding: "6px 4px 2px", marginTop: 2, borderTop: `1px solid ${TILE_BORDER}`, fontSize: 12, fontWeight: 700 }}>
                 <span style={{ color: INK }}>Total</span>
-                {plannedCells(t, true)}
-                <span style={{ textAlign: "right", color: INK, ...NUM }}>{fmt(t.actual)}</span>
+                <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(t.planned)}</span>
+                {split ? actualCells(t, true) : <span style={{ textAlign: "right", color: INK, ...NUM }}>{fmt(t.actual)}</span>}
                 <span style={{ textAlign: "right", color: s ? (t.delta > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
             );
