@@ -146,6 +146,7 @@ describe("P&L Manpower line's Actual cell", () => {
     expect(dc).toContain("{r.actualInHouse != null && r.actual != null ? (");
     expect(dc).toContain("🏠 {fmt(r.actualInHouse)}</span>");
     expect(dc).toContain("👷 {fmt(r.actualVendor)}</span>");
+    expect(dc).toContain("{r.actualOps > 0 && <span");
     expect(dc).not.toContain("r.plannedInHouse");
   });
 });

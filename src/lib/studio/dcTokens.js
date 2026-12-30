@@ -113,7 +113,7 @@ export const DC_CSS = `
 .dc2-how:focus-visible{outline:2px solid #6F63A8;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){.dc2-how{transition:none}.dc2-how:active{transform:none}}
 .dc2-howbox{margin:2px 8px 8px 42px}
-@media (max-width:560px){.dc2-howbox{margin:2px 0 8px}.dc2-howgrid{grid-template-columns:minmax(0,1fr) 66px 66px 62px!important;gap:6px!important}.dc2-howgrid5{grid-template-columns:minmax(0,1fr) 60px 52px 60px 62px!important;gap:4px!important;font-size:11px!important}.dc2-howgrid5>span{white-space:nowrap}.dc2-howgrid5>span:first-child{white-space:normal}}
+@media (max-width:560px){.dc2-howbox{margin:2px 0 8px}.dc2-howgrid{grid-template-columns:minmax(0,1fr) 66px 66px 62px!important;gap:6px!important}.dc2-howgrid5{grid-template-columns:minmax(0,1fr) 60px 64px 64px 58px!important;gap:4px!important;font-size:11px!important}.dc2-howgrid5>span{white-space:nowrap}.dc2-howgrid5>span:first-child{white-space:normal}.dc2-howgrid6{grid-template-columns:minmax(84px,1fr) 62px 58px 64px 60px 62px!important;min-width:430px;gap:4px!important;font-size:10.5px!important}.dc2-howgrid6>span{white-space:nowrap}.dc2-howgrid6>span:first-child{white-space:normal}}
 .dc2-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 @media (max-width:1040px){.dc2-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.dc2-sum{grid-template-columns:1fr}}

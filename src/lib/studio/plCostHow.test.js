@@ -129,11 +129,30 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(l).toMatchObject({ planned: build, actualInHouse: 4300, actualVendor: crew - 4300, actual: crew, forTotal: crew, delta: crew - build });
     expect(l.actualInHouse + l.actualVendor).toBe(l.actual);
     expect(v.deptTotal).toMatchObject({ planned: build, actualInHouse: 4300, actualVendor: crew - 4300, actual: crew, delta: l.delta });
-    expect(v.items).toEqual([]);
+    // Tenting's 14,600 Casual Labour is under its 84,300 crew: that crew's dihari, nothing added
+    expect(te.actualOps).toBe(0);
+    expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600, bill: true }]);
     expect(plCostHow("rental", ctx).splitActual).toBe(false);
     // a department IMS has nothing for keeps Build's figure in the total
     const c = { ...ctx, plActual: { ...plActual, Structure: undefined } };
     expect(plDeptLine("manpower", "Structure", c)).toMatchObject({ planned: 30000, actual: null, forTotal: 30000 });
+  });
+
+  it("manpower: Ops Casual Labour beyond a department's crew is added to Actual as Ops extra (owner 2026-12-30)", () => {
+    const pa = { ...plActual, Lighting: { ...plActual.Lighting, casualLabour: 12000 }, Fabric: { crewManpower: 0, crewInHouse: 0, casualLabour: 5000 } };
+    const c = { ...ctx, plActual: pa };
+    expect(plDeptLine("manpower", "Lighting", c)).toMatchObject({ planned: 10200, actualVendor: 10200, actualOps: 1800, actual: 12000, forTotal: 12000 });
+    expect(plDeptLine("manpower", "Lighting", c).note).toBe("Ops paid ₹12,000 Casual Labour - ₹1,800 beyond the crew");
+    // a department with no crew in Planning: all its Ops pay is extra, and it shows though Build has no manpower there
+    expect(plDeptLine("manpower", "Fabric", c)).toMatchObject({ planned: 0, actualOps: 5000, actual: 5000 });
+    expect(plDeptLine("manpower", "Fabric", c).note).toBe("Ops paid ₹5,000 Casual Labour - ₹5,000 beyond any crew in IMS Planning");
+    const l = plCostLines(c).find((r) => r.key === "manpower");
+    expect(l.actualOps).toBe(6800);
+    expect(l.actualInHouse + l.actualVendor + l.actualOps).toBe(l.actual);
+    expect(l.delta).toBe(l.actual - l.planned);
+    const h = plCostHow("manpower", c);
+    expect(h.depts.map((r) => r.d)).toContain("Fabric");
+    expect(h.deptTotal).toMatchObject({ actualOps: 6800, actual: l.actual, delta: l.delta });
   });
 
   it("on-site expenses: planned = typed in IMS, actual = those + Ops bills (Purchase is on Buying, not here)", () => {
