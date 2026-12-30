@@ -136,6 +136,10 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(v.deptTotal).toMatchObject({ plannedInHouse: l.plannedInHouse, plannedVendor: l.plannedVendor, planned: l.planned, actual: 29860 + 14600 + 34490 + 10200 });
     expect(v.deptTotal.delta).toBe(v.deptTotal.actual - v.deptTotal.plannedVendor);
     expect(v.deptTotal.delta).toBe(l.delta);
+    // the line's Actual cell shows the vendor side, the same figure as the Total row, so Actual − Vendor = Δ on screen
+    expect(l.actualVendor).toBe(v.deptTotal.actual);
+    expect(l.actualVendor - l.plannedVendor).toBe(l.delta);
+    expect(l.actualVendor + l.plannedInHouse).toBe(l.forTotal);
     expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600, bill: true }]);
     expect(plCostHow("rental", ctx).splitPlanned).toBe(false);
   });

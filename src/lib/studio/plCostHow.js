@@ -161,7 +161,10 @@ export function plCostLines(ctx = {}) {
       planned += r.planned; forTotal += r.forTotal; inH += num(r.plannedInHouse); ven += num(r.plannedVendor);
       if (r.actual != null && r.actual > 0) logged = true;
     });
-    const split = key === "manpower" ? { plannedInHouse: inH, plannedVendor: ven } : {};
+    // Manpower: actualVendor is the vendor side alone (Ops Casual Labour, a department with none at its planned vendor crew), what
+    // the Actual cell shows, so Actual − Vendor reads as the Δ beside it; the in-house part is added under it (Simran 30 Dec showed
+    // Actual ₹1,84,820 = ₹24,000 in-house + ₹1,60,820 vendor against Vendor ₹2,64,710 and Δ −1,03,890)
+    const split = key === "manpower" ? { plannedInHouse: inH, plannedVendor: ven, actualVendor: logged ? forTotal - inH : null } : {};
     return { key, icon, label, planned, ...split, actual: logged ? forTotal : null, forTotal, delta: forTotal - planned };
   });
   return rows.filter((r) => r.planned > 0 || r.forTotal > 0);

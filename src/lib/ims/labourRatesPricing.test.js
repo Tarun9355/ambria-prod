@@ -139,3 +139,11 @@ describe("wiring", () => {
     expect(c.effSplit(r, r.schedule[1], "w1")).toMatchObject({ total: 4, vendor: 0, inHouse: 4, saved: false });
   });
 });
+
+describe("P&L Manpower line's Actual cell", () => {
+  it("shows the vendor side, with the in-house part under it (Simran 30 Dec)", () => {
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    expect(dc).toContain("{r.actualVendor != null ? (");
+    expect(dc).toContain("+ 🏠 {fmt(r.plannedInHouse)}</span>}");
+  });
+});
