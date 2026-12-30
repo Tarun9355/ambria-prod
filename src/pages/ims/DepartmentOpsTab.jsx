@@ -1858,7 +1858,7 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
   const {
     deptData, mpFns, hasMpSnapshot, mpDetailRaw,
     mpRows, mpDay, mpWin, mpWinCountRaw, mpWinCount,
-    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpEdited,
+    effDay, effWinIds, effWin, effShift, effSplit, lineCost, lineBaseCost, lineRateAdj, splitRates, mpCost, mpEdited,
   } = crew;
   // venue stops of this booking (lib/ims/loadingStops) and the one the loading screen is on - only with 2+ stops
   const loadStopsAll = loadingStops(mpFns, sel?.venue);
@@ -5007,6 +5007,17 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               </datalist>
                             </>
                           )}
+                          {(() => {
+                            // the rates this split is priced at (Labour Rates, owner 2026-12-30); no rate in the table = the crew's own rate
+                            const sr = splitRates(r, d, id);
+                            const tip = (set) => set ? "From IMS Admin → Settings → Labour Rates" : "No rate in Labour Rates - the crew's own rate";
+                            return (
+                              <span className="inline-flex flex-wrap items-center gap-x-2 text-[11.5px] text-gray-500 tabular-nums">
+                                <span title={tip(sr.inHouseSet)}>In-house {fmt(sr.inHouse)}/dihari{sr.inHouseSet ? "" : "*"}</span>
+                                {sp.vendor > 0 && <span title={tip(sr.vendorSet)}>Vendor {fmt(sr.vendor)}/dihari{sr.vendorSet ? "" : "*"}</span>}
+                              </span>
+                            );
+                          })()}
                           <button onClick={() => setSplitOpen(o => ({ ...o, [splitKey]: false }))} className="ml-auto text-[11px] text-gray-400 hover:text-gray-600">done</button>
                         </span>
                       );
@@ -7827,8 +7838,11 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                           {r.shared ? (
                             <>
                               {renderMpSchedule(r)}
-                              {Number(lineCost(r)) !== (Number(r.sysCost) || 0) && (
+                              {Number(lineBaseCost(r)) !== (Number(r.sysCost) || 0) && (
                                 <div className="mt-3 rounded-lg bg-amber-50 ring-1 ring-amber-200 px-3 py-2 text-[13.5px] text-amber-800">✏️ You tuned this dept's crew/rate per day → line now <b>{fmt(lineCost(r))}</b>.</div>
+                              )}
+                              {lineRateAdj(r) !== 0 && (
+                                <div className="mt-2 text-[13px] text-gray-600">Labour Rates on split shifts {lineRateAdj(r) > 0 ? "+" : "−"}{fmt(Math.abs(lineRateAdj(r)))} → line <b>{fmt(lineCost(r))}</b></div>
                               )}
                             </>
                           ) : (<>
@@ -7838,11 +7852,12 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                               // Cost is DIHARI-based (crew × shifts per day + dismantle), not crew×days — show it that
                               // way so the math reconciles with the day-wise total (e.g. 33 dihari × ₹1,500 = ₹49,500)
                               // instead of the misleading "N crew × days" which doesn't multiply to the shown total.
-                              const ovrDihari = Number(r.rate) > 0 ? Math.round(Number(lineCost(r)) / Number(r.rate)) : (Number(r.count) || 0);
+                              const ovrDihari = Number(r.rate) > 0 ? Math.round(Number(lineBaseCost(r)) / Number(r.rate)) : (Number(r.count) || 0);
                               return (
                               <span className={overridden ? "text-amber-600 font-semibold" : "text-gray-500"}>
                                 {/* IMS's own figures for the line - not Studio's plan beside them (owner 2026-12-27: "manpower mai ims wala hi dikhao") */}
-                                {overridden ? <>You set <b>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineCost(r))}</b></> : <>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineCost(r))}</>}
+                                {overridden ? <>You set <b>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineBaseCost(r))}</b></> : <>{ovrDihari} dihari × {fmt(r.rate || 0)} = {fmt(lineBaseCost(r))}</>}
+                                {lineRateAdj(r) !== 0 && <><br />Labour Rates on split shifts {lineRateAdj(r) > 0 ? "+" : "−"}{fmt(Math.abs(lineRateAdj(r)))} → <b>{fmt(lineCost(r))}</b></>}
                               </span>
                               );
                             })()}
@@ -9849,13 +9864,14 @@ export default function DepartmentOpsTab({ onsiteOnly = false, pickerSlot = null
                     const winDefs = (dihari[r.type] && Array.isArray(dihari[r.type].windows)) ? dihari[r.type].windows : [];
                     const planCost = Number(r.sysCost) || 0;
                     const actCost = Number(lineCost(r));
-                    const edited = actCost !== planCost;
+                    const baseCost = Number(lineBaseCost(r)); // at the crew's own rate - the dihari count comes from this, not the Labour Rates move
+                    const edited = baseCost !== planCost;
                     const readOnly = r.shared && !daywise; // shared crew with no schedule = fixed split, can't tune
                     const expanded = !!osMp[i];
                     const rate = Number(r.rate) || 0;
                     // Show the SAME metric the dept head's Manpower plan shows: dihari for day-wise crew
                     // (auto = cost ÷ rate), plain qty for mapped crew — so by default both screens match.
-                    const actDihari = rate > 0 ? Math.round(actCost / rate) : 0;
+                    const actDihari = rate > 0 ? Math.round(baseCost / rate) : 0;
                     const planDihari = rate > 0 ? Math.round(planCost / rate) : 0;
                     const planPeak = Number(r.sysCount) || 0;
                     return (

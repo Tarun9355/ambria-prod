@@ -169,3 +169,20 @@ export const unplacedOpsVendors = (data, opsVendors, types) => {
   types.forEach((t) => typeRows(data, t, opsVendors, types).forEach((r) => placed.add(r.key)));
   return opsVendors.filter((o) => !placed.has(o.key));
 };
+
+// The rate Labour Rates sets for one side of a split shift (owner 2026-12-30: "unka rate aayega hmare jo new table banaya hai uske
+// according"): side "inHouse" -> that crew type's In-house rate; side "vendor" -> the picked vendor's rate in that type's table, found
+// by its Ops id, else by the name it was saved / typed under. null = not set, so the caller keeps its own rate (Dihari Timings).
+export function labourRateFor(data, type, side, split = {}) {
+  const e = data?.types?.[type];
+  if (!e) return null;
+  if (side === "inHouse") return isRate(e.inHouse) ? Number(e.inHouse) : null;
+  const rates = e.rates || {};
+  const id = split?.vendorId;
+  if (id != null && id !== "" && isRate(rates[`ops:${id}`])) return Number(rates[`ops:${id}`]);
+  const nk = nameKey(split?.vendorName);
+  if (!nk) return null;
+  if (isRate(rates[`ops:name:${nk}`])) return Number(rates[`ops:name:${nk}`]);
+  const hit = Object.entries(e.names || {}).find(([k, n]) => nameKey(n) === nk && isRate(rates[k]));
+  return hit ? Number(rates[hit[0]]) : null;
+}

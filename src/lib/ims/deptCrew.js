@@ -7,7 +7,8 @@
 // the two screens' numbers — DepartmentOpsTab.jsx is wired to call these same functions, not a
 // copy of them, specifically to rule that out.
 import { withSetupSlot } from "../studio/dihariWindows.js";
-import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, mpInHouseCost } from "./helpers";
+import { mpDayWise, mpBaseDay, mpEffDay, mpEffWindows, mpLineCost, mpDayCost, mpDayDihari, withManualMinusOne, mpSplitCost } from "./helpers";
+import { labourRatesOf, labourRateFor } from "./labourRates";
 import { matchFlowerPattern } from "./flowerHelpers";
 import { walkKitUnits } from "./helpers";
 import { poolLabourDept, makeSubcatDept } from "./deptClassify";
@@ -232,19 +233,34 @@ export function buildDeptCrew({ sel, dept, settings, inventory, flowerPatterns, 
     const vendor = s ? Math.min(total, Math.max(0, Number(s.vendor) || 0)) : 0;
     return { total, vendor, inHouse: total - vendor, vendorName: s?.vendorName || "", vendorId: s?.vendorId || null };
   };
-  const lineCost = (r) => r._scoped
+  // the line at its own rate (dihari x the Dihari Timings / head's rate) ...
+  const lineBaseCost = (r) => r._scoped
     ? Math.round(r.schedule.reduce((s, d) => s + mpDayCost(r, d, mpDay, mpWin, mpWinCount, Number(r.rate) || 0), 0))
     : mpLineCost(r, mpDay, mpOverrides, mpWin, mpWinCount);
+  // ... and what Labour Rates moves it by on its split shifts: in-house heads at the type's In-house rate, vendor heads at the picked
+  // vendor's rate (owner 2026-12-30; lib/ims/labourRates, helpers mpSplitCost). No rate in the table = the line's own rate.
+  const labourRates = labourRatesOf(settings?.labourRates);
+  const rateOf = (type, side, s) => labourRateFor(labourRates, type, side, s);
+  const splitCost = (r) => mpSplitCost(r, mpWinSplit, effShift, effWinIds, rateOf);
+  const lineRateAdj = (r) => Math.round(splitCost(r).adjust);
+  const lineCost = (r) => Math.max(0, lineBaseCost(r) + lineRateAdj(r));
+  // one split shift's rates, for the split editor: { inHouse, vendor, inHouseSet, vendorSet } (Set = from Labour Rates)
+  const splitRates = (r, d, winId) => {
+    const s = (mpWinSplit[r.type] && mpWinSplit[r.type][d.date] && mpWinSplit[r.type][d.date][winId]) || {};
+    const own = Number(r.rate) || 0;
+    const rIn = rateOf(r.type, "inHouse", s), rV = rateOf(r.type, "vendor", s);
+    return { inHouse: rIn ?? own, vendor: rV ?? own, inHouseSet: rIn != null, vendorSet: rV != null };
+  };
   const mpCost = mpRows.reduce((s, r) => s + lineCost(r), 0);
-  // the part of mpCost that is our own staff (saved splits' in-house count) - Deal Check's P&L Manpower · in-house row
-  const mpInHouseCostTotal = Math.round(mpRows.reduce((s, r) => s + mpInHouseCost(r, mpWinSplit, effShift, effWinIds), 0));
+  // the part of mpCost that is our own staff (saved splits' in-house heads, at the In-house rate) - Deal Check's P&L Manpower in-house
+  const mpInHouseCostTotal = Math.round(mpRows.reduce((s, r) => s + splitCost(r).inHouse, 0));
   const mpPlannedCost = mpRows.reduce((s, r) => s + (Number(r.sysCost) || 0), 0);
   const mpEdited = Object.keys(mpOverrides).length > 0 || Object.keys(mpDay).length > 0 || Object.keys(mpWin).length > 0 || Object.keys(mpWinCount).length > 0 || (Array.isArray(mpExtra) && mpExtra.length > 0);
 
   return {
     dept, deptData, deptTypes, mpFns, dihari, hasMpSnapshot, mpDetail, mpDetailRaw, autoSlots, sysPlan,
     mpOverrides, mpExtra, mpRows, mpDay, mpWin, mpWinCountRaw, mpWinBasis, mpWinCount, mpWinSplit,
-    effDay, effWinIds, effWin, effShift, effSplit, lineCost, mpCost, mpPlannedCost, mpEdited, mpInHouseCost: mpInHouseCostTotal,
+    effDay, effWinIds, effWin, effShift, effSplit, lineCost, lineBaseCost, lineRateAdj, splitRates, mpCost, mpPlannedCost, mpEdited, mpInHouseCost: mpInHouseCostTotal,
   };
 }
 

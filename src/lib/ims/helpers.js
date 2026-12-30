@@ -351,7 +351,7 @@ export function withManualMinusOne(rows, deptData, firstFnDate, defaultWindowsBy
 }
 
 // What one crew line's own staff cost: Σ over the saved In-house / Vendor splits of in-house count × the line's rate.
-// Deal Check's P&L shows it as its own Manpower · in-house row (owner 2026-12-28); the rest of the crew is the vendor row.
+// Superseded by mpSplitCost below (Labour Rates price the split, owner 2026-12-30); kept for its own tests.
 // A shift nobody split is vendor crew there. shiftCount(r, d, winId) = the shift's head-count; activeIds(r, d) = the shifts
 // worked that day (a split left on a shift that was since removed is not counted).
 export function mpInHouseCost(r, mpWinSplit, shiftCount, activeIds) {
@@ -372,6 +372,35 @@ export function mpInHouseCost(r, mpWinSplit, shiftCount, activeIds) {
     });
   });
   return cost;
+}
+
+// Labour Rates on one crew line's split shifts (owner 2026-12-30). A shift split into In-house / Vendor prices its in-house heads at
+// rateOf(type, "inHouse") and its vendor heads at rateOf(type, "vendor", split) - the crew type's In-house rate and the picked vendor's
+// rate in IMS Admin -> Settings -> Labour Rates; a side the table has no rate for stays at the line's own rate. A shift nobody split is
+// vendor crew at the line's rate, as before. Returns { inHouse: what the in-house heads cost, adjust: what the line's cost moves by }.
+export function mpSplitCost(r, mpWinSplit, shiftCount, activeIds, rateOf) {
+  const out = { inHouse: 0, adjust: 0 };
+  if (!Array.isArray(r?.schedule)) return out;
+  const byDate = mpWinSplit && mpWinSplit[r.type];
+  if (!byDate) return out;
+  const rate = Number(r.rate) || 0;
+  const pick = (v) => (v == null || !Number.isFinite(Number(v)) ? rate : Number(v));
+  r.schedule.forEach((d) => {
+    const wins = byDate[d.date];
+    if (!wins) return;
+    const ids = new Set(activeIds(r, d) || []);
+    Object.entries(wins).forEach(([id, s]) => {
+      if (!s || !ids.has(id)) return;
+      const total = Number(shiftCount(r, d, id)) || 0;
+      const vendor = Math.min(total, Math.max(0, Number(s.vendor) || 0));
+      const inH = total - vendor;
+      const rIn = pick(rateOf ? rateOf(r.type, "inHouse", s) : null);
+      const rV = vendor > 0 ? pick(rateOf ? rateOf(r.type, "vendor", s) : null) : rate;
+      out.inHouse += inH * rIn;
+      out.adjust += inH * (rIn - rate) + vendor * (rV - rate);
+    });
+  });
+  return out;
 }
 
 // Build a dept's editable crew rows from the Studio snapshot detail (manpowerDetail[dept]) + the

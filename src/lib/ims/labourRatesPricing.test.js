@@ -1,0 +1,95 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { buildDeptCrew } from "./deptCrew";
+import { catToDept } from "./deptClassify";
+import { labourRateFor } from "./labourRates";
+
+// Labour Rates price the Manpower plan (owner 2026-12-30: "unka rate aayega hmare jo new table banaya hai uske according"):
+// a split shift's in-house heads at the crew type's In-house rate, its vendor heads at the picked vendor's rate; a side the table
+// has no rate for, and every shift nobody split, stays at the crew's own (Dihari Timings) rate. IMS Dept Ops and Deal Check's
+// P&L both read buildDeptCrew, so both move together.
+const D1 = "2026-12-30", D2 = "2026-12-31";
+const labours = {
+  type: "Labours", count: 4, rate: 700, cost: 5600, shared: false,
+  schedule: [
+    { date: D1, phase: "event", count: 4, windows: 1, windowIds: ["w1"] },
+    { date: D2, phase: "event", count: 4, windows: 1, windowIds: ["w1"] },
+  ],
+};
+const sel = (deptOps = {}) => ({
+  id: "E1",
+  functionsDetail: [{ date: D1, shift: "evening", type: "Wedding" }, { date: D2, shift: "evening", type: "Reception" }],
+  manpowerDetail: { Structure: [labours] },
+  deptOps,
+});
+const dihariSchemes = { Labours: { rate: 700, windows: [{ id: "w1", label: "9 AM - 6 PM" }] } };
+const build = (deptOps, labourRates) => buildDeptCrew({ sel: sel(deptOps), dept: "Structure", settings: { dihariSchemes, labourRates }, inventory: [], flowerPatterns: [], catToDept: (c) => catToDept(c, {}) });
+// D1's shift: 3 in-house + 1 vendor
+const split = (s) => ({ Structure: { mpWinSplit: { Labours: { [D1]: { w1: { vendor: 1, ...s } } } } } });
+const BASE = 2 * 4 * 700;
+
+describe("Labour Rates price the split shifts", () => {
+  it("no Labour Rates: the crew costs as before; in-house at the crew's rate", () => {
+    const c = build(split({ vendorName: "Raju", vendorId: null }), null);
+    expect(c.mpCost).toBe(BASE);
+    expect(c.mpInHouseCost).toBe(3 * 700);
+  });
+
+  it("in-house heads at the type's In-house rate; the vendor with no rate stays at the crew's rate", () => {
+    const c = build(split({ vendorName: "Raju", vendorId: null }), { types: { Labours: { inHouse: 900 } } });
+    expect(c.mpInHouseCost).toBe(3 * 900);
+    expect(c.mpCost).toBe(BASE + 3 * (900 - 700));
+    const r = c.mpRows[0];
+    expect(c.lineBaseCost(r)).toBe(BASE);
+    expect(c.lineRateAdj(r)).toBe(600);
+    expect(c.splitRates(r, r.schedule[0], "w1")).toEqual({ inHouse: 900, vendor: 700, inHouseSet: true, vendorSet: false });
+  });
+
+  it("the picked vendor at its rate - by Ops id, or by the name it was saved under", () => {
+    const byId = build(split({ vendorName: "Saddik Labour", vendorId: 470 }), { types: { Labours: { inHouse: 900, rates: { "ops:470": 650 } } } });
+    expect(byId.mpCost).toBe(BASE + 3 * 200 + 1 * (650 - 700));
+    expect(byId.mpInHouseCost).toBe(2700);
+    const byName = build(split({ vendorName: "  raju  thekedar ", vendorId: null }), { types: { Labours: { rates: { "own:x1": 800 }, names: { "own:x1": "Raju Thekedar" } } } });
+    expect(byName.mpCost).toBe(BASE + 100);
+  });
+
+  it("a shift nobody split, and another type's rates, change nothing", () => {
+    expect(build({}, { types: { Labours: { inHouse: 900, rates: { "ops:1": 500 } } } }).mpCost).toBe(BASE);
+    expect(build(split({ vendorId: 470 }), { types: { Carpenters: { inHouse: 2000, rates: { "ops:470": 3000 } } } }).mpCost).toBe(BASE);
+  });
+
+  it("a settings value stored as JSON text still prices", () => {
+    expect(build(split({ vendorId: null }), JSON.stringify({ types: { Labours: { inHouse: 800 } } })).mpCost).toBe(BASE + 300);
+  });
+});
+
+describe("labourRateFor", () => {
+  const data = { types: { Labours: { inHouse: 0, rates: { "ops:7": 650, "ops:name:pintu": 600, "own:a": 820 }, names: { "own:a": "Ajay Crew" } } } };
+  it("0 is a real rate; blank is null", () => {
+    expect(labourRateFor(data, "Labours", "inHouse")).toBe(0);
+    expect(labourRateFor({ types: { Labours: {} } }, "Labours", "inHouse")).toBeNull();
+    expect(labourRateFor(data, "Painters", "inHouse")).toBeNull();
+  });
+  it("vendor by id, then by name", () => {
+    expect(labourRateFor(data, "Labours", "vendor", { vendorId: 7 })).toBe(650);
+    expect(labourRateFor(data, "Labours", "vendor", { vendorId: 99, vendorName: "Pintu" })).toBe(600);
+    expect(labourRateFor(data, "Labours", "vendor", { vendorName: "ajay crew" })).toBe(820);
+    expect(labourRateFor(data, "Labours", "vendor", { vendorName: "Nobody" })).toBeNull();
+    expect(labourRateFor(data, "Labours", "vendor", {})).toBeNull();
+  });
+});
+
+describe("wiring", () => {
+  it("Deal Check passes Labour Rates into the crew build, and Studio loads them", () => {
+    const dc = readFileSync(new URL("../../pages/studio/dealcheck/DealCheckOverlay.jsx", import.meta.url), "utf8");
+    expect(dc).toContain("labourRates: dealCheckData?.labourRates || null");
+    const app = readFileSync(new URL("../../pages/studio/StudioApp.jsx", import.meta.url), "utf8");
+    expect(app).toContain("labourRates: s.labourRates ?? null");
+  });
+  it("IMS shows the split's rates and counts dihari from the crew's own rate", () => {
+    const ims = readFileSync(new URL("../../pages/ims/DepartmentOpsTab.jsx", import.meta.url), "utf8");
+    expect(ims).toContain("const sr = splitRates(r, d, id);");
+    expect(ims).toContain("const actDihari = rate > 0 ? Math.round(baseCost / rate) : 0;");
+    expect(ims).toContain("Labour Rates on split shifts");
+  });
+});

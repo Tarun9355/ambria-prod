@@ -2373,7 +2373,7 @@ export default function DealCheckOverlay({ ctx }) {
           const crewSel = dcEoActuals?.manpowerDetail && Object.keys(dcEoActuals.manpowerDetail).length
             ? { deptOps: aDeptOps, functionsDetail: dcEoActuals.functionsDetail || [], manpowerDetail: dcEoActuals.manpowerDetail, manpowerPlan: dcEoActuals.manpowerPlan || [] }
             : null;
-          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {} };
+          const crewSettings = { dihariSchemes: dealCheckData?.dihariSchemes || {}, defaultWindowsByPhase: dealCheckData?.defaultWindowsByPhase || {}, categoryDepartments: dealCheckData?.categoryDepartments || {}, labourRates: dealCheckData?.labourRates || null }; // labourRates: the split shifts' in-house / vendor rates, as IMS (owner 2026-12-30)
           const crewInv = (dealCheckData?.inventory?.length > 0) ? dealCheckData.inventory : (dcInventoryCache || []);
           // Manpower override: dept heads' edited crew (count/rate + day-wise) → actual manpower delta.
           let mpDelta = 0;
@@ -6716,7 +6716,14 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                                   // one figure: Ops' commission bill once logged, else the deal's own commission - no planned / actual (owner 2026-12-28)
                                   <span style={{ gridColumn: "2 / span 2", textAlign: "right", fontSize: 13, fontWeight: 650, color: INK, ...NUM }} title={r.key === "gyv" ? "The GYV & Buffer tab's GYV fixed (5%) - no buffer" : r.actual != null ? "Ops commission bill" : "The deal's commission (no Ops commission bill yet)"}>{fmt(r.forTotal)}</span>
                                 ) : (<>
-                                  <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>
+                                  {r.plannedInHouse != null ? (
+                                    // Manpower: one line, its Planned as our own staff + the vendor crew (owner 2026-12-30)
+                                    <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>
+                                      {fmt(r.planned)}
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3, marginTop: 1 }} title="In-house: our own staff, at Labour Rates' In-house rate">🏠 {fmt(r.plannedInHouse)}</span>
+                                      <span style={{ display: "block", fontSize: 10, fontWeight: 500, color: INK_3 }} title="Vendor crew, at the picked vendor's Labour Rates rate">👷 {fmt(r.plannedVendor)}</span>
+                                    </span>
+                                  ) : <span style={{ textAlign: "right", fontSize: 13, fontWeight: 600, color: INK, ...NUM }}>{fmt(r.planned)}</span>}
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: r.actual == null ? INK_3 : INK, ...NUM }} title={r.actual == null ? "No Ops bill yet - the total uses the planned figure" : undefined}>{r.actual == null ? "—" : fmt(r.actual)}</span>
                                   <span style={{ textAlign: "right", fontSize: 13, fontWeight: 650, color: Math.round(r.delta) === 0 ? INK_3 : deltaTone(r.delta), ...NUM }}>{Math.round(r.delta) === 0 ? "—" : (r.delta > 0 ? "+" : "−") + fmt(Math.abs(r.delta)).replace("₹", "")}</span>
                                 </>)}

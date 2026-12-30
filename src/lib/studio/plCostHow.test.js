@@ -115,14 +115,23 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.depts[0]).toMatchObject({ d: "Transport", planned: 176000, actual: null, delta: 0 });
   });
 
-  it("manpower: in-house row (Planning, no Ops) and vendor row (Planning crew less in-house vs Ops Casual Labour)", () => {
-    expect(line("mpInHouse")).toMatchObject({ planned: 4300, actual: 4300, delta: 0 });
-    const v = plCostHow("mpVendor", ctx);
-    expect(v.depts.find((r) => r.d === "Tenting")).toMatchObject({ planned: 80000, actual: 14600, delta: 14600 - 80000 });
+  it("manpower: one line, Planned as In-house + Vendor; actual = in-house + Ops Casual Labour (owner 2026-12-30)", () => {
+    const keys = plCostLines(ctx).map((r) => r.key);
+    expect(keys).toContain("manpower");
+    expect(keys).not.toContain("mpInHouse");
+    expect(keys).not.toContain("mpVendor");
+    const v = plCostHow("manpower", ctx);
+    expect(v.splitPlanned).toBe(true);
+    // Tenting: 84,300 crew = 4,300 own staff + 80,000 vendor; 14,600 Casual Labour paid -> actual 4,300 + 14,600
+    expect(v.depts.find((r) => r.d === "Tenting")).toMatchObject({ planned: 84300, plannedInHouse: 4300, plannedVendor: 80000, actual: 4300 + 14600, delta: 4300 + 14600 - 84300 });
     // a department nobody paid through Ops yet keeps its planned crew in the total
-    expect(v.depts.find((r) => r.d === "Floral")).toMatchObject({ planned: 29860, actual: null, delta: 0 });
-    expect(line("mpVendor").forTotal).toBe(29860 + 14600 + 34490 + 10200);
+    expect(v.depts.find((r) => r.d === "Floral")).toMatchObject({ planned: 29860, plannedInHouse: 0, plannedVendor: 29860, actual: null, delta: 0 });
+    const l = line("manpower");
+    expect(l).toMatchObject({ plannedInHouse: 4300, plannedVendor: 29860 + 80000 + 34490 + 10200, planned: 29860 + 84300 + 34490 + 10200 });
+    expect(l.forTotal).toBe(29860 + (4300 + 14600) + 34490 + 10200);
+    expect(v.deptTotal).toMatchObject({ plannedInHouse: l.plannedInHouse, plannedVendor: l.plannedVendor, planned: l.planned, actual: l.forTotal });
     expect(v.items).toEqual([{ label: "truss labour (Casual Labour Expenses)", sub: "Tenting · 18 Dec · Ompal Sharma", amount: 14600, bill: true }]);
+    expect(plCostHow("rental", ctx).splitPlanned).toBe(false);
   });
 
   it("on-site expenses: planned = typed in IMS, actual = those + Ops bills (Purchase is on Buying, not here)", () => {
@@ -173,7 +182,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
 
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
-    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "mpInHouse", "mpVendor", "expenses"]);
+    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "manpower", "expenses"]);
     // planned: each department's inventory rental alone; truss / cloth / bought items are add-ons in the actual
     expect(line("rental").planned).toBe(93284 + 81645 + 57625 + 61780 + 9595);
   });
@@ -181,7 +190,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
   it("how: bills behind the lines and plain words for blank actuals", () => {
     expect(plCostHow("florals", ctx).items.map((i) => i.amount)).toEqual([22800, 5000]);
     expect(plCostHow("power", { ...ctx, opsRows: [] }).lines.join(" ")).toMatch(/No genset bill in Ambria Ops yet - Actual stays blank and the total uses the planned figure/);
-    expect(plCostHow("mpInHouse", ctx).lines[1]).toMatch(/Ops has no bills for our own staff/);
+    expect(plCostHow("manpower", ctx).lines.join(" ")).toMatch(/Labour Rates/);
   });
 
   it("labels: a description that only repeats the category falls back to the category", () => {
