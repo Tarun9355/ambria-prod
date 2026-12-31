@@ -239,7 +239,7 @@ export function rentalDeptBreakdown(d, { plDept = {}, plActual = {}, deptInv = {
 
 // One department's items added on trucks at dispatch, for its "added on trucks" button beside its "how" on the Inventory rental line
 // (owner 2026-12-31: "added on truck button on inventory, break down dikhane ki tarah", "how ke side mai add on truck krke dena tha"):
-// [{ label, sub, amount }], [] when it has none. Their rent is in the department's Actual; the client is not billed for them.
+// [{ label, sub, amount }], [] when it has none (then no button). Their rent is in the department's Actual; the client is not billed for them.
 export function truckItemsOf(d, { plActual = {}, fmt = (n) => String(n) } = {}) {
   return (plActual[d]?.truckExtraRows || []).map((r) => ({
     label: `${r.name || "Item"} ${qtyStr(r.qty)}`.trim(),
@@ -255,7 +255,9 @@ export function plCostHow(key, ctx = {}) {
     const split = r.actualInHouse != null ? { actualInHouse: r.actualInHouse, actualVendor: r.actualVendor, vendorFromOps: r.vendorFromOps } : {};
     // Inventory rental: the items behind the department's figures, opened from its own "how" (owner 2026-12-31)
     const breakdown = key === "rental" ? rentalDeptBreakdown(d, ctx) : null;
-    const trucks = key === "rental" ? { trucks: truckItemsOf(d, ctx) } : {}; // every rental row gets the button, empty or not
+    // the button only on a department that has items added on trucks (owner 2026-12-31: "ye tabhi aayega jab add on honge baaki time mat dikaho")
+    const truckItems = key === "rental" ? truckItemsOf(d, ctx) : [];
+    const trucks = truckItems.length ? { trucks: truckItems } : {};
     return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note, ...(breakdown?.length ? { breakdown } : {}), ...trucks };
   }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
   const splitActual = key === "manpower"; // Actual shown as In-house | Vendor

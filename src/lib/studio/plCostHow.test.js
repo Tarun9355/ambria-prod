@@ -66,12 +66,12 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     // each department's row carries them for its "added on trucks" button beside its "how" (owner 2026-12-31: "how ke side mai add on truck krke dena tha")
     const lit = h.depts.find((r) => r.d === "Lighting");
     expect(lit.trucks).toEqual([{ label: "Pearl mala ×12", sub: "DL1MV7164 · Raju", amount: 10800 }]);
-    expect(h.depts.filter((r) => r.d !== "Lighting").every((r) => Array.isArray(r.trucks) && r.trucks.length === 0)).toBe(true); // the button shows, empty
+    expect(h.depts.filter((r) => r.d !== "Lighting").every((r) => r.trucks === undefined)).toBe(true); // no button without items ("ye tabhi aayega jab add on honge")
     expect(truckItemsOf("Lighting", { plActual: { Lighting: { truckExtraRows: [{ ...tr, rate: 900, status: "sent" }] } }, fmt })[0].sub).toBe("₹900 each · DL1MV7164 · Raju · sent");
     expect(plCostHow("florals", c).depts.every((r) => r.trucks === undefined)).toBe(true);
     const ui = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
-    expect(ui).toContain("{r.trucks && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}");
-    expect(ui).toContain("Nothing added on trucks at dispatch for {d}");
+    expect(ui).toContain("{r.trucks?.length > 0 && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}");
+    expect(ui).toContain("{r.trucks?.length > 0 && (() => {");
   });
 
   it("what IMS's list holds beyond the income (Truss plan edits, ceiling / masking panels) is in the rental actual, not the planned (owner 2026-12-28)", () => {
