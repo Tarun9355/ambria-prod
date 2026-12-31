@@ -275,15 +275,16 @@ export function plCostHow(key, ctx = {}) {
     const rows = depts.flatMap((d) => plActual[d]?.purchaseRows || []);
     const trucks = depts.flatMap((d) => plActual[d]?.truckExtraRows || []);
     const panels = depts.flatMap((d) => (plActual[d]?.panelRows || []).map((r) => ({ ...r, dept: d })));
+    // short and plain (owner 2026-12-31: "isko aur easy and to the point likho")
     lines = [
-      "Each department's figure is IMS's Inventory blocked: the inventory rental plus that department's truss, Liza / curtains, production and bought items. The note under it gives the parts.",
-      "Planned: the inventory rental alone, as Build has it - no add-ons.",
-      "Actual: the full Inventory blocked figure with the add-ons (truss steel / cloth, production, bought items and the rest in the note).",
-      "It is as IMS Planning has it - plus items removed, cut or swapped out in the 48 hours before an event (from 28 Dec 2026), as that stock was already held for the deal. Once Ops Purchase bills are logged for a department they replace its bought items (not added on top).",
-      ...(trucks.length ? ["Items ops added on trucks at dispatch are in the actual too, at their rent: they were not in Build, and the client is not billed for them."] : []),
-      ...(depts.some((d) => num(plActual[d]?.trussPlanGap)) ? ["A Truss plan changed in IMS (pillars / beams) changes the actual by what IMS's list changed - planned stays Build's."] : []),
-      ...(panels.length ? ["Custom ceiling / masking panels picked in Build are in the actual at their rent, as IMS's list has them: Build's cost split leaves them out, so planned does not have them."] : []),
-      ...(artificial > 0 ? [`Includes the artificial flowers (${fmt(artificial)}) from our own stock, planned and actual - they are counted here, not under Florals.`] : []),
+      "Planned = rental from Build, no add-ons",
+      "Actual = IMS Inventory blocked: rental + truss, cloth, production and bought items. Click \"how\" on a department to see its items",
+      "Items removed, cut or swapped in the last 48 hours before the event still count - the stock was already held",
+      "Once Ops logs Purchase bills, they replace the bought items",
+      ...(trucks.length ? ["Items added on trucks at dispatch count in Actual only - the client is not billed for them"] : []),
+      ...(depts.some((d) => num(plActual[d]?.trussPlanGap)) ? ["Truss plan changed in IMS: counted in Actual only"] : []),
+      ...(panels.length ? ["Custom ceiling / masking panels: counted in Actual only"] : []),
+      ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) from our stock are counted here, not under Florals`] : []),
     ];
     items = [
       ...trucks.map((r) => ({ label: `${r.name} ×${r.qty}`, sub: ["added on trucks", r.dept, r.where].filter(Boolean).join(" · "), amount: num(r.total) })).filter((i) => i.amount > 0),

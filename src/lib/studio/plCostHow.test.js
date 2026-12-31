@@ -70,14 +70,14 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const te = plDeptLine("rental", "Tenting", simran);
     expect(te).toMatchObject({ planned: 57320, actual: 77737 });
     expect(te.note).toBe("IMS Inventory blocked ₹77,737: ₹57,320 rental + ₹22,697 truss steel − ₹2,280 Truss plan changed in IMS");
-    expect(plCostHow("rental", simran).lines.join(" ")).toContain("A Truss plan changed in IMS");
+    expect(plCostHow("rental", simran).lines.join(" ")).toContain("Truss plan changed in IMS: counted in Actual only");
     // a Custom ceiling panel the list prices but no income head carries (Kamal: ₹5,000 canopy)
     const panelRows = [{ name: "Ceiling Canopy", qty: 1, total: 5000, kind: "ceiling" }];
     const fc = { ...ctx, plActual: { ...plActual, Fabric: { ...plActual.Fabric, panels: 5000, panelRows } } };
     expect(plDeptLine("rental", "Fabric", fc)).toMatchObject({ planned: 9595, actual: 59576, note: "IMS Inventory blocked ₹59,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains) + ₹5,000 custom ceiling / masking panels" });
     const h = plCostHow("rental", fc);
     expect(h.items).toContainEqual({ label: "Ceiling Canopy ×1", sub: "custom ceiling panel · Fabric", amount: 5000 });
-    expect(h.lines.join(" ")).toContain("Custom ceiling / masking panels picked in Build are in the actual");
+    expect(h.lines.join(" ")).toContain("Custom ceiling / masking panels: counted in Actual only");
     expect(plCostHow("rental", ctx).lines.join(" ")).not.toMatch(/Truss plan changed|Custom ceiling/);
   });
 
