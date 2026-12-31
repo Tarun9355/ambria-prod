@@ -325,6 +325,22 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
     supabase.from("print_materials").insert({ id: "PM" + Date.now(), name, rate_per_sqft: 0 }).then(() => {}, () => {});
     setPrintMatNew("");
   };
+  // Printing Sales (Master Data → Print Materials, under that list - owner 2026-12-31): name + ₹/sqft, like Print Materials, kept in the settings row `printingSales`
+  // ([{ id, name, ratePerSqft }]) through IMS's settings writer - no table of its own. Nothing reads it yet.
+  // Until it is first edited it starts as Print Materials' own rows and rates (owner 2026-12-31: "ye same table bna do"); the first
+  // edit saves the whole list as its own, and from then on it no longer follows Print Materials (deleting every row leaves it empty).
+  const [printSaleNew, setPrintSaleNew] = useState("");
+  const printingSalesOf = (st) => (Array.isArray(st?.printingSales) ? st.printingSales
+    : (st?.printMaterials || []).map((m) => ({ id: "PS-" + m.id, name: m.name || "", ratePerSqft: Number(m.ratePerSqft) || 0 })));
+  const printingSales = printingSalesOf(settings);
+  const savePrintingSales = (fn) => setSettings((s) => ({ ...s, printingSales: fn(printingSalesOf(s)) }));
+  const addPrintingSale = () => {
+    const name = printSaleNew.trim();
+    if (!name) return;
+    savePrintingSales((list) => [...list, { id: "PS" + Date.now(), name, ratePerSqft: 0 }]);
+    setPrintSaleNew("");
+  };
+  const editPrintingSale = (id, patch) => savePrintingSales((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   const [carpetMatNew, setCarpetMatNew] = useState("");
   const addCarpetMaterial = () => {
     const name = carpetMatNew.trim();
@@ -3236,6 +3252,42 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
               </div>
             ))}
             {(settings.printMaterials || []).length === 0 && <p className="text-sm text-gray-400 italic text-center py-4">No print materials yet — add one above (e.g. Flex, Vinyl, Sunboard).</p>}
+          </div>
+        </div>
+      )}
+      {/* Printing Sales: its own ₹/sqft list, inside the Print Materials tab under that list (owner 2026-12-31: "isko printing material ke
+          andar hi bna do" - it was a tab of its own) */}
+      {activePanel === "printmaterials" && (
+        <div className="space-y-4 border-t border-gray-200 pt-6 mt-6">
+          <div>
+            <p className="font-bold text-gray-900 mb-1">🧾 Printing Sales</p>
+            <p className="text-xs text-gray-500">₹/sqft rates for printing sales.</p>
+          </div>
+          <div className="flex gap-2 items-end">
+            <div className="flex-1">
+              <label className="text-xs text-gray-500">Material name</label>
+              <input value={printSaleNew} onChange={(e) => setPrintSaleNew(e.target.value)} placeholder="e.g. Sunboard" disabled={!canEdit}
+                className="w-full border rounded-lg px-3 py-2 text-sm" onKeyDown={(e) => { if (e.key === "Enter") addPrintingSale(); }} />
+            </div>
+            <button onClick={addPrintingSale} disabled={!canEdit} className="bg-violet-600 hover:bg-violet-700 disabled:opacity-50 text-white text-sm px-4 py-2 rounded-lg font-medium whitespace-nowrap">+ Add Material</button>
+          </div>
+          <div className="space-y-2">
+            {printingSales.map((m) => (
+              <div key={m.id} className="flex items-center gap-3 bg-white border rounded-lg px-3 py-2">
+                <input value={m.name} onChange={(e) => editPrintingSale(m.id, { name: e.target.value })} disabled={!canEdit}
+                  className="flex-1 min-w-0 border rounded-lg px-2 py-1 text-sm font-medium" />
+                <div className="flex items-center gap-1">
+                  <span className="text-xs text-gray-400">₹</span>
+                  <input type="number" min="0" value={m.ratePerSqft ?? 0} onFocus={(e) => e.target.select()} disabled={!canEdit}
+                    onChange={(e) => editPrintingSale(m.id, { ratePerSqft: Math.max(0, parseFloat(e.target.value) || 0) })}
+                    className="w-20 border rounded-lg px-2 py-1 text-sm text-center font-semibold" />
+                  <span className="text-xs text-gray-400">/sqft</span>
+                </div>
+                <button onClick={async () => { if (!(await confirm({ title: `Delete "${m.name}"?`, body: "Removes it from the Printing Sales list." }))) return; savePrintingSales((list) => list.filter((x) => x.id !== m.id)); }}
+                  disabled={!canEdit} aria-label={`Delete ${m.name}`} className="text-gray-300 hover:text-red-500 text-sm disabled:opacity-40">🗑</button>
+              </div>
+            ))}
+            {printingSales.length === 0 && <p className="text-sm text-gray-400 italic text-center py-4">No printing sales rates yet — add one above (e.g. Flex, Vinyl, Sunboard).</p>}
           </div>
         </div>
       )}
