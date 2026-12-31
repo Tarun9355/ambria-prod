@@ -6625,6 +6625,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                   // the Ops bills; Manpower split into in-house (Planning, no Ops) and vendor (Planning vs Ops Casual Labour); on-site
                   // expenses IMS typed vs those + Ops bills. A line with no Ops bill yet reads "—" and the totals use its planned figure.
                   const plCtx = { depts: rows.map(({ d }) => d), plDept, plActual, opsRows: dcOpsExpenses || [], artificial: dcCostRollup.floralsArtificial || 0,
+                    deptInv: dcCostRollup.deptInv || {}, // each department's item list (IMS's Inventory blocked) - the rental line's per-department "how" (owner 2026-12-31)
                     ops: { mandi: dcCostRollup.opsMandiTotal || 0, conveyance: dcCostRollup.opsConveyanceTotal || 0, genset: dcCostRollup.opsGensetTotal || 0 },
                     // the Commission line: the deal's own commission (the Commission pill) until Ops logs a commission bill (owner 2026-12-28)
                     commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 },

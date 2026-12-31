@@ -2,6 +2,7 @@
 // lib/studio/plCostHow; this only lays it out. Inline styles, like the rest of DealCheckOverlay, with
 // the same colour tokens (lib/studio/dcTokens) so the panel sits in the card without a second palette.
 import { TILE_BG, TILE_BORDER, INK, INK_2, INK_3, GOOD, BAD } from "../../../lib/studio/dcTokens";
+import { Fragment, useState } from "react";
 import ReceiptFiles, { ReceiptThumb, filesBesideThumb } from "../../../components/shared/ReceiptFiles";
 
 const NUM = { fontVariantNumeric: "tabular-nums" };
@@ -29,7 +30,53 @@ function ItemRow({ it, fmt, thumbs, card }) {
   );
 }
 
+// One department's Inventory rental breakdown, under its row (owner 2026-12-31: "isme how button dedo jisme breakdown dikhega kahan se
+// kya aara"): each group (the rental - Planned - then the add-ons, actual only) with its items, largest first; a long list shows its
+// first few with "show all". The groups add up to the row's Planned / Actual (lib/studio/plCostHow rentalDeptBreakdown).
+const FIRST = 6;
+function DeptBreakdown({ groups, planned, actual, fmt }) {
+  const [all, setAll] = useState({});
+  return (
+    <div style={{ margin: "0 4px 6px", padding: "8px 10px", borderRadius: 9, background: "#fff", border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 8 }}>
+      {groups.map((g) => {
+        const open = all[g.key] || g.items.length <= FIRST + 1;
+        const items = open ? g.items : g.items.slice(0, FIRST);
+        return (
+          <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 2px 2px" }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>{g.title}</span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: g.actualOnly ? "#6F63A8" : INK_3 }}>{g.actualOnly ? "actual only" : "planned + actual"}</span>
+              <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 700, color: INK, ...NUM }}>{fmt(g.total)}</span>
+            </div>
+            {g.note && <div style={{ fontSize: 10.5, color: INK_3, padding: "0 2px 2px" }}>{g.note}</div>}
+            {items.map((it, i) => (
+              <div key={i} className="hover:bg-gray-50 transition-colors duration-150" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", columnGap: 10, alignItems: "baseline", padding: "2px 2px 2px 10px", borderRadius: 6, fontSize: 11.5 }}>
+                <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+                  <span style={{ color: it.adjust ? INK_3 : INK_2, fontStyle: it.adjust ? "italic" : "normal", overflowWrap: "anywhere", lineHeight: 1.35 }}>{it.label}</span>
+                  {it.sub && <span style={{ fontSize: 10, color: INK_3, lineHeight: 1.3, overflowWrap: "anywhere" }}>{it.sub}</span>}
+                </span>
+                <span style={{ color: it.adjust ? INK_3 : INK_2, fontWeight: 600, ...NUM }}>{it.amount < 0 ? "−" + fmt(-it.amount) : fmt(it.amount)}</span>
+              </div>
+            ))}
+            {!open && (
+              <button type="button" onClick={() => setAll((o) => ({ ...o, [g.key]: true }))}
+                style={{ alignSelf: "flex-start", marginLeft: 10, padding: "2px 0", fontSize: 11, fontWeight: 600, color: "#6F63A8", background: "none", border: 0, cursor: "pointer" }}>
+                show all {g.items.length}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", paddingTop: 6, borderTop: `1px dashed ${TILE_BORDER}`, fontSize: 10.5, color: INK_3 }}>
+        <span>Planned {fmt(planned)} = Inventory rental</span>
+        {actual != null && <span>Actual {fmt(actual)} = all the groups above</span>}
+      </div>
+    </div>
+  );
+}
+
 export default function PLCostHow({ how, fmt }) {
+  const [openDept, setOpenDept] = useState({});
   const thumbs = how.items.some((it) => it.receipts?.length);
   const sign = (n) => (Math.round(n) === 0 ? null : (n > 0 ? "+" : "−") + fmt(Math.abs(n)));
   // Manpower: Actual in two sub-columns, IMS Planning's own staff and vendor crew (owner 2026-12-30)
@@ -65,15 +112,27 @@ export default function PLCostHow({ how, fmt }) {
             const dl = r.delta ?? (r.actual - r.planned);
             const s = sign(dl);
             return (
-              <div key={r.d} className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, alignItems: "baseline", padding: "4px 4px", fontSize: 12 }}>
+              <Fragment key={r.d}>
+              <div className={GRID_CLS} style={{ display: "grid", gridTemplateColumns: COLS, gap: 8, alignItems: "baseline", padding: "4px 4px", fontSize: 12 }}>
                 <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
-                  <span style={{ fontWeight: 600, color: INK }}>{r.d}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <span style={{ fontWeight: 600, color: INK }}>{r.d}</span>
+                    {r.breakdown && (
+                      <button type="button" onClick={() => setOpenDept((o) => ({ ...o, [r.d]: !o[r.d] }))} aria-expanded={!!openDept[r.d]}
+                        title={openDept[r.d] ? `Hide ${r.d}'s items` : `Show the items behind ${r.d}'s figures`}
+                        className="dc2-how" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 999, border: `1px solid ${openDept[r.d] ? "#6F63A8" : TILE_BORDER}`, background: openDept[r.d] ? "#EBE8F4" : "#fff", color: "#6F63A8", fontSize: 10.5, fontWeight: 600, cursor: "pointer", lineHeight: 1.4 }}>
+                        <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: openDept[r.d] ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
+                      </button>
+                    )}
+                  </span>
                   {r.note && <span style={{ color: INK_3, fontSize: 10.5 }}>{r.note}</span>}
                 </span>
                 <span style={{ textAlign: "right", color: INK_2, ...NUM }}>{fmt(r.planned)}</span>
                 {actualCells(r)}
                 <span style={{ textAlign: "right", fontWeight: 600, color: s ? (dl > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
+              {r.breakdown && openDept[r.d] && <DeptBreakdown groups={r.breakdown} planned={r.planned} actual={r.actual} fmt={fmt} />}
+              </Fragment>
             );
           })}
           {how.deptTotal && (() => {

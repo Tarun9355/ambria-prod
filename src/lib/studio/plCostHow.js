@@ -173,12 +173,78 @@ export function plCostLines(ctx = {}) {
   return rows.filter((r) => r.planned > 0 || r.forTotal > 0);
 }
 
+// One department's Inventory rental "how" (owner 2026-12-31: "isme how button dedo jisme breakdown dikhega kahan se kya aara"): the
+// items behind its Planned and Actual, in groups that add up to the figures in the row. Planned is the "Inventory rental" group; Actual
+// is every group - the add-ons are actual only. Items come from the department's list Build sent IMS (deptInv - IMS's Inventory blocked
+// list): a list's items can differ from its head's figure by a kit's parts filed under their own departments, a repeat discount or
+// rounding, so each group's list is squared to the figure with an "adjustment" row - the group totals are the figures the row adds up.
+// Returns [{ key, title, actualOnly, total, items: [{ label, sub, amount, adjust? }] }], or [] when there is nothing to show.
+const BREAK_HEADS = [
+  ["rental", "Inventory rental"], ["truss", "Truss steel"], ["fabric", "Truss cloth (Liza / curtains)"],
+  ["production", "Production"], ["buying", "Bought items"],
+];
+const isPanelRow = (it) => it?.customCeilingZone != null || it?.customMaskingZone != null;
+export function invHeadOf(it, d) {
+  if (it?.prodOrBuy === "buying") return "buying";
+  if (it?.prodOrBuy === "production") return "production";
+  if (String(it?.sub || "").trim().toLowerCase() === "truss structure") return "truss";
+  // the truss cloth lines Deal Check writes for Fabric ("Liza (Old)", "Wall masking (New)") carry no stock id and a "kg · zone" sub
+  if (d === "Fabric" && !it?.imsId && (/^liza\b/i.test(String(it?.name || "")) || String(it?.sub || "").includes("·"))) return "fabric";
+  return "rental";
+}
+const qtyStr = (q) => { const n = Math.round((Number(q) || 0) * 100) / 100; return n ? `×${n.toLocaleString("en-IN")}` : ""; };
+export function rentalDeptBreakdown(d, { plDept = {}, plActual = {}, deptInv = {}, artificial = 0, fmt = (n) => String(n) } = {}) {
+  const b = plDept[d] || {};
+  const a = plActual[d];
+  const src = a || b; // the add-ons as IMS Planning has them, or Build's while the deal is not in IMS yet
+  const listed = { rental: [], truss: [], fabric: [], production: [], buying: [] };
+  (deptInv?.[d] || []).forEach((it) => {
+    const amount = Math.round(num(it?.total));
+    if (!amount || isPanelRow(it)) return; // FOC / ₹0 lines; custom panels are their own group below (Build's split leaves them out)
+    const unitCls = it.qtyUnit ? ` ${it.qtyUnit}` : "";
+    const q = qtyStr(it.rentalQty ?? it.qty);
+    listed[invHeadOf(it, d)].push({
+      label: `${it.name || "Item"}${q ? ` ${q}${unitCls}` : ""}`,
+      sub: [it.fromKit ? `part of ${it.fromKit}` : "", it.sub && it.sub.toLowerCase() !== "truss structure" ? it.sub : "", num(it.unit) > 0 ? `${fmt(num(it.unit))} each` : ""].filter(Boolean).join(" · "),
+      amount,
+    });
+  });
+  if (d === "Floral" && num(artificial) > 0) listed.rental.push({ label: "Artificial flowers / greens", sub: "our own stock", amount: Math.round(num(artificial)) });
+  const late = num(a?.lateChargesTotal);
+  const paid = num(a?.purchaseTotal);
+  const groups = [];
+  BREAK_HEADS.forEach(([h, title]) => {
+    // the rental is Build's (planned); IMS's actual rental adds the 48-hour changes, listed as their own group
+    let total = h === "rental" ? num(b.rental) : num(src[h]);
+    let items = listed[h].sort((x, y) => y.amount - x.amount);
+    let note = "";
+    if (h === "buying" && paid > 0) {
+      // Ops Purchase bills stand in for the bought items once logged (not added on top)
+      note = `Ops Purchase bills - they replace the bought items in the plan (${fmt(total)})`;
+      total = paid;
+      items = toItems(a.purchaseRows || [], d);
+    }
+    if (!(Math.round(total) || items.length)) return;
+    const gap = Math.round(total) - items.reduce((s, i) => s + i.amount, 0);
+    if (gap) items = [...items, { label: gap < 0 ? "Less: kit parts under their own departments, repeat / venue discounts, rounding" : "Kit share, repeat / venue pricing, rounding", amount: gap, adjust: true }];
+    groups.push({ key: h, title: h === "buying" && paid > 0 ? "Bought items (Ops Purchase bills)" : title, actualOnly: h !== "rental", total: Math.round(total), items, ...(note ? { note } : {}) });
+  });
+  const extra = (key, title, rows) => { const items = rows.filter((i) => i.amount); if (items.length) groups.push({ key, title, actualOnly: true, total: items.reduce((s, i) => s + i.amount, 0), items }); };
+  extra("trucks", "Added on trucks at dispatch", (a?.truckExtraRows || []).map((r) => ({ label: `${r.name} ${qtyStr(r.qty)}`.trim(), sub: [r.where, r.dept === d ? "" : r.dept].filter(Boolean).join(" · "), amount: Math.round(num(r.total)) })));
+  extra("panels", "Custom ceiling / masking panels", (a?.panelRows || []).map((r) => ({ label: `${r.name} ${qtyStr(r.qty)}`.trim(), sub: `custom ${r.kind || "ceiling"} panel`, amount: Math.round(num(r.total)) })));
+  if (Math.round(num(a?.trussPlanGap))) extra("trussplan", "Truss plan changed in IMS", [{ label: "IMS's Truss plan (pillars / beams) vs Build", sub: "what IMS's list changed by", amount: Math.round(num(a.trussPlanGap)) }]);
+  if (late > 0) extra("late", "Changed in the 48 hours before the event", (a?.lateCharges || []).map((r) => ({ label: `${r.name || "Item"} ${qtyStr(r.qty)}`.trim(), sub: [r.kind === "removed" ? "removed" : r.kind === "swapped" ? `swapped${r.swappedFor ? ` for ${r.swappedFor}` : ""}` : r.kind === "cut" ? "qty cut" : "", r.fn || "", "stock was already held"].filter(Boolean).join(" · "), amount: Math.round(num(r.total)) })));
+  return groups;
+}
+
 export function plCostHow(key, ctx = {}) {
   const { depts = [], plActual = {}, opsRows = [], artificial = 0, fmt = (n) => String(n) } = ctx;
   const deptRows = depts.map((d) => {
     const r = plDeptLine(key, d, ctx);
     const split = r.actualInHouse != null ? { actualInHouse: r.actualInHouse, actualVendor: r.actualVendor, vendorFromOps: r.vendorFromOps } : {};
-    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note };
+    // Inventory rental: the items behind the department's figures, opened from its own "how" (owner 2026-12-31)
+    const breakdown = key === "rental" ? rentalDeptBreakdown(d, ctx) : null;
+    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note, ...(breakdown?.length ? { breakdown } : {}) };
   }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
   const splitActual = key === "manpower"; // Actual shown as In-house | Vendor
   // the table's Total row, as the P&L line counts it: planned is Build's / the plan's (no add-ons), actual is what each department

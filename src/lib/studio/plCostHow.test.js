@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { plCostHow, plCostLines, plDeptLine, opsItemLabel } from "./plCostHow";
+import { plCostHow, plCostLines, plDeptLine, opsItemLabel, rentalDeptBreakdown } from "./plCostHow";
 
 const fmt = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
@@ -238,5 +238,72 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("steel + ₹${Math.round(truss - trussSteel).toLocaleString(\"en-IN\")} cloth (Liza / masking / curtains)`");
     const tt = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/tabs/DCTrussTab.jsx"), "utf8");
     expect(tt).toContain("= {fmtRs(fnSteel)} steel + {fmtRs(fnCloth)} cloth (Liza / masking / curtains)");
+  });
+});
+
+// Inventory rental's per-department "how" (owner 2026-12-31: "isme how button dedo jisme breakdown dikhega kahan se kya aara")
+describe("rentalDeptBreakdown - the items behind a department's rental figures", () => {
+  const fmt = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+  const deptInv = {
+    Structure: [
+      { name: "Gold chair", qty: 20, rentalQty: 20, unit: 1500, total: 30000, sub: "Chairs" },
+      { name: "Round table", qty: 5, unit: 5000, total: 25000, sub: "Tables" },
+      { name: "Kit part", qty: 2, unit: 100, total: 200, fromKit: "Lounge kit" },
+      { name: "FOC rug", qty: 1, unit: 0, total: 0, foc: true },
+      { name: "🖨 Print / signage", qty: 2, unit: 0, total: 4650, sub: "print", prodOrBuy: "buying" },
+    ],
+    Tenting: [
+      { name: "Pillar 10ft", qty: 8, unit: 900, total: 7200, sub: "truss structure" },
+      { name: "Platform", qty: 400, qtyUnit: "sqft", unit: 30, total: 12000, sub: "platform structure" },
+    ],
+    Fabric: [
+      { name: "Liza (Old)", qty: 35, unit: 167, total: 5845, sub: "kg · z1" },
+      { name: "Ivory curtain", qty: 4, unit: 500, total: 2000, sub: "Curtains", imsId: "I1" },
+      { name: "Frill ceiling", qty: 12, unit: 100, total: 1200, customCeilingZone: "z1" },
+    ],
+  };
+  const plDept = { Structure: { rental: 57625, buying: 4650 }, Tenting: { rental: 12000, truss: 7200 }, Fabric: { rental: 2000, fabric: 5845 }, Floral: { rental: 1000 } };
+
+  it("groups the list into the rental (planned) and the add-ons, and squares each list to its figure", () => {
+    const g = rentalDeptBreakdown("Structure", { plDept, plActual: { Structure: { rental: 57625, buying: 4650 } }, deptInv, fmt });
+    expect(g.map((x) => [x.key, x.total, x.actualOnly])).toEqual([["rental", 57625, false], ["buying", 4650, true]]);
+    const rental = g[0].items;
+    expect(rental[0]).toMatchObject({ label: "Gold chair ×20", amount: 30000 });
+    expect(rental[0].sub).toContain("₹1,500 each");
+    expect(rental.find((i) => i.label.startsWith("Kit part")).sub).toContain("part of Lounge kit");
+    expect(rental.some((i) => i.label.startsWith("FOC rug"))).toBe(false); // ₹0 lines are left out
+    const adj = rental.find((i) => i.adjust);
+    expect(adj.amount).toBe(57625 - 55200); // the list squared to Build's figure
+    expect(rental.reduce((s, i) => s + i.amount, 0)).toBe(57625);
+  });
+
+  it("truss pieces go to Truss steel and Liza lines to Truss cloth; custom panels come from IMS's list, not Build's", () => {
+    const t = rentalDeptBreakdown("Tenting", { plDept, plActual: { Tenting: { rental: 12000, truss: 7200 } }, deptInv, fmt });
+    expect(t.map((x) => [x.key, x.total])).toEqual([["rental", 12000], ["truss", 7200]]);
+    expect(t[0].items[0].label).toBe("Platform ×400 sqft");
+    const f = rentalDeptBreakdown("Fabric", { plDept, plActual: { Fabric: { rental: 2000, fabric: 5845, panelRows: [{ name: "Frill ceiling", qty: 12, total: 1200, kind: "ceiling" }] } }, deptInv, fmt });
+    expect(f.map((x) => [x.key, x.total, x.actualOnly])).toEqual([["rental", 2000, false], ["fabric", 5845, true], ["panels", 1200, true]]);
+    expect(f[0].items.every((i) => !i.adjust)).toBe(true); // the Build panel row is not in the rental
+  });
+
+  it("Ops Purchase bills replace the bought items; trucks, a Truss plan edit and 48-hour changes are actual-only groups", () => {
+    const a = { rental: 57625 + 900, buying: 4650, purchaseTotal: 5000, purchaseRows: [{ category: "Purchase", description: "Flex", amount: 5000 }],
+      truckExtras: 800, truckExtraRows: [{ name: "Extra chair", qty: 4, total: 800, dept: "Structure" }], trussPlanGap: -2280, lateChargesTotal: 900,
+      lateCharges: [{ name: "Sofa", qty: 1, total: 900, kind: "removed" }] };
+    const g = rentalDeptBreakdown("Structure", { plDept, plActual: { Structure: a }, deptInv, fmt });
+    expect(g.map((x) => [x.key, x.total])).toEqual([["rental", 57625], ["buying", 5000], ["trucks", 800], ["trussplan", -2280], ["late", 900]]);
+    expect(g[1].note).toContain("replace the bought items in the plan (₹4,650)");
+    expect(g[4].items[0].sub).toContain("removed");
+    // the groups add up to the row's Actual (plDeptLine's: IMS's figure, bought items swapped for the bills)
+    const line = plDeptLine("rental", "Structure", { plDept, plActual: { Structure: a }, fmt });
+    expect(g.reduce((s, x) => s + x.total, 0)).toBe(Math.round(line.actual));
+  });
+
+  it("Floral lists the artificial flowers in its rental; plCostHow puts the breakdown on rental rows only", () => {
+    const g = rentalDeptBreakdown("Floral", { plDept, plActual: {}, deptInv, artificial: 1000, fmt });
+    expect(g[0].items).toEqual([{ label: "Artificial flowers / greens", sub: "our own stock", amount: 1000 }]);
+    const how = plCostHow("rental", { depts: ["Structure", "Tenting"], plDept, plActual: { Structure: { rental: 57625, buying: 4650 }, Tenting: { rental: 12000, truss: 7200 } }, deptInv, fmt });
+    expect(how.depts.every((r) => Array.isArray(r.breakdown))).toBe(true);
+    expect(plCostHow("florals", { depts: ["Floral"], plDept: { Floral: { florals: 10 } }, plActual: {}, fmt }).depts[0].breakdown).toBeUndefined();
   });
 });
