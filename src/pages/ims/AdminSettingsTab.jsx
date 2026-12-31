@@ -35,6 +35,7 @@ import { makeAmendRequest } from "../../lib/ims/amend.js";
 import { affectedOrderIds } from "../../lib/ims/affectedOrders.js";
 import { applyRecipeOverlay, settleRecipeOverlay, latestWriter } from "../../lib/ims/recipeOverlay.js";
 import { DEPTS as OPS_DEPTS } from "../../lib/ims/deptClassify";
+import { printingSalesList } from "../../lib/studio/printBuy";
 
 // Same canonical unit list as the Mandi Prices panel's own flower-unit dropdown (below), plus two
 // descriptive fallbacks ("pcs"/"made") that recipe ingredient rows have always defaulted their
@@ -330,8 +331,8 @@ export default function AdminSettingsTab({ settings, setSettings: setSettingsPro
   // Until it is first edited it starts as Print Materials' own rows and rates (owner 2026-12-31: "ye same table bna do"); the first
   // edit saves the whole list as its own, and from then on it no longer follows Print Materials (deleting every row leaves it empty).
   const [printSaleNew, setPrintSaleNew] = useState("");
-  const printingSalesOf = (st) => (Array.isArray(st?.printingSales) ? st.printingSales
-    : (st?.printMaterials || []).map((m) => ({ id: "PS-" + m.id, name: m.name || "", ratePerSqft: Number(m.ratePerSqft) || 0 })));
+  // the saved list, else Print Materials' rows and rates - the same rule Deal Check's P&L Buying line reads (lib/studio/printBuy)
+  const printingSalesOf = (st) => printingSalesList(st?.printingSales, st?.printMaterials);
   const printingSales = printingSalesOf(settings);
   const savePrintingSales = (fn) => setSettings((s) => ({ ...s, printingSales: fn(printingSalesOf(s)) }));
   const addPrintingSale = () => {

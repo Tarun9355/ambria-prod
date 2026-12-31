@@ -124,6 +124,7 @@ import OpsStatusNote from "./OpsStatusNote";
 // chaiye"). Commission, GYV & Buffer, P&L and Inventory Status are deal-wide already.
 const ALL_FNS_TABS = ["inventory", "truss", "florals", "manpower", "production", "buying", "transport", "power"]; // P&L cost line "how" panel (owner 2026-12-22)
 import { plCostHow, plCostLines } from "../../../lib/studio/plCostHow";
+import { printBuyJobs } from "../../../lib/studio/printBuy"; // the P&L Buying line's "how": print jobs at the Printing Sales rate (owner 2026-12-31)
 import { buildDeptCrew } from "../../../lib/ims/deptCrew";
 import { LABOUR_RATES_KEY } from "../../../lib/ims/labourRates"; // Planning's own crew engine, so Deal Check's crew = Planning's (owner 2026-12-22)
 import { deptMpReconciled, itemImsSubcat, lookupBySubcat, itemDimsText, walkKitUnits } from "../../../lib/ims/helpers";
@@ -2675,7 +2676,9 @@ export default function DealCheckOverlay({ ctx }) {
             mpPhases: dcMpPhases, mpSchedule, mpSharedTotals, deptDirectMap, directTotal, labourUsageByDept, labourUsageTotal, manpowerDetail, manpowerPlan: dcMpPlan,
             hasActuals, plGrandPlanned, plGrandActual, actualMandi, opsMandiTotal, opsCommissionTotal, mandiSource, actualExpenses, rentalActualAll, effFlorals, effTransport, transportSource, opsConveyanceTotal, floralsArtificial, effGenset, gensetSource, opsGensetTotal, opsCasualTotal, casualOverAll, transportEstimate, transportSent, spentByDept, baseActual, grandActual, lateChargesTotalAll, projFlorals: florals, effManpower, mpDelta, deptActual, deptIncomeShown,
             commissionByVenue, commissionTotal,
-            smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal };
+            smartQuoteActive, smartOrigProfitPct, smartDesiredPct, liveQuote, liveCommissionTotal,
+            // the P&L Buying line's "how" (owner 2026-12-31): the print jobs at IMS's Printing Sales rate, for reference
+            printBuy: (() => { try { return printBuyJobs(fns, { printMaterials: imsPrintMaterials || [], printingSales: dealCheckData?.printingSales }); } catch { return []; } })() };
         })();
         // Read by the settle effect above — every figure the sidebar, tab pills and project total show.
         dcPriceSigRef.current = [dcCostRollup.grand, dcCostRollup.grandActual, dcCostRollup.dealAmount, dcCostRollup.commissionTotal, dcCostRollup.manpower, dcCostRollup.florals,
@@ -6630,7 +6633,9 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                     // the Commission line: the deal's own commission (the Commission pill) until Ops logs a commission bill (owner 2026-12-28)
                     commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 },
                     // the GYV line: the GYV & Buffer tab's GYV fixed (5% of its base cost, no buffer - owner 2026-12-28: "gyv tab wala hi dikhao")
-                    gyv: { amount: dcCostRollup.gyvFixed || 0, base: dcCostRollup.hasActuals ? (dcCostRollup.baseActual || 0) : (dcCostRollup.base || 0) }, fmt };
+                    gyv: { amount: dcCostRollup.gyvFixed || 0, base: dcCostRollup.hasActuals ? (dcCostRollup.baseActual || 0) : (dcCostRollup.base || 0) },
+                    // the Buying line's "how": the print jobs at IMS's Printing Sales rate, for reference (owner 2026-12-31)
+                    print: { jobs: dcCostRollup.printBuy || [] }, fmt };
                   const catTotals = plCostLines(plCtx);
                   const totPlanned = catTotals.reduce((s, r) => s + r.planned, 0);
                   const totActual = catTotals.reduce((s, r) => s + r.forTotal, 0);

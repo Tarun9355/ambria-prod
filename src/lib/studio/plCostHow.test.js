@@ -44,11 +44,12 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
   it("rental: planned is the inventory rental alone, actual is IMS's Inventory blocked with the add-ons, the parts in the note (owner 2026-12-29)", () => {
     const noBills = { ...ctx, plActual: { ...plActual, Structure: { ...plActual.Structure, purchaseTotal: 0, purchaseRows: [] } } };
     const st = plDeptLine("rental", "Structure", noBills);
-    expect(st).toMatchObject({ planned: 57625, actual: 62275 });
-    expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items");
+    // bought items are on the Buying line now (owner 2026-12-31), not in the rental
+    expect(st).toMatchObject({ planned: 57625, actual: 57625 });
+    expect(st.note).toBe("IMS has the same as Build");
     expect(plDeptLine("rental", "Fabric", ctx)).toMatchObject({ planned: 9595, actual: 54576, note: "IMS Inventory blocked ₹54,576: ₹9,595 rental + ₹44,981 truss cloth (Liza / curtains)" });
     expect(plDeptLine("rental", "Tenting", ctx).note).toBe("IMS Inventory blocked ₹1,32,702: ₹81,645 rental + ₹21,057 truss steel · + ₹30,000 changed in the last 48 hours");
-    // truss / fabric / production / buying have no lines of their own
+    // truss / fabric / production have no lines of their own
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("truss");
   });
 
@@ -61,7 +62,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     // the line's "how" no longer lists them - they have their own "added on trucks" button (owner 2026-12-31: "p&l pe chaiye tha")
     const h = plCostHow("rental", c);
     expect(h.items.some((i) => i.label.startsWith("Pearl mala"))).toBe(false);
-    expect(h.itemsTitle).toBe("Purchase bills from Ops");
+    expect(h.itemsTitle).toBe(""); // Purchase bills are on the Buying line
     expect(h.lines.join(" ")).toContain('See "added on trucks" beside a department');
     // each department's row carries them for its "added on trucks" button beside its "how" (owner 2026-12-31: "how ke side mai add on truck krke dena tha")
     const lit = h.depts.find((r) => r.d === "Lighting");
@@ -109,11 +110,19 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(plCostHow("rental", { ...c, depts: ["Fabric"] }).deptTotal).toBeNull();
   });
 
-  it("Ops Purchase bills replace a department's bought items in the rental actual (not added on top)", () => {
-    const st = plDeptLine("rental", "Structure", ctx);
-    expect(st).toMatchObject({ planned: 57625, actual: 57625 + 1200 });
-    expect(st.note).toBe("IMS Inventory blocked ₹62,275: ₹57,625 rental + ₹4,650 bought items · bought items actual = Ops Purchase bills ₹1,200");
-    expect(plCostHow("rental", ctx).items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200, bill: true }]);
+  it("Buying: Planned = the Buying tab's bought items, Actual = Ops Purchase bills, out of Inventory rental (owner 2026-12-31)", () => {
+    // "do column aayenge actual and planned and actual mai aayega ops wala data and planned mai aayega [the Buying pill]"
+    expect(line("buying")).toMatchObject({ label: "Buying", planned: 4650, actual: 1200, forTotal: 1200, delta: 1200 - 4650 });
+    expect(plDeptLine("rental", "Structure", ctx)).toMatchObject({ planned: 57625, actual: 57625 }); // the bills are not in the rental
+    expect(plCostHow("rental", ctx).items).toEqual([]);
+    const h = plCostHow("buying", ctx);
+    expect(h.items).toEqual([{ label: "rope (Purchase)", sub: "Structure · 8 Dec · Ajay", amount: 1200, bill: true }]);
+    expect(h.depts).toEqual([expect.objectContaining({ d: "Structure", planned: 4650, actual: 1200, note: "Ops Purchase bills" })]);
+    expect(h.modal).toEqual({ title: "Buying", planned: "bought items + print jobs", actual: "Ops Purchase bills" });
+    // no bill yet: Actual blank, the total keeps the planned
+    const noBills = { ...ctx, plActual: { ...plActual, Structure: { ...plActual.Structure, purchaseTotal: 0, purchaseRows: [] } } };
+    expect(line("buying", noBills)).toMatchObject({ planned: 4650, actual: null, forTotal: 4650, delta: 0 });
+    expect(plCostHow("buying", noBills).lines[1]).toBe("No Ops bill yet - the total uses Planned"); // simple (owner 2026-12-31: "han simple kar do")
   });
 
   it("florals / transport / power: IMS Planning planned, Ops bills actual", () => {
@@ -191,7 +200,8 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(h.lines).toEqual(["From Ambria Ops: the commission bill logged there. Deal Check's own commission (₹2,50,000) is not used."]);
     // after On-site expenses, and in the project cost
     const all = plCostLines(c(240000, [bill]));
-    expect(all[all.length - 1].key).toBe("commission"); // after On-site expenses (GYV follows when given)
+    const keys = all.map((r) => r.key);
+    expect(keys.indexOf("commission")).toBe(keys.indexOf("expenses") + 1); // after On-site expenses (GYV, Buying follow)
     // no commission anywhere: no line
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("commission");
   });
@@ -201,15 +211,15 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const c = { ...ctx, commission: { planned: 250000, ops: 0 }, gyv: { amount: 48850, base: 977000 } };
     const all = plCostLines(c);
     expect(all.find((r) => r.key === "gyv")).toMatchObject({ label: "GYV", planned: 48850, actual: 48850, forTotal: 48850, delta: 0 });
-    expect(all.slice(-2).map((r) => r.key)).toEqual(["commission", "gyv"]);
+    expect(all.slice(-3).map((r) => r.key)).toEqual(["commission", "gyv", "buying"]); // Buying under GYV (owner 2026-12-31)
     expect(plCostHow("gyv", c).lines).toEqual(["The GYV & Buffer tab's GYV fixed: 5% of that tab's base cost (₹9,77,000). The 3% buffer is not added here."]);
     expect(plCostLines(ctx).map((r) => r.key)).not.toContain("gyv"); // none given: no line
   });
 
   it("the total is the sum of the lines; nothing counted twice", () => {
     const all = plCostLines(ctx);
-    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "manpower", "expenses"]);
-    // planned: each department's inventory rental alone; truss / cloth / bought items are add-ons in the actual
+    expect(all.map((r) => r.key)).toEqual(["rental", "florals", "transport", "power", "manpower", "expenses", "buying"]);
+    // planned: each department's inventory rental alone; truss / cloth are add-ons in the actual
     expect(line("rental").planned).toBe(93284 + 81645 + 57625 + 61780 + 9595);
   });
 
@@ -240,6 +250,7 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(dc).toContain("commission: { planned: dcCostRollup.commissionTotal || 0, ops: dcCostRollup.opsCommissionTotal || 0 }");
     // Commission shows one figure (what the total counts); its "how" says only where it comes from (owner 2026-12-28)
     expect(dc).toContain('const single = r.key === "commission" || r.key === "gyv";');
+    expect(dc).toContain("print: { jobs: dcCostRollup.printBuy || [] }, fmt };");
     expect(dc).toContain("gyv: { amount: dcCostRollup.gyvFixed || 0, base: dcCostRollup.hasActuals ? (dcCostRollup.baseActual || 0) : (dcCostRollup.base || 0) }");
     expect(dc).toContain("{howOpen && <PLCostHow fmt={fmt} how={plCostHow(r.key, plCtx)} />}");
     expect(dc).toMatch(/gridColumn: "2 \/ span 2"[^\n]*\{fmt\(r\.forTotal\)\}/);
@@ -281,7 +292,7 @@ describe("rentalDeptBreakdown - the items behind a department's rental figures",
 
   it("groups the list into the rental (planned) and the add-ons, and squares each list to its figure", () => {
     const g = rentalDeptBreakdown("Structure", { plDept, plActual: { Structure: { rental: 57625, buying: 4650 } }, deptInv, fmt });
-    expect(g.map((x) => [x.key, x.total, x.actualOnly])).toEqual([["rental", 57625, false], ["buying", 4650, true]]);
+    expect(g.map((x) => [x.key, x.total, x.actualOnly])).toEqual([["rental", 57625, false]]); // bought items: the Buying line's own "how"
     const rental = g[0].items;
     expect(rental[0]).toMatchObject({ label: "Gold chair ×20", amount: 30000 });
     expect(rental[0].sub).toContain("₹1,500 each");
@@ -301,15 +312,14 @@ describe("rentalDeptBreakdown - the items behind a department's rental figures",
     expect(f[0].items.every((i) => !i.adjust)).toBe(true); // the Build panel row is not in the rental
   });
 
-  it("Ops Purchase bills replace the bought items; trucks, a Truss plan edit and 48-hour changes are actual-only groups", () => {
+  it("trucks, a Truss plan edit and 48-hour changes are actual-only groups; bought items and Purchase bills are not here", () => {
     const a = { rental: 57625 + 900, buying: 4650, purchaseTotal: 5000, purchaseRows: [{ category: "Purchase", description: "Flex", amount: 5000 }],
       truckExtras: 800, truckExtraRows: [{ name: "Extra chair", qty: 4, total: 800, dept: "Structure" }], trussPlanGap: -2280, lateChargesTotal: 900,
       lateCharges: [{ name: "Sofa", qty: 1, total: 900, kind: "removed" }] };
     const g = rentalDeptBreakdown("Structure", { plDept, plActual: { Structure: a }, deptInv, fmt });
-    expect(g.map((x) => [x.key, x.total])).toEqual([["rental", 57625], ["buying", 5000], ["trucks", 800], ["trussplan", -2280], ["late", 900]]);
-    expect(g[1].note).toContain("replace the bought items in the plan (₹4,650)");
-    expect(g[4].items[0].sub).toContain("removed");
-    // the groups add up to the row's Actual (plDeptLine's: IMS's figure, bought items swapped for the bills)
+    expect(g.map((x) => [x.key, x.total])).toEqual([["rental", 57625], ["trucks", 800], ["trussplan", -2280], ["late", 900]]);
+    expect(g[3].items[0].sub).toContain("removed");
+    // the groups add up to the row's Actual (plDeptLine's: IMS's figure)
     const line = plDeptLine("rental", "Structure", { plDept, plActual: { Structure: a }, fmt });
     expect(g.reduce((s, x) => s + x.total, 0)).toBe(Math.round(line.actual));
   });

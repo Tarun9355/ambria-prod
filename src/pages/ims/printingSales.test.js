@@ -17,7 +17,7 @@ describe("Printing Sales tab", () => {
   it("saves through the settings writer, one list, never a table", () => {
     expect(src).toContain("const savePrintingSales = (fn) => setSettings((s) => ({ ...s, printingSales: fn(printingSalesOf(s)) }));");
     // starts as Print Materials' rows and rates until first edited ("ye same table bna do")
-    expect(src).toContain('(st?.printMaterials || []).map((m) => ({ id: "PS-" + m.id, name: m.name || "", ratePerSqft: Number(m.ratePerSqft) || 0 })));');
+    expect(src).toContain("const printingSalesOf = (st) => printingSalesList(st?.printingSales, st?.printMaterials);");
     expect(src).toContain('savePrintingSales((list) => [...list, { id: "PS" + Date.now(), name, ratePerSqft: 0 }]);');
     expect(src).toContain('body: "Removes it from the Printing Sales list."');
   });

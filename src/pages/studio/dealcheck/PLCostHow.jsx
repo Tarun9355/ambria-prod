@@ -35,7 +35,7 @@ function ItemRow({ it, fmt, thumbs, card }) {
 // kya aara"): each group (the rental - Planned - then the add-ons, actual only) with its items, largest first; a long list shows its
 // first few with "show all". The groups add up to the row's Planned / Actual (lib/studio/plCostHow rentalDeptBreakdown).
 const FIRST = 6;
-function DeptBreakdown({ groups, planned, actual, fmt }) {
+function DeptBreakdown({ groups, planned, actual, fmt, foot = { planned: "Inventory rental", actual: "all the groups above" } }) {
   const [all, setAll] = useState({});
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -46,7 +46,8 @@ function DeptBreakdown({ groups, planned, actual, fmt }) {
           <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: 1 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 2px 2px" }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>{g.title}</span>
-              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: g.actualOnly ? "#6F63A8" : INK_3 }}>{g.actualOnly ? "actual only" : "planned + actual"}</span>
+              {/* a group's own tag (Buying: "planned" / "actual"), else the rental's planned + actual / actual only */}
+              <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: g.tag === "actual" || g.actualOnly ? "#6F63A8" : INK_3 }}>{g.tag || (g.actualOnly ? "actual only" : "planned + actual")}</span>
               <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 700, color: INK, ...NUM }}>{fmt(g.total)}</span>
             </div>
             {g.note && <div style={{ fontSize: 10.5, color: INK_3, padding: "0 2px 2px" }}>{g.note}</div>}
@@ -69,8 +70,8 @@ function DeptBreakdown({ groups, planned, actual, fmt }) {
         );
       })}
       <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 14px", paddingTop: 6, borderTop: `1px dashed ${TILE_BORDER}`, fontSize: 10.5, color: INK_3 }}>
-        <span>Planned {fmt(planned)} = Inventory rental</span>
-        {actual != null && <span>Actual {fmt(actual)} = all the groups above</span>}
+        <span>Planned {fmt(planned)} = {foot.planned}</span>
+        {actual != null && <span>Actual {fmt(actual)} = {foot.actual}</span>}
       </div>
     </div>
   );
@@ -227,8 +228,8 @@ export default function PLCostHow({ how, fmt }) {
         );
         const dl = r.delta ?? (r.actual - r.planned);
         return (
-          <DeptModal title={`${r.d} · Inventory rental`} sub={`Planned ${fmt(r.planned)} · Actual ${r.actual == null ? "—" : fmt(r.actual)}${sign(dl) ? ` · Δ ${sign(dl)}` : ""}`} onClose={close}>
-            <DeptBreakdown groups={r.breakdown || []} planned={r.planned} actual={r.actual} fmt={fmt} />
+          <DeptModal title={`${r.d} · ${how.modal?.title || "Inventory rental"}`} sub={`Planned ${fmt(r.planned)} · Actual ${r.actual == null ? "—" : fmt(r.actual)}${sign(dl) ? ` · Δ ${sign(dl)}` : ""}`} onClose={close}>
+            <DeptBreakdown groups={r.breakdown || []} planned={r.planned} actual={r.actual} fmt={fmt} foot={how.modal} />
           </DeptModal>
         );
       })()}
