@@ -237,6 +237,17 @@ export function rentalDeptBreakdown(d, { plDept = {}, plActual = {}, deptInv = {
   return groups;
 }
 
+// One department's items added on trucks at dispatch, for its "added on trucks" button beside its "how" on the Inventory rental line
+// (owner 2026-12-31: "added on truck button on inventory, break down dikhane ki tarah", "how ke side mai add on truck krke dena tha"):
+// [{ label, sub, amount }], [] when it has none. Their rent is in the department's Actual; the client is not billed for them.
+export function truckItemsOf(d, { plActual = {}, fmt = (n) => String(n) } = {}) {
+  return (plActual[d]?.truckExtraRows || []).map((r) => ({
+    label: `${r.name || "Item"} ${qtyStr(r.qty)}`.trim(),
+    sub: [num(r.rate) > 0 ? `${fmt(num(r.rate))} each` : "", r.where, r.status && r.status !== "loading" ? r.status : ""].filter(Boolean).join(" · "),
+    amount: Math.round(num(r.total)),
+  })).filter((i) => i.amount > 0);
+}
+
 export function plCostHow(key, ctx = {}) {
   const { depts = [], plActual = {}, opsRows = [], artificial = 0, fmt = (n) => String(n) } = ctx;
   const deptRows = depts.map((d) => {
@@ -244,7 +255,8 @@ export function plCostHow(key, ctx = {}) {
     const split = r.actualInHouse != null ? { actualInHouse: r.actualInHouse, actualVendor: r.actualVendor, vendorFromOps: r.vendorFromOps } : {};
     // Inventory rental: the items behind the department's figures, opened from its own "how" (owner 2026-12-31)
     const breakdown = key === "rental" ? rentalDeptBreakdown(d, ctx) : null;
-    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note, ...(breakdown?.length ? { breakdown } : {}) };
+    const trucks = key === "rental" ? { trucks: truckItemsOf(d, ctx) } : {}; // every rental row gets the button, empty or not
+    return { d, planned: r.planned, ...split, actual: r.actual, forTotal: r.forTotal, delta: r.actual == null ? 0 : r.actual - r.planned, note: r.note, ...(breakdown?.length ? { breakdown } : {}), ...trucks };
   }).filter((r) => r.planned > 0 || (r.actual || 0) > 0);
   const splitActual = key === "manpower"; // Actual shown as In-house | Vendor
   // the table's Total row, as the P&L line counts it: planned is Build's / the plan's (no add-ons), actual is what each department
@@ -281,18 +293,17 @@ export function plCostHow(key, ctx = {}) {
       "Actual = IMS Inventory blocked: rental + truss, cloth, production and bought items. Click \"how\" on a department to see its items",
       "Items removed, cut or swapped in the last 48 hours before the event still count - the stock was already held",
       "Once Ops logs Purchase bills, they replace the bought items",
-      ...(trucks.length ? ["Items added on trucks at dispatch count in Actual only - the client is not billed for them"] : []),
+      ...(trucks.length ? ["Items added on trucks at dispatch count in Actual only - the client is not billed for them. See \"added on trucks\" beside a department"] : []),
       ...(depts.some((d) => num(plActual[d]?.trussPlanGap)) ? ["Truss plan changed in IMS: counted in Actual only"] : []),
       ...(panels.length ? ["Custom ceiling / masking panels: counted in Actual only"] : []),
       ...(artificial > 0 ? [`Artificial flowers (${fmt(artificial)}) from our stock are counted here, not under Florals`] : []),
     ];
+    // items added on trucks have their own "added on trucks" button beside each department (truckItemsOf, owner 2026-12-31) - not listed here too
     items = [
-      ...trucks.map((r) => ({ label: `${r.name} ×${r.qty}`, sub: ["added on trucks", r.dept, r.where].filter(Boolean).join(" · "), amount: num(r.total) })).filter((i) => i.amount > 0),
       ...panels.map((r) => ({ label: `${r.name} ×${r.qty}`, sub: [`custom ${r.kind} panel`, r.dept].join(" · "), amount: num(r.total) })).filter((i) => i.amount > 0),
       ...toItems(rows),
     ];
-    itemsTitle = [trucks.length && "Added on trucks", panels.length && "Ceiling / masking panels", rows.length && "Purchase bills from Ops"].filter(Boolean).join(" + ");
-    if (trucks.length && !panels.length && !rows.length) itemsTitle = "Added on trucks at dispatch";
+    itemsTitle = [panels.length && "Ceiling / masking panels", rows.length && "Purchase bills from Ops"].filter(Boolean).join(" + ");
   } else if (key === "florals") {
     const rows = opsRows.filter(isMandiExpense);
     lines = ["Planned: the real flowers the deal carries in IMS Planning.", ...billLines("mandi", rows, "mandi"),

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { plCostHow, plCostLines, plDeptLine, opsItemLabel, rentalDeptBreakdown } from "./plCostHow";
+import { plCostHow, plCostLines, plDeptLine, opsItemLabel, rentalDeptBreakdown, truckItemsOf } from "./plCostHow";
 
 const fmt = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
 
@@ -58,9 +58,20 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     const li = plDeptLine("rental", "Lighting", c);
     expect(li).toMatchObject({ planned: 61780, actual: 61780 + 10800 });
     expect(li.note).toBe("IMS Inventory blocked ₹72,580: ₹61,780 rental + ₹10,800 added on trucks");
+    // the line's "how" no longer lists them - they have their own "added on trucks" button (owner 2026-12-31: "p&l pe chaiye tha")
     const h = plCostHow("rental", c);
-    expect(h.items[0]).toEqual({ label: "Pearl mala ×12", sub: "added on trucks · Lighting · DL1MV7164 · Raju", amount: 10800 });
-    expect(h.itemsTitle).toBe("Added on trucks + Purchase bills from Ops");
+    expect(h.items.some((i) => i.label.startsWith("Pearl mala"))).toBe(false);
+    expect(h.itemsTitle).toBe("Purchase bills from Ops");
+    expect(h.lines.join(" ")).toContain('See "added on trucks" beside a department');
+    // each department's row carries them for its "added on trucks" button beside its "how" (owner 2026-12-31: "how ke side mai add on truck krke dena tha")
+    const lit = h.depts.find((r) => r.d === "Lighting");
+    expect(lit.trucks).toEqual([{ label: "Pearl mala ×12", sub: "DL1MV7164 · Raju", amount: 10800 }]);
+    expect(h.depts.filter((r) => r.d !== "Lighting").every((r) => Array.isArray(r.trucks) && r.trucks.length === 0)).toBe(true); // the button shows, empty
+    expect(truckItemsOf("Lighting", { plActual: { Lighting: { truckExtraRows: [{ ...tr, rate: 900, status: "sent" }] } }, fmt })[0].sub).toBe("₹900 each · DL1MV7164 · Raju · sent");
+    expect(plCostHow("florals", c).depts.every((r) => r.trucks === undefined)).toBe(true);
+    const ui = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
+    expect(ui).toContain("{r.trucks && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}");
+    expect(ui).toContain("Nothing added on trucks at dispatch for {d}");
   });
 
   it("what IMS's list holds beyond the income (Truss plan edits, ceiling / masking panels) is in the rental actual, not the planned (owner 2026-12-28)", () => {

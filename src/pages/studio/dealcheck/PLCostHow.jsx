@@ -75,8 +75,36 @@ function DeptBreakdown({ groups, planned, actual, fmt }) {
   );
 }
 
+// One department's items added on trucks at dispatch, opened from its "added on trucks" button beside its "how" (owner 2026-12-31: "how ke
+// side mai add on truck krke dena tha"); says so when it has none.
+function TruckItems({ d, items, fmt }) {
+  const total = items.reduce((s, i) => s + i.amount, 0);
+  return (
+    <div style={{ margin: "0 4px 6px", padding: "8px 10px", borderRadius: 9, background: "#fff", border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 1 }}>
+      {items.length ? (<>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 2px 2px" }}>
+          <span style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>Added on trucks at dispatch</span>
+          <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: "#6F63A8" }}>actual only</span>
+          <span style={{ marginLeft: "auto", fontSize: 11.5, fontWeight: 700, color: INK, ...NUM }}>{fmt(total)}</span>
+        </div>
+        {items.map((it, i) => (
+          <div key={i} className="hover:bg-gray-50 transition-colors duration-150" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", columnGap: 10, alignItems: "baseline", padding: "2px 2px 2px 10px", borderRadius: 6, fontSize: 11.5 }}>
+            <span style={{ minWidth: 0, display: "flex", flexDirection: "column" }}>
+              <span style={{ color: INK_2, overflowWrap: "anywhere", lineHeight: 1.35 }}>{it.label}</span>
+              {it.sub && <span style={{ fontSize: 10, color: INK_3, lineHeight: 1.3, overflowWrap: "anywhere" }}>{it.sub}</span>}
+            </span>
+            <span style={{ color: INK_2, fontWeight: 600, ...NUM }}>{fmt(it.amount)}</span>
+          </div>
+        ))}
+        <div style={{ paddingTop: 6, marginTop: 4, borderTop: `1px dashed ${TILE_BORDER}`, fontSize: 10.5, color: INK_3 }}>Items IMS ops put on a truck - not in the deal. Their rent is in {d}'s Actual; the client is not billed for them</div>
+      </>) : <div style={{ fontSize: 11.5, color: INK_3, padding: "1px 2px" }}>Nothing added on trucks at dispatch for {d}</div>}
+    </div>
+  );
+}
+
 export default function PLCostHow({ how, fmt }) {
   const [openDept, setOpenDept] = useState({});
+  const [openTrucks, setOpenTrucks] = useState({});
   const thumbs = how.items.some((it) => it.receipts?.length);
   const sign = (n) => (Math.round(n) === 0 ? null : (n > 0 ? "+" : "−") + fmt(Math.abs(n)));
   // Manpower: Actual in two sub-columns, IMS Planning's own staff and vendor crew (owner 2026-12-30)
@@ -124,6 +152,17 @@ export default function PLCostHow({ how, fmt }) {
                         <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: openDept[r.d] ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
                       </button>
                     )}
+                    {r.trucks && (() => {
+                      // items added on trucks at dispatch, beside "how" (owner 2026-12-31); muted when the department has none
+                      const on = !!openTrucks[r.d], n = r.trucks.length;
+                      return (
+                        <button type="button" onClick={() => setOpenTrucks((o) => ({ ...o, [r.d]: !o[r.d] }))} aria-expanded={on}
+                          title={n ? `${n} item${n === 1 ? "" : "s"} IMS ops added on trucks for ${r.d}` : `Nothing added on trucks for ${r.d}`}
+                          className="dc2-how" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 999, border: `1px solid ${on ? "#6F63A8" : TILE_BORDER}`, background: on ? "#EBE8F4" : "#fff", color: n ? "#6F63A8" : INK_3, fontSize: 10.5, fontWeight: 600, cursor: "pointer", lineHeight: 1.4, whiteSpace: "nowrap" }}>
+                          <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: on ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>🚚 added on trucks{n ? ` · ${n}` : ""}
+                        </button>
+                      );
+                    })()}
                   </span>
                   {r.note && <span style={{ color: INK_3, fontSize: 10.5 }}>{r.note}</span>}
                 </span>
@@ -132,6 +171,7 @@ export default function PLCostHow({ how, fmt }) {
                 <span style={{ textAlign: "right", fontWeight: 600, color: s ? (dl > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
               {r.breakdown && openDept[r.d] && <DeptBreakdown groups={r.breakdown} planned={r.planned} actual={r.actual} fmt={fmt} />}
+              {r.trucks && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}
               </Fragment>
             );
           })}

@@ -6713,7 +6713,7 @@ ${/* only while Deal Check is OPEN: its unseen background run (dcHeadless) mount
                               return (
                               <Fragment key={r.key}>
                               <div className="dc2-row" style={{ display: "grid", gridTemplateColumns: "1fr 92px 92px 76px", gap: 8, padding: "7px 8px", borderRadius: 9, alignItems: "center" }}>
-                                <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                                <span style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "4px 10px", minWidth: 0 }}>
                                   <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: 7, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 12, background: TILE_BG, border: `1px solid ${TILE_BORDER}` }}>{r.icon}</span>
                                   <span style={{ fontSize: 12.5, fontWeight: 600, color: INK, letterSpacing: -0.1 }}>{r.label}</span>
                                   <button type="button" onClick={toggleHow} aria-expanded={howOpen} title={howOpen ? "Hide how this cost is worked out" : "Show how this cost is worked out"}
