@@ -2,7 +2,8 @@
 // lib/studio/plCostHow; this only lays it out. Inline styles, like the rest of DealCheckOverlay, with
 // the same colour tokens (lib/studio/dcTokens) so the panel sits in the card without a second palette.
 import { TILE_BG, TILE_BORDER, INK, INK_2, INK_3, GOOD, BAD } from "../../../lib/studio/dcTokens";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import ReceiptFiles, { ReceiptThumb, filesBesideThumb } from "../../../components/shared/ReceiptFiles";
 
 const NUM = { fontVariantNumeric: "tabular-nums" };
@@ -37,7 +38,7 @@ const FIRST = 6;
 function DeptBreakdown({ groups, planned, actual, fmt }) {
   const [all, setAll] = useState({});
   return (
-    <div style={{ margin: "0 4px 6px", padding: "8px 10px", borderRadius: 9, background: "#fff", border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {groups.map((g) => {
         const open = all[g.key] || g.items.length <= FIRST + 1;
         const items = open ? g.items : g.items.slice(0, FIRST);
@@ -80,7 +81,7 @@ function DeptBreakdown({ groups, planned, actual, fmt }) {
 function TruckItems({ d, items, fmt }) {
   const total = items.reduce((s, i) => s + i.amount, 0);
   return (
-    <div style={{ margin: "0 4px 6px", padding: "8px 10px", borderRadius: 9, background: "#fff", border: `1px solid ${TILE_BORDER}`, display: "flex", flexDirection: "column", gap: 1 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "0 2px 2px" }}>
           <span style={{ fontSize: 11.5, fontWeight: 700, color: INK }}>Added on trucks at dispatch</span>
           <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase", color: "#6F63A8" }}>actual only</span>
@@ -100,9 +101,37 @@ function TruckItems({ d, items, fmt }) {
   );
 }
 
+// The modal a department's "how" / "added on trucks" opens in, over Deal Check (its own modals sit at z-index 9100). Closes on ✕, Escape or a
+// click outside; the body scrolls when the list is long.
+function DeptModal({ title, sub, onClose, children }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return createPortal(
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 9200, background: "rgba(10,10,20,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
+        style={{ width: "min(620px, 100%)", maxHeight: "84vh", background: "#fff", borderRadius: 14, border: `1px solid ${TILE_BORDER}`, boxShadow: "0 18px 50px rgba(20,20,40,0.25)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ padding: "13px 16px", borderBottom: `1px solid ${TILE_BORDER}`, display: "flex", alignItems: "flex-start", gap: 12 }}>
+          <div style={{ minWidth: 0, flex: "1 1 auto" }}>
+            <div style={{ fontSize: 14.5, fontWeight: 700, color: INK, letterSpacing: -0.2 }}>{title}</div>
+            {sub && <div style={{ fontSize: 11.5, color: INK_3, marginTop: 3, ...NUM }}>{sub}</div>}
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" autoFocus
+            style={{ flexShrink: 0, width: 30, height: 30, borderRadius: 8, border: `1px solid ${TILE_BORDER}`, background: "transparent", color: INK, fontSize: 14, cursor: "pointer", lineHeight: 1 }}>✕</button>
+        </div>
+        <div style={{ padding: "12px 16px 14px", overflowY: "auto" }}>{children}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export default function PLCostHow({ how, fmt }) {
-  const [openDept, setOpenDept] = useState({});
-  const [openTrucks, setOpenTrucks] = useState({});
+  // a department's "how" / "added on trucks" opens in a modal, not as a list under the row (owner 2026-12-31: "ye wale how ko click krke
+  // modal khulega na ki list niche"): { d, kind: "how" | "trucks" } or null
+  const [modal, setModal] = useState(null);
   const thumbs = how.items.some((it) => it.receipts?.length);
   const sign = (n) => (Math.round(n) === 0 ? null : (n > 0 ? "+" : "−") + fmt(Math.abs(n)));
   // Manpower: Actual in two sub-columns, IMS Planning's own staff and vendor crew (owner 2026-12-30)
@@ -144,17 +173,17 @@ export default function PLCostHow({ how, fmt }) {
                   <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <span style={{ fontWeight: 600, color: INK }}>{r.d}</span>
                     {r.breakdown && (
-                      <button type="button" onClick={() => setOpenDept((o) => ({ ...o, [r.d]: !o[r.d] }))} aria-expanded={!!openDept[r.d]}
-                        title={openDept[r.d] ? `Hide ${r.d}'s items` : `Show the items behind ${r.d}'s figures`}
-                        className="dc2-how" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 999, border: `1px solid ${openDept[r.d] ? "#6F63A8" : TILE_BORDER}`, background: openDept[r.d] ? "#EBE8F4" : "#fff", color: "#6F63A8", fontSize: 10.5, fontWeight: 600, cursor: "pointer", lineHeight: 1.4 }}>
-                        <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: openDept[r.d] ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>how
+                      <button type="button" onClick={() => setModal({ d: r.d, kind: "how" })} aria-haspopup="dialog"
+                        title={`Show the items behind ${r.d}'s figures`}
+                        className="dc2-how" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 999, border: `1px solid ${modal?.d === r.d && modal.kind === "how" ? "#6F63A8" : TILE_BORDER}`, background: modal?.d === r.d && modal.kind === "how" ? "#EBE8F4" : "#fff", color: "#6F63A8", fontSize: 10.5, fontWeight: 600, cursor: "pointer", lineHeight: 1.4 }}>
+                        <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: "none", transition: "transform 0.16s ease" }}>▸</span>how
                       </button>
                     )}
                     {r.trucks?.length > 0 && (() => {
                       // items added on trucks at dispatch, beside "how" (owner 2026-12-31) - only when the department has some
-                      const on = !!openTrucks[r.d], n = r.trucks.length;
+                      const on = modal?.d === r.d && modal.kind === "trucks", n = r.trucks.length;
                       return (
-                        <button type="button" onClick={() => setOpenTrucks((o) => ({ ...o, [r.d]: !o[r.d] }))} aria-expanded={on}
+                        <button type="button" onClick={() => setModal({ d: r.d, kind: "trucks" })} aria-haspopup="dialog"
                           title={`${n} item${n === 1 ? "" : "s"} IMS ops added on trucks for ${r.d}`}
                           className="dc2-how" style={{ display: "inline-flex", alignItems: "center", gap: 3, padding: "1px 7px", borderRadius: 999, border: `1px solid ${on ? "#6F63A8" : TILE_BORDER}`, background: on ? "#EBE8F4" : "#fff", color: "#6F63A8", fontSize: 10.5, fontWeight: 600, cursor: "pointer", lineHeight: 1.4, whiteSpace: "nowrap" }}>
                           <span aria-hidden="true" style={{ display: "inline-block", fontSize: 7.5, transform: on ? "rotate(90deg)" : "none", transition: "transform 0.16s ease" }}>▸</span>🚚 added on trucks · {n}
@@ -168,8 +197,6 @@ export default function PLCostHow({ how, fmt }) {
                 {actualCells(r)}
                 <span style={{ textAlign: "right", fontWeight: 600, color: s ? (dl > 0 ? BAD : GOOD) : INK_3, ...NUM }}>{s || "—"}</span>
               </div>
-              {r.breakdown && openDept[r.d] && <DeptBreakdown groups={r.breakdown} planned={r.planned} actual={r.actual} fmt={fmt} />}
-              {r.trucks?.length > 0 && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}
               </Fragment>
             );
           })}
@@ -188,6 +215,23 @@ export default function PLCostHow({ how, fmt }) {
           })()}
         </div>
       )}
+
+      {modal && (() => {
+        const r = how.depts.find((x) => x.d === modal.d);
+        if (!r) return null;
+        const close = () => setModal(null);
+        if (modal.kind === "trucks") return (
+          <DeptModal title={`${r.d} · added on trucks`} sub="Items IMS ops put on a truck at dispatch" onClose={close}>
+            <TruckItems d={r.d} items={r.trucks || []} fmt={fmt} />
+          </DeptModal>
+        );
+        const dl = r.delta ?? (r.actual - r.planned);
+        return (
+          <DeptModal title={`${r.d} · Inventory rental`} sub={`Planned ${fmt(r.planned)} · Actual ${r.actual == null ? "—" : fmt(r.actual)}${sign(dl) ? ` · Δ ${sign(dl)}` : ""}`} onClose={close}>
+            <DeptBreakdown groups={r.breakdown || []} planned={r.planned} actual={r.actual} fmt={fmt} />
+          </DeptModal>
+        );
+      })()}
 
       {how.items.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 3, paddingTop: 6, borderTop: `1px dashed ${TILE_BORDER}` }}>

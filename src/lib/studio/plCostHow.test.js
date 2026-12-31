@@ -70,7 +70,11 @@ describe("P&L cost lines (owner 2026-12-28 note)", () => {
     expect(truckItemsOf("Lighting", { plActual: { Lighting: { truckExtraRows: [{ ...tr, rate: 900, status: "sent" }] } }, fmt })[0].sub).toBe("₹900 each · DL1MV7164 · Raju · sent");
     expect(plCostHow("florals", c).depts.every((r) => r.trucks === undefined)).toBe(true);
     const ui = readFileSync(resolve(__dirname, "../../pages/studio/dealcheck/PLCostHow.jsx"), "utf8");
-    expect(ui).toContain("{r.trucks?.length > 0 && openTrucks[r.d] && <TruckItems d={r.d} items={r.trucks} fmt={fmt} />}");
+    // both open in a modal, not a list under the row (owner 2026-12-31: "ye wale how ko click krke modal khulega na ki list niche")
+    expect(ui).toContain('onClick={() => setModal({ d: r.d, kind: "trucks" })}');
+    expect(ui).toContain('onClick={() => setModal({ d: r.d, kind: "how" })}');
+    expect(ui).toContain("<TruckItems d={r.d} items={r.trucks || []} fmt={fmt} />");
+    expect(ui).toContain("return createPortal(");
     expect(ui).toContain("{r.trucks?.length > 0 && (() => {");
   });
 
