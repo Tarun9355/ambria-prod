@@ -1,4 +1,4 @@
-import { useState, Fragment } from "react";
+import { useState, useRef, useLayoutEffect, Fragment } from "react";
 import { createPortal } from "react-dom";
 import { IconBox, IconRepeat, IconSparkle } from "../icons.jsx";
 import { isHiddenSubcat } from "../../lib/rateCard";
@@ -81,6 +81,25 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
   // since every caller renders its own independent instance.
   const [hoverImg, setHoverImg] = useState(null); // { idx, top, bottom, left }
   const [addSearch, setAddSearch] = useState("");
+  // The add-a-part results open DOWN under the box, or UP when there is no room below inside whatever clips them (owner report 2027-01-01:
+  // at the foot of the Customise kit modal the list was cut off by the modal's edge, one result showing). Measured before paint on each search.
+  const addBoxRef = useRef(null);
+  const [addDrop, setAddDrop] = useState({ up: false, max: 220 });
+  const addOpen = !!addSearch.trim();
+  useLayoutEffect(() => {
+    const box = addBoxRef.current;
+    if (!addOpen || !box || typeof window === "undefined") return;
+    const r = box.getBoundingClientRect();
+    let top = 0, bottom = window.innerHeight;
+    for (let n = box.parentElement; n && n !== document.body; n = n.parentElement) {
+      const cs = window.getComputedStyle(n);
+      if (/(auto|scroll|hidden|clip)/.test(`${cs.overflowY} ${cs.overflowX}`)) { const b = n.getBoundingClientRect(); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+    }
+    const below = bottom - r.bottom - 8, above = r.top - top - 8;
+    const up = below < 180 && above > below;
+    const max = Math.round(Math.max(120, Math.min(220, up ? above : below)));
+    setAddDrop((d) => (d.up === up && d.max === max ? d : { up, max }));
+  }, [addOpen, addSearch]);
   // Two taps (review 2026-12-15): one stray tap on "reset to default" wiped every kit edit with no undo.
   const [confirmReset, setConfirmReset] = useState(false);
   if (!item) return null;
@@ -524,7 +543,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
           </div>
         )}
       </div>
-      <div style={{ marginTop: 4, position: "relative" }}>
+      <div ref={addBoxRef} style={{ marginTop: 4, position: "relative" }}>
         <input value={addSearch} onChange={(e) => setAddSearch(e.target.value)} placeholder="Search by name or sub-category to add…"
           style={{ width: "100%", fontSize: 11, padding: "3px 7px", borderRadius: 6, border: `1px solid ${border}`, background: "transparent", color: textP }} />
         {addSearch.trim() && (() => {
@@ -534,7 +553,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
           // searches BOTH physical items and recipes. Picked → a {patternId, qty} component (priced as a recipe).
           const patMatches = (flowerPatterns || []).filter((p) => p && p.id && p.name && !comps.some((c) => c.patternId === p.id) && tokens.every((t) => (p.name + " " + (p.sub || "")).toLowerCase().includes(t))).slice(0, 20);
           return (
-            <div style={{ position: "absolute", zIndex: 50, top: "100%", left: 0, right: 0, marginTop: 2, background: cardBg, border: `1px solid ${border}`, borderRadius: 8, maxHeight: 220, overflowY: "auto", boxShadow: "0 8px 24px rgba(0,0,0,0.35)" }}>
+            <div style={{ position: "absolute", zIndex: 50, ...(addDrop.up ? { bottom: "100%", marginBottom: 2 } : { top: "100%", marginTop: 2 }), left: 0, right: 0, background: cardBg, border: `1px solid ${border}`, borderRadius: 8, maxHeight: addDrop.max, overflowY: "auto", boxShadow: "0 8px 24px rgba(0,0,0,0.35)" }}>
               {matches.length === 0 && patMatches.length === 0 && <div style={{ padding: "6px 8px", fontSize: 11.5, color: textS }}>No matches</div>}
               {matches.map((x) => {
                 const src = x.img || x.photoUrls?.[0];
