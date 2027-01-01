@@ -11,6 +11,7 @@ import { ATTENDANCE_QUIZ_DEPT_ICON } from "./attendance";
 // on the DB row so a Hindi-only search still finds a labour.
 export const displayName = (name) => String(name || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 import { ATTENDANCE_ONLY_DEPTS } from "./staffImport";
+import { hasAttPage } from "./constants";
 
 // The build departments plus the attendance-only ones (ADD - owner ask 2026-11-28).
 export const LABOUR_DEPTS = [...DEPTS, ...ATTENDANCE_ONLY_DEPTS];
@@ -20,10 +21,10 @@ export const DEPT_ICON = { ...ATTENDANCE_QUIZ_DEPT_ICON, Transport: "🚚", ADD:
 const isAdminUser = (u) => (u?.role || "").toLowerCase() === "admin" || u?.id === "u_admin";
 
 /** Departments this user can grant/revoke labour-punch access for (and punch themselves).
- * Admin only (owner decision) — department heads get access the same way everyone else does, by an
- * Admin granting it. */
+ * Admin (owner decision) and anyone given "Labour Punch · all departments" in Users & Roles (owner ask 2027-01-01) —
+ * department heads otherwise get access the same way everyone else does, by one of them granting it. */
 export function labourManageDepts(user) {
-  return isAdminUser(user) ? [...LABOUR_DEPTS] : [];
+  return isAdminUser(user) || hasAttPage(user, "att_labour") ? [...LABOUR_DEPTS] : [];
 }
 
 /** Departments whose labours this user may punch: every one for Admin, else only those granted. */

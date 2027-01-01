@@ -20,7 +20,20 @@ export const PERM_LABELS = {
   purchase_request: "Create Requests", purchase_approve: "Approve / Reject", purchase_add: "Add to Inventory",
   admin_users: "Manage Users & Permissions",
   prod_tasks: "View Build Tasks", prod_update: "Update Task Status", prod_addinv: "Add to Inventory",
+  att_labour: "Labour Punch (all departments)", att_manage: "Manage People", att_log: "Attendance Log (all departments)", att_location: "Manage Locations",
 };
+// Attendance's pages, each its own permission, picked one by one on the Attendance row of Users & Roles' Edit Access (a user's 🔐 Change
+// Perms, or a role's) - owner ask 2027-01-01: "Full Attendance access switch bana do, ek jahan user roles hai taaki mai assign kr saku
+// access kisi ko bhi", then the Edit Access screen: like Planning's sub-tabs. Off unless given (not in PERM_GROUPS, so not listed
+// under Actions). Admin has them all. Labour Punch: every department, and granting it to others; Attendance Log: every department,
+// with edit / delete. Adding / deleting a staff login in Manage People stays Admin-only (the user-admin edge function checks for Admin).
+export const ATT_PAGES = [
+  { id: "att_labour", label: "Labour Punch · all departments" },
+  { id: "att_manage", label: "Manage People" },
+  { id: "att_log", label: "Attendance Log · all departments" },
+  { id: "att_location", label: "Manage Locations" },
+];
+export const ATT_PAGE_IDS = ATT_PAGES.map((p) => p.id);
 export const ROLE_DEFAULTS = {
   Admin: Object.values(PERM_GROUPS).flat(),
   Sales: ["inv_view", "block_single", "block_bulk", "block_release", "events_create", "events_edit", "events_view", "reports_generate", "purchase_request"],
@@ -72,6 +85,8 @@ export const hasIMSPerm = (user, id) => {
   if (user.role === "Admin" || user.id === "u_admin") return true;
   return Array.isArray(user.permissions) && user.permissions.includes(id);
 };
+// May this user open that Attendance page (ATT_PAGES id)? Admin always can.
+export const hasAttPage = (user, id) => hasIMSPerm(user, id);
 
 export const PROD_STATUSES = ["Requested", "Acknowledged", "In Progress", "Ready for Review", "Confirmed", "Added to Inventory"];
 export const PROD_DEPTS = ["Floral", "Fabric", "Structural", "Lighting", "Painter & Production", "Props", "Furniture", "Other"];

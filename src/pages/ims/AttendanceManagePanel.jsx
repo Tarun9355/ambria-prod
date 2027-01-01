@@ -58,6 +58,9 @@ export default function AttendanceManagePanel({ authUser, users, setUsers, setti
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [creds, setCreds] = useState(null);     // a just-made staff login, shown once
+  // Adding / deleting a staff login goes through the user-admin edge function, which only lets an Admin in - someone here through
+  // "Manage People" given in Users & Roles (owner ask 2027-01-01) edits people and labours, but not logins
+  const canLogins = String(authUser?.role || "").toLowerCase() === "admin" || authUser?.id === "u_admin";
   const [importing, setImporting] = useState(false);
   const [page, setPage] = useState(1);
   const [confirm, confirmDialog] = useConfirm();
@@ -203,10 +206,11 @@ export default function AttendanceManagePanel({ authUser, users, setUsers, setti
           <div>
             <h2 className="flex items-center gap-2 text-lg font-semibold text-gray-900"><IconUsers size={17} /> Manage people</h2>
             <p className="mt-1 text-sm text-gray-500">Department heads, supervisors and labours. Staff log in and punch themselves; labours are punched by a supervisor.</p>
+            {!canLogins && <p className="mt-1 text-xs text-gray-500">Adding or deleting a staff login needs an Admin</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <button onClick={() => openAdd("labour")} className={BTN_PRIMARY}><IconPlusCircle size={15} /> Add labour</button>
-            <button onClick={() => openAdd("staff")} className={BTN_SECONDARY}><IconPlusCircle size={15} /> Add staff</button>
+            {canLogins && <button onClick={() => openAdd("staff")} className={BTN_SECONDARY}><IconPlusCircle size={15} /> Add staff</button>}
             <button onClick={() => setImporting(true)} className={BTN_SECONDARY}>Import sheet</button>
           </div>
         </div>
@@ -325,7 +329,7 @@ export default function AttendanceManagePanel({ authUser, users, setUsers, setti
                   </div>
                   <div className="flex shrink-0 gap-1">
                     <button onClick={() => startEdit(p)} className={"h-9 px-3 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-100 " + FOCUS}>Edit</button>
-                    {!p.isAdmin && p.id !== authUser?.id && (
+                    {!p.isAdmin && p.id !== authUser?.id && (p.kind === "labour" || canLogins) && (
                       <button onClick={() => remove(p)} disabled={busy} aria-label={`Remove ${p.name}`} title={p.kind === "labour" ? "Remove from the labour list" : "Delete this login"} className={"h-9 w-9 rounded-lg flex items-center justify-center text-gray-400 hover:text-red-600 hover:bg-red-50 " + FOCUS}><IconTrash size={15} /></button>
                     )}
                   </div>

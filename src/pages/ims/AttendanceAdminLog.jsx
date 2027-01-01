@@ -9,6 +9,7 @@ import { IconPin, IconCalendar, IconChevron, IconCheck, IconSearch, IconUsers, I
 import AttendanceMonthLog from "./AttendanceMonthLog.jsx";
 import { pairPunches } from "../../lib/ims/punchSessions"; // an In and its Out on one row
 import AttendanceSessionRow, { fmtTime } from "./AttendanceSessionRow.jsx";
+import { hasAttPage } from "../../lib/ims/constants";
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -193,7 +194,8 @@ export default function AttendanceAdminLog({ users, authUser }) {
   // "unrestricted = show everyone" — the whole company's log leaked to a supervisor with no
   // scope. Now an empty scope resolves to `[]` so filters narrow to nothing and the dropdown
   // shows the empty-scope state honestly instead of silently granting Admin reach.
-  const isAdminUser = authUser?.role === "Admin" || authUser?.id === "u_admin";
+  // Admin, or "Attendance Log · all departments" given in Users & Roles (owner ask 2027-01-01): every department, and the rows' edit / delete
+  const isAdminUser = authUser?.role === "Admin" || authUser?.id === "u_admin" || hasAttPage(authUser, "att_log");
   const myDepts = isAdminUser ? null : (userDepartments(authUser) || []);
   const today = todayStr();
   const [date, setDate] = useState(today);

@@ -16,7 +16,7 @@ import { assembleLabourTiersFromRows, assembleDihariSchemesFromRows, assembleDef
 import { assembleVenueMinLabourFromRows, assembleVenueDumpingFromRows } from "../../lib/ims/venueLabourConfig";
 import { assemblePrintMaterialsFromRows, assembleCarpetMaterialsFromRows, assemblePlatformRatesFromRows, assembleMaskingRatesFromRows, assembleTrussRatesFromRows } from "../../lib/studio/taxonomy";
 import { createSettingsWriter } from "../../lib/ims/settingsWriter";
-import { SETTINGS_DEFAULTS, INIT_TRUSS_INV, DEFAULT_ROLE_TABS, canOpenCalendarTab, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
+import { hasAttPage, SETTINGS_DEFAULTS, INIT_TRUSS_INV, DEFAULT_ROLE_TABS, canOpenCalendarTab, assembleHeavyElementRangesFromRows, assembleTrussLabourRangesFromRows, assembleFabricBangaliRangesFromRows } from "../../lib/ims/constants";
 import SiteSupervisorTab from "./SiteSupervisorTab.jsx";
 import { assembleAttendanceLocationsFromRows, assembleAttendanceTrainingByDeptFromRows } from "../../lib/ims/attendance";
 import { isAttendanceManager } from "../../lib/ims/deptClassify";
@@ -3042,15 +3042,17 @@ export default function IMS() {
   // Manage People + Manage Locations stay Admin-only (those write user rows / geofences used by
   // every dept, not a per-dept reconciliation screen).
   const canManageAtt = isAttendanceManager(user);
+  // each page can also be given on its own in Users & Roles' Edit Access (owner ask 2027-01-01)
+  const attPage = (id) => hasAttPage(user, id);
   const attSubs = [
     labourPunchDepts(user, myLabourAccess).length > 0 && { id: "labour", label: "Labour Punch" },
-    isAdmin && { id: "manage", label: "Manage People" },
+    (isAdmin || attPage("att_manage")) && { id: "manage", label: "Manage People" },
     // Quiz Setup hidden on owner ask 2026-11-30 — keep the panel + edge-function wiring in the
     // repo but drop the sidebar entry so nobody opens it mid-flow until the Hindi translation
     // path is fully verified on the new Gemini key. Flip back by uncommenting this line.
     // canManageAtt && { id: "quiz", label: "Quiz Setup" },
-    canManageAtt && { id: "log", label: "Attendance Log" },
-    isAdmin && { id: "location", label: "Manage Locations" },
+    (canManageAtt || attPage("att_log")) && { id: "log", label: "Attendance Log" },
+    (isAdmin || attPage("att_location")) && { id: "location", label: "Manage Locations" },
   ].filter(Boolean);
   allowedTabs = allowedTabs.map((t) => (t.id === "attendance" && attSubs.length ? { ...t, children: attSubs } : t));
   // Rail: a top-level row clears any open Attendance sub-view (Attendance itself = the punch

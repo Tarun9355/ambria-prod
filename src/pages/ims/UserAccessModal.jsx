@@ -1,4 +1,4 @@
-import { PERM_GROUPS, PERM_LABELS, PERM_UNWIRED, effectiveRolePerms } from "../../lib/ims/constants";
+import { PERM_GROUPS, PERM_LABELS, PERM_UNWIRED, ATT_PAGES, ATT_PAGE_IDS, effectiveRolePerms } from "../../lib/ims/constants";
 import { IMS_TABS, IMS_SUBTABS, STUDIO_TABS, STUDIO_SUBTABS, roleTabOn, roleTabVed, roleSubTabs, userTabOn, userTabVed, userSubTabs, userTabCustom, userHasAnyOverride } from "../../lib/ims/tabAccess";
 import { SectionRow } from "./RoleAccessModal.jsx";
 
@@ -66,6 +66,8 @@ export default function UserAccessModal({ form, setForm, settings, onClose }) {
     return { ...appCur, subTabs };
   });
   const togglePerm = (p) => setForm((f) => ({ ...f, permissions: (f.permissions || []).includes(p) ? (f.permissions || []).filter((x) => x !== p) : [...(f.permissions || []), p] }));
+  // Attendance's pages (owner ask 2027-01-01): each a permission, picked on the Attendance row like Planning's sub-tabs
+  const setAttPages = (ids) => setForm((f) => ({ ...f, permissions: [...(f.permissions || []).filter((p) => !ATT_PAGE_IDS.includes(p)), ...ids] }));
   const resetPermsToRoleDefault = () => setForm((f) => ({ ...f, permissions: [...effectiveRolePerms(f.role, settings)] }));
 
   // z-[60], not z-50 — this is reachable from INSIDE the Edit User modal (also z-50, components/ui's
@@ -100,7 +102,24 @@ export default function UserAccessModal({ form, setForm, settings, onClose }) {
               )}
             </div>
             <div className="space-y-2">
-              {IMS_TABS.filter((t) => t.id !== "dashboard" && t.id !== "attendance").map((t) => {
+              {IMS_TABS.filter((t) => t.id !== "dashboard").map((t) => {
+                if (t.id === "attendance") {
+                  const granted = ATT_PAGE_IDS.filter((p) => (form.permissions || []).includes(p));
+                  const custom = userTabCustom(form, "ims", "attendance");
+                  return (
+                    <div key={t.id} className="relative">
+                      <SectionRow icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")} color="indigo"
+                        on={userTabOn(form, settings, "ims", "attendance")} onToggle={() => userToggleTab("ims", "attendance")}
+                        subs={ATT_PAGES} rcSubs={granted.length === ATT_PAGES.length ? null : granted} allowEmptySubs
+                        onSetAll={() => setAttPages(ATT_PAGE_IDS)} onSetCustom={() => setAttPages([])} onToggleSub={togglePerm}
+                        note={"Punch in / out is always there. Pick the other pages - none unless picked. Adding or deleting a staff login stays with Admin"} />
+                      {custom.on && (
+                        <button type="button" onClick={() => userResetTab("ims", "attendance")} title="Reset this tab to the role default"
+                          className="absolute -top-1.5 -right-1.5 text-[9px] font-bold bg-rose-600 text-white rounded-full w-4 h-4 flex items-center justify-center shadow">↺</button>
+                      )}
+                    </div>
+                  );
+                }
                 if (t.id === "admin") {
                   const adminCustom = userTabCustom(form, "ims", "admin").on;
                   return (

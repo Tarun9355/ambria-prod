@@ -16,6 +16,7 @@ import LabourPunchPanel from "./LabourPunchPanel.jsx";
 import LabourAdminLog from "./LabourAdminLog.jsx";
 import { labourPunchDepts } from "../../lib/ims/labourAttendance";
 import { isAttendanceManager, userDepartments } from "../../lib/ims/deptClassify";
+import { hasAttPage } from "../../lib/ims/constants";
 import {
   IconHourglass, IconPlay, IconStop, IconClipboard, IconPin,
   IconCamera, IconClipboardCheck, IconX, IconArrowRight, IconChevron, IconClock, IconCheck, IconGear,
@@ -74,6 +75,9 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
   // (the merged shell) and preselect its Labour tab via sessionStorage so an old deep link lands on
   // the right pane instead of a blank page.
   const canManageAtt = isAttendanceManager(authUser);
+  // each page can also be given on its own in Users & Roles' Edit Access (owner ask 2027-01-01)
+  const ATT_PAGE_OF = { manage: "att_manage", location: "att_location", log: "att_log" };
+  const givenPage = (v) => !!ATT_PAGE_OF[v] && hasAttPage(authUser, ATT_PAGE_OF[v]);
   const adminOnlyView = (v) => v === "manage" || v === "location";
   let normalisedView = view;
   if (view === "labourlog") {
@@ -82,8 +86,8 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
   }
   const adminView = !normalisedView ? null
     : normalisedView === "labour" ? (canLabourPunch ? normalisedView : null)
-    : adminOnlyView(normalisedView) ? (isAdmin ? normalisedView : null)
-    : (canManageAtt ? normalisedView : null);
+    : adminOnlyView(normalisedView) ? (isAdmin || givenPage(normalisedView) ? normalisedView : null)
+    : (canManageAtt || givenPage(normalisedView) ? normalisedView : null);
   const setAdminView = (v) => setView?.(v);
   // Mobile only — collapsed by default so the phone view opens on the stat cards + calendar, not
   // a long scrolling list of today's punches; desktop always shows it expanded regardless (see the
@@ -600,7 +604,7 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
       )}
 
       {adminView && (
-        <div className={adminView === "labour" ? (isAdmin ? "max-w-7xl" : "max-w-3xl") : adminView === "manage" || adminView === "quiz" || adminView === "location" ? "max-w-6xl" : adminView === "log" ? "max-w-6xl" : "max-w-2xl"}>
+        <div className={adminView === "labour" ? (isAdmin || hasAttPage(authUser, "att_labour") ? "max-w-7xl" : "max-w-3xl") : adminView === "manage" || adminView === "quiz" || adminView === "location" ? "max-w-6xl" : adminView === "log" ? "max-w-6xl" : "max-w-2xl"}>
           <button onClick={() => setAdminView(null)}
             className="group inline-flex items-center gap-1.5 text-sm font-semibold text-gray-700 bg-white ring-1 ring-gray-200 shadow-sm rounded-xl pl-2 pr-3 py-1.5 mb-3
               transition-[background-color,color,box-shadow,transform] duration-200 ease-out

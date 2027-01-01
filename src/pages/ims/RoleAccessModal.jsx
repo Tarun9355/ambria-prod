@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useConfirm } from "../../components/ui";
-import { PERM_GROUPS, PERM_LABELS, PERM_UNWIRED, effectiveRolePerms } from "../../lib/ims/constants";
+import { PERM_GROUPS, PERM_LABELS, PERM_UNWIRED, ATT_PAGES, ATT_PAGE_IDS, effectiveRolePerms } from "../../lib/ims/constants";
 import { IMS_TABS, IMS_SUBTABS, SETTINGS_PANELS, MASTER_DATA_CHILDREN, STUDIO_TABS, STUDIO_SUBTABS, roleTabVed } from "../../lib/ims/tabAccess";
 
 // ═══ ROLE ACCESS — dedicated modal, replacing the inline panel that used to expand below the
@@ -184,6 +184,10 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
     return { ...s, rolePerms: all };
   }); };
 
+  // Attendance's pages (owner ask 2027-01-01): each a permission, picked on the Attendance row like Planning's sub-tabs
+  const setAttPages = (ids) => { if (role === "Admin") return; setSettings((s) => ({ ...s, rolePerms: { ...(s.rolePerms || {}), [role]: [...effectiveRolePerms(role, s).filter((p) => !ATT_PAGE_IDS.includes(p)), ...ids] } })); };
+  const rolePermsNoAtt = rolePerms.filter((p) => !ATT_PAGE_IDS.includes(p));
+
   const isAdminRole = role === "Admin";
 
   // ── Attendance only (owner ask 2026-11-29: a role like Transport that should just punch in and out) ──
@@ -191,14 +195,14 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
   const [confirm, confirmDialog] = useConfirm();
   const attendanceOn = rc.noAttendance !== true;
   const toggleAttendance = () => { if (role === "Admin") return; patchRole((cur) => { const { noAttendance: _n, ...rest } = cur; return attendanceOn ? { ...rest, noAttendance: true } : rest; }); };
-  const attendanceOnly = attendanceOn && !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rcSt.tabs || []).length && !rolePerms.length;
+  const attendanceOnly = attendanceOn && !(rc.tabs || []).some((t) => t !== "attendance" && t !== "dashboard") && !(rcSt.tabs || []).length && !rolePermsNoAtt.length; // Attendance's own pages don't count
   const makeAttendanceOnly = async () => {
     if (isAdminRole || attendanceOnly) return;
     if (!(await confirm({ title: `Give ${role} Attendance only?`, body: `Everyone with the ${role} role will see only Attendance: every other IMS tab, every Studio area and every action permission is switched off. You can switch things back on here any time.`, confirmLabel: "Attendance only", danger: false }))) return;
     setSettings((s) => ({
       ...s,
       roleTabs: { ...(s.roleTabs || {}), [role]: { ...((s.roleTabs || {})[role] || {}), tabs: [], subTabs: {}, ved: {}, studio: { tabs: [], subTabs: {} }, noAttendance: false } },
-      rolePerms: { ...(s.rolePerms || {}), [role]: [] },
+      rolePerms: { ...(s.rolePerms || {}), [role]: effectiveRolePerms(role, s).filter((p) => ATT_PAGE_IDS.includes(p)) }, // keeps Attendance's own pages
     }));
   };
 
@@ -272,10 +276,17 @@ export default function RoleAccessModal({ role, settings, setSettings, onClose }
                   if (t.id === "admin") return null; // rendered separately below (full-depth tree)
                   if (t.id === "dashboard") return null; // Admin-only, hardcoded in IMS.jsx — no per-role toggle to show
                   // Attendance: on for every role unless switched off here (roleTabs[role].noAttendance, owner ask 2026-11-29)
-                  if (t.id === "attendance") return (
-                    <SectionRow key={t.id} icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")}
-                      on={attendanceOn} onToggle={toggleAttendance} />
-                  );
+                  // its pages - Labour Punch / Manage People / Attendance Log / Manage Locations - picked like sub-tabs (owner ask 2027-01-01)
+                  if (t.id === "attendance") {
+                    const granted = isAdminRole ? ATT_PAGE_IDS : ATT_PAGE_IDS.filter((p) => rolePerms.includes(p));
+                    return (
+                      <SectionRow key={t.id} icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")}
+                        on={attendanceOn} onToggle={toggleAttendance}
+                        subs={ATT_PAGES} rcSubs={granted.length === ATT_PAGES.length ? null : granted} allowEmptySubs
+                        onSetAll={() => setAttPages(ATT_PAGE_IDS)} onSetCustom={() => setAttPages([])} onToggleSub={togglePerm}
+                        note={"Punch in / out is always there. Pick the other pages - none unless picked. Adding or deleting a staff login stays with Admin"} />
+                    );
+                  }
                   const subs = IMS_SUBTABS[t.id];
                   return (
                     <SectionRow key={t.id} icon={t.label.split(" ")[0]} label={t.label.replace(/^\S+\s/, "")}
