@@ -14,7 +14,7 @@ import LayoutUpload from "../../../components/studio/LayoutUpload.jsx";
 import { applyQtyCeiling } from "../../../lib/studio/qtyCeiling";
 import { smartFilter } from "../../../lib/studio/itemSearch";
 import { unitAllowsDecimal, quantityForUnit } from "../../../lib/studio/qtyUnits";
-import { itemTakesChoices, elementChoices, partChoices, applyChoicePicks, applyChoicesToAll, choiceKind, ELEMENT_PREF_MAX, ELEMENT_PREF_LABELS } from "../../../lib/studio/elementPrefs";
+import { itemTakesChoices, elementChoices, partChoices, applyChoicePicks, applyChoicesToAll, applyPartChoicesToAll, choiceKind, ELEMENT_PREF_MAX, ELEMENT_PREF_LABELS } from "../../../lib/studio/elementPrefs";
 import { SMALL_PRINT_LIMIT, SMALL_PRINT_CHARGE, firstSmallPrint, printFlatForZone } from "../../../lib/studio/truckPrint";
 import { IconClipboard, IconPencil, IconRuler, IconBolt, IconWall, IconPlatform, IconCarpet, IconBulb, IconCheck,
   IconSearch, IconCamera, IconPrinter, IconNote, IconCalendar, IconFlower, IconFactory,
@@ -6408,7 +6408,22 @@ undefined
                         openAvailModal(null,null,{invId:cItem.id,name:cItem.name},null,null,{unitLabel:qtyUnit,hidePrice:true,
                           pickHint:"The 1st choice is the one priced; Planning decides which is used from what is free on the day",
                           multi:{max:ELEMENT_PREF_MAX,need:Number(o?.need)||0,current:ch.length?ch.map(c=>c.id):[part.itemId],noun,needNoun:"part",noReuse:true,designsOnly:true,
-                            onSave:(picks)=>onSave(picks)}});
+                            onSave:(picks)=>onSave(picks),
+                            // Save to all (owner ask 2027-01-01, Anmol): the same choices on this kind of part in every kit of this function
+                            // (switched-on zones) - each keeps its own qty. Not offered inside a kit within a kit (o.nested): only a kit's own parts change.
+                            onSaveAll:o?.nested?null:((picks)=>{
+                              const kind=choiceKind(cItem);
+                              const zoneKeys=Object.keys(zoneElements||{}).filter(z=>enabledEls[z]);
+                              if(!zoneKeys.includes(k))zoneKeys.push(k);
+                              const r=applyPartChoicesToAll(zoneElements,zoneKeys,picks,imsInventory,kind);
+                              if(!r.kits.length)return;
+                              setZoneElements(p=>applyPartChoicesToAll(p,zoneKeys,picks,imsInventory,kind).next);
+                              // Deal Check's copy of each kit's parts, as a single part edit does (onChange above) - one save for all of them.
+                              if(setDcKitEdits&&buildElCardKey){const fi=activeFnIdx||0;const rows=r.kits.map(x=>[buildElCardKey(x.k,x.el.name||"",x.idx),x.parts]);
+                                setDcKitEdits(prev=>({...prev,[fi]:{...(prev?.[fi]||{}),...Object.fromEntries(rows)}}));persistDcKitEditsNow?.(fi,rows);}
+                              showMsg?.(`✓ Same choices on ${r.count} ${noun}${r.count===1?"":"s"} in ${r.kits.length} kit${r.kits.length===1?"":"s"}`,"green");
+                            }),
+                            saveAllTitle:`Use these choices on every ${noun} inside the kits of this function — each keeps its own qty; stock decides which show short. Loose ${noun}s are not changed.`}});
                       }}
                       // k,idx (not null,null) — this kit's own row, so openAvailModal can tell it's
                       // THIS kit being edited; currentPartId/slotDraw (cItem.id, the real total need

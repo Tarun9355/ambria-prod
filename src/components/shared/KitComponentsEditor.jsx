@@ -503,7 +503,7 @@ export default function KitComponentsEditor({ item, overrides, onChange, partRep
                     qtyMultiplier={qtyEach * qtyMultiplier}
                     onCheckAvailability={onCheckAvailability}
                     shortParts={shortParts}
-                    onCheckChoices={onCheckChoices}
+                    onCheckChoices={onCheckChoices && ((ci, pt, save, o) => onCheckChoices(ci, pt, save, { ...(o || {}), nested: true }))}
                     rcSubcatFactors={rcSubcatFactors}
                     rcFactorByKey={rcFactorByKey}
                     mandiCatalogue={mandiCatalogue}

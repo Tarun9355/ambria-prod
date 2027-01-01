@@ -9,6 +9,8 @@
 // Prices, stock ceilings, Deal Check cards and stock holds all keep reading invId, i.e. the 1st choice, exactly as before.
 
 import { elementAfterPick } from "./elementPick.js";
+import { markKitCustom, normKitParts } from "./kitVariants.js";
+import { withKitPartRepeatRemapped } from "./repeatPricing.js";
 
 export const ELEMENT_PREF_MAX = 3;
 export const ELEMENT_PREF_LABELS = ["1st choice", "2nd choice", "3rd choice"];
@@ -114,4 +116,41 @@ export function applyChoicesToAll(zoneElements, zoneKeys, picks, items, inventor
     if (changed) next[k] = out;
   });
   return { next, count };
+}
+
+// Save to all from a part INSIDE a kit (owner ask 2027-01-01, Anmol: "please add save to all in cushion section also"): the same picks, in the
+// same order, on every part of that kind in every kit of the given zones — each part keeps its own qty, the 1st pick becomes its item, as a
+// single Save on the part does. Only a kit's own parts (not a kit inside a kit); loose elements are left to applyChoicesToAll. A kit changed
+// this way holds its own parts list, like any hand edit (markKitCustom), its per-part Repeat carried along.
+// Returns { next, count, kits } — count = parts changed, kits = [{ k, idx, el, parts }] for each kit changed (el = the updated element).
+export function applyPartChoicesToAll(zoneElements, zoneKeys, picks, inventory, kind, makeId) {
+  const byId = new Map((Array.isArray(inventory) ? inventory : []).map((i) => [String(i.id), i]));
+  const next = { ...(zoneElements || {}) };
+  const kits = [];
+  let count = 0;
+  if (!kind || !(Array.isArray(picks) && picks.some((p) => p && p.id))) return { next, count, kits };
+  (Array.isArray(zoneKeys) ? zoneKeys : []).forEach((k) => {
+    const els = next[k];
+    if (!Array.isArray(els)) return;
+    let changed = false;
+    const out = els.map((el, idx) => {
+      const item = el?.invId ? byId.get(String(el.invId)) : null;
+      const own = Array.isArray(el?.kitOverrides) ? el.kitOverrides : null;
+      const prev = own || (item && Array.isArray(item.subItems) && item.subItems.length ? normKitParts(item.subItems) : null);
+      if (!prev || !prev.length) return el;
+      let hit = 0;
+      const parts = prev.map((pt) => {
+        if (!pt?.itemId || choiceKind(byId.get(String(pt.itemId))) !== kind) return pt;
+        hit++;
+        return applyPartChoicePicks(pt, picks, makeId);
+      });
+      if (!hit) return el;
+      changed = true; count += hit;
+      const upd = markKitCustom(withKitPartRepeatRemapped({ ...el, kitOverrides: parts }, own ?? item?.subItems, parts));
+      kits.push({ k, idx, el: upd, parts });
+      return upd;
+    });
+    if (changed) next[k] = out;
+  });
+  return { next, count, kits };
 }

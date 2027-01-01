@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { itemTakesChoices, elementChoices, hasChoices, withChoices, withoutChoices, applyChoicePicks, applyChoicesToAll, ELEMENT_PREF_MAX } from "./elementPrefs.js";
+import { readFileSync } from "node:fs";
+import { itemTakesChoices, elementChoices, hasChoices, withChoices, withoutChoices, applyChoicePicks, applyChoicesToAll, applyPartChoicesToAll, ELEMENT_PREF_MAX } from "./elementPrefs.js";
 
 const P = (id, free = 100) => ({ id, name: "n" + id, free });
 
@@ -185,5 +186,78 @@ describe("applyChoicesToAll — Save to all for overlays / cushion covers", () =
   it("no picks or no kind changes nothing", () => {
     expect(applyChoicesToAll(ze, ["stage"], [], inv, inv, "overlay").count).toBe(0);
     expect(applyChoicesToAll(ze, ["stage"], picks, inv, inv, null).count).toBe(0);
+  });
+});
+
+describe("applyPartChoicesToAll — Save to all for a cushion cover / overlay part inside a kit", () => {
+  const inv = [
+    { id: "C1", name: "Cushion Cover Pink", subCat: "Cushion" },
+    { id: "C2", name: "Cushion Cover Blue", subCat: "Cushion" },
+    { id: "C3", name: "Cushion Cover Navy", subCat: "Cushion" },
+    { id: "CI", name: "Cushion Insert", subCat: "Cushion" },
+    { id: "O1", name: "Overlay Gold", subCat: "Overlays" },
+    { id: "S1", name: "Sofa", subCat: "Sofa" },
+    { id: "KSOFA", name: "Sofa Kit", subCat: "Sofa", subItems: [{ itemId: "S1", qty: 1 }, { itemId: "C1", qty: 4 }, { itemId: "CI", qty: 4 }] },
+    { id: "KTAB", name: "Table Kit", subCat: "Tables", subItems: [{ itemId: "O1", qty: 1 }] },
+  ];
+  const picks = [{ id: "C2", name: "Cushion Cover Blue", free: 50 }, { id: "C3", name: "Cushion Cover Navy", free: 40 }];
+  const mk = () => "pK";
+  const ze = {
+    lounge: [
+      { invId: "KSOFA", name: "Sofa Kit", qty: 2 },                                                                           // on the kit's own parts
+      { invId: "KSOFA", name: "Sofa Kit", qty: 1, kitId: "k2", kitOverrides: [{ itemId: "C1", qty: 6 }, { itemId: "S1", qty: 1 }], kitPartRepeat: { C1: true } },
+      { invId: "C1", name: "Cushion Cover Pink", qty: 10 },                                                                   // loose - not touched
+      { invId: "KTAB", name: "Table Kit", qty: 3 },                                                                           // no cushion part
+    ],
+    off: [{ invId: "KSOFA", name: "Sofa Kit", qty: 1 }],
+  };
+
+  it("every cushion-cover part in every kit of the given zones gets the picks, keeping its own qty", () => {
+    const { next, count, kits } = applyPartChoicesToAll(ze, ["lounge"], picks, inv, "cushion cover", mk);
+    expect(count).toBe(2);
+    expect(kits.map((x) => [x.k, x.idx])).toEqual([["lounge", 0], ["lounge", 1]]);
+    expect(next.lounge[0].kitOverrides).toEqual([
+      { itemId: "S1", qty: 1 },
+      { itemId: "C2", qty: 4, prefs: expect.any(Array), pid: "pK" },
+      { itemId: "CI", qty: 4 },
+    ]);
+    expect(next.lounge[0].kitOverrides[1].prefs.map((p) => p.id)).toEqual(["C2", "C3"]);
+    expect(next.lounge[1].kitOverrides[0]).toMatchObject({ itemId: "C2", qty: 6 });
+    expect(kits[1].parts).toBe(next.lounge[1].kitOverrides);
+  });
+
+  it("a kit changed this way holds its own parts (kitCustom) and its per-part Repeat follows the swapped part", () => {
+    const { next } = applyPartChoicesToAll(ze, ["lounge"], picks, inv, "cushion cover", mk);
+    expect(next.lounge[1].kitCustom).toBe(true);
+    expect(next.lounge[1].kitPartRepeat).toEqual({ C2: true });
+  });
+
+  it("loose cushion covers, kits without that kind of part and zones not passed in are left alone", () => {
+    const { next } = applyPartChoicesToAll(ze, ["lounge"], picks, inv, "cushion cover", mk);
+    expect(next.lounge[2]).toBe(ze.lounge[2]);
+    expect(next.lounge[3]).toBe(ze.lounge[3]);
+    expect(next.off).toBe(ze.off);
+  });
+
+  it("overlay parts only cross to overlay parts; no picks or no kind changes nothing", () => {
+    const op = [{ id: "O1", name: "Overlay Gold", free: 9 }];
+    const r = applyPartChoicesToAll(ze, ["lounge"], op, inv, "overlay", mk);
+    expect(r.count).toBe(1);
+    expect(r.kits.map((x) => x.idx)).toEqual([3]);
+    expect(applyPartChoicesToAll(ze, ["lounge"], [], inv, "cushion cover").count).toBe(0);
+    expect(applyPartChoicesToAll(ze, ["lounge"], picks, inv, null).count).toBe(0);
+  });
+});
+
+describe("Build wires Save to all into a kit part's choices picker", () => {
+  const build = readFileSync(new URL("../../pages/studio/views/StudioBuild.jsx", import.meta.url), "utf8");
+  const kit = readFileSync(new URL("../../components/shared/KitComponentsEditor.jsx", import.meta.url), "utf8");
+  it("the kit part's picker has onSaveAll (not inside a kit within a kit), saving Deal Check's kit copies in one go", () => {
+    expect(build).toMatch(/onSaveAll:o\?\.nested\?null:\(\(picks\)=>\{/);
+    expect(build).toMatch(/applyPartChoicesToAll\(zoneElements,zoneKeys,picks,imsInventory,kind\)/);
+    expect(build).toMatch(/persistDcKitEditsNow\?\.\(fi,rows\)/);
+  });
+  it("a kit inside a kit passes nested: true down", () => {
+    expect(kit).toContain("onCheckChoices(ci, pt, save, { ...(o || {}), nested: true })");
   });
 });
