@@ -39,7 +39,7 @@ import { useEventOrderAutoConfirm } from "../../lib/ims/eventAutoConfirm";
 import { useFabricAutoPurchase } from "../../lib/ims/fabricAutoPurchase";
 import { useArtFlowerAutoPurchase } from "../../lib/ims/artFlowerAutoPurchase";
 import { AMEND_SK, canApprove } from "../../lib/ims/amend";
-import { fetchMyLabourAccess, labourPunchDepts } from "../../lib/ims/labourAttendance";
+import { fetchMyLabourAccess, labourPunchDepts, labourGrantDepts } from "../../lib/ims/labourAttendance";
 import AppSwitcher from "../../components/AppSwitcher.jsx";
 import PullToRefresh from "../../components/shared/PullToRefresh.jsx";
 import { useSwipeDrawer } from "../../lib/useSwipeDrawer";
@@ -3045,7 +3045,7 @@ export default function IMS() {
   // each page can also be given on its own in Users & Roles' Edit Access (owner ask 2027-01-01)
   const attPage = (id) => hasAttPage(user, id);
   const attSubs = [
-    labourPunchDepts(user, myLabourAccess).length > 0 && { id: "labour", label: "Labour Punch" },
+    (labourPunchDepts(user, myLabourAccess).length > 0 || labourGrantDepts(user).length > 0) && { id: "labour", label: "Labour Punch" }, // or just "Who can punch labours"
     (isAdmin || attPage("att_manage")) && { id: "manage", label: "Manage People" },
     // Quiz Setup hidden on owner ask 2026-11-30 — keep the panel + edge-function wiring in the
     // repo but drop the sidebar entry so nobody opens it mid-flow until the Hindi translation

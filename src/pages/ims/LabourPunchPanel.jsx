@@ -3,7 +3,7 @@ import { supabase, subscribeTable } from "../../lib/supabase";
 import { uploadToStorage, compressPunchPhoto, STORAGE_FOLDERS } from "../../lib/storage";
 import { todayStr, getCurrentCoords, resolvePunchLocation, reverseGeocode, punchLocationLabel } from "../../lib/ims/attendance";
 import {
-  labourPunchDepts, labourManageDepts, fetchLabours, insertLabour, deactivateLabour, newLabourId,
+  labourPunchDepts, labourManageDepts, labourGrantDepts, fetchLabours, insertLabour, deactivateLabour, newLabourId,
   fetchDayLabourPunches, insertLabourPunch, newLabourPunchId, lastPunchByLabour,
   fetchLabourAccessForDepts, grantLabourAccess, revokeLabourAccess, DEPT_ICON, displayName,
 } from "../../lib/ims/labourAttendance";
@@ -43,6 +43,8 @@ const INPUT = "h-10 rounded-xl border border-gray-200 bg-white px-3 text-sm text
 export default function LabourPunchPanel({ authUser, users, settings, myAccess, onAccessChanged }) {
   const punchDepts = useMemo(() => labourPunchDepts(authUser, myAccess), [authUser, myAccess]);
   const manageDepts = useMemo(() => labourManageDepts(authUser), [authUser]);
+  // the "Who can punch labours" card - its own access (owner ask 2027-01-01), not Labour Punch · all departments
+  const grantDepts = useMemo(() => labourGrantDepts(authUser), [authUser]);
   // With access to more than one department the default is "All departments": a guard at the gate
   // punches whoever walks in, whichever department they work for, from one list.
   const ALL_DEPTS = "__all";
@@ -199,6 +201,8 @@ export default function LabourPunchPanel({ authUser, users, settings, myAccess, 
   }
 
   if (!punchDepts.length) {
+    // given only "Who can punch labours": just the card
+    if (grantDepts.length) return <LabourAccessCard authUser={authUser} users={users} manageDepts={grantDepts} onChanged={onAccessChanged} />;
     return (
       <section aria-label="Labour punch" className={CARD + " px-6 py-12 text-center"}>
         <div className="mx-auto w-10 h-10 rounded-full bg-gray-100 text-gray-400 flex items-center justify-center"><IconLock size={18} /></div>
@@ -216,7 +220,7 @@ export default function LabourPunchPanel({ authUser, users, settings, myAccess, 
     // (long rows with avatar + name + dept + a wide Punch In button) gets the room it needs
     // instead of being squeezed into half the width by an access card that only ever lists a
     // handful of users. One column (stacked) on phones and for a guard, who only sees the list.
-    <div className={manageDepts.length > 0 ? "grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-10 items-start lg:items-stretch" : "space-y-5"}>
+    <div className={grantDepts.length > 0 ? "grid grid-cols-1 lg:grid-cols-5 gap-5 lg:gap-10 items-start lg:items-stretch" : "space-y-5"}>
       <section aria-label="Labour punch" className={CARD + " lg:col-span-3 flex flex-col max-h-[calc(100vh-7rem)]"}>
         <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
@@ -398,10 +402,10 @@ export default function LabourPunchPanel({ authUser, users, settings, myAccess, 
         )}
       </section>
 
-      {manageDepts.length > 0 && (
+      {grantDepts.length > 0 && (
         // same height as the Labour Punch card beside it (owner ask 2026-11-29) - the grid row stretches both
         <div className="lg:col-span-2 flex flex-col">
-          <LabourAccessCard authUser={authUser} users={users} manageDepts={manageDepts} onChanged={onAccessChanged} />
+          <LabourAccessCard authUser={authUser} users={users} manageDepts={grantDepts} onChanged={onAccessChanged} />
         </div>
       )}
 

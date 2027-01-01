@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "fs";
 import { resolve } from "path";
 import { PERM_GROUPS, PERM_LABELS, ATT_PAGES, ATT_PAGE_IDS, hasAttPage } from "../../lib/ims/constants";
-import { labourManageDepts, labourPunchDepts, LABOUR_DEPTS } from "../../lib/ims/labourAttendance";
+import { labourManageDepts, labourPunchDepts, labourGrantDepts, LABOUR_DEPTS } from "../../lib/ims/labourAttendance";
 
 // Attendance's pages given one by one in Users & Roles' Edit Access (owner ask 2027-01-01: "Full Attendance access switch bana do, ek
 // jahan user roles hai taaki mai assign kr saku access kisi ko bhi", then: like Planning's sub-tabs)
@@ -11,9 +11,9 @@ const ompal = { id: "U1", role: "Production", permissions: ["inv_view", "att_lab
 const plain = { id: "U2", role: "Production", permissions: ["inv_view"] };
 
 describe("Attendance pages in Users & Roles", () => {
-  it("are four permissions, off unless given, not listed under Actions; Admin has them all", () => {
-    expect(ATT_PAGE_IDS).toEqual(["att_labour", "att_manage", "att_log", "att_location"]);
-    expect(ATT_PAGES.map((p) => p.label)).toEqual(["Labour Punch · all departments", "Manage People", "Attendance Log · all departments", "Manage Locations"]);
+  it("are five permissions, off unless given, not listed under Actions; Admin has them all", () => {
+    expect(ATT_PAGE_IDS).toEqual(["att_labour", "att_grant", "att_manage", "att_log", "att_location"]);
+    expect(ATT_PAGES.map((p) => p.label)).toEqual(["Labour Punch · all departments", "Who can punch labours", "Manage People", "Attendance Log · all departments", "Manage Locations"]);
     expect(Object.values(PERM_GROUPS).flat().some((p) => ATT_PAGE_IDS.includes(p))).toBe(false);
     expect(ATT_PAGE_IDS.every((p) => PERM_LABELS[p])).toBe(true);
     expect(hasAttPage(ompal, "att_log")).toBe(true);
@@ -21,11 +21,23 @@ describe("Attendance pages in Users & Roles", () => {
     expect(hasAttPage(plain, "att_log")).toBe(false);
     expect(ATT_PAGE_IDS.every((p) => hasAttPage({ id: "A", role: "Admin", permissions: [] }, p))).toBe(true);
   });
-  it("Labour Punch · all departments: every department, and granting it", () => {
+  it("Labour Punch · all departments: every department's labours, but not the Who can punch card", () => {
     expect(labourManageDepts(ompal)).toEqual(LABOUR_DEPTS);
     expect(labourPunchDepts(ompal, [])).toEqual(LABOUR_DEPTS);
+    expect(labourGrantDepts(ompal)).toEqual([]);
     expect(labourManageDepts(plain)).toEqual([]);
     expect(labourPunchDepts(plain, [{ user_id: "U2", department: "Floral" }])).toEqual(["Floral"]);
+  });
+  it("Who can punch labours is its own access (owner ask 2027-01-01: \"who can punch ka access bs ompal ko dena hai\")", () => {
+    const granter = { id: "U3", role: "Production", permissions: ["att_grant"] };
+    expect(labourGrantDepts(granter)).toEqual(LABOUR_DEPTS);
+    expect(labourPunchDepts(granter, [])).toEqual([]); // punching needs Labour Punch or a grant
+    expect(labourGrantDepts({ id: "A", role: "Admin" })).toEqual(LABOUR_DEPTS);
+    const panel = src("LabourPunchPanel.jsx");
+    expect(panel).toContain("if (grantDepts.length) return <LabourAccessCard authUser={authUser} users={users} manageDepts={grantDepts} onChanged={onAccessChanged} />;");
+    expect(panel.split("manageDepts={grantDepts}").length - 1).toBe(2); // the card beside Labour Punch, and alone
+    expect(src("IMS.jsx")).toContain('(labourPunchDepts(user, myLabourAccess).length > 0 || labourGrantDepts(user).length > 0) && { id: "labour", label: "Labour Punch" },');
+    expect(src("AttendanceTab.jsx")).toContain("const canLabourPunch = labourPunchDepts(authUser, myLabourAccess).length > 0 || labourGrantDepts(authUser).length > 0;");
   });
   it("each page opens in the sidebar and on the page only when given", () => {
     const ims = src("IMS.jsx");

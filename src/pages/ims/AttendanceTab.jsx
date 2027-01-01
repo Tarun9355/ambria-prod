@@ -14,7 +14,7 @@ import QuizSetupPanel from "./QuizSetupPanel.jsx";
 import AttendanceLocationsPanel from "./AttendanceLocationsPanel.jsx";
 import LabourPunchPanel from "./LabourPunchPanel.jsx";
 import LabourAdminLog from "./LabourAdminLog.jsx";
-import { labourPunchDepts } from "../../lib/ims/labourAttendance";
+import { labourPunchDepts, labourGrantDepts } from "../../lib/ims/labourAttendance";
 import { isAttendanceManager, userDepartments } from "../../lib/ims/deptClassify";
 import { hasAttPage } from "../../lib/ims/constants";
 import {
@@ -68,7 +68,7 @@ export default function AttendanceTab({ authUser, settings, setSettings, users, 
   // page. Owned by IMS.jsx, because the sub-views are picked from the sidebar (Attendance's
   // sub-items) rather than a link row on this page. "labour" needs labour-punch access; the rest
   // are Admin-only — anything this user may not open falls back to the punch screen.
-  const canLabourPunch = labourPunchDepts(authUser, myLabourAccess).length > 0;
+  const canLabourPunch = labourPunchDepts(authUser, myLabourAccess).length > 0 || labourGrantDepts(authUser).length > 0; // or just "Who can punch labours"
   // Non-Admin dept heads / supervisors see Quiz Setup / Attendance Log scoped to their own dept
   // (owner ask 2026-11-28). Manage People + Manage Locations stay Admin-only here. "labourlog" is
   // a legacy id from when Staff Log and Labour Log were two sidebar items — normalise it onto "log"

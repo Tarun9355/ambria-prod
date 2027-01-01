@@ -20,11 +20,17 @@ export const DEPT_ICON = { ...ATTENDANCE_QUIZ_DEPT_ICON, Transport: "🚚", ADD:
 
 const isAdminUser = (u) => (u?.role || "").toLowerCase() === "admin" || u?.id === "u_admin";
 
-/** Departments this user can grant/revoke labour-punch access for (and punch themselves).
- * Admin (owner decision) and anyone given "Labour Punch · all departments" in Users & Roles (owner ask 2027-01-01) —
- * department heads otherwise get access the same way everyone else does, by one of them granting it. */
+/** Departments whose labours this user can punch, add and remove (every one): Admin (owner decision) and anyone given "Labour Punch ·
+ * all departments" in Users & Roles (owner ask 2027-01-01) - department heads otherwise get access the same way everyone else does, by
+ * someone granting it. */
 export function labourManageDepts(user) {
   return isAdminUser(user) || hasAttPage(user, "att_labour") ? [...LABOUR_DEPTS] : [];
+}
+
+/** Departments this user can give / take away labour-punch access for - the "Who can punch labours" card: Admin, and anyone given
+ * "Who can punch labours" in Users & Roles (owner ask 2027-01-01: "who can punch ka access bs ompal ko dena hai"). */
+export function labourGrantDepts(user) {
+  return isAdminUser(user) || hasAttPage(user, "att_grant") ? [...LABOUR_DEPTS] : [];
 }
 
 /** Departments whose labours this user may punch: every one for Admin, else only those granted. */
