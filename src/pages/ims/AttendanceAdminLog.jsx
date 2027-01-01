@@ -10,6 +10,7 @@ import AttendanceMonthLog from "./AttendanceMonthLog.jsx";
 import { pairPunches } from "../../lib/ims/punchSessions"; // an In and its Out on one row
 import AttendanceSessionRow, { fmtTime } from "./AttendanceSessionRow.jsx";
 import { hasAttPage } from "../../lib/ims/constants";
+import AttendanceDeptDonut from "./AttendanceDeptDonut.jsx";
 
 const pad2 = (n) => String(n).padStart(2, "0");
 
@@ -17,16 +18,17 @@ const pad2 = (n) => String(n).padStart(2, "0");
 // an emoji used to, without smuggling in another type system. Kept subtle (100-level fills, 700-
 // level text) so section headers sit as rhythm, not as competing content.
 const DEPT_SWATCH = {
-  Furniture:  { dot: "bg-blue-400",     chip: "bg-blue-50 text-blue-700" },
-  Floral:     { dot: "bg-rose-400",     chip: "bg-rose-50 text-rose-700" },
-  Structure:  { dot: "bg-stone-500",    chip: "bg-stone-100 text-stone-700" },
-  Tenting:    { dot: "bg-emerald-500",  chip: "bg-emerald-50 text-emerald-700" },
-  Transport:  { dot: "bg-violet-500",   chip: "bg-violet-50 text-violet-700" },
-  Lighting:   { dot: "bg-amber-500",    chip: "bg-amber-50 text-amber-800" },
-  Fabric:     { dot: "bg-indigo-500",   chip: "bg-indigo-50 text-indigo-700" },
-  ADD:        { dot: "bg-teal-500",     chip: "bg-teal-50 text-teal-700" },
-  Admin:      { dot: "bg-gray-900",     chip: "bg-gray-900 text-white" },
-  Unassigned: { dot: "bg-gray-300",     chip: "bg-gray-100 text-gray-600" },
+  Furniture:  { dot: "bg-blue-400",     fill: "fill-blue-400",    chip: "bg-blue-50 text-blue-700" },
+  Floral:     { dot: "bg-rose-400",     fill: "fill-rose-400",    chip: "bg-rose-50 text-rose-700" },
+  Structure:  { dot: "bg-stone-500",    fill: "fill-stone-500",   chip: "bg-stone-100 text-stone-700" },
+  Tenting:    { dot: "bg-emerald-500",  fill: "fill-emerald-500", chip: "bg-emerald-50 text-emerald-700" },
+  Transport:  { dot: "bg-violet-500",   fill: "fill-violet-500",  chip: "bg-violet-50 text-violet-700" },
+  Lighting:   { dot: "bg-amber-500",    fill: "fill-amber-500",   chip: "bg-amber-50 text-amber-800" },
+  Fabric:     { dot: "bg-indigo-500",   fill: "fill-indigo-500",  chip: "bg-indigo-50 text-indigo-700" },
+  Others:     { dot: "bg-cyan-500",     fill: "fill-cyan-500",    chip: "bg-cyan-50 text-cyan-700" },
+  ADD:        { dot: "bg-teal-500",     fill: "fill-teal-500",    chip: "bg-teal-50 text-teal-700" },
+  Admin:      { dot: "bg-gray-900",     fill: "fill-gray-900",    chip: "bg-gray-900 text-white" },
+  Unassigned: { dot: "bg-gray-300",     fill: "fill-gray-300",    chip: "bg-gray-100 text-gray-600" },
 };
 const deptSwatch = (d) => DEPT_SWATCH[d] || DEPT_SWATCH.Unassigned;
 
@@ -493,6 +495,10 @@ export default function AttendanceAdminLog({ users, authUser }) {
                 );
               })}
             </div>
+            {/* The day's staff by department - a donut + list; a click sets the Department filter. */}
+            <AttendanceDeptDonut rows={searched} deptByUserId={deptByUserId} isAdminByUserId={isAdminByUserId} depts={DEPTS}
+              swatchOf={deptSwatch} selected={dept} onSelect={setDept}
+              selectable={new Set([...(myDepts ? DEPTS.filter((d) => myDepts.includes(d)) : DEPTS), ...(myDepts ? [] : ["Admin"])])} />
             {groups ? (
               <div className="mt-4 pb-2">
                 {groups.map(([d, list]) => {
