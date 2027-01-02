@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase, subscribeTable } from "../../lib/supabase";
 import { useConfirm } from "../../components/ui";
-import { ROLES } from "../../lib/ims/constants";
+import { ROLES, effectiveRolePerms } from "../../lib/ims/constants";
 import { callUserAdmin } from "../../lib/userAdmin";
 import { deriveUsername } from "../../lib/auth";
 import { LABOUR_DEPTS, DEPT_ICON, fetchAllActiveLabours, insertLabour, updateLabour, deactivateLabour, newLabourId } from "../../lib/ims/labourAttendance";
@@ -188,7 +188,8 @@ export default function AttendanceManagePanel({ authUser, users, setUsers, setti
         const mint = () => "U" + (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).toUpperCase();
         let id = mint(); while (ids.has(id)) id = mint();
         const password = generatePassword(name);
-        await callUserAdmin("createUser", { user: { id, name, username, role: form.role, permissions: [], apps: form.role === "Sales" ? ["studio"] : ["ims"], departments: form.depts.length ? form.depts : null, phone: form.phone || "", email: "", active: true, tabOverride: null }, password });
+        // The role's default permissions (Users & Roles → that role → Edit Access), as Users & Roles → Add user fills them (owner ask 2027-01-02) - they used to start empty.
+        await callUserAdmin("createUser", { user: { id, name, username, role: form.role, permissions: [...effectiveRolePerms(form.role, settings)], apps: form.role === "Sales" ? ["studio"] : ["ims"], departments: form.depts.length ? form.depts : null, phone: form.phone || "", email: "", active: true, tabOverride: null }, password });
         setCreds({ name, username, password });
       }
       setAdding(null); setForm(null);

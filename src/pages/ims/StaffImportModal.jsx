@@ -90,6 +90,8 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
       const roleChange = staffRoleSettings(settings, ROLES);
       if (roleChange) setSettings((s) => ({ ...s, ...staffRoleSettings(s, ROLES) }));
     }
+    // Each account starts with the role's default permissions, as Users & Roles → Add user fills them (owner ask 2027-01-02) - they used to start empty.
+    const rolePermsNow = [...effectiveRolePerms(role, settings)];
     const taken = new Set((users || []).map((u) => String(u.id)));
     const mint = () => "U" + (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10) : Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).toUpperCase();
     const out = [];
@@ -97,7 +99,7 @@ export default function StaffImportModal({ open, onClose, users, settings, setSe
       let id = mint(); while (taken.has(id)) id = mint();
       taken.add(id);
       const password = style === "first" ? simplePassword(r.name) : generatePassword(r.name);
-      const profile = { id, name: r.name, username: r.username, role, permissions: [], apps: ["ims"], departments: r.departments.length ? r.departments : null, phone: r.phone || "", email: r.email || "", active: true, tabOverride: null };
+      const profile = { id, name: r.name, username: r.username, role, permissions: [...rolePermsNow], apps: ["ims"], departments: r.departments.length ? r.departments : null, phone: r.phone || "", email: r.email || "", active: true, tabOverride: null };
       try {
         await callUserAdmin("createUser", { user: profile, password });
         out.push({ ...r, password, ok: true, result: "Created" });
